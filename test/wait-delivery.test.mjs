@@ -4744,6 +4744,92 @@ hostTest('CRL-D3（交付载体·zh）：zh 档两行逐字＝需求 5.7.10 锁�
 });
 
 
+// ═══ COPY-S01（需求 5.7.10 完成消息折叠标题）：标题只数实际呈现的就绪
+// 结果，延后与读取失败不冒充结果；仅延后说明时说清待领取，其余状态收束为
+// 更新。判据取需求原文逐字，不取自实现词典。═══
+
+/** 需求 5.7.10 两语折叠标题原文（测试侧锚）。 */
+const COPY_S01_TITLES = {
+  en: {
+    single: (job) => `Job result: ${job}`,
+    count: (count) => `${count} job results`,
+    pending: 'Job result pending',
+    update: 'Job result update'
+  },
+  zh: {
+    single: (job) => `作业结果：${job}`,
+    count: (count) => `${count} 份作业结果`,
+    pending: '作业结果待领取',
+    update: '作业结果更新'
+  }
+};
+
+hostTest('COPY-S01a：单个就绪结果——折叠标题用该作业实际 ID（两语）', async () => {
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang });
+    await rig.readyJob('job-copy-s01-a', 'COPY-S01-SINGLE');
+    assert.equal(rig.calls.inject.length, 1, `${lang}：完成消息恰一条`);
+    assert.equal(rig.calls.inject[0].source?.summary, COPY_S01_TITLES[lang].single('job-copy-s01-a'),
+      `${lang}：单个作业以实际 ID 呈现`);
+  }
+});
+
+hostTest('COPY-S01b：多个就绪结果——数量只数实际呈现正文，延后项不计（两语）', async () => {
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang, status: 'idle', budget: 20 });
+    const token = ledger.claimWait(rig.OWNER);
+    for (const [job, mark] of [
+      ['job-copy-s01-b1', 'A'], ['job-copy-s01-b2', 'B'], ['job-copy-s01-b3', 'C']
+    ]) {
+      await rig.readyJob(job, mark.repeat(10));
+    }
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, `${lang}：同窗三项合并一条完成消息`);
+    const text = textOf(rig.calls.followup[0]);
+    assert.ok(text.includes('A'.repeat(10)) && text.includes('B'.repeat(10)),
+      `${lang}：前两项正文在场`);
+    assert.ok(!text.includes('C'.repeat(10)), `${lang}：第三项正文延后（前置）`);
+    assert.equal(rig.calls.followup[0].source?.summary, COPY_S01_TITLES[lang].count(2),
+      `${lang}：数量只数呈现的两份正文，不把 C 的延后算作到达`);
+  }
+});
+
+hostTest('COPY-S01c：仅含延后提醒且正文已保留——待领取（两语）', async () => {
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang, budget: 6 });
+    await rig.readyJob('job-copy-s01-c1', 'AAAAAA'); // 恰好耗尽批正文预算
+    assert.equal(rig.calls.inject.length, 1, `${lang}：首条结果已投`);
+    await rig.readyJob('job-copy-s01-c2', 'PENDING-BODY'); // 剩余为零 → 整条延后
+    assert.equal(rig.calls.inject.length, 2, `${lang}：延后说明恰一条`);
+    const text = textOf(rig.calls.inject[1]);
+    assert.ok(!text.includes('PENDING-BODY'), `${lang}：说明不含正文（正文保留在账本）`);
+    assert.match(text, /did not fit this batch|未排进当前交付批次/, `${lang}：延后说明在场`);
+    assert.equal(rig.calls.inject[1].source?.summary, COPY_S01_TITLES[lang].pending,
+      `${lang}：仅延后提醒时说待领取`);
+  }
+});
+
+hostTest('COPY-S01d：读取失败或仅状态——更新（两语）', async () => {
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang });
+    ledger.noteJobStarted(rig.ctx, rig.config, 'job-copy-s01-d1', rig.OWNER);
+    ledger.jobs.get('job-copy-s01-d1').terminal = { status: 'completed' };
+    rig.ctx.jobs.read = async () => { throw new Error('registry read exploded'); };
+    await ledger.readSettled('job-copy-s01-d1');
+    assert.equal(rig.calls.inject.length, 1, `${lang}：读取失败注记恰一条`);
+    assert.match(textOf(rig.calls.inject[0]), /\[read failed\]|\[读取失败\]/, `${lang}：读错标记在场`);
+    assert.equal(rig.calls.inject[0].source?.summary, COPY_S01_TITLES[lang].update,
+      `${lang}：读错不能报结果数 → 更新`);
+
+    const statusOnly = sRig({ lang });
+    await statusOnly.readyJob('job-copy-s01-d2', '');
+    assert.equal(statusOnly.calls.inject.length, 1, `${lang}：仅状态完成消息恰一条`);
+    assert.equal(statusOnly.calls.inject[0].source?.summary, COPY_S01_TITLES[lang].update,
+      `${lang}：只含状态 → 更新`);
+  }
+});
+
+
 // ═══ ECHO-WORKFLOW-01 定案 M3：预期附原文而因预算未附的两形态一律注记 ═══
 //
 // 形态①＝非空正文恰好整份耗尽剩余（want === remaining、未截断）：条目随即
