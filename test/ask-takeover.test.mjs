@@ -59,12 +59,14 @@ const { AskBatchRegistry, AskTakeoverService, shouldTakeover, readSessionPreset,
   makeAskOperationId, askAuthCapabilityOf, askAuthConfigIdOf, askProbeDenied, askProbeSessionGuards,
   askProbeSampleOf, askProbeBindingsPresent,
   resolveAskHostVersion,
-  askHostVersionFromEntry, ASK_AUTH_VERIFIED_HOSTS, ASK_STATUS_SOURCE, operationCreatedAt } = askModule ?? {};
+  askHostVersionFromEntry, ASK_AUTH_VERIFIED_HOSTS, operationCreatedAt } = askModule ?? {};
 const { isPresetBound } = await loadOfflineSafe('../lib/descriptions.js');
 const { applyHostHalf } = hostModule ?? {};
 const hostTest = await hostTestFor('../lib/ask-takeover.js', '../lib/host.js');
-// R30 探针判读本体（七轮收尾 ③ 移入零依赖模块）——离线照常跑。
-import { askTimeoutNoticeOf, askTargetOfItems } from '../lib/ask-constants.mjs';
+// R30 探针判读本体与来源常量（七轮收尾 ③ 移入零依赖模块）——离线照常跑。
+// ASK_STATUS_SOURCE 只从宿主半边取时离线为 undefined，R30 判读会把结构化通知
+// 整体当成非状态通知而误红。
+import { askTimeoutNoticeOf, askTargetOfItems, ASK_STATUS_SOURCE } from '../lib/ask-constants.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
