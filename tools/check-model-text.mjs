@@ -9,9 +9,13 @@
  *   模型可见串与 en 同位串**确实不同**且含 CJK（防"两档其实共用一套文案"）。
  * - **键集一致**：两档键集必须相等（少一个键就是少一句提示）。
  * - **源码层补检**：`lib/*.js`（`text.js` 除外——它就是双语表本体，由上面三层审）
- *   剥注释后不得出现 CJK 字符串字面量，白名单放行两类：操作者一侧（stderr 通告、
- *   logger）与**判定常量**（`lib/silent-failure.js` 的 ZH 拒绝锚——匹配的是命令输出，
- *   不是模型文案，需求 §6.3）。
+ *   剥注释后不得出现 CJK 字符串字面量或硬编码英文句子。旧的按行 needle
+ *   白名单只放行既有操作者一侧成例（stderr 通告、logger）与**判定常量**
+ *   （`lib/silent-failure.js` 的 ZH 拒绝锚——匹配的是命令输出，不是模型文案，
+ *   需求 §6.3）；022 线新增的非模型去向按 `tools/model-text-exemptions.mjs` 的
+ *   （文件＋候选字面量＋完整源码段＋出现次数）**使用点**登记放行——同串挪到
+ *   同文件别处、复制相同使用点、追加未登记文本或修改嵌套模板后半段都会重新命中；
+ *   不宜复述的内部来源串只登记摘要。
  * - `client.js`（展示侧，`uiLang` 的地盘）**不在扫描范围**。
  *
  * ## 能红自证
@@ -21,18 +25,21 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createUseIndex, exemptionCount } from './model-text-exemptions.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const LIB = join(ROOT, 'lib');
 
 const CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
-let failures = 0;
 
-// ── 第一层：TEXT.en 零 CJK ───────────────────────────────────────────────
-// ── 第二层：TEXT.zh 每键含中文 ───────────────────────────────────────────
-// ── 第三层：两档键集相等 ─────────────────────────────────────────────────
-{
+// ── 表层：TEXT.en 零 CJK ＋ TEXT.zh 每键含中文 ＋ 两档键集相等 ─────────────
+/**
+ * 表层检查（词表本体）。
+ * @returns {Promise<number>} 失败数。
+ */
+async function checkSurfaceLayer() {
+  let failures = 0;
   const { TEXT, LANGS } = await import('../lib/text.js');
   if (Array.from(LANGS).join(',') !== 'en,zh') {
     console.error('FAIL  LANGS 必须恰为 [en, zh]');
@@ -65,6 +72,7 @@ let failures = 0;
   if (failures === 0) {
     console.log(`表层通过（en/zh 各 ${String(enKeys.length)} 键，键集相等，en 零 CJK，zh 每键含中文）。`);
   }
+  return failures;
 }
 
 // ── 源码层：lib/*.js 剥注释后零 CJK（白名单放行操作者一侧） ────────────────
@@ -73,8 +81,9 @@ let failures = 0;
 // 不参加源码扫描；这一层拦的是"新加了一句没进表的模型侧中文"。
 
 /**
- * 白名单：文件名 → [{ needle, why }]。needle 是包含 CJK 的**完整字符串片段**
- * （用 includes 匹配该行命中是否落在此片段内）。
+ * 旧白名单：文件名 → [{ needle, why }]。needle 是包含 CJK 的**完整字符串片段**
+ * （按字面量 includes 匹配——只对本文件的既有操作者通道成例生效；同文件里新加的
+ * 同类字面量不沾光）。
  */
 const ALLOWLIST = {
   // 宿主行装载时的 stderr 通告：操作者一侧（部署期线索），不进模型上下文。
@@ -134,7 +143,7 @@ const ALLOWLIST = {
 };
 
 /** 剥离注释（引号敏感；字符串字面量内部不算注释）。返回无注释源码。 */
-function stripComments(source) {
+export function stripComments(source) {
   let out = '';
   let i = 0;
   let quote = null; // 当前所在的引号字符（'、"、`）或 null
@@ -168,29 +177,10 @@ function stripComments(source) {
   return out;
 }
 
-{
-  const files = readdirSync(LIB)
-    .filter((f) => f.endsWith('.js') && f !== 'text.js')
-    .sort();
-  let sourceFailures = 0;
-  for (const file of files) {
-    const raw = readFileSync(join(LIB, file), 'utf8');
-    const stripped = stripComments(raw);
-    const lines = stripped.split('\n');
-    const allows = ALLOWLIST[file] ?? [];
-    for (let n = 0; n < lines.length; n++) {
-      if (!CJK.test(lines[n])) continue;
-      const covered = allows.some((entry) => lines[n].includes(entry.needle));
-      if (covered) continue;
-      console.error(`FAIL  lib/${file}:${String(n + 1)} 模型侧出现 CJK：${lines[n].trim().slice(0, 100)}`);
-      sourceFailures++;
-    }
-  }
-  failures += sourceFailures;
-  if (sourceFailures === 0) {
-    console.log(`源码扫描层通过（lib/*.js 除 text.js 外共 ${String(files.length)} 文件，白名单 ${String(Object.values(ALLOWLIST).flat().length)} 条）。`);
-  }
-}
+// 源码层（CJK ＋ 硬编码英文句子）由下方 `checkSourceLayers` 执行：CJK 逐字面量
+// 判定，`lib/text.js` 除外（它是双语表本体，由表层逐键审计）；新出现的模型侧
+// 中文或英文句子仍一律红，已核实的非模型去向按
+// `tools/model-text-exemptions.mjs` 的（文件＋完整字面量＋用途）精确登记放行。
 
 // ── 硬编码文案层：连"看起来像句子的英文字面量"一起挡 ────────────────────────
 //
@@ -207,7 +197,7 @@ function stripComments(source) {
  * @param {string} source - 源码。
  * @param {string[]} [allowNeedles] - 允许的字面量片段（标记类，逐条给出理由见调用方）。
  * @param {string[]} [operatorMarkers] - 命中所在行含这些片段时视为**操作者一侧**（logger/diag/stderr 通告）。
- * @returns {{line: number, text: string}[]} 命中（行号 + 字面量内容）。
+ * @returns {{line: number, text: string, index: number}[]} 命中（行号、字面量内容、剥注释源码内偏移）。
  */
 export function scanProseLiterals(source, allowNeedles = [], operatorMarkers = []) {
   const stripped = stripComments(source);
@@ -227,7 +217,7 @@ export function scanProseLiterals(source, allowNeedles = [], operatorMarkers = [
     if (allowNeedles.some((needle) => text.includes(needle))) continue;
     const line = stripped.slice(0, match.index).split('\n').length;
     if (operatorMarkers.some((marker) => lines[line - 1].includes(marker))) continue;
-    hits.push({ line, text });
+    hits.push({ line, text, index: match.index });
   }
   return hits;
 }
@@ -386,27 +376,128 @@ const PROSE_ALLOWLIST = {
 /** 允许标记总数（跨文件合计；每条 needle 的生效范围见下方调用处——只对自己登记的文件生效）。 */
 const PROSE_ALLOW_NEEDLES = Object.values(PROSE_ALLOWLIST).flat().map((entry) => entry.needle);
 
-{
-  const files = readdirSync(LIB)
+/** 字符串字面量模式（引号敏感；模板可跨行）。 */
+const LITERAL_PATTERN = /(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g;
+
+/**
+ * 提取剥注释源码里的全部字符串字面量（含跨行模板），带起始行与 UTF-16 偏移。
+ * @param {string} source - 已剥注释的源码。
+ * @returns {{line: number, text: string, start: number, end: number}[]}
+ */
+export function extractLiterals(source) {
+  const hits = [];
+  for (const match of source.matchAll(LITERAL_PATTERN)) {
+    hits.push({
+      line: source.slice(0, match.index).split('\n').length,
+      text: match[2],
+      start: match.index,
+      end: match.index + match[0].length
+    });
+  }
+  return hits;
+}
+
+/**
+ * 源码层检查：CJK 与硬编码英文句子。
+ *
+ * CJK 保持**逐行**判据：字面量之外的 CJK 一律红；含中文的行只有 ①旧的按行
+ * needle（既有操作者通道成例，不扩大）或 ②该行每个中文字符都落在已核准
+ * **使用点**（文件＋候选字面量＋完整源码段＋出现次数）内的字面量才放行。
+ * 多行模板不会因第一行命中旧 needle 而带走后面新增的中文。英文句子层同样在
+ * 旧 needle/操作者行标记之外只认使用点豁免。
+ *
+ * @param {string} [libDir] - lib 目录（测试可指向一次性副本）。
+ * @returns {number} 失败数。
+ */
+export function checkSourceLayers(libDir = LIB) {
+  const files = readdirSync(libDir)
     .filter((f) => f.endsWith('.js') && f !== 'text.js')
     .sort();
+  let sourceFailures = 0;
+  for (const file of files) {
+    const stripped = stripComments(readFileSync(join(libDir, file), 'utf8'));
+    const literals = extractLiterals(stripped);
+    const lines = stripped.split('\n');
+    const allows = ALLOWLIST[file] ?? [];
+    const useIndex = createUseIndex(file, stripped);
+    const cjkVerdicts = new Map();
+    for (const literal of literals) {
+      if (CJK.test(literal.text)) cjkVerdicts.set(literal, useIndex.check(literal.text, literal.start));
+    }
+    // 1) 字面量之外的 CJK：保持原强度（正则字面量、标识符等不经字符串表）。
+    const maskedChars = stripped.split('');
+    for (const literal of literals) {
+      for (let i = literal.start; i < literal.end; i++) {
+        if (maskedChars[i] !== '\n' && maskedChars[i] !== '\r') maskedChars[i] = ' ';
+      }
+    }
+    const maskedLines = maskedChars.join('').split('\n');
+    const outsideLiteralLines = new Set();
+    for (let n = 0; n < maskedLines.length; n++) {
+      if (!CJK.test(maskedLines[n])) continue;
+      outsideLiteralLines.add(n);
+      console.error(`FAIL  lib/${file}:${String(n + 1)} 模型侧出现 CJK（字符串字面量之外）：${maskedLines[n].trim().slice(0, 100)}`);
+      sourceFailures++;
+    }
+    // 2) CJK 保持**逐行**判据：旧 needle 按行（原语义，不扩大）；否则该行每个
+    //    中文字符都必须落在已核准使用点内的 CJK 字面量里。多行模板不会因为
+    //    第一行命中旧 needle 就带走后面新增的中文。
+    let lineOffset = 0;
+    for (let n = 0; n < lines.length; n++) {
+      const line = lines[n];
+      if (CJK.test(line) && !outsideLiteralLines.has(n)
+        && !allows.some((entry) => line.includes(entry.needle))) {
+        let covered = true;
+        let reason = '';
+        for (let i = 0; i < line.length; i++) {
+          if (!CJK.test(line[i])) continue;
+          const position = lineOffset + i;
+          const hit = literals.find((literal) => literal.start <= position && position < literal.end);
+          if (hit === undefined) { covered = false; break; }
+          const verdict = cjkVerdicts.get(hit);
+          if (verdict !== undefined && verdict.status === 'exempt') continue;
+          covered = false;
+          if (verdict !== undefined && verdict.status === 'mismatch' && verdict.reason !== undefined) {
+            reason = verdict.reason;
+          }
+          break;
+        }
+        if (!covered) {
+          const suffix = reason === '' ? '' : `（${reason}）`;
+          console.error(`FAIL  lib/${file}:${String(n + 1)} 模型侧出现 CJK：${line.trim().slice(0, 100)}${suffix}`);
+          sourceFailures++;
+        }
+      }
+      lineOffset += line.length + 1;
+    }
+  }
+  if (sourceFailures === 0) {
+    console.log(`源码扫描层通过（lib/*.js 除 text.js 外共 ${String(files.length)} 文件，白名单 ${String(Object.values(ALLOWLIST).flat().length)} 条，使用点豁免 ${String(exemptionCount())} 条）。`);
+  }
+
   let proseFailures = 0;
   for (const file of files) {
     // 每条允许只对它自己的文件生效：`config.js` 的豁免不给别的文件开口子——
     // 传给 scanProseLiterals 的是本文件登记的清单，不是全表摊平。
     const fileNeedles = (PROSE_ALLOWLIST[file] ?? []).map((entry) => entry.needle);
-    const hits = scanProseLiterals(readFileSync(join(LIB, file), 'utf8'), fileNeedles, OPERATOR_MARKERS)
+    const stripped = stripComments(readFileSync(join(libDir, file), 'utf8'));
+    const useIndex = createUseIndex(file, stripped);
+    const hits = scanProseLiterals(stripped, fileNeedles, OPERATOR_MARKERS)
       // 纯标识符（工具名、事件名、模式名）不是句子。
       .filter((hit) => !/^[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)*$/.test(hit.text));
     for (const hit of hits) {
-      console.error(`FAIL  lib/${file}:${String(hit.line)} 面向模型的文案未进 lib/text.js：${JSON.stringify(hit.text.slice(0, 100))}`);
+      // 使用点豁免：候选字面量 ＋ 源码段出现位置/次数；同文件别处复用拒放。
+      const verdict = useIndex.check(hit.text, hit.index);
+      if (verdict.status === 'exempt') continue;
+      const suffix = verdict.status === 'mismatch' ? `（${verdict.reason}）` : '';
+      console.error(`FAIL  lib/${file}:${String(hit.line)} 面向模型的文案未进 lib/text.js：${JSON.stringify(hit.text.slice(0, 100))}${suffix}`);
       proseFailures++;
     }
   }
-  failures += proseFailures;
   if (proseFailures === 0) {
-    console.log(`硬编码文案层通过（lib/*.js 除 text.js 外共 ${String(files.length)} 文件，允许标记 ${String(PROSE_ALLOW_NEEDLES.length)} 条）。`);
+    console.log(`硬编码文案层通过（lib/*.js 除 text.js 外共 ${String(files.length)} 文件，允许标记 ${String(PROSE_ALLOW_NEEDLES.length)} 条，使用点豁免 ${String(exemptionCount())} 条）。`);
   }
+  return sourceFailures + proseFailures;
 }
 
 // ── 运行时层：两档各构造三个工具，另对编排取端到端渲染样例 ────────────────
@@ -547,43 +638,64 @@ async function collectSamples(agentLang) {
   return samples;
 }
 
-let runtimeReady = true;
-const RUNTIME = {};
-try {
-  RUNTIME.en = await collectSamples('en');
-  RUNTIME.zh = await collectSamples('zh');
-} catch (error) {
-  runtimeReady = false;
-  console.error(`FAIL  运行时层无法装载（${String(error?.message ?? error)}）——请用 \`npm run check:model-text\`（带 --import ./tools/_host-hooks.mjs）运行`);
-  failures++;
-}
+/**
+ * 运行时层：en 档零 CJK；zh 档与 en 同位串不同且含中文。
+ * @returns {Promise<number>} 失败数。
+ */
+async function checkRuntimeLayer() {
+  let failures = 0;
+  let runtimeReady = true;
+  const RUNTIME = {};
+  try {
+    RUNTIME.en = await collectSamples('en');
+    RUNTIME.zh = await collectSamples('zh');
+  } catch (error) {
+    runtimeReady = false;
+    console.error(`FAIL  运行时层无法装载（${String(error?.message ?? error)}）——请用 \`npm run check:model-text\`（带 --import ./tools/_host-hooks.mjs）运行`);
+    failures++;
+  }
 
-if (runtimeReady) {
-  let runtimeFailures = 0;
-  for (const [label, text] of RUNTIME.en) {
-    if (CJK.test(text)) {
-      console.error(`FAIL  [runtime en] ${label} 出现 CJK：${text.slice(0, 80)}`);
-      runtimeFailures++;
+  if (runtimeReady) {
+    let runtimeFailures = 0;
+    for (const [label, text] of RUNTIME.en) {
+      if (CJK.test(text)) {
+        console.error(`FAIL  [runtime en] ${label} 出现 CJK：${text.slice(0, 80)}`);
+        runtimeFailures++;
+      }
+    }
+    const enMap = new Map(RUNTIME.en);
+    for (const [label, text] of RUNTIME.zh) {
+      if (!CJK.test(text)) {
+        console.error(`FAIL  [runtime zh] ${label} 不含中文（缺译或语言未生效）：${text.slice(0, 80)}`);
+        runtimeFailures++;
+      } else if (enMap.get(label) === text) {
+        console.error(`FAIL  [runtime zh] ${label} 与 en 档逐字相同（语言开关没换到它）：${text.slice(0, 80)}`);
+        runtimeFailures++;
+      }
+    }
+    failures += runtimeFailures;
+    if (runtimeFailures === 0) {
+      console.log(`运行时层通过（en ${String(RUNTIME.en.length)} 条零 CJK；zh ${String(RUNTIME.zh.length)} 条全部换语言）。`);
     }
   }
-  const enMap = new Map(RUNTIME.en);
-  for (const [label, text] of RUNTIME.zh) {
-    if (!CJK.test(text)) {
-      console.error(`FAIL  [runtime zh] ${label} 不含中文（缺译或语言未生效）：${text.slice(0, 80)}`);
-      runtimeFailures++;
-    } else if (enMap.get(label) === text) {
-      console.error(`FAIL  [runtime zh] ${label} 与 en 档逐字相同（语言开关没换到它）：${text.slice(0, 80)}`);
-      runtimeFailures++;
-    }
-  }
-  failures += runtimeFailures;
-  if (runtimeFailures === 0) {
-    console.log(`运行时层通过（en ${String(RUNTIME.en.length)} 条零 CJK；zh ${String(RUNTIME.zh.length)} 条全部换语言）。`);
-  }
+  return failures;
 }
 
-if (failures > 0) {
-  console.error(`\n面向模型的文案检查失败：合计 ${String(failures)} 处。`);
-  process.exit(1);
+/** 全量检查（表层 + 源码层 + 运行时层）；直接执行时的唯一入口。 */
+async function main() {
+  let failures = 0;
+  failures += await checkSurfaceLayer();
+  failures += checkSourceLayers(LIB);
+  failures += await checkRuntimeLayer();
+  if (failures > 0) {
+    console.error(`\n面向模型的文案检查失败：合计 ${String(failures)} 处。`);
+    process.exit(1);
+  }
+  console.log('\n面向模型的文案检查通过（表层 + 源码层 + 硬编码文案层 + 运行时层）。');
 }
-console.log('\n面向模型的文案检查通过（表层 + 源码层 + 硬编码文案层 + 运行时层）。');
+
+// CLI 入口：只在直接执行时生效（测试导入 `checkSourceLayers`／`scanProseLiterals`
+// 不触发全量检查，也不要求宿主依赖可解析）。
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
+}
