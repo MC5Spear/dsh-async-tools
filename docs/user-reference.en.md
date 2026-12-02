@@ -243,7 +243,7 @@ Select Refresh to update the candidate list without saving settings or discardin
 
 **Choose tools and plugins to turn off.** Under **Tools and plugins**, choose a bundled preset, select the items, and save. For custom or other presets that this plugin doesn’t load, you can set optional instructions but can’t turn off tools or plugins here. The list normally shows items the preset provides. A saved selection for an item no longer provided also appears so you can undo it. `present` cannot currently be disabled on its own; if the diagnostic shows `pending-evidence`, it has not been shown that disabling that item alone works reliably.
 
-After saving, check the status under **Tools and plugins**:
+A row switch shows whether you’ve selected the item to be turned off, not whether the tool is currently available. For example, selecting **Scheduled task details** requests that the tool be turned off; it does not turn the tool on. After saving, check whether the selection was applied under **Tools and plugins**:
 
 - If the status says the choices were saved but the change is unconfirmed, **do not assume the tools are off**. The diagnostic code `trial-evidence-missing`, if shown, means no trusted trial result is available. A maintainer must test with the same DSH version and equivalent settings in an isolated instance before applying the change. Repeated saves do not replace that trial.
 - Do not rely on a new session using the updated configuration until the status confirms it. Open sessions may still use the previous configuration. To request restoration, undo the selections or turn off the main switch, save, and check the status again.
