@@ -2254,25 +2254,18 @@ var DICTIONARIES = {
     "hint.uiLang": "用于本插件的设置、待答面板和其他由插件控制的界面文字。",
     "hint.agentLang": "用于发给 Agent 的工具说明、参数说明、错误和提示。",
     // ── help.<键>：八个字段（预设名单、示例时长、检查间隔、字符上限、两附加
-    //    开关、作业类型、静默失败提醒）第一段为用途说明、第二段为「配置键：<键>」；
-    //    其余字段只有配置键行。组级展开帮助由 groupHelp.* 承担──
+    //    开关、作业类型、静默失败提醒）第一段为用途说明、第二段为「配置键：<键>」。
+    //    其余字段的用途由 hint.* 与组级帮助承担；不再设只含配置键的空帮助
+    //    （5.6「无额外信息时不强行配一段帮助」；UI-HELP-EMPTY-01）。──
     "help.a11yName": "{名称}的说明",
     "help.boundPresets": "默认选中本插件的两个预设。已选的预设暂时找不到时，也能取消勾选。「刷新」只重新读取名单，不保存修改。\n\n配置键：boundPresets",
-    "help.askTakeover": "配置键：askTakeover",
-    "help.askUiSeat": "配置键：askUiSeat",
-    "help.askTimeoutMs": "配置键：askTimeoutMs",
-    "help.askExtendMs": "配置键：askExtendMs",
-    "help.defaultYieldMs": "配置键：defaultYieldMs",
     "help.defaultWaitMs": "示例中的时间必须在「单次等待下限」和「单次等待上限」之间。要修改下限或上限，请先确认这个示例值仍在范围内。\n\n配置键：defaultWaitMs",
     "help.pollIntervalMs": "此间隔不能超过「单次等待上限」。有状态更新时，不必等到下次检查。\n\n配置键：pollIntervalMs",
     "help.maxResultChars": "例如，两份结果同时到达会共用上限。如果某份被截短，先按结果提示续取，不必改设置。请填正整数；这里数的是字符，不是 token。\n\n配置键：maxResultChars",
     "help.workflowProgressLog": "阶段进度也占用结果字符数。想让 Agent 少读一些，但仍能查看界面里的进度，可保持关闭。\n\n配置键：workflowProgressLog",
     "help.fullCommandEcho": "结果先占用字符数；有余量时才附上命令或脚本。要查看没附上或被截短的原文，请打开界面的调用记录。\n\n配置键：fullCommandEcho",
-    "help.subagentProvider": "配置键：subagentProvider",
     "help.jobKind": "如果留空再保存，会清除自定义值。这个设置不改变命令怎样运行。\n\n配置键：jobKind",
     "help.silentFailureGuard": "提示出现时，先查退出信息和预期变化。仍不能确定命令是否运行时，再用一条无副作用的命令检查，不要直接重跑。\n\n配置键：silentFailureGuard",
-    "help.uiLang": "配置键：uiLang",
-    "help.agentLang": "配置键：agentLang",
     configKeyLine: "配置键：{键}",
     // ── 读数与徽标（5.7.4 读数/秒数/未知行；破折号「—」由渲染层直书不经词典）──
     "readout.current": "生效：{值}",
@@ -2475,25 +2468,18 @@ var DICTIONARIES = {
     // ── help.*: eight fields (preset list, example duration, check interval,
     //    character limit, the two attachment switches, job type, silent-failure
     //    warning) carry a usage paragraph first and the “Config key: …” line
-    //    second; the rest carry the config-key line only. Group help lives in
+    //    second. The rest rely on hint.* and group help; no config-key-only
+    //    help region is rendered (5.6; UI-HELP-EMPTY-01). Group help lives in
     //    groupHelp.* ──
     "help.a11yName": "Help for {名称}",
     "help.boundPresets": "The two bundled presets are selected by default. You can uncheck a saved preset even if it no longer appears in the list. Refresh reloads the list without saving edits.\n\nConfig key: boundPresets",
-    "help.askTakeover": "Config key: askTakeover",
-    "help.askUiSeat": "Config key: askUiSeat",
-    "help.askTimeoutMs": "Config key: askTimeoutMs",
-    "help.askExtendMs": "Config key: askExtendMs",
-    "help.defaultYieldMs": "Config key: defaultYieldMs",
     "help.defaultWaitMs": "The example must be between Minimum wait per call and Maximum wait per call. If you change either limit, check that the example still fits.\n\nConfig key: defaultWaitMs",
     "help.pollIntervalMs": "This interval can’t exceed Maximum wait per call. An incoming state update doesn’t have to wait for the next check.\n\nConfig key: pollIntervalMs",
     "help.maxResultChars": "For example, two results delivered together share the limit. If one is shortened, follow the result’s instructions to read more without changing the setting. Enter a positive whole number. The limit counts characters, not tokens.\n\nConfig key: maxResultChars",
     "help.workflowProgressLog": "Progress updates count toward the result character limit. Leave this off to send less text to the agent while keeping progress visible in the interface.\n\nConfig key: workflowProgressLog",
     "help.fullCommandEcho": "The result uses the allowance first. The command or script is attached only if there’s room. For missing or shortened original text, open the tool call record in the interface.\n\nConfig key: fullCommandEcho",
-    "help.subagentProvider": "Config key: subagentProvider",
     "help.jobKind": "Leaving the field blank and saving clears the custom value. It doesn’t change how the command runs.\n\nConfig key: jobKind",
     "help.silentFailureGuard": "If this warning appears, first check the exit information and expected changes. If it’s still unclear whether the command ran, use a separate harmless check instead of immediately rerunning it.\n\nConfig key: silentFailureGuard",
-    "help.uiLang": "Config key: uiLang",
-    "help.agentLang": "Config key: agentLang",
     configKeyLine: "Config key: {键}",
     // ── Readouts and badges (5.7.4; the dash “—” is renderer-drawn) ──
     "readout.current": "Current: {值}",

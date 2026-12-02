@@ -2535,10 +2535,11 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
     findNode(tree, (node) => node.type === 'button' && node.props.className === 'ats-help-button'
       && node.props['aria-controls'] === `plugin-config-${key}-help`);
 
-  // ① 帮助按钮的在场形态（设计 §5.5/§5.6）：字段级问号按钮只在有 help.<键> 的
-  //    16 个字段（四「—」字段不设）＋预设绑定块＝17 个；组级帮助按钮另设五个组
-  //    （语言组不设）。先把六组全部撑开（收起组的字段不在 DOM——开合走真实
-  //    组头按钮路径），再数。
+  // ① 帮助按钮的在场形态（设计 §5.5/§5.6）：字段级问号按钮只在有实质帮助正文的
+  //    8 个字段（四「—」字段不设）＋预设绑定块＝9 个；只有配置键行的字段不设空
+  //    帮助（5.6「无额外信息时不强行配一段帮助」；UI-HELP-EMPTY-01）。组级帮助
+  //    按钮另设五个组（语言组不设）。先把六组全部撑开（收起组的字段不在 DOM——
+  //    开合走真实组头按钮路径），再数。
   let tree = renderCard();
   const groupToggleOf = (aTree, groupId) => findNode(aTree,
     (node) => node.type === 'button' && node.props.id === `plugin-config-group-${groupId}-toggle`);
@@ -2551,8 +2552,13 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
   if (presetEntry !== undefined && presetEntry.props['aria-expanded'] === 'false') presetEntry.props.onClick();  tree = renderCard();
   const fieldHelpButtons = helpButtons(tree).filter((node) =>
     /^plugin-config-[a-zA-Z]+-help$/.test(String(node.props['aria-controls'] ?? '')));
-  assert.equal(fieldHelpButtons.length, 16,
-    '16 个可编辑项（15 个有 help 键的普通字段 + 绑定块 boundPresets）必须各有帮助按钮——四「—」字段不设（需求 5.7.5）');
+  assert.equal(fieldHelpButtons.length, 8,
+    '8 个可编辑项（7 个有实质帮助的普通字段 + 绑定块 boundPresets，其帮助由绑定块承载）各有帮助按钮——只有配置键行的字段与四「—」字段不设（需求 5.6／5.7.5；UI-HELP-EMPTY-01）');
+  for (const bare of ['askTakeover', 'askUiSeat', 'askTimeoutMs', 'askExtendMs',
+    'defaultYieldMs', 'subagentProvider', 'uiLang', 'agentLang']) {
+    assert.equal(helpButtonOf(tree, bare), undefined,
+      `${bare} 只有配置键、没有实质说明 ⇒ 不设空帮助按钮（UI-HELP-EMPTY-01）`);
+  }
   const groupHelpButtons = helpButtons(tree).filter((node) =>
     String(node.props['aria-controls'] ?? '').endsWith('-help-body'));
   assert.equal(groupHelpButtons.length, 5, '五个组设组级帮助按钮（语言组不设，设计 §5.6）');
@@ -2568,32 +2574,32 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
       && node.props['data-icon'] === 'question-outline-regular') !== undefined,
       '按钮图标必须是替身的 IconQuestionOutlineRegular（带圈问号）');
   }
-  assert.equal(helpButtonOf(tree, 'defaultYieldMs').props['aria-label'],
-    '默认首次等待（毫秒）的说明', '可访问名必须含字段名称（help.a11yName 模板 {名称}的说明）');
+  assert.equal(helpButtonOf(tree, 'jobKind').props['aria-label'],
+    '命令作业类型标识的说明', '可访问名必须含字段名称（help.a11yName 模板 {名称}的说明）');
   const askGroupHelpButton = groupHelpButtons.find((node) => node.props.id === 'plugin-config-group-ask-help');
   assert.equal(askGroupHelpButton?.props['aria-label'], '待答问题的说明',
     '组级帮助的可访问名 = 组标题显示名（group.ask）');
 
   // ② 点击展开 region#<id>-help（role=region、分段渲染），再点收起；开合只影响本字段
-  //    （替身 hook 槽按组件＋元素 key 分槽——19 个同函数实例互踩时这条必红）。
-  helpButtonOf(tree, 'defaultYieldMs').props.onClick();
+  //    （替身 hook 槽按组件＋元素 key 分槽——同函数各实例互踩时这条必红）。
+  helpButtonOf(tree, 'jobKind').props.onClick();
   tree = renderCard();
-  let region = regionOf(tree, 'defaultYieldMs');
+  let region = regionOf(tree, 'jobKind');
   assert.ok(region !== undefined, '点击后必须渲染展开区 div#<id>-help');
   assert.equal(region.props.role, 'region', '展开区必须带 role=region');
-  assert.equal(region.props['aria-label'], '默认首次等待（毫秒）的说明',
+  assert.equal(region.props['aria-label'], '命令作业类型标识的说明',
     '展开区 aria-label 与按钮可访问名同名');
   const paragraphs = (region.props.children || []).filter((child) => child.type === 'p');
-  assert.equal(paragraphs.length, 1, `字段级帮助＝配置键行单段（5.7.4 技术信息行；实得 ${String(paragraphs.length)} 段）`);
-  const helpText = textOf(region).join('');
-  assert.equal(helpText, product.DICTIONARIES.zh['help.defaultYieldMs'],
-    '字段级帮助正文必须逐字等于词典 help.<键>（配置键：defaultYieldMs）');
-  assert.equal(helpButtonOf(tree, 'defaultYieldMs').props['aria-expanded'], true, '展开后 aria-expanded=true');
-  assert.ok(regionOf(tree, 'askTimeoutMs') === undefined,
+  assert.equal(paragraphs.length, 2, `有实质帮助的字段＝用途段＋配置键段两段（实得 ${String(paragraphs.length)} 段）`);
+  assert.deepEqual(paragraphs.map((paragraph) => textOf(paragraph).join('')),
+    product.DICTIONARIES.zh['help.jobKind'].split('\n\n'),
+    '字段级帮助逐段等于词典 help.<键>（用途段＋配置键段）');
+  assert.equal(helpButtonOf(tree, 'jobKind').props['aria-expanded'], true, '展开后 aria-expanded=true');
+  assert.ok(regionOf(tree, 'maxResultChars') === undefined,
     '开合只影响本字段——同函数其他实例的帮助区不得跟着出现（组件＋key 分槽的红判据）');
   assert.ok(helpButtonOf(tree, 'minYieldMs') === undefined,
     '「—」字段不设帮助按钮（5.7.5 第一表说明列 — ⇒ 无 help.<键>）');
-  assert.equal(helpButtonOf(tree, 'askTimeoutMs').props['aria-expanded'], false,
+  assert.equal(helpButtonOf(tree, 'maxResultChars').props['aria-expanded'], false,
     '其他字段的按钮保持收起');
 
   // ②-b 组级帮助（设计 §5.6）：点击待答组帮助按钮 → 展开 region（组帮助键的
@@ -2618,25 +2624,27 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
     && node.props.id === 'plugin-config-group-ask-help-body') === undefined, '再点收起——组级展开区不渲染');
 
   // ③ aria-describedby：展开时并入帮助区 id（官方控件同形），收起时只有说明行。
-  const yieldInput = findNode(tree, (node) => node.type === 'input'
-    && node.props.id === 'plugin-config-defaultYieldMs');
-  assert.equal(yieldInput.props['aria-describedby'],
-    'plugin-config-defaultYieldMs-message plugin-config-defaultYieldMs-help',
-    '展开时 aria-describedby = 说明行 id + 帮助区 id（空格连接）');
-  helpButtonOf(tree, 'defaultYieldMs').props.onClick();
+  helpButtonOf(tree, 'defaultWaitMs').props.onClick();
   tree = renderCard();
-  assert.ok(regionOf(tree, 'defaultYieldMs') === undefined, '再点收起——展开区节点不渲染');
+  const waitInput = findNode(tree, (node) => node.type === 'input'
+    && node.props.id === 'plugin-config-defaultWaitMs');
+  assert.equal(waitInput.props['aria-describedby'],
+    'plugin-config-defaultWaitMs-message plugin-config-defaultWaitMs-help',
+    '展开时 aria-describedby = 说明行 id + 帮助区 id（空格连接）');
+  helpButtonOf(tree, 'defaultWaitMs').props.onClick();
+  tree = renderCard();
+  assert.ok(regionOf(tree, 'defaultWaitMs') === undefined, '再点收起——展开区节点不渲染');
   assert.equal(findNode(tree, (node) => node.type === 'input'
-    && node.props.id === 'plugin-config-defaultYieldMs').props['aria-describedby'],
-    'plugin-config-defaultYieldMs-message', '收起时 aria-describedby 回到只有说明行 id');
+    && node.props.id === 'plugin-config-defaultWaitMs').props['aria-describedby'],
+    'plugin-config-defaultWaitMs-message', '收起时 aria-describedby 回到只有说明行 id');
 
   // ④ 开合无副作用（需求 §5.6）：模型零写（mutate/edit 落不到盘上）、草稿文本、
   //    读数与 dirty/invalid 状态不变。
   const dirtyBefore = findNode(tree, (node) => node.type === 'button'
     && textOf(node).join('') === '保存')?.props.disabled;
-  helpButtonOf(tree, 'askTimeoutMs').props.onClick();
+  helpButtonOf(tree, 'defaultWaitMs').props.onClick();
   tree = renderCard();
-  helpButtonOf(tree, 'askTimeoutMs').props.onClick();
+  helpButtonOf(tree, 'defaultWaitMs').props.onClick();
   tree = renderCard();
   assert.equal(mutateCalls.length, 0, '开合帮助绝不能触发写（mutate 零调用）');
   assert.equal(findNode(tree, (node) => node.type === 'button'
@@ -2648,30 +2656,30 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
   replace({ ...snapshot(8, {}), writable: false });
   tree = renderCard();
   const roInput = findNode(tree, (node) => node.type === 'input'
-    && node.props.id === 'plugin-config-defaultYieldMs');
+    && node.props.id === 'plugin-config-defaultWaitMs');
   assert.equal(roInput.props.disabled, true, '只读态控件禁用');
-  const roButton = helpButtonOf(tree, 'defaultYieldMs');
+  const roButton = helpButtonOf(tree, 'defaultWaitMs');
   assert.notEqual(roButton.props.disabled, true, '只读态帮助按钮从不设 disabled');
   roButton.props.onClick();
   tree = renderCard();
-  assert.ok(regionOf(tree, 'defaultYieldMs') !== undefined, '只读态帮助照常可开');
+  assert.ok(regionOf(tree, 'defaultWaitMs') !== undefined, '只读态帮助照常可开');
   assert.ok(findNode(tree, (node) => node.type === 'p'
-    && node.props.id === 'plugin-config-defaultYieldMs-message') !== undefined,
+    && node.props.id === 'plugin-config-defaultWaitMs-message') !== undefined,
     '只读态说明行（含读数）仍在');
   //    非法草稿：
   replace(snapshot(9, {}));
   tree = renderCard();
   findNode(tree, (node) => node.type === 'input'
-    && node.props.id === 'plugin-config-defaultYieldMs').props.onChange({ target: { value: 'abc' } });
+    && node.props.id === 'plugin-config-defaultWaitMs').props.onChange({ target: { value: 'abc' } });
   tree = renderCard();
   const invalidMessage = findNode(tree, (node) => node.type === 'p'
-    && node.props.id === 'plugin-config-defaultYieldMs-message');
+    && node.props.id === 'plugin-config-defaultWaitMs-message');
   assert.ok(invalidMessage !== undefined, '非法草稿时常驻说明行仍在（不被原因行顶掉）');
   const invalidReason = findNode(tree, (node) => node.type === 'p'
-    && node.props.id === 'plugin-config-defaultYieldMs-invalid');
+    && node.props.id === 'plugin-config-defaultWaitMs-invalid');
   assert.ok(textOf(invalidReason).join('').includes('请输入有效数字'),
     '原因行（-invalid）显示非法原因而不是消失（需求 §5.4 口径：两行并存）');
-  const invalidButton = helpButtonOf(tree, 'defaultYieldMs');
+  const invalidButton = helpButtonOf(tree, 'defaultWaitMs');
   assert.notEqual(invalidButton.props.disabled, true, '非法草稿态帮助按钮可用');
   // 相位净位：上一阶段（只读）可能已把同一字段的开合态留在 true——先收再开，
   // 断言才是「非法草稿态下开得了」而不是「上阶段开过」。
@@ -2679,16 +2687,16 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
     invalidButton.props.onClick();
     tree = renderCard();
   }
-  helpButtonOf(tree, 'defaultYieldMs').props.onClick();
+  helpButtonOf(tree, 'defaultWaitMs').props.onClick();
   tree = renderCard();
-  assert.ok(regionOf(tree, 'defaultYieldMs') !== undefined, '非法草稿态帮助照常可开');
+  assert.ok(regionOf(tree, 'defaultWaitMs') !== undefined, '非法草稿态帮助照常可开');
   //    保存中（saving=true 进程内断言——真机保存窗口短、抓拍不可靠，设计 §8.2）：
   //    相位净位：把上一阶段的非法草稿改回合法值（官方 save 对含非法项的 plan 直接
   //    早退，saving 不会置位——那正是保存禁用的因果链，别在本相位挡路）。
   replace(snapshot(9, {}));
   tree = renderCard();
   findNode(tree, (node) => node.type === 'input'
-    && node.props.id === 'plugin-config-defaultYieldMs').props.onChange({ target: { value: '20000' } });
+    && node.props.id === 'plugin-config-defaultWaitMs').props.onChange({ target: { value: '30000' } });
   tree = renderCard();
   findNode(tree, (node) => node.type === 'input'
     && node.props.id === 'plugin-config-jobKind').props.onChange({ target: { value: 'draft-kind' } });
@@ -2707,11 +2715,11 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
   const savingMessage = findNode(tree, (node) => node.type === 'p'
     && node.props.id === 'plugin-config-jobKind-message');
   assert.ok(savingMessage !== undefined, '保存中说明行仍在（三态可读）');
-  const savingButton = helpButtonOf(tree, 'jobKind');
+  const savingButton = helpButtonOf(tree, 'fullCommandEcho');
   assert.notEqual(savingButton.props.disabled, true, '保存中帮助按钮可用');
   savingButton.props.onClick();
   tree = renderCard();
-  assert.ok(regionOf(tree, 'jobKind') !== undefined, '保存中帮助照常可开合');
+  assert.ok(regionOf(tree, 'fullCommandEcho') !== undefined, '保存中帮助照常可开合');
 
   // ⑥ 缺键回退（设计 §5.5）：help.<键> 缺席 → 按钮退场；hint.<键> 缺席 → 说明行
   //    （含毫秒读数）整体退场。缺键模拟走 uiLang=auto 的宿主翻译函数路径（zh/en 档
@@ -2724,7 +2732,7 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
   tree = expand({ type: Card, props: { view: 'page', t: tMissingHelp } });
   assert.ok(helpButtonOf(tree, 'jobKind') === undefined,
     'help.<键> 缺席（裸键名）→ 不渲染帮助按钮，不开空区域');
-  assert.ok(helpButtonOf(tree, 'defaultYieldMs') !== undefined, '其余字段不受缺键影响');
+  assert.ok(helpButtonOf(tree, 'defaultWaitMs') !== undefined, '其余字段不受缺键影响');
   tree = expand({ type: Card, props: { view: 'page', t: tMissingHint } });
   assert.ok(findNode(tree, (node) => node.type === 'p'
     && node.props.id === 'plugin-config-jobKind-message') === undefined,
