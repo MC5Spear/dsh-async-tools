@@ -139,7 +139,7 @@ async function waitRunCalled(sessionId) {
  * 不匹配 assistant/tool 记录（模型复述不算通知，r34-O6），也不匹配 request/header
  * 与 system/message——工具描述自带 `async_wait(targets=[{kind:"job", id:"async-command-…"}]` 示例与
  * 「完成」字样，正文级匹配会把请求头当成通知（(e) 实读的误报形态）。
- * 通道双锚（2026-11-12 临时实例实读校准）：结算通知有两条合法通道——宿主
+ * 通道双锚（临时实例实读校准）：结算通知有两条合法通道——宿主
  * dsh-tool-jobs 自发通知（恒英文，`background job … finished` 形，`source.kind
  * === 'tool-jobs'`＋`form === 'notice'`）与本包交付的完成消息（随 agentLang
  * 两语，`delivery.completionItem`：`Background job … settled:`／`后台作业 …
@@ -422,7 +422,7 @@ async function criterionC(page) {
   // 记录同源，原文在场即可查看（不在卡面断言，见 c-2）。匹配按结构走：`tool/call`
   // 的 `arguments` 在本代宿主是 **JSON 字符串**（外层再 stringify 会双重转义），
   // 裸 needle 或单层 stringify 都会因引号转义失配假红——解析后逐字段比对才可靠
-  // （2026-11-12 现场轮实读校准）。
+  // （现场轮实读校准）。
   const transcript = await transcriptOf(sid);
   let sawCommand = false;
   for (const r of transcript.records ?? []) {

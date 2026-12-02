@@ -8,6 +8,8 @@
  * - **中文档**：`TEXT.zh` 每个键都含中文（缺译即红）；运行时 `agentLang:'zh'` 的
  *   模型可见串与 en 同位串**确实不同**且含 CJK（防"两档其实共用一套文案"）。
  * - **键集一致**：两档键集必须相等（少一个键就是少一句提示）。
+ * - **键唯一**：text.js 源码层 en／zh 分段各自不得重复登记同名键——对象字面量
+ *   的重复键运行时静默塌缩，导入后的 TEXT 检测不到，只能按源码文本查重。
  * - **源码层补检**：`lib/*.js`（`text.js` 除外——它就是双语表本体，由上面三层审）
  *   剥注释后不得出现 CJK 字符串字面量，白名单放行两类：操作者一侧（stderr 通告、
  *   logger）与**判定常量**（`lib/silent-failure.js` 的 ZH 拒绝锚——匹配的是命令输出，
@@ -16,8 +18,8 @@
  *
  * ## 能红自证
  *
- * 往 `TEXT.zh` 删一个键、往 `TEXT.en` 某串塞一个汉字、或往任一 lib 文件里塞一行
- * `const x = '中文';`，再跑本脚本必须变红。
+ * 往 `TEXT.zh` 删一个键、往 `TEXT.en` 某串塞一个汉字、在 text.js 任一档把同名键
+ * 登记两份、或往任一 lib 文件里塞一行 `const x = '中文';`，再跑本脚本必须变红。
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -67,9 +69,48 @@ let failures = 0;
   }
 }
 
+// ── 第三层半：text.js 源码层键不重复 ──────────────────────────────────────
+// 对象字面量的重复键在运行时静默塌缩（后者胜出）——上表的 TEXT 导入**检测不到**
+// 重复登记（键集相等、取值都有，塌缩照样发生）。本层按源码文本逐行提取
+// `    'key':` 形态的顶层登记行，en／zh 分段各查重，任何同段同名键直接红
+// （D4：ask.status* 曾整组重复登记两份而表层全绿）。
+{
+  const rawText = readFileSync(join(LIB, 'text.js'), 'utf8');
+  const strippedText = stripComments(rawText);
+  const textLines = strippedText.split('\n');
+  const sectionOf = [];
+  let section = null;
+  for (let n = 0; n < textLines.length; n++) {
+    if (/^  en: \{$/.test(textLines[n])) section = 'en';
+    else if (/^  zh: \{$/.test(textLines[n])) section = 'zh';
+    else if (/^  \},?$/.test(textLines[n])) section = null;
+    sectionOf.push(section);
+  }
+  let duplicateFailures = 0;
+  for (const lang of ['en', 'zh']) {
+    const seen = new Map();
+    for (let n = 0; n < textLines.length; n++) {
+      if (sectionOf[n] !== lang) continue;
+      const match = /^ {4}'([^']+)':/.exec(textLines[n]);
+      if (match === null) continue;
+      const first = seen.get(match[1]);
+      if (first !== undefined) {
+        console.error(`FAIL  TEXT.${lang}[${match[1]}] 重复登记：${String(first + 1)} 行与 ${String(n + 1)} 行各一份（运行时后者静默胜出）`);
+        duplicateFailures++;
+      } else {
+        seen.set(match[1], n);
+      }
+    }
+  }
+  failures += duplicateFailures;
+  if (duplicateFailures === 0) {
+    console.log('键唯一层通过（text.js 源码层 en／zh 分段各无同名重复登记）。');
+  }
+}
+
 // ── 源码层：lib/*.js 剥注释后零 CJK（白名单放行操作者一侧） ────────────────
 //
-// `lib/text.js` 是双语表本体（zh 档的 CJK 是它的职责），由上面三层判据审计，
+// `lib/text.js` 是双语表本体（zh 档的 CJK 是它的职责），由上面表键各层判据审计，
 // 不参加源码扫描；这一层拦的是"新加了一句没进表的模型侧中文"。
 
 /**
@@ -301,11 +342,33 @@ const PROSE_ALLOWLIST = {
     { needle: 'ledger read failed for agent', why: '同上（补醒观察期账本对账读 inbox 抛错的审计行，防护路径）' },
     { needle: 'sweep reminder sent for agent', why: '同上（补醒提醒发出的审计行）' },
     { needle: 'sweep reminder failed for agent', why: '同上（补醒提醒失败的审计行）' },
-    { needle: 'hand-back failed for batch', why: '同上（可逆卸载交还失败的审计行）' }
+    { needle: 'hand-back failed for batch', why: '同上（可逆卸载交还失败的审计行）' },
+    { needle: 'status notice for batch', why: '状态通知接受或接受未知的 stderr 审计，不进模型上下文' },
+    { needle: 'normal accept', why: '经 inject 正常接受的审计原因' },
+    { needle: 'accepted after error', why: '投递抛错但按身份查见消息的审计原因' },
+    { needle: 'status claim for batch', why: '待领登记到期时，领取仍无法确认的 stderr 审计' },
+    { needle: 'status pending watch degraded', why: '空闲观察失败、领取状态未知的 stderr 审计' },
+    { needle: 'ask takeover relinquished', why: '同上（可逆卸载交还的审计行——reason/batchId 皆插值）' },
+    { needle: 'partially answered batches cancelled', why: '同上（交还审计行的处置说明续段）' },
+    { needle: 'not an object', why: '写口 envelope 校验错误（操作者一侧：RPC 可读拒绝的英文理由段，机器侧按 error.code＋details 消费；同 config.js 配置校验一类）' },
+    { needle: 'action must be', why: '同上（envelope 异 action 的校验错误）' },
+    { needle: 'sessionId must be a non-empty string', why: '同上（envelope sessionId 校验错误）' },
+    { needle: 'operationId must be a non-empty string', why: '同上（envelope operationId 校验错误）' },
+    { needle: 'operationIds must be a non-empty array of at most 32', why: '同上（receipts 批量上限校验错误）' },
+    { needle: 'refresh the panel and re-read state', why: '同上（stale-generation 可读拒绝的指引段——面板侧由 client 词典键 ask.* 组稿展示，本串只进 stderr/控制台）' }
   ],
   'wait.js': [
     { needle: 'wait concluded', why: '内部中止原因（喂给 raceAbort 的 Error，只在进程内传播；原 wait-job 同款条目随文件并入）' },
     { needle: 'returning as budget-exhausted', why: '操作者一侧诊断（ctx.logger.warn——自旋防线检出的缺陷信号行的尾段字面量，不进模型上下文；needle 须与被抽取字面量同段）' }
+  ],
+  'goal.js': [
+    { needle: 'async-tools: goal wiring', why: '`ctx.effect` 的标签（行卸载时清 entryContext 的处置器；诊断侧，进 Fiber 树与日志，不进模型上下文——与 host.js 的 host snapshot source 同类）' },
+    { needle: 'async-tools: goal status service', why: '同上（goal 状态流服务挂载的 effect 标签）' },
+    { needle: 'async-tools: goal wiring listeners', why: '同上（行卸载时撤监听与装配的 effect 标签）' },
+    { needle: 'agent.ctx.tools.register unavailable', why: '注册失败的 fail-loud 断言（只在进程内被 catch 转 warn，不进模型上下文；与 config-view 只读防御一类——模型侧失败走词典键 error.goal.authorizationInvalid）' },
+    { needle: 'agent.ctx.systemPrompt.section unavailable', why: '同上（指引段注册失败分支）' },
+    { needle: 'agent.ctx.systemPrompt.variable unavailable', why: '同上（组稿期守卫变量注册失败分支）' },
+    { needle: 'already active and armed', why: '宿主契约串（dsh-goal 的 GOAL_INVALID_TRANSITION 消息片段——按宿主逐字匹配失败原因以分派词典键，改字即失配；判定常量不是文案）' }
   ],
   'index.js': [
     { needle: 'the tool-jobs row must be part of', why: '操作者一侧诊断（ctx.logger.warn——job_output 隐藏登记降级行的尾段字面量，不进模型上下文；agent/created 挂点改版后的新措辞，needle 须与被抽取字面量同段）' },
@@ -326,9 +389,7 @@ const PROSE_ALLOWLIST = {
     { needle: 'completion delivery for', why: '同上（完成消息投递失败/registry miss 的 warn 行——owner 与错误文本来自变量插值，两条同前缀合并登记）' },
     { needle: 'post-settle delivery for', why: '同上（#settleReady 加固 catch 的 warn 行——结算后补投失败的防御路径，jobId 与错误文本来自变量插值）' },
     { needle: 'foreign job event handling failed', why: '同上（noteForeignEvent 整体吞错的 warn 行——错误文本来自变量插值）' },
-    { needle: 'idle review after creation sweep failed', why: '同上（清扫触发空闲复查失败的 warn 行——复查是补充出口，正文仍可经显式零等待领取）' },
-    { needle: 'background job', why: '判定常量（#classifyConsumedBody 对宿主 tool-jobs 完成通知的前缀匹配——匹配宿主产出消息文本，不是本包文案；jobId 来自变量插值，同 silent-failure 锚对一类）' },
-    { needle: 'Read its output with job_output.', why: '判定常量（held 档锚：宿主 tool-jobs 通知原文片段的 includes 匹配，改一字即失配，双语化即破坏判别）' }
+    { needle: 'idle review after creation sweep failed', why: '同上（清扫触发空闲复查失败的 warn 行——复查是补充出口，正文仍可经显式零等待领取）' }
   ],
   // 宿主副本豁免类：assertRoutes 三条 + fold 空名单 throw 一条，全部是宿主
   // `dsh-tool-subagent` 源码的逐字同形串——verify/check-agent-policy.mjs 逐行互锚检查
@@ -509,6 +570,29 @@ async function collectSamples(agentLang) {
   samples.push(
     ['jobsShadowText', jobsShadowText(agentLang)],
     ['t(discipline.jobsCollect)', t(agentLang, 'discipline.jobsCollect')]
+  );
+  // 目标继续（async_goal）的全部模型可见键：工具按 Agent 作用域装配（不在
+  // 工厂表里），与 wait.workConcluded 四键同形态经 t() 直接取样——运行时层
+  // 判据（en 零 CJK、zh 换语言）对全部 goal.* 键同样成立。
+  samples.push(
+    ['t(tool.goal.description)', t(agentLang, 'tool.goal.description')],
+    ['t(param.goal.action)', t(agentLang, 'param.goal.action')],
+    ['t(param.goal.goal_id)', t(agentLang, 'param.goal.goal_id')],
+    ['t(param.goal.revision)', t(agentLang, 'param.goal.revision')],
+    ['t(goal.continuation)', t(agentLang, 'goal.continuation')],
+    ['t(error.goal.notResumable)', t(agentLang, 'error.goal.notResumable')],
+    ['t(error.goal.noNewTurn)', t(agentLang, 'error.goal.noNewTurn')],
+    ['t(error.goal.authorizationInvalid)', t(agentLang, 'error.goal.authorizationInvalid')],
+    ['t(error.goal.combinationUnsupported)', t(agentLang, 'error.goal.combinationUnsupported')],
+    ['t(error.goal.staleRevision)', t(agentLang, 'error.goal.staleRevision', { id: 'g-1', revision: '1' })],
+    ['t(error.goal.transitionRejected)', t(agentLang, 'error.goal.transitionRejected', { reason: 'x' })],
+    ['t(error.goal.serviceUnavailable)', t(agentLang, 'error.goal.serviceUnavailable', { reason: 'x' })],
+    ['t(error.goal.invalidGoalId)', t(agentLang, 'error.goal.invalidGoalId')],
+    ['t(error.goal.invalidRevision)', t(agentLang, 'error.goal.invalidRevision')],
+    ['t(error.goal.unsupportedArgs)', t(agentLang, 'error.goal.unsupportedArgs', { keys: '[x]', supported: '[action, goal_id, revision]' })],
+    ['t(goal.error.unconfirmed)', t(agentLang, 'goal.error.unconfirmed')],
+    ['t(render.goal.resumed)', t(agentLang, 'render.goal.resumed', { id: 'g-1', revision: '2', rounds: '1' })],
+    ['t(note.goal.resumed)', t(agentLang, 'note.goal.resumed')]
   );
   // 编排完成渲染（端到端；render.workflowCompleted + detail.workflowAgents）。
   samples.push(['render(workflow completed)', await collectWorkflowCompletedRender(agentLang)]);

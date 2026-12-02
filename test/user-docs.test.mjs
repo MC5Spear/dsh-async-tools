@@ -59,6 +59,16 @@ const cases = [
   ['参数正文表漏必需预算行', box => box.edit('docs/user-reference.en.md', text => text.replace(/^\|\s*`wait_ms`\s*\|[^\r\n]*\r?\n/gm, ''))],
   ['设置范围错写而其它行保留正确边界', box => box.edit('docs/user-reference.en.md', text => text.replace(/^(\|\s*`defaultYieldMs`\s*\|[^\n]+)$/m, row => row.replace('2147483647', '2147483646')))]
 ];
+// ask 答案归属语义（裁定①，原 selected=[] 字面判据）：语义缺失反例——语义
+// 整句缺失仍红；等义改写正例见下方独立用例（证明判据不冻结词面）。
+for (const [name, file, from, to] of [
+  ['ask 答案归属语义缺失（中文）', 'docs/user-reference.md', '工具只返回用户实际提交的答案', '工具返回处理结果'],
+  ['ask 答案归属语义缺失（英文）', 'docs/user-reference.en.md', 'the tool returns only answers the user submitted', 'the tool returns a result']
+]) cases.push([name, box => box.edit(file, text => {
+  const changed = text.replace(from, to);
+  assert.notEqual(changed, text, '必须实际改动答案归属句');
+  return changed;
+})]);
 for (const [name, mutate] of cases) test(`用户资料有效反例：${name}`, t => {
   const box = sandbox(t);
   assert.equal(box.run().code, 0, '变异前基线通过');
@@ -69,6 +79,15 @@ for (const [name, mutate] of cases) test(`用户资料有效反例：${name}`, t
 test('用户资料：等义措辞和正常附加说明不冻结散文', t => {
   const box = sandbox(t);
   box.edit('docs/user-reference.en.md', text => text.replace('the host', 'the dsh host').replace('The host', 'The dsh host').replace('Component | Current applicable version', 'Component | Applicable release') + '\nUse a bounded wait when the result becomes necessary.\n');
+  const result = box.run();
+  assert.equal(result.code, 0, result.out);
+});
+test('ask 答案归属等义改写不冻结散文（裁定①正例：语义在场即过，不要求旧字面）', t => {
+  const box = sandbox(t);
+  // 中英两处等义改写：实际→真正（zh）、补 the/that/actually（en）——语义
+  // 仍在场，判据必须放行；「selected=[]」旧字面不恢复也照常通过。
+  box.edit('docs/user-reference.md', text => text.replace('工具只返回用户实际提交的答案', '工具只返回用户真正提交的答案'));
+  box.edit('docs/user-reference.en.md', text => text.replace('the tool returns only answers the user submitted', 'the tool returns only the answers that the user actually submitted'));
   const result = box.run();
   assert.equal(result.code, 0, result.out);
 });

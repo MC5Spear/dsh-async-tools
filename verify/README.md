@@ -147,6 +147,9 @@ npm run check:alias-tokens
 | [`probe-r28-restart-persistence.mjs`](<probe-r28-restart-persistence.mjs>) | 重启保持与设置恢复 | 连接实例（人工安全检查和新认证后运行） | 不自动重启在用实例（重启是宿主动作，见脚本头注操作序列） | 脚本头注 |
 | [`probe-r29-robustness.mjs`](<probe-r29-robustness.mjs>) | 配置拒绝与等待时长；总预算还须覆盖查询和准备，不能沿用等待段证明 | 连接实例 | 改共享设置 | 脚本头注 |
 | [`probe-r30-ask-takeover.mjs`](<probe-r30-ask-takeover.mjs>) | 超时、迟到、范围、位置和语言 | 连接实例 | 改设置；after-restart 阶段需人工维护窗口 | 脚本头注 |
+| [`probe-ask-scope.mjs`](<probe-ask-scope.mjs>) | ASK-SUBMISSION-SCOPE-01 写口真机探针（V-S1 错归属同形零写/同会话对照/重放不泄露；V-S2 授权面读数——hostVersion 宿主树实读（`DSAT_SERVICE_ROOT` 给坐标，缺席按缺口记录不冒充）、出厂表源码实读、受限主体对照结构化 SKIP 交验收侧；V-S3 conflict/expired/stale 各一）。读数全真：卡片**轮内等**（不先等轮末）、条目按 sessionId 绑定所建会话；state 读走结构化通道（网络/认证/解析故障落 channelFaults 证据，探针不崩） | 连接实例（接管放行后全量；出厂空表时仅 V-S2 落档腿有效） | 只读＋ask 写口探询（错归属腿按设计同形判 undelivered，零写） | 脚本头注 |
+| [`probe-ask-status-carrier.mjs`](<probe-ask-status-carrier.mjs>) | ASK-TRANSCRIPT-STATUS-01 真机探针（V-T1 裸答案＋状态通知形在场——锚句绑定到实际超时题的题干，不只匹配任意锚串；V-T2-a 载体受损→开放缺口——**先核实取消确实切断通道**（会话从清单消失），未证切断即结构化 SKIP 不拿活通道读数冒充，缺口按 batchId 绑定本批、档别与证据对齐如实记录） | 连接实例（接管放行后） | 创建两个短命会话（其一被取消）；不复活设置 | 脚本头注 |
+| [`probe-ask-alias.mjs`](<probe-ask-alias.mjs>) | ACCEPT-NATIVE-ALIAS-01 别名证据采集（V-A1 **三配置**——dsh-async／dsh-standard／无预设默认；投影为空的腿按无证据 SKIP 不记「无别名」确认；L-ALIAS 遮蔽语义句词典覆盖＝zh/en 两档源码实读，settings 面在场性只记配置面事实不冒充 UI 呈现）；本探针默认只采证不判 WRONG，逐版追加 `logs/ask-alias.json` | 连接实例 | 创建短命会话并取消；只读设置面 | 脚本头注 |
 | [`probe-r32-run-interruptible.mjs`](<probe-r32-run-interruptible.mjs>) | 插话／停止、卡片、触顶、短命令与通知计数；任务卡按注册身份（label=description）核对，含「命令原文不得充当名称」的对照判据；不用历史读数证明当前判据 | 连接实例；(b)(c) 经 blank 会话＋agentPresets/select 定预设后走 composer | 含浏览器的整跑需提权 | 脚本头注 |
 | [`probe-r34-async-workflow.mjs`](<probe-r34-async-workflow.mjs>) | 首次等待、任务卡、并发、两预设及运行记录；不用历史读数证明当前目标 | 连接实例 | 浏览器与模型运行有权限前提 | 脚本头注 |
 | [`probe-wait-economy.mjs`](<probe-wait-economy.mjs>) | 等待经济性真机探针（VERIFY-01，需求 8.2「等待必要性」的计量对照装置）：EC-A 等待式（async_run 约 45s 作业转后台＋async_wait 足额预算挂起，判据含作业正文经挂起等待返回——零等待一次即回执的假等待形态不得 PASS）vs EC-B 轮询式（同时长作业＋反复 async_wait wait_ms=0 零等待检查，判据含调用次数 ≥2 的轮询形态锚）；EC-C 对照判定——B 的模型轮次（assistant/message 事件数）显著多于 A（差值≥2 且 A≤3）＋session/list usage 聚合与 contextPressure 旁证（供应商不报告时字段缺席不判 FAIL）。装置边界：对照依赖模型依从单步指令；两作业时长刻意相同（45s）排除时长偏差；轮询形态是对照装置，不是本包推荐的用法 | 官方 tgz 临时实例两会话（真实模型） | 实例内（临时 home，自清）；证据落 `.local/`，`--keep` 保留 | 脚本头注 |
@@ -295,7 +298,7 @@ npm run check:alias-tokens
 
 | 脚本 | 用途与约束 |
 | --- | --- |
-| [`_rpc.mjs`](<_rpc.mjs>) | 认证换 cookie 及信封调用；不打印真实秘密，只在授权实例使用。两契约判定统一在 `verify/_auth.mjs`：认证首跳接受「3xx＋`Set-Cookie`＋同源/缺席 `Location`」的正常交换且不跟随跳转，API 调用一律拒绝 3xx（不携带凭据跟随重定向，请求 `redirect:'manual'`）；自动重试只限只读方法（`session/list`、`session/page`、`settings/describe`），写方法请求未获响应时报「响应丢失不等于未执行」并交由调用方核对实例侧状态，不自动重发。凭据经 `instanceCredentials` 的绑定核对，令牌编码统一 `tokenEntryUrl` |
+| [`_rpc.mjs`](<_rpc.mjs>) | 认证换 cookie 及信封调用；不打印真实秘密，只在授权实例使用。两契约判定统一在 `verify/_auth.mjs`：认证首跳接受「3xx＋`Set-Cookie`＋同源/缺席 `Location`」的正常交换且不跟随跳转，API 调用一律拒绝 3xx（不携带凭据跟随重定向，请求 `redirect:'manual'`），自动重试只限只读方法（`session/list`、`session/page`、`settings/describe`），写方法请求未获响应时报「响应丢失不等于未执行」并交由调用方核对实例侧状态，不自动重发。凭据经 `instanceCredentials` 的绑定核对，令牌编码统一 `tokenEntryUrl`；`rawCall` 直调不要求 `ok:true`（拒绝形状本身常是判据），`structuredCall` 再包一层——网络断连/认证失效（401/403/3xx）/HTTP 异常/解析失败各自落结构化失败记录（探针留痕不崩，通道故障是证据不是装置崩溃） |
 | [`_r28-helpers.mjs`](<_r28-helpers.mjs>) | 含共享设置写入、会话创建和权限切换方法；调用者须逐个确认授权，不能调用自动全权限切换代替正常审批；缺省预设按实例实读，不信注释中的固定值 |
 | [`probe-session-state.mjs`](<probe-session-state.mjs>) | 重启前查是否有活动会话，只读管理状态；有他人活动就不能随手重启 |
 | [`restore-async-settings.mjs`](<restore-async-settings.mjs>) | 清除 async-tools-host 行**全部用户覆盖**的一次性收尾工具：不读快照、不恢复起跑原状（组合层与 schema 不动），也无修订号比对——核对与调用之间无并发保护，仅用于独占的可丢弃验证实例；共享实例要恢复原状时按 probe-settings-behavior-full 落盘的证据快照人工执行，不用本脚本（主探针的 CAS 恢复不适用于此） |

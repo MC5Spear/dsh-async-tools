@@ -88,6 +88,7 @@ const DRIVE_LITERAL_ALLOW = new Map([
   ['test/jobs.test.mjs', '同上'],
   ['test/index.test.mjs', '同上（挂载级假件的 workingDirectory 目录与 fakeAgent 会话头同源）'],
   ['test/two-planes.test.mjs', '同上（挂载级假件的 workingDirectory 目录与 fakeAgent 会话头同源）'],
+  ['test/goal.test.mjs', '同上（目标继续夹具的挂载级假件 workingDirectory 目录，与 two-planes 同源）'],
   ['tools/probe-e2e.mjs', '同上（接线自检的替身夹具）'],
   ['tools/probe-output-schema.mjs', '同上（接线自检的替身夹具）'],
   ['test/public-surface.test.mjs', '同上（边界检查器的合成语料要种下本机路径，判据才会红）'],

@@ -1,123 +1,68 @@
 # dsh-async-tools
 
-[中文](<README.md>) · [Complete user reference](<docs/user-reference.en.md>)
+[中文](<README.md>) · [User reference](<docs/user-reference.en.md>)
 
 [![CI](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml)
 
-Let a DSH Agent run long commands and delegate tasks without waiting for each one to finish. Commands that outlast the initial wait keep running in the background, leaving the Agent free to do independent work. When a result is needed, the Agent waits for it; results arrive directly in the conversation. Expiry or user steering ends the wait without stopping the background task.
-
-Install this plugin for frequent long tasks or parallel delegation. If short commands cover your needs, keeping the existing preset is reasonable.
-
-This third-party plugin is unaffiliated with DeepSeek. It is personally maintained: issues are accepted, external PRs are not, and there is no fixed response or repair schedule. Report security problems through issues after removing sensitive information.
+Run long commands and start subagents in the background so the DSH agent can move on to other work. A short command can return its result right away. For a longer command, the job ID comes first and the result follows in the conversation. A timeout or an incoming user message that interrupts the wait does not stop the job.
 
 ## Before installing
 
-This is an alpha trial version for the `adapt/dsh-0.2.1-alpha` channel used below. **It has not passed stable acceptance.** Try it only in an isolated instance, and read the matching [known issues and verification gaps (Chinese)](<docs/issues.md>) before use.
-
-The table is the package’s declared host admission set, not proof that every behavior has been verified. The branch may still serve the previous version before this candidate is published. Check the installed package version. For a repeatable installation, use a published full commit ID or a matching artifact. Branches without `-alpha` are stable channels and are not updated by this alpha delivery.
-
-| Component | Current applicable version |
+| Component | Version declared by the package |
 | --- | --- |
-| Plugin version | `0.2.9-alpha.6+dsh.0.2.1-rc` |
+| Plugin version | `0.2.9-alpha.7+dsh.0.2.1-rc` |
 | Supported dsh host versions | `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.4`, `0.2.1-rc.5` |
 
-“Host” means the DSH instance loading the plugin. **Only these four DSH versions can load this package**, not the final `0.2.1` or an unlisted rc. Node.js 24 is recommended; see the [runtime prerequisites](<docs/user-reference.en.md#1-installation-identity-and-prerequisites>) before choosing another runtime.
+This alpha is for use in an isolated DSH instance, not a stable release. The host is the DSH instance that loads the plugin. Only the four listed versions can load this package; final `0.2.1` is not one of them. Node.js 24 is recommended. This round’s main real-host checks were on `0.2.1-rc.5`; those results do not cover all other versions. See [known issues (Chinese)](<docs/issues.md>) and [runtime prerequisites](<docs/user-reference.en.md#1-installation-identity-and-prerequisites>) for what has been tested and limits on Linux and other environments.
 
-Linux command execution and one-shot permission escalation have not been verified on a real machine. There are no verification conclusions for macOS or remote execution environments. Full real-host rechecking on rc.3/rc.4 is also incomplete. Before relying on those platforms or rc.3/rc.4, check the features needed in a separate test session.
-
-For IME, screen-reader, or touch-based answers, and recovery after a canceled tool call, read [usage limits and saving results](<docs/user-reference.en.md#usage-limits-and-saving-results>). `async_agent` now reads the host’s delegation-depth setting before creation; real nested-creation and restored-session verification remains incomplete. See [depth limits and refusal handling](<docs/user-reference.en.md#33-async_agent>).
-
-This version reorganizes settings and keeps both question locations: the sidebar and the overlay. See the [user reference](<docs/user-reference.en.md#usage-limits-and-saving-results>) for installation, upgrade, and runtime verification coverage. Admission does not mean every feature has been verified.
+- **Answer questions in DSH.** This version does not open the plugin’s question panel, even if **Handle questions in the pending panel** is on. Use DSH’s built-in question card in the session that asked the question.
+- **Resume goals from DSH’s goal bar.** This version does not offer `async_goal`, even with the plugin’s goal continuation setting on.
 
 ## Install and confirm loading
 
-The package is not distributed through npm. Installation reuses dependencies supplied by DSH; no separate DSH installation is needed. Since 0.2.9, installing or upgrading this package does not require disabling the package manager's `autoInstallPeers` option.
-
-The package has no installation scripts of its own. If installation or an upgrade requests script approval, follow [script-approval troubleshooting](<docs/user-reference.en.md#installation-script-approval-troubleshooting>) to check the source and need before deciding whether to allow execution.
-
-Install through the GUI:
-
-1. Open **Plugins** in the left sidebar and select **Add plugin**. **Install a third-party plugin** in the adjacent dropdown opens the same flow.
-2. Paste this into the package name/address field:
+1. In DSH, open **Plugins** in the left sidebar and select **Add plugin** (or **Install a third-party plugin** in the adjacent menu). Paste this address into the package name/address field and select **Install**.
 
    ```text
    github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.1-alpha
    ```
 
-3. Select **Install**, then **Enable now** on the success page. If already enabled, confirm its enabled status instead.
-4. If the host requests a reload/restart, deal with active tasks and save needed results before following that prompt.
-5. Open the package's detail page and confirm that the settings form is visible.
-6. Create a session and find `dsh-async` and `dsh-async-create` in the preset selector. Choose either and confirm that the Agent has the five tools below. A preset configures the Agent's tools and working instructions; both are supplied with the package. Follow [installation troubleshooting](<docs/user-reference.en.md#installation-troubleshooting>) if entries are missing.
+2. Select **Enable now** after installation. If DSH asks you to reload or restart, deal with running tasks and save the results you need first.
+3. Open the plugin details. Check that the version matches the table and that **Async tool settings** is visible. In a new session, look for **Async mode** (`dsh-async`) or **Async create mode** (`dsh-async-create`); in a Chinese or single-language preset selector, look for **异步模式** or **异步创造模式**. The second preset also keeps the plugin and preset authoring tools.
 
-Alternatively, install from a terminal:
+You can also install from a terminal. Replace `web` with the name of your DSH profile if it differs. Then verify that the plugin is enabled and check its version as above.
 
 ```powershell
 dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.1-alpha
 ```
 
-`web` is the target profile's name; substitute the appropriate name for another profile. After installation, likewise confirm it is enabled and check loading as above.
+The package is not published on npm. You do not need to install another copy of DSH or turn off `autoInstallPeers`. This package has no installation scripts of its own; if prompted to approve scripts, [check where they come from](<docs/user-reference.en.md#installation-script-approval-troubleshooting>) first. The branch can change. To reinstall the same build, [keep the full commit ID or a matching package](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>).
 
-This address follows a moving maintenance branch. For repeatable installation, replace the branch after `#` with a full commit ID available from the repository, and keep that installation address. See [pinning and checking the installation](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>) for version checks.
+## Try a background task
 
-## Try a first background task
+On Windows, start a new session in Async mode using the default wait settings. Send the agent this request:
 
-This demonstration uses factory wait settings. On Windows, create a session with `dsh-async` for general coding, or `dsh-async-create` to retain plugin and preset authoring tools. Send the Agent this request:
+> Run `Write-Output SHORT_OK` with `async_run`, then run `Start-Sleep -Seconds 30; Write-Output LONG_DONE` with `yield_ms=20000` on the second call. Do not edit files, access the network, or start subagents. Keep the background job ID and do any independent work first. If the result has not arrived and you need it for the next step, use `async_wait` for that job with `wait_ms=30000`. Report both markers and how the commands ended. Do not rerun them to check progress.
 
-> Demonstrate background execution without modifying files, accessing the network, or creating children. First use async_run to run `Write-Output SHORT_OK`, then run `Start-Sleep -Seconds 30; Write-Output LONG_DONE` with yield_ms=20000 on the second call. Keep the returned job_id and do independent work first. When the result is needed, use async_wait targeting that job with wait_ms=30000. Report both markers and actual exit information. Do not rerun the command to check progress; if no identifier arrived, check job_list first.
+The first command should return `SHORT_OK` directly. The second should return a `job_id` after about 20 seconds, then deliver `LONG_DONE` in a wait result or completion message when the command finishes at about 30 seconds. `completed` means the job ended; check the exit information to see whether it succeeded. If the ID did not arrive, look it up with `job_list`. Save output you need to keep. If text is shortened, deferred, or missing, [read or recover it from the original job](<docs/user-reference.en.md#4-wait-states-and-direct-delivery>).
 
-The short command should return `SHORT_OK` directly. The 30-second command should return a `job_id` after its initial wait of at most 20 seconds. Its result, containing `LONG_DONE`, then arrives in a wait return or completion message. Still inspect exit information: `completed` means execution ended, not that the exit code was zero.
-
-These are **Agent tool-call examples, not terminal commands**:
-
-```text
-async_run(command="Start-Sleep -Seconds 30; Write-Output LONG_DONE",
-          description="Wait then print completion marker", yield_ms=20000)
-async_wait(targets=[{kind:"job", id:"<returned job_id>"}], wait_ms=30000)
-```
-
-Factory settings give `yield_ms` a default of 20000 ms and bound each request to 20000–600000 ms. `wait_ms` is required every time. Expiry leaves the task running; use `job_kill` explicitly for unwanted jobs, rather than rerunning commands to check progress.
-
-Results are not replayed indefinitely; save anything that must be kept. Long output may arrive in portions. Deferred bodies stay buffered and are collected by later `async_wait` returns while allowance permits; a new job’s completion message carries only that job’s output. New allowance after an input boundary still deducts completion messages not yet claimed, so the next step need not collect everything. Use `async_wait(wait_ms=0)` when unread content is needed. If it remains deferred, stop retrying in place, retain the job ID and explanation, and do independent work or end the current phase. Totals in real model inputs remain unverified; `maxResultChars` is not a guarantee about the full request length. See [allowances and continued reading](<docs/user-reference.en.md#shortened-output-or-deferred-entries-continue-reading>) for details. For failed reads or canceled calls, follow [result handling and recovery](<docs/user-reference.en.md#4-wait-states-and-direct-delivery>) with the original job rather than rerunning the task.
-
-## Tools and presets
-
-Both presets directly provide five tools without modifying existing presets:
-
-| Tool | Purpose |
+| Tool | When to use it |
 | --- | --- |
-| `async_run` | Runs a command and returns its result or a background job identifier |
-| `async_wait` | Waits for messages, job results, or explicit targets; returns immediately when there is no work to wait for |
-| `async_agent` | Starts a resumable child in the background and immediately returns `agent_id`; the final answer arrives separately |
-| `async_workflow` | Coordinates large multi-agent tasks with JavaScript; manages the whole run as a background job |
-| `async_list_subagent_models` | Browses or searches models and checks whether a chosen creation tool can use them |
+| `async_run` | Run a command and get its result or a background job ID |
+| `async_wait` | Wait for work already started. It returns immediately if there is no work to wait for; `wait_ms=0` checks only what is available now |
+| `async_agent` | Start a background subagent and get its `agent_id`; its final answer arrives separately |
+| `async_workflow` | Coordinate a large multi-agent task with JavaScript; the whole workflow runs as one background job |
+| `async_list_subagent_models` | Find models and check whether a particular subagent creation tool lets you choose them |
 
-Inspection, messaging, and stopping remain DSH management operations. Children usually need no explicit model choice. When one is needed, follow [discovery, creation, and waiting](<docs/user-reference.en.md#5-model-catalogs-authorization-and-inheritance>). Each explicit model or effort choice through `async_agent` reads the current DSH model-selection policy. Saved changes affect later creation, not running children.
+DSH still provides `job_list` to inspect jobs, `job_kill` to request a job stop, and `send_message` to follow up with a subagent. Usually you do not need to pick a subagent’s model. If you do, [look up allowed models first](<docs/user-reference.en.md#5-model-catalogs-authorization-and-inheritance>). For your own presets, see [tool and preset configuration](<docs/user-reference.en.md#7-advanced-composition>).
 
-Custom presets can use all features too, but tools must be mounted manually and workflows need an engine. The `boundPresets` setting scopes operating instructions and auxiliary features; it does not install tools. See [custom composition](<docs/user-reference.en.md#7-advanced-composition>).
+## Settings and removal
 
-## Settings, safety, and removal
+- Find **Async tool settings** in the plugin details. Select a group heading to expand or collapse it. The **?** help works even when the group is collapsed. Select **Save** after editing or clearing a custom value. Ordinary settings changes do not need a restart. See the [settings reference](<docs/user-reference.en.md#2-first-use-and-settings>) for defaults and effects.
+- A command with no output might still have run. **Warn when a command may not have run** adds a warning for selected presets when there is reason to check. [Look at the exit information and actual effects](<docs/user-reference.en.md#a-command-should-have-produced-output-but-did-not>) before retrying. DSH sandbox and approval rules still apply. Remove sensitive information before sharing output.
+- **Before disabling or uninstalling, change DSH’s default preset and deal with running tasks.** If a plugin preset is still the default, new sessions can fail with `agent-preset/not-found`. If that happens, clear or reselect the default in DSH settings and open a new session. See [removal and recovery](<docs/user-reference.en.md#8-disable-recover-and-report-problems>).
 
-Open the plugin list → this package's detail page. Save applies edits, including **Clear custom value** actions. Ordinary valid saves need no restart. The [settings reference](<docs/user-reference.en.md#2-first-use-and-settings>) explains each field and its default.
+## Project and license
 
-The pending-question panel and silent-command-failure warnings are off by default. Both act only on presets in `boundPresets`, which defaults to the two shipped presets. Enable `askTakeover` for the panel or `silentFailureGuard` for command diagnostics. After a missing-output warning, [check exit information and actual effects](<docs/user-reference.en.md#a-command-should-have-produced-output-but-did-not>) before deciding what to do; do not immediately rerun the original command.
+This is an independently maintained third-party plugin, not affiliated with DeepSeek. The project accepts [GitHub Issues](<https://github.com/MC5Spear/dsh-async-tools/issues>), including security reports, but not outside pull requests. Remove sensitive information before posting. There is no fixed response or fix schedule. AI maintainers include `gpt-6.1-sol`, `kimi k3`, `glm-5.3`, and `deepseek-v4.1-flash`.
 
-Commands inherit the session's directory, sandbox, approvals, and permissions, and can still access the network or sensitive information. The plugin itself collects no telemetry, initiates no network requests, and does not read or write credentials. Model discovery obtains data from DSH without model inference. Output and host temporary files may contain secrets; redact before sharing.
-
-**Before disabling or uninstalling, change the default preset and deal with active tasks.** If the default still points to `dsh-async` or `dsh-async-create`, new sessions fail with `agent-preset/not-found` after removal. Select an available preset in host settings; if already removed, clear or reselect the default and confirm with a new session. Removing tools does not automatically stop session jobs, while restarting may terminate active processes. See the [removal and recovery steps](<docs/user-reference.en.md#8-disable-recover-and-report-problems>).
-
-## AI maintainers
-
-AI maintainers include:
-
-- `gpt-6.1-sol`
-- `kimi k3`
-- `glm-5.3`
-- `deepseek-v4.1-flash`
-
-## Documentation and licensing
-
-See the [user reference](<docs/user-reference.en.md>) for operating details. Development, requirements, design, verification, and changelog documents are in Chinese and are not shipped with the package. They are available in the [source repository](<https://github.com/MC5Spear/dsh-async-tools/tree/adapt/dsh-0.2.1-alpha>); use source matching the installed commit or artifact. To check an installation, use the commit from its installation address rather than the latest contents of the moving branch.
-
-The project uses the [MIT license](<LICENSE>). Both presets and some subagent-policy helpers adapt DeepSeek Harness material. The packaged [third-party notices](<THIRD_PARTY_NOTICES.md>) contain sources, upstream copyright, and the full MIT text.
-
-Documentation maintenance follows the [documentation principles (Chinese)](<docs/documentation-principles.md>).
+The [source repository](<https://github.com/MC5Spear/dsh-async-tools/tree/adapt/dsh-0.2.1-alpha>) contains the Chinese changelog, source and maintainer documentation. Use the commit that matches your installation. See the [MIT license](<LICENSE>), [third-party notices](<THIRD_PARTY_NOTICES.md>), and [documentation principles (Chinese)](<docs/documentation-principles.md>).

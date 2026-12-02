@@ -79,7 +79,7 @@
  * 原档，产品／未执行信号优先，清理状态经 `cleanup` 字段交接）；3＝未执行
  * （无凭据 SKIP，落 skipped 标记证据）。
  *
- * ## RPC 纪律（DOC-07，对齐 verify/_rpc.mjs 只读重试口径）
+ * ## RPC 纪律（DOC-07，与 verify/_rpc.mjs 只读重试口径一致）
  *
  * API fetch 一律 `redirect:'manual'`；仅只读方法（session/list、session/page）
  * 在 fetch 拒绝时自动重试一次；写方法（session/create、session/prompt、
@@ -402,7 +402,7 @@ async function rpc(endpoint, args) {
   } catch (connError) {
     if (!RETRYABLE_METHODS.has(endpoint)) {
       throw new Error(`${endpoint}：请求未获响应（${String(connError instanceof Error ? connError.message : connError)}）。`
-        + '响应丢失不等于未执行——本方法不是只读方法，不自动重发（对齐 verify/_rpc.mjs 口径）。');
+        + '响应丢失不等于未执行——本方法不是只读方法，不自动重发（与 verify/_rpc.mjs 口径一致）。');
     }
     response = await once();
   }

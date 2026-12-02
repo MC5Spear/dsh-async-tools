@@ -20,10 +20,11 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { checkPublicSurface, PUBLIC_SURFACE_ALLOWLIST } from '../tools/check-public-surface.mjs';
+import { fileURLToPath } from 'node:url';
+import { checkPublicSurface, PUBLIC_SURFACE_ALLOWLIST, PUBLIC_SURFACE_LINE_ALLOWLIST } from '../tools/check-public-surface.mjs';
 
 /** 合成树里那份"干净"的 `.gitignore`（与真仓同形：只有那几条，外加 `.local/`）。 */
 const CLEAN_IGNORE = ['# 本机侧的唯一例外目录', '.local/', '', 'node_modules/', '.vscode/', 'Thumbs.db', 'Desktop.ini', ''].join('\n');
@@ -32,6 +33,18 @@ const CLEAN_IGNORE = ['# 本机侧的唯一例外目录', '.local/', '', 'node_m
 const ALLOWLIST_STUB = 'export const ALLOWLIST_STUB = ".local/";\n';
 const CLEAN_SOURCE = 'export const answer = 42;\n';
 const CLEAN_DOC = '# 合成文档\n\n这份文档不该引用任何未公开内容。\n';
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * 行级豁免文件在合成树里的内容：**抄真件**而不是编占位——行级豁免的
+ * 影子命中依赖真守卫行形态与名册登记精确匹配，抄真件让「守卫被改动」
+ * 在每棵合成树上当场红（与名单漂开同判）。
+ * @param {string} file - 仓内相对路径。
+ * @returns {string} 真件全文。
+ */
+function realFile(file) {
+  return readFileSync(join(REPO_ROOT, file), 'utf8');
+}
 
 /**
  * 铺一棵合成树。
@@ -52,6 +65,10 @@ function sandbox(patch = {}) {
   for (const file of PUBLIC_SURFACE_ALLOWLIST.keys()) {
     if (file === patch.skipAllowlisted) continue;
     put(file, file === '.gitignore' ? '' : ALLOWLIST_STUB);
+  }
+  // 行级豁免文件铺真件（守卫行形态必须与名册登记精确匹配，影子命中才成立）。
+  for (const file of PUBLIC_SURFACE_LINE_ALLOWLIST.keys()) {
+    put(file, realFile(file));
   }
   put('.gitignore', patch.ignore ?? CLEAN_IGNORE);
   put('lib/index.js', patch.source ?? CLEAN_SOURCE);
@@ -445,5 +462,91 @@ test('P21 引用回归：路径/链接目标里的同形词元不得借公开 ID
     assert.deepEqual(utf.findings, [], `UTF8 里的 F8 不是事实编号：\n${utf.out}`);
   } finally {
     utf.cleanup();
+  }
+});
+
+test('P22 公开清单项 DELIVERY-LOG-01：正文提及豁免，路径/文件名与其它 DELIVERY 词元照红', () => {
+  // 公开问题清单的稳定编号 `DELIVERY-LOG-01` 整串符合公开 ID 形状，但首段恰好
+  // 是 `DELIVERY`——按「关键词须在非首段才豁免」的构造会被误判成交付索引引用。
+  // 判据只登记这一枚**精确词元**，且沿用现有边界：路径上下文先判、不扩大豁免。
+  const legit = inspect({ doc: '# 文档\n\n| DELIVERY-LOG-01 | 交付日志条目缺失。 |\n' });
+  try {
+    assert.deepEqual(legit.findings, [], `正文提及公开编号不该被当成内部引用：\n${legit.out}`);
+  } finally {
+    legit.cleanup();
+  }
+  assertCaught(
+    { doc: '# 文档\n\n归档见 DELIVERY-LOG-01.md。\n' },
+    '引用', /交付索引/, '带扩展名的同形文件名不借精确词元豁免'
+  );
+  assertCaught(
+    { doc: '# 文档\n\n归档在 docs/DELIVERY-LOG-01。\n' },
+    '引用', /交付索引/, '路径段里的同形词元不借精确词元豁免'
+  );
+  assertCaught(
+    { doc: '# 文档\n\n交付索引见 DELIVERY-INDEX。\n' },
+    '引用', /交付索引/, 'DELIVERY-INDEX 照旧必须报（不扩大豁免）'
+  );
+  assertCaught(
+    { doc: '# 文档\n\n下见 x-DELIVERY 的说明。\n' },
+    '引用', /交付索引/, 'x-DELIVERY 照旧必须报'
+  );
+  assertCaught(
+    { doc: '# 文档\n\n见 DELIVERY-LOG-02 的条目。\n' },
+    '引用', /交付索引/, '只豁免精确登记的词元，近似编号照旧报'
+  );
+});
+
+// ── 行级豁免（mockd 端口禁例守卫）：收窄判据的回归钉 ──────────────────
+// 文件级豁免曾经整文件放行 mockd 的全部指纹与 `.local/`（盲审 d8fc2f63 P2）；
+// 收窄后只放行**精确守卫行形态**，同文件其余一切照报。
+const MOCKD_GUARD = "if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535 || [38114, 38200].includes(PORT)) {\n"
+  + "  console.error('mockd: 需要有效 --port（1024–65535，且不是 38114/38200）');\n";
+
+test('P-LINE-1 行级豁免：守卫两种行形态的端口字面量计影子、不红（干净树对照）', () => {
+  const result = inspect({ extra: { 'verify/probe-goal-inst-mockd.mjs': `export const A = 1;\n${MOCKD_GUARD}` } });
+  try {
+    assert.deepEqual(result.findings, [], `守卫行形态上的端口字面量必须计影子不实报：\n${result.out}`);
+    assert.equal(result.code, 0);
+  } finally {
+    result.cleanup();
+  }
+});
+
+test('P-LINE-2 行级豁免回归：同文件无关指纹（本机盘路径）仍报', () => {
+  assertCaught(
+    { extra: { 'verify/probe-goal-inst-mockd.mjs': `${MOCKD_GUARD}export const P = 'D:\\\\P\\\\leak';\n` } },
+    '指纹', /开发盘路径/, '行级豁免不整文件放行——同文件其它行的本机盘路径必须报'
+  );
+});
+
+test('P-LINE-3 行级豁免回归：同文件代码里的 `.local/` 字面量仍报', () => {
+  assertCaught(
+    { extra: { 'verify/probe-goal-inst-mockd.mjs': `${MOCKD_GUARD}export const L = ".local/tmp/x";\n` } },
+    '结构', /\.local\//, '行级豁免不覆盖 `.local/` 判据——同文件代码里的字面量必须报'
+  );
+});
+
+test('P-LINE-4 行级豁免回归：同端口的连接形态仍报（判据数据≠连接坐标）', () => {
+  assertCaught(
+    { extra: { 'verify/probe-goal-inst-mockd.mjs': `${MOCKD_GUARD}await fetch('http://127.0.0.1:38114/v1/chat');\n` } },
+    '指纹', /验证实例端口/, '守卫行外的同端口连接坐标必须报（不是拒绝绑定判据）'
+  );
+  assertCaught(
+    { extra: { 'verify/probe-goal-inst-mockd.mjs': `${MOCKD_GUARD}await fetch('http://127.0.0.1:38200/v1/chat');\n` } },
+    '指纹', /开发实例端口/, '守卫行外的同端口连接坐标必须报（不是拒绝绑定判据）'
+  );
+});
+
+test('P-LINE-5 行级豁免零命中守卫：守卫行形态不再匹配时名单该清（红）', () => {
+  // 守卫被改写成不含登记形态（端口换成别的值）⇒ 行级豁免零影子命中 ⇒ 红，
+  // 且改写后的端口若仍是本机端口则指纹照实报。
+  const mutated = "if (!Number.isInteger(PORT) || [38194].includes(PORT)) {\n";
+  const result = inspect({ extra: { 'verify/probe-goal-inst-mockd.mjs': mutated } });
+  try {
+    const guard = result.findings.filter((f) => /名单该清|守卫被改动/.test(f.why));
+    assert.ok(guard.length > 0, `守卫行形态失配必须按零命中守卫报红：\n${result.out}`);
+  } finally {
+    result.cleanup();
   }
 });

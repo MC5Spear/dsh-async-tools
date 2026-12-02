@@ -1139,16 +1139,18 @@ hostTest('R58-c：无活等待的完成消息走批次预算——截断+扣减�
     assert.ok(sends.length === 1, `恰一条完成消息（实得 ${String(sends.length)} 条）`);
     const text = sends[0].content.map((part) => part.text).join('');
     // 完成消息正文不得超共享预算：旧缺陷形态＝完成消息不裁不扣（预算 100 实收
-    // 550 字符——#takeShare 修正后与批次共用同一分配管线）。
-    assert.ok(text.length <= 40 + 200,
-      `完成消息长度 ${String(text.length)} 应受批次预算约束（预算 40 + 状态行/省略标记余量）`);
+    // 550 字符——#takeShare 修正后与批次共用同一分配管线）。余量 200→400＝
+    // COPY-RESULT-LOCATION-01（需求 5.7.10）后截断条目另附锁定原文两行（事实
+    // 行＋定位行约 140 字符，说明行不占正文预算）；旧缺陷形态 550 仍必红。
+    assert.ok(text.length <= 40 + 400,
+      `完成消息长度 ${String(text.length)} 应受批次预算约束（预算 40 + 状态行/省略标记/上限说明两行余量）`);
     assert.match(text, /truncated|省略/, '截断必须带省略标记（不静默丢弃）');
   } finally {
     await rig.dispose();
   }
 });
 
-hostTest('R58-d：首次等待直付后不再被动双投——armed 链按已交付事实短路（9.3.2「只出现一次」）', async () => {
+hostTest('R58-d：首次等待直付后不再被动双投——armed 链按已交付事实短路；收尾不确认、点名按份额重发（9.3.2「只出现一次」）', async () => {
   const rig = await buildRig('r58d');
   try {
     // 首等内完成 → settleNow 直接交付（'delivered'）；armed 链结算时 deliveredFact
@@ -1162,12 +1164,11 @@ hostTest('R58-d：首次等待直付后不再被动双投——armed 链按已�
     assert.equal(rig.followups.length, 0,
       '已直付的最终结果不得再以完成消息投递（同一直付路径的被动双投是缺陷形态）');
     assert.equal(rig.injections.length, 0, 'inject 通道同样不得收到重复结果');
-    // R58-i：已交付作业再次作为目标等待——返回必须**说明**已交付
-    //（note 键），不得让空 output 被误读成「完成且无输出」。IMPL-M1 返修后
-    // 首等直付与等待返回同列载体登记恢复副本（设计 §3.2 判据表第一行）——
-    // 先经回合收尾事件确认（真实生产里本回合全部 tool/result 提交后发出），
-    // 此后显式零等待点名严格按第 2 档交回：已交付说明＋空正文（恢复第 1 档
-    // 的重发形态由 RC 系列与 T-MIX-1 锚定，不在此放宽）。
+    // R58-i：已交付作业再次作为目标等待——返回必须可区分于「完成且无输出」。
+    // 首等直付与等待返回同列载体登记恢复副本（设计 §3.2 判据表第一行）；回合
+    // 收尾不确认份额（§2.6 送达证据独立——无公开证据通道，收尾只是窗口/清理
+    // 观察），未确认份额保持在册：显式零等待点名按第 1 档份额重发正文（可能
+    // 重复标记行在场；退回份额的恢复形态由 RC 系列与 T-MIX-1 锚定）。
     const { ledger: dbgLedger } = await import('../lib/delivery.js');
     dbgLedger.attachClaimedListener(rig.ctx);
     rig.ctx.emit('agent/turn-stopping', { agent: { id: rig.parent.id } });
@@ -1179,13 +1180,10 @@ hostTest('R58-d：首次等待直付后不再被动双投——armed 链按已�
     );
     const dbgEntry = dbgLedger.jobs.get(settledView.id);
     assert.ok(dbgEntry !== undefined, '前置：账本登记在册');
-    assert.ok(dbgEntry.confirmedAt !== null, '回合收尾已确认首等直付副本');
+    assert.equal(dbgEntry.confirmedAt ?? null, null, '回合收尾不确认首等直付副本（送达证据独立）');
     assert.equal(again.status, 'completed', '再次等待按终态返回');
-    assert.ok(typeof again.note === 'string' && again.note.length > 0,
-      '已交付事实以 note 说明');
-    assert.ok(/already finished|先前已交付/.test(again.note),
-      `note 严格按已交付口径说明（不含副本措辞）；实得 ${JSON.stringify(again.note)}`);
-    assert.equal(again.output, '', '正文不重复出现（恰一次）');
+    assert.ok(String(again.output ?? '').length > 0, '未确认份额按第 1 档重发正文（恢复出口）');
+    assert.match(String(again.output ?? ''), /recovery copy|恢复副本/, '重发携带可能重复标记行（不误读为新产出）');
   } finally {
     await rig.dispose();
   }
@@ -1422,7 +1420,7 @@ hostTest('W-EMPTY-A：无目标且无运行中工作 → no-work 立即返回，
     const result = await rig.waiter.execute({ wait_ms: 250 }, rig.exec());
     assert.equal(result.status, 'no-work', '无可等待工作：未挂起立即交回');
     assert.ok(result.waited_ms < 250, '立即返回（不等满预算——挂起等未来消息是旧缺陷形态）');
-    assert.match(result.note, /已确认没有可等待工作|No wait-worthy work exists/, '出口说明与两语键一致');
+    assert.match(result.note, /无需等待|Nothing to wait for/, '出口说明与两语键一致');
   } finally {
     await rig.dispose();
   }
@@ -1435,7 +1433,7 @@ hostTest('W-EMPTY-B：资格清单查询失败 → unconfirmed，不假装无工
   try {
     const result = await rig.waiter.execute({ wait_ms: 250 }, rig.exec());
     assert.equal(result.status, 'unconfirmed', '无法证实＝未证实档，不是 no-work');
-    assert.match(result.note, /无法确认|could not be confirmed/, '未证实档给复查出路');
+    assert.match(result.note, /暂时查不到|status check failed/, '未证实档给复查出路');
   } finally {
     await rig.dispose();
   }
@@ -1445,8 +1443,8 @@ hostTest('W-EMPTY-C：有运行中子代理 → 无目标等待真实挂起至�
   const rig = await buildRig('has-work', [{ id: 'at-child-live' }]);
   try {
     const result = await rig.waiter.execute({ wait_ms: 220 }, rig.exec());
-    assert.equal(result.status, 'budget', '有可等待工作：挂起到预算，不被资格门截断');
-    assert.ok(result.waited_ms >= 180, '真实等待（提前交回即资格门误伤）');
+    assert.equal(result.status, 'budget', '有可等待工作：挂起到预算，不被资格检查截断');
+    assert.ok(result.waited_ms >= 180, '真实等待（提前交回即资格检查误伤）');
   } finally {
     await rig.dispose();
   }
@@ -1461,7 +1459,7 @@ hostTest('W-EMPTY-D：清单合法但单子代理注册表读取失败 → 入�
   try {
     const result = await rig.waiter.execute({ wait_ms: 250 }, rig.exec());
     assert.equal(result.status, 'unconfirmed', '读取失败保留未证实——入口不判 no-work');
-    assert.match(result.note, /作业清单或子代理状态读取失败|a job listing or a subagent status read failed/,
+    assert.match(result.note, /可能是查询失败或超时|status check failed or timed out/,
       '改写后 unconfirmedWork 泛化口径在场（不点名单一来源）');
   } finally {
     await rig.dispose();
@@ -1763,7 +1761,7 @@ hostTest('W-TIME-C：目标屏障悬置 → 周期内交回 unconfirmed，不无
   }
 });
 
-// ── W-UNPROVEN-EXIT（2026-11-15 验收 F02／CORE-AB-02；设计 §3.2.6 已证状态
+// ── W-UNPROVEN-EXIT（验收 F02／CORE-AB-02；设计 §3.2.6 已证状态
 //    的资格前提）────────────────────────────────────────────────────────
 // 关系查询挂起时被插话／取消切断的出口，未证关系目标一律 unknown：注册表
 // running 只证明该 id 当前驻留且驱动在跑，不证明它与本主体的等待关系成立。
@@ -2389,10 +2387,12 @@ hostTest('W-MIX-F：清单外子代理＋正等待——纠错清单竞速窗口
   // §3.2.2「校验期间只有工具取消与用户插话切断」的竞速窗口反例：正等待下
   // 目录已证查无（三周期重查后 entry＝null，RA-AGENT-RECHECK）、纠错清单查询
   // 进行中时，目标消息恰好到达——修前该唤醒置 barrierWake 并按 sender 命中提前
-  // 返回 changed，越过本应抛出的 unknownAgent 整次拒绝（D13 同类残留）；修后查无
-  // 事实照常判定成立，消息留收件箱未被消费。装置：listChildren 第 1–3 次调用（屏
-  // 障三周期）返回空（证查无），第 4 次（纠错清单）挂起受控（竞速窗口），期间注
-  // 入目标消息并真实发 `agent/inbox/inserted` 事件；20ms 轮询使三周期在注入前完成。
+  // 返回 changed，越过本应抛出的 unknownAgent 整次拒绝（D13 同类残留）；修后
+  // （WAIT-STEER-PREP-01 双信号）纠错竞速只挂用户插话信号，通知不进竞速也不
+  // 消费任何信号，查无事实照常判定成立（查询持续挂起时由总截止终结），消息
+  // 留收件箱未被消费。装置：listChildren 第 1–3 次调用（屏障三周期）返回空
+  // （证查无），第 4 次（纠错清单）挂起受控（竞速窗口），期间注入目标消息并
+  // 真实发 `agent/inbox/inserted` 事件；20ms 轮询使三周期在注入前完成。
   let childCalls = 0;
   let releaseKnown;
   const gate = new Promise((resolve) => { releaseKnown = resolve; });
@@ -2406,8 +2406,9 @@ hostTest('W-MIX-F：清单外子代理＋正等待——纠错清单竞速窗口
     agentsGet: (id) => ({ id, status: 'idle' })
   });
   try {
+    const started = Date.now();
     const pending = rig.waiter.execute(
-      { wait_ms: 4000, targets: [{ kind: 'agent', id: 'at-mix-f-ghost' }] },
+      { wait_ms: 1100, targets: [{ kind: 'agent', id: 'at-mix-f-ghost' }] },
       rig.exec()
     );
     await sleep(150); // 屏障三周期（≈60ms）已过，纠错清单（第 4 次调用）竞速中
@@ -2423,12 +2424,15 @@ hostTest('W-MIX-F：清单外子代理＋正等待——纠错清单竞速窗口
         && /unknown|not found|查无/i.test(String(error?.message ?? error)),
       '竞速窗口内的目标消息不切断校验：清单外子代理仍整次可读拒绝（unknownAgent）'
     );
+    const wall = Date.now() - started;
+    assert.ok(wall >= 1000, `挂起的纠错查询由总截止终结（等待预算 1100ms 耗尽才拒绝，实耗 ${String(wall)} ms）——通知不得提前切断它`);
     assert.ok(
       rig.parent.inbox.nextStep.length === 1
         && rig.parent.inbox.nextStep[0]?.id === message.id,
       '拒绝不消费消息：next-step 仍是同一条目标消息'
     );
-    assert.ok(childCalls >= 5, `唤醒后纠错清单重查一次新查询（listChildren ≥5 次，实得 ${String(childCalls)}）`);
+    assert.equal(childCalls, 4,
+      `通知不进纠错竞速（用户档成员）：同一在途查询跨周期重等，无「唤醒后重发」的第 5 次查询（实得 ${String(childCalls)}）`);
   } finally {
     releaseKnown();
     await rig.dispose();
@@ -2468,7 +2472,7 @@ hostTest('W-OBSERVE-A：无目标挂起中子代理静默转 idle（无消息无
   }
 });
 
-hostTest('W-OBSERVE-B：复查节奏对齐 pollIntervalMs（间隔调大后时延随之）；全程上界仍 有效wait_ms+300ms', async () => {
+hostTest('W-OBSERVE-B：复查节奏跟随 pollIntervalMs（间隔调大后时延随之）；全程上界仍 有效wait_ms+300ms', async () => {
   resetAgentBaselines();
   const runOnce = async (label, pollIntervalMs) => {
     let childStatus = 'running';
@@ -2492,7 +2496,7 @@ hostTest('W-OBSERVE-B：复查节奏对齐 pollIntervalMs（间隔调大后时�
   assert.equal(fast.outcome.status, 'no-work', '快周期：复查交回');
   assert.equal(slow.outcome.status, 'no-work', '慢周期：复查交回');
   assert.ok(fast.wall < 450, `快周期（100 ms）应近周期交回（实耗 ${String(fast.wall)} ms）`);
-  assert.ok(slow.wall >= 600, `慢周期（700 ms）交回不早于首个周期（实耗 ${String(slow.wall)} ms）——节奏对齐 pollIntervalMs`);
+  assert.ok(slow.wall >= 600, `慢周期（700 ms）交回不早于首个周期（实耗 ${String(slow.wall)} ms）——节奏跟随 pollIntervalMs`);
   assert.ok(slow.wall <= 3300, '全程上界仍为有效 wait_ms＋300 ms');
 });
 
@@ -2713,7 +2717,7 @@ hostTest('W-GATE-A：停止胜出（agent/status 转 idle）＋注册表现读 i
     childStatus = 'idle';          // 注册表静止与 idle 事件同一时刻到达（复核现读即非运行）
     rig.ctx.emit('agent/status', { agent: { id: 'at-gate-a-child' }, status: 'idle' });
     const outcome = await pending;
-    assert.equal(outcome.status, 'settled', '非运行读数：停止胜出按现行交付 settled（门放行）');
+    assert.equal(outcome.status, 'settled', '非运行读数：停止胜出按现行交付 settled（复核放行）');
     assert.ok(outcome.note.includes(t('en', 'note.settled', { agentId: 'at-gate-a-child' })), '现行 settledNote 文案（W-GATE-A 钉现行保持）');
     // 基准写 idle：同目标再次等待 → 全部维持已确认静止 → 立即 targetsSettled 返回。
     const again = await rig.waiter.execute(
@@ -2757,7 +2761,7 @@ hostTest('W-GATE-B：停止胜出＋现读 running→不报 settled、不写登�
   }
 });
 
-hostTest('W-GATE-C：门后目标维持运行→到期按 running 交回＋目标已证状态＋settleNoticePending 说明（不误报静止）', async () => {
+hostTest('W-GATE-C：复核拦下后目标维持运行→到期按 running 交回＋目标已证状态＋settleNoticePending 说明（不误报静止）', async () => {
   resetAgentBaselines();
   const rig = await buildRig('gate-c', [{ id: 'at-gate-c-child' }], {
     pollIntervalMs: 200,
@@ -2808,7 +2812,7 @@ hostTest('W-GATE-D：注册表读取抛错（unknown）→不制造 settled；�
   }
 });
 
-hostTest('W-GATE-E：入口未领取结算通知同门现读——running→changed＋settleNoticeArrived；idle→现行 settled', async () => {
+hostTest('W-GATE-E：入口未领取结算通知走同一复核现读——running→changed＋settleNoticeArrived；idle→现行 settled', async () => {
   resetAgentBaselines();
   const seedNotice = (rig) => rig.parent.inbox.nextStep.push(
     inboxPayload({
@@ -3042,7 +3046,7 @@ hostTest('L3 跨预设形态：两个预设行的条目按行隔离', () => {
   assert.equal(ledger.rowsCount(), 1, '预设 B 行仍在册');
 });
 
-hostTest('L4 全部行卸载后账本全空（对齐原 disposeAll 行为）', () => {
+hostTest('L4 全部行卸载后账本全空（与原 disposeAll 行为一致）', () => {
   resetDeliveryLedger();
   const ctxA = { on: () => () => {} };
   const ctxB = { on: () => () => {} };
@@ -3231,25 +3235,55 @@ hostTest('L9 装载中途抛错：行注销恒执行、已就位处置器执行�
 
 /**
  * S 系列装置：一个主体的假 Agent（busy→逐条 inject；idle→单条 followup）＋
- * 受控 jobs 读取。`injectFailsAt`＝第 N 次 inject 抛错（0＝永不）；
- * `followupThrows`＝followup 抛错；`agentsGet` 可整替（注册表缺失形）。
+ * 受控 jobs 读取。`injectFailsAt`＝第 N 次 inject 抛错（0＝永不；可给序号
+ * 数组＝多次抛错，DN-9 的双失败点）；`followupThrows`＝followup 抛错；
+ * `agentsGet` 可整替（注册表缺失形）；`constructFailsAt`＝第 N 次载体消息构造
+ * 抛错（0＝永不）——经账本的 `createUserMessage` 实例字段替换（静态导入测试
+ * 替换不了），到次抛错、其余转交原函数，用完调返回的
+ * `restoreMessageFactory` 复位（finally）。`releaseFailsAt`＝第 N 次通道调用
+ * （`inject`／`followup` 合计）正常返回后，让接受点的 `#releaseClaims` 在份额
+ * 登记内抛错（`claim release refused`）一次：通道调用体末尾把 `ledger.now` 换成
+ * 一次性替身，下一次 `now()` 抛错后交还原函数——通道返回后的第一个 `now()` 在
+ * `#releaseClaims`→`#registerRecovery` 内（`#sweepRecoveries` 或份额的
+ * `registeredAt`），位于 `claimedBy = null` 之后，与生产可达的抛错点同形。
+ * 用完调返回的 `restoreClock`（finally；替身未触发时由它复原）。
  */
-function sRig({ injectFailsAt = 0, followupThrows = false, agentsGet, budget = 4000, lang = 'en', status = 'running', fullCommandEcho = false } = {}) {
+function sRig({ injectFailsAt = 0, followupThrows = false, agentsGet, budget = 4000, lang = 'en', status = 'running', fullCommandEcho = false, constructFailsAt = 0, releaseFailsAt = 0 } = {}) {
   resetDeliveryLedger();
   const calls = { inject: [], followup: [] };
   const OWNER = 'at-s-owner';
+  const refusedInjects = new Set(Array.isArray(injectFailsAt) ? injectFailsAt : [injectFailsAt]);
+  refusedInjects.delete(0);
+  let channelCalls = 0;
+  const realNow = ledger.now;
+  let clockArmed = false;
+  /** 接受点抛错的一次性替身：下一次 `now()` 抛错并自复原。 */
+  const armReleaseFailure = () => {
+    clockArmed = true;
+    ledger.now = () => {
+      clockArmed = false;
+      ledger.now = realNow;
+      throw new Error('claim release refused');
+    };
+  };
+  const afterChannel = () => {
+    channelCalls += 1;
+    if (releaseFailsAt > 0 && channelCalls === releaseFailsAt) armReleaseFailure();
+  };
   const agent = {
     id: OWNER,
     status,
     inject(message) {
       calls.inject.push(message);
-      if (calls.inject.length === injectFailsAt) {
+      if (refusedInjects.has(calls.inject.length)) {
         throw new Error(`inject #${String(calls.inject.length)} refused`);
       }
+      afterChannel();
     },
     followup(message) {
       calls.followup.push(message);
       if (followupThrows) throw new Error('followup refused');
+      afterChannel();
     }
   };
   const reads = new Map();
@@ -3289,7 +3323,23 @@ function sRig({ injectFailsAt = 0, followupThrows = false, agentsGet, budget = 4
     ledger.noteJobStarted(ctx, config, jobId, OWNER, echo);
     await ledger.readSettled(jobId);
   };
-  return { agent, calls, OWNER, config, ctx, reads, listeners, readyJob };
+  // 构造抛错装置（计次口径同 injectFailsAt：第 N 次构造抛错）。只有需要时才
+  // 替换账本字段，其余用例不经替身。
+  const messageFactory = ledger.createUserMessage;
+  let restoreMessageFactory = () => {};
+  if (constructFailsAt > 0) {
+    let built = 0;
+    ledger.createUserMessage = (spec) => {
+      built += 1;
+      if (built === constructFailsAt) throw new Error(`message construct #${String(built)} refused`);
+      return messageFactory(spec);
+    };
+    restoreMessageFactory = () => { ledger.createUserMessage = messageFactory; };
+  }
+  return {
+    agent, calls, OWNER, config, ctx, reads, listeners, readyJob, restoreMessageFactory,
+    restoreClock: () => { clockArmed = false; ledger.now = realNow; }
+  };
 }
 
 /** 装置产出的消息正文（inject/followup 的 content 拼接）。 */
@@ -3532,7 +3582,11 @@ hostTest('REC-B：完成消息回滚保缓冲与追加增量——凭据四字�
   assert.equal(entry.buffer, expected,
     '回滚退回装配前原文＋装配后追加增量（original/remainder 凭据）');
   assert.equal(entry.claimedBy, null, '回滚撤销认领');
-  assert.equal(entry.deliveredFact, null, '回滚清事实（正文可重投）');
+  // 回滚恢复装配前的交付事实（RC-G6）：首条截断完成消息已被接受——首尾已付，
+  // 续段只经等待载体重投、不由完成消息补投；修前这里清空事实（凭据不带装配前
+  // 事实），续段会被完成消息路径当作首次交付再投。
+  assert.deepEqual(entry.deliveredFact, { via: 'message', partial: true },
+    '回滚恢复装配前的交付事实（首条截断完成消息的部分交付）');
 });
 
 hostTest('REC-C：空正文条目注入失败回滚——凭据不带 original，缓冲保持、事实清除、可重投（REL-SEND-02）', async () => {
@@ -3556,7 +3610,7 @@ hostTest('REC-C：空正文条目注入失败回滚——凭据不带 original�
   assert.match(textOf(rig.calls.inject[2]), /BODY-AFTER-FIX/, '新作业正文交付');
 });
 
-hostTest('REC-D：条目上限对空正文条目同样生效——12 条空输出作业一批至多 10 条，余者延后说明＋下一批补投（REL-BATCH-02）', async () => {
+hostTest('REC-D：条目上限对空正文条目同样生效——12 条空输出作业一批至多 10 条，余者延后说明＋等待载体领取（REL-BATCH-02）', async () => {
   const rig = sRig({ budget: 4000 });
   const token = ledger.claimWait(rig.OWNER);
   for (let i = 1; i <= 12; i += 1) {
@@ -3574,14 +3628,16 @@ hostTest('REC-D：条目上限对空正文条目同样生效——12 条空输�
     assert.match(text, /did not fit this batch|未排进当前交付批次/, '延后说明形态');
     assert.match(text, /wait_ms=0/, '延后说明给领取出路');
   }
-  // 关批判定＋闭合证据①（§2.6）→ 下一轮窗口补投剩余两条状态行。
+  // 关批判定＋闭合证据①（§2.6）→ 额度延后条目不参加完成消息补投
+  //（deferredByQuota）：再开窗口也不投，剩余状态行由等待载体交付。
   ledger.closeBatchIfIdle(rig.OWNER);
   fireClaimed(rig);
   const token2 = ledger.claimWait(rig.OWNER);
   await ledger.releaseWait(token2, rig.OWNER);
-  assert.equal(rig.calls.inject.length, 14, '下一批补投剩余两条状态行');
-  assert.match(textOf(rig.calls.inject[12]), /job-rec-d11/, '第 11 条补投在场');
-  assert.match(textOf(rig.calls.inject[13]), /job-rec-d12/, '第 12 条补投在场');
+  assert.equal(rig.calls.inject.length, 12, '复查不补投额度延后条目（等待载体负责）');
+  const second = ledger.collectBatch(rig.OWNER, {});
+  assert.deepEqual(second.delivered.map((item) => item.jobId), ['job-rec-d11', 'job-rec-d12'],
+    '剩余两条状态行经等待载体交付（FIFO）');
 });
 
 hostTest('REC-E：字符预算耗尽但条目未满——空正文条目仍按状态行交付，不因预算延后（REL-BATCH-02 反向）', async () => {
@@ -3894,7 +3950,8 @@ hostTest('REC-F：无活等待的读取失败——注记三要素（真实结�
   // 修前只有单行标记）。
   assert.match(notice, /job-rec-f/, '真实结局在场（终态状态行）');
   assert.match(notice, /\[read failed\]|\[读取失败\]/, '读取失败标记在场');
-  assert.match(notice, /Retry async_wait|请重试 async_wait/, '重试出路在场');
+  assert.match(notice, /Retry async_wait|可重试 async_wait|— async_wait\(targets=/, '重试出路在场');
+  assert.match(notice, /unconfirmed|未经确认/, '消费未确认措辞在场（不承诺安全重试）');
   assert.equal(entry.deliveredFact, null, '注记不置已交付事实（重试成功后正文仍可首次交付）');
   assert.equal(entry.claimedBy, null, '注记接受后认领释放');
   assert.equal(entry.readFailedNoted, true, '一次性占位置位（跨载体）');
@@ -3916,9 +3973,10 @@ hostTest('READF-01：读取失败注记的完整重试调用在长作业标识�
   const rig = sRig({});
   // 真实形态为 kind 前缀＋16 位十六进制随机后缀，本包所见前缀最长
   // async-workflow-＝15 字符 → 最长约 31；31 字符 id 下 en 定向变体（「不代表
-  // 结果为空」加长后固定约 147 字符）约 178 ≤200 完整在场。44 字符安全线腿：
-  // 定向放不下时降 .noTarget——裸 id＋点名重试＋job_list 出路仍完整可执行
-  //（修前英文档模板固定 188 字符、44 字符 id 超界截断，重试调用整体缺失）。
+  // 结果为空」加长后固定约 147 字符）补 wait_ms=0 后约 190 ≤200 完整在场。
+  // 44 字符安全线腿：定向放不下时降 .noTarget——裸 id＋点名重试（wait_ms=0）
+  // ＋job_list 出路仍完整可执行（修前英文档模板固定 188 字符、44 字符 id 超界
+  // 截断，重试调用整体缺失）。
   const longId = `job-readf-${'x'.repeat(21)}`;
   assert.equal(longId.length, 31, '前置：作业 id 恰 31 字符（真实形态上限）');
   ledger.noteJobStarted(rig.ctx, rig.config, longId, rig.OWNER);
@@ -3931,12 +3989,14 @@ hostTest('READF-01：读取失败注记的完整重试调用在长作业标识�
   assert.ok(notice.includes(longId), '完整作业 id 在场（不截半）');
   assert.ok(notice.includes(`id:"${longId}"`), '重试调用内的作业标识完整在场（31 字符真实上限内定向档保持）');
   assert.match(notice, /\[read failed\]|\[读取失败\]/, '读取失败标记在场');
-  assert.match(notice, /wait_ms=\.\.\.\)/, '重试调用的闭合尾部完整（修前截断必红）');
-  assert.match(notice, /Retry async_wait|请重试 async_wait/, '重试出路在场');
+  assert.match(notice, /wait_ms=0\)\.$/, '重试调用完整收尾且显式传 wait_ms=0（可执行形态；修前截断必红）');
+  assert.match(notice, /Retry async_wait|可重试 async_wait|— async_wait\(targets=/, '重试出路在场');
 });
 
-hostTest('READF-02：44 字符安全线——定向与 .noTarget 均放不下时 .minimal 出路完整可执行（job_list＋按编号点名重试）', async () => {
+hostTest('READF-02：44 字符安全线——定向放不下降 .noTarget；50 字符连 .noTarget 也放不下时 .minimal 出路完整可执行（job_list＋按编号点名重试）', async () => {
   const rig = sRig({});
+  // 腿一（44 字符）：定向档 218>200 → .noTarget（198）。真实量取：en 31/44/50
+  // → 定向 198／noTarget 198／minimal 175（zh 由 NI-1 覆盖）。
   const longId = `job-readf2-${'x'.repeat(33)}`;
   assert.equal(longId.length, 44, '前置：作业 id 恰 44 字符（安全线）');
   ledger.noteJobStarted(rig.ctx, rig.config, longId, rig.OWNER);
@@ -3948,8 +4008,26 @@ hostTest('READF-02：44 字符安全线——定向与 .noTarget 均放不下时
   const notice = textOf(rig.calls.inject[0]);
   assert.ok(!notice.includes('...'), '注记行未被 clampNote 裁尾（200 档只约束注记行；状态行含长 id 不入该档）');
   assert.ok(notice.includes(longId), '状态行的作业 id 完整在场（不截半、可复制）');
-  assert.match(notice, /job_list shows the full id/, 'job_list 取完整编号出路在场（统一可靠出路）');
-  assert.match(notice, /retry async_wait naming that id/, '按编号点名重试出路完整可执行');
+  assert.ok(!notice.includes('targets='), '44 字符＝.noTarget 档（定向调用放不下，降档而非截断）');
+  assert.match(notice, /full id in job_list|job_list 取完整编号|job_list 可见完整编号/, 'job_list 取完整编号出路在场（统一可靠出路）');
+  assert.match(notice, /retry async_wait naming this job with wait_ms=0|点名该作业以 async_wait\(wait_ms=0\) 重试/,
+    '按作业点名重试出路完整可执行（显式 wait_ms=0）');
+  // 腿二（50 字符）：noTarget 亦超界 → .minimal（175；job_list 出路仍完整）。
+  const longId2 = `job-readf3-${'x'.repeat(39)}`;
+  assert.equal(longId2.length, 50, '前置：作业 id 恰 50 字符');
+  ledger.noteJobStarted(rig.ctx, rig.config, longId2, rig.OWNER);
+  const entry2 = ledger.jobs.get(longId2);
+  entry2.terminal = { status: 'completed' };
+  await ledger.readSettled(longId2);
+  assert.equal(rig.calls.inject.length, 2, '第二条注记恰一条');
+  const notice2 = textOf(rig.calls.inject[1]);
+  assert.ok(!notice2.includes('targets='), '50 字符＝.minimal 档（无定向调用形）');
+  const noteLine2 = notice2.split('\n').find((line) => line.includes('[read failed]'));
+  assert.ok(noteLine2 !== undefined, 'minimal 档注记行在场');
+  assert.ok(!noteLine2.includes(longId2), '注记行不携带长 id（状态行照常完整携带；id 由 job_list 出路补足）');
+  assert.match(notice2, /job_list shows the full id|job_list 可见完整编号/, 'minimal 档 job_list 出路在场');
+  assert.match(notice2, /retry async_wait\(wait_ms=0\) naming that id|按编号点名 async_wait\(wait_ms=0\) 重试/,
+    'minimal 档按编号点名重试完整可执行（显式 wait_ms=0）');
 });
 
 hostTest('REC-G：读取失败再失败——新失败定论清占位恢复通知（每次失败至多一条，不跨载体堆积）', async () => {
@@ -3968,7 +4046,7 @@ hostTest('REC-G：读取失败再失败——新失败定论清占位恢复通�
   assert.equal(rig.calls.inject.length, 3, '第三次失败 ⇒ 第三条通知');
 });
 
-hostTest('REC-H：满批后到达的读取失败结算——注记按条目上限延后（不认领、不清占位），下一批投递', async () => {
+hostTest('REC-H：满批后到达的读取失败结算——注记按条目上限延后（不认领、不清占位），注记本体由等待载体交付', async () => {
   const rig = sRig({ budget: 4000 });
   const token = ledger.claimWait(rig.OWNER);
   for (let i = 1; i <= 10; i += 1) {
@@ -3992,16 +4070,18 @@ hostTest('REC-H：满批后到达的读取失败结算——注记按条目上�
   assert.ok(!/\[read failed\]|\[读取失败\]/.test(last), '失败注记本体不在本批（I2：只投延后说明）');
   assert.equal(entry.claimedBy, null, '延后不认领');
   assert.equal(entry.readFailedNoted, false, '延后不清占位（下一批照常通知）');
-  // 关批判定＋闭合证据①（§2.6）→ 下一窗口：注记本体投递（三要素）。
+  // 关批判定＋闭合证据①（§2.6）→ 额度延后的注记条目不参加完成消息补投
+  //（deferredByQuota）：再开窗口也不投，注记本体由等待载体随批交回。
   ledger.closeBatchIfIdle(rig.OWNER);
   fireClaimed(rig);
   const token2 = ledger.claimWait(rig.OWNER);
   await ledger.releaseWait(token2, rig.OWNER);
-  assert.equal(rig.calls.inject.length, 12, '注记本体在下一批投递');
-  const notice = textOf(rig.calls.inject[11]);
-  assert.match(notice, /\[read failed\]|\[读取失败\]/, '失败标记在场');
-  assert.match(notice, /killed/, '真实结局（killed 状态行）在场');
-  assert.equal(entry.readFailedNoted, true, '投递后占位置位');
+  assert.equal(rig.calls.inject.length, 11, '复查不补投额度延后的注记（等待载体负责）');
+  const { delivered } = ledger.collectBatch(rig.OWNER, {});
+  const noteItem = delivered.find((item) => item.jobId === 'job-rec-h11');
+  assert.ok(noteItem !== undefined, '注记本体经等待载体随批交回');
+  assert.equal(noteItem.readFailed, true, '读取失败注记形态（不冒充空结果）');
+  assert.equal(entry.readFailedNoted, true, '交付后占位置位');
 });
 
 hostTest('REC-I：注记与正文完成消息同队列部分失败——注记回滚清占位可重投，已接受正文事实保持', async () => {
@@ -4133,27 +4213,29 @@ hostTest('REC-N：非零退出码的读取失败注记——真实结局携带�
   assert.match(notice, /job-rec-n/, '状态行在场');
   assert.match(notice, /exit code: 1|退出码：? ?1|non-zero|非零/, '非零退出码可见（终态细节走完整渲染管线）');
   assert.match(notice, /\[read failed\]|\[读取失败\]/, '读取失败标记在场');
-  assert.match(notice, /Retry async_wait|请重试 async_wait/, '重试出路在场');
+  assert.match(notice, /Retry async_wait|可重试 async_wait|— async_wait\(targets=/, '重试出路在场');
 });
 
-hostTest('REC-O：让位终局复查投 partial 续段——中段经完成消息第三载体恢复（REL-RECOVER-02）', async () => {
+hostTest('REC-O：让位终局复查不投 partial 续段——中段由等待载体恢复（REL-RECOVER-02）', async () => {
   const rig = sRig({ budget: 8 });
   const { omittedMiddle } = await import('../lib/output.js');
   await rig.readyJob('job-rec-o', 'ABCDEFGHIJKL'); // readSettled 即投截断首条
   const entry = ledger.jobs.get('job-rec-o');
   assert.equal(entry.deliveredFact.partial, true, '前置：partial 形态（首尾已付、中段留缓冲）');
   const middle = omittedMiddle('ABCDEFGHIJKL', 8);
-  // 让位终局复查（无活等待后的被动投递）是 partial 续段的第三载体——认领已随
-  // 宿主接受点释放，复查按 partial 例外投中段，不重发首尾。首条消息的批次在
-  // 无活等待时按关批判定＋闭合证据①关闭（下一批恢复全额预算）。
+  // partial 续段不参加完成消息补投（§2.6 部分交付不自动补投——已交付事实
+  // 无例外阻断）：让位复查不投中段，续段由等待载体（含零等待领取）交付、
+  // 不重发首尾。首条消息的批次在无活等待时按关批判定＋闭合证据①关闭。
   ledger.closeBatchIfIdle(rig.OWNER);
   fireClaimed(rig);
   const token = ledger.claimWait(rig.OWNER);
   await ledger.releaseWait(token, rig.OWNER);
-  assert.equal(rig.calls.inject.length, 2, '续段经完成消息恢复（让位复查载体）');
-  const second = textOf(rig.calls.inject[1]);
-  assert.ok(second.includes(middle), '中段原文在场');
-  assert.ok(!second.includes('ABC'), '不重发首段（已交付首尾阻断）');
+  assert.equal(rig.calls.inject.length, 1, '续段不经完成消息补投（让位复查排除项）');
+  const second = ledger.collectBatch(rig.OWNER, {});
+  const middleItem = second.delivered.find((item) => item.jobId === 'job-rec-o');
+  assert.ok(middleItem !== undefined, '续段经等待载体装配');
+  assert.ok(middleItem.text.includes(middle), '中段原文在场');
+  assert.ok(!middleItem.text.includes('ABC'), '不重发首段（已交付首尾阻断）');
   assert.equal(entry.buffer, '', '续段投出后缓冲清空');
   assert.equal(entry.deliveredFact.partial, undefined, '完全交付覆盖事实');
 });
@@ -4300,7 +4382,7 @@ hostTest('RN-A：12 条空输出结算——10 状态行＋2 逐条延后说明�
   }
 });
 
-hostTest('RN-B：100 条空输出结算——物理消息恰 14（10＋3＋1），说明字符合计 ≤1500；关批后下一批补投 FIFO（再 14 条封顶）', async () => {
+hostTest('RN-B：100 条空输出结算——物理消息恰 14（10＋3＋1），说明字符合计 ≤1500；关批后零补投、等待载体 FIFO 交付', async () => {
   const rig = sRig({ budget: 4000 });
   const token = ledger.claimWait(rig.OWNER);
   for (let i = 1; i <= 100; i += 1) {
@@ -4324,13 +4406,16 @@ hostTest('RN-B：100 条空输出结算——物理消息恰 14（10＋3＋1）�
   // 锚定的是说明体量有界（3 逐条＋1 聚合、与候选数无关），数值固定可测；条数
   // 线性回归由上方恰 14 条物理消息判据承担。
   assert.ok(notesText.length <= 1600, `说明字符合计 ${String(notesText.length)} ≤ 1600（4×400 专用档，数值固定可测）`);
-  // 未逐一说明的候选不静默丢失：内容在缓冲（空正文零内容）＋下一批 FIFO 补投。
+  // 未逐一说明的候选不静默丢失：内容在缓冲（空正文零内容）；额度延后条目
+  // 不参加完成消息补投（deferredByQuota）——再开窗口零补投，由等待载体交付。
   ledger.closeBatchIfIdle(rig.OWNER);
   fireClaimed(rig);
   const token2 = ledger.claimWait(rig.OWNER);
   await ledger.releaseWait(token2, rig.OWNER);
-  assert.equal(rig.calls.inject.length, 28, '下一批再 10 条目＋3 逐条＋1 聚合（配额随关批复位）');
-  assert.match(textOf(rig.calls.inject[14]), /job-rn-b011/, 'FIFO：第 11 条最先补投');
+  assert.equal(rig.calls.inject.length, 14, '复查零补投（额度延后条目由等待载体负责）');
+  const second = ledger.collectBatch(rig.OWNER, {});
+  assert.equal(second.delivered.length, 10, '等待载体交付下一批 10 条（FIFO）');
+  assert.equal(second.delivered[0].jobId, 'job-rn-b011', 'FIFO：第 11 条最先交付');
 });
 
 hostTest('RN-C：非空正文超限两形态——预算 1 只容 1 条（1＋3＋1＝5）；预算充足由条目上限触发（10＋3＋1＝14）；延后正文留缓冲可恢复', async () => {
@@ -4375,7 +4460,7 @@ hostTest('RN-C：非空正文超限两形态——预算 1 只容 1 条（1＋3�
   }
 });
 
-// ── RN-D（2026-11-15 验收 U1、2026-11-16 WAIT-F01／WAIT-BUDGET-01；设计 §2.6
+// ── RN-D（验收 U1、WAIT-F01／WAIT-BUDGET-01；设计 §2.6
 // 「延后说明的可取得时机语义」）───────────────────────────────────────
 // 三键（汇总行／逐条／聚合）按「额度条件交付」如实说明取得条件：后续等待返回
 // （含零等待）在额度允许时汇集交付——不承诺任意新完成消息携带旧正文（新作业
@@ -4445,7 +4530,7 @@ hostTest('RN-D：延后说明时机语义——正文保留／额度条件交付
   }
 });
 
-// ── RN-E（2026-11-17 WAIT-NOTE-ID-01 残余／WAIT-NOTE-ESCAPE-01）：说明键死路
+// ── RN-E（WAIT-NOTE-ID-01 残余／WAIT-NOTE-ESCAPE-01）：说明键死路
 // 承诺缺席、job_list 出路在场 ──────────────────────────────────────────
 // 两类死路：①「编号见（其）状态行／id in its status line」（clampNote 200 档可
 // 裁短编号，恰是该档触发场景）；②「不带 targets 零等待（先）取回状态／
@@ -4481,6 +4566,57 @@ hostTest('RN-E：说明键不指认状态行为编号来源、不承诺无目标
   }
 });
 
+// ── RN-F（WAIT-READ-RETRY-021）：读取失败／重试提示各档示例可执行 ────
+// 各档（定向／noTarget／minimal／render 注记）两语示例必须显式传 wait_ms=0
+//（wait_ms 必填，照抄缺参形态会被拒）；不得出现「async_wait(targets=[…])」后
+// 不带 wait_ms 的裸调用形态。文案保留「消费未确认、重试可能只取回部分或无
+// 内容」口径——不保证追回已消费正文。
+hostTest('RN-F：读取失败各档两语示例显式 wait_ms=0、无裸 async_wait(targets=…) 缺参形态（WAIT-READ-RETRY-021，修前红＝缺参形态在场）', async () => {
+  const { t } = await import('../lib/text.js');
+  const keys = [
+    'delivery.readFailed', 'delivery.readFailed.noTarget', 'delivery.readFailed.minimal',
+    'render.readFailed'
+  ];
+  for (const lang of ['en', 'zh']) {
+    for (const key of keys) {
+      const text = t(lang, key, { jobId: 'job-rn-f', agentId: 'agent-rn-f' });
+      assert.match(text, /wait_ms=0/, `${lang} ${key}：示例显式传 wait_ms=0`);
+      // 裸缺参形态：真实定向调用形如 async_wait(targets=[…]<不含 wait_ms 的
+      // 尾段>)——右括号收尾且 ] 到 ) 之间没有 wait_ms。正则锚到「\]…\)」的
+      // 完整调用收尾（不匹配悬空的 ]] 断片）；反例自检钉住判据本身是活的。
+      const bareCall = /async_wait\(targets=\[[^\]]*\](?![^)\n]*wait_ms)[^)\n]*\)/;
+      assert.ok(bareCall.test('Retry async_wait(targets=[{kind:"job",id:"x"}]).'),
+        '反例自检：缺参调用形态必须可被检出（判据活性）');
+      assert.ok(!bareCall.test(text), `${lang} ${key}：无「async_wait(targets=…)」缺参形态（修前红＝在场）`);
+    }
+    // 语义口径保留：消费未确认、重试可能只取回部分或无内容（不承诺追回正文）。
+    for (const key of ['delivery.readFailed', 'delivery.readFailed.noTarget', 'delivery.readFailed.minimal']) {
+      const text = t(lang, key, { jobId: 'job-rn-f' });
+      assert.match(text, /消费了?内容未经确认|consumption unconfirmed/, `${lang} ${key}：消费未确认口径在场`);
+      assert.match(text, /只取回部分或无内容|无内容可取|may get less\/(?:nothing|none)/, `${lang} ${key}：不承诺追回口径在场`);
+    }
+  }
+});
+
+// ── DOC-U02-RUNTIME：workflowProgressLog 区分句两语在场 ─────────────────
+// 「后台读取可附进度」与「首次等待内直接完成只返回完成信息与最终值（结果）」
+// 须同时区分（模型侧 tool.workflow.p1 的 log 钩子说明；界面侧 hint 由
+// two-planes T18c 夹具锚定）。语义＝需求 5.2.1 现行语义，不改语义。
+hostTest('DOC-U02：workflowProgressLog 区分句两语在场（后台读取可附进度／首次等待内完成只返回完成信息与最终值）', async () => {
+  const { TEXT } = await import('../lib/text.js');
+  const en = TEXT.en['tool.workflow.p1'];
+  const zh = TEXT.zh['tool.workflow.p1'];
+  assert.match(en, /workflowProgressLog/, 'en：log 钩子说明点名设置开关');
+  assert.match(en, /reading a background job's result may attach these notes/,
+    'en：后台读取可附进度在场');
+  assert.match(en, /a run that settles within the first wait returns only the completion info and the final value, without them/,
+    'en：首次等待内完成只返回完成信息与最终值在场');
+  assert.match(zh, /workflowProgressLog 设置开启时，后台作业的结果读取可附这些叙述/,
+    'zh：后台读取可附进度在场');
+  assert.match(zh, /首次等待内直接完成的运行只返回完成信息与最终值，不附它们/,
+    'zh：首次等待内完成只返回完成信息与最终值在场');
+});
+
 hostTest('TEXT-NOTE-01：截断条目头注 chars＝正文字符数（计入额度的份额），不含裁剪说明行', async () => {
   // 双作业批预算 40、正文各 30：第 1 条整装（头注 30＝全文）；第 2 条份额 10、
   // 截断——chars 若按渲染文本长度计会把说明行＋衔接换行算进去（10 正文＋
@@ -4502,6 +4638,75 @@ hostTest('TEXT-NOTE-01：截断条目头注 chars＝正文字符数（计入额�
     '前置：说明行确在渲染文本中（chars 不含它，字数与额度才可对账）');
   assert.ok(textB.includes('B'.repeat(6)), '截断形态＝6:4 首尾切分（头 6 字符在场）');
 });
+
+// ═══ COPY-RESULT-LOCATION-01（需求 5.7.10，盲审 D3）：交付载体的结果字符
+// 上限说明两行——事实行报**开批保存的配置值**（不取份额／余额／当前编辑值），
+// 定位行锁定原文；先显示找回方式（留存行在前），未截断条目不附。═══
+
+hostTest('CRL-D1（交付载体）：截断条目带上限事实行＋定位原文两行——找回行在前、未截断条目不带', async () => {
+  // 单作业批预算 40、正文 50（份额 40 截断）＋ lossy＋留存路径：同一条目同时
+  // 带找回线索（留存行）与上限说明行——断言事实行报批保存值 40（不是剩余 0）、
+  // 留存（找回）行先于上限行（需求 5.7.10「先显示该次结果的找回方式」）；
+  // 对照条目（整装、未截断）不带说明行。
+  const rig = sRig({ budget: 40 });
+  const token = ledger.claimWait(rig.OWNER);
+  await rig.readyJob('job-crl-a', 'C'.repeat(50), undefined,
+    { lossy: true, job: { output: { spillPaths: ['/spill/a.log'] } } });
+  await ledger.releaseWait(token, rig.OWNER);
+  assert.equal(rig.calls.inject.length, 1, '截断条目照常投递（不因截断延后）');
+  const text = textOf(rig.calls.inject[0]);
+  assert.ok(text.includes('[output truncated: 10 chars omitted]'), '前置：截断标注在场（省略量另列）');
+  // 事实行报批保存值：40（预算基数），不是份额之外剩余 0。
+  assert.ok(text.includes('Character limit for this result: 40'),
+    '截断条目的事实行报开批保存值 40（剩余 0 不是设置值）');
+  assert.ok(text.includes('View result character limit; Async tool settings → What the agent receives → Result character limit'),
+    '定位行＝需求 5.7.10 锁定原文（路径形态）');
+  assert.ok(!text.includes('](http') && !text.includes('(http'),
+    '未证宿主支持跨页导航——不造链接');
+  // 找回优先：留存行在上限行之前。
+  const spillAt = text.indexOf('Retained at the host-reported path:');
+  const limitAt = text.indexOf('Character limit for this result:');
+  assert.ok(spillAt >= 0 && limitAt > spillAt, '留存（找回）行先于上限说明行');
+
+  // 对照：关批后新批整装交付的条目（未截断）不带说明行。
+  fireClaimed(rig);
+  await rig.readyJob('job-crl-b', 'D'.repeat(10));
+  const textB = textOf(rig.calls.inject[1]);
+  assert.ok(textB.includes('job-crl-b') && textB.includes('D'.repeat(10)), '对照条目整装交付');
+  assert.ok(!textB.includes('Character limit for this result:'),
+    '未截断条目不带说明行（该设置与未发生的裁剪无关）');
+});
+
+hostTest('CRL-D2（交付载体）：旧批在册仍报旧批保存值——设置改动自下一批生效、不取当前编辑值', async () => {
+  // 同窗（无窗口闭合证据）两批装配：批以 40 开（保存 limit 40）；第 2 条经
+  // **新 config**（maxResultChars=4000）入账——批对象未换，截断说明行仍报 40，
+  // 不报 4000（与 echoOn 的「进行中批次不变更」同一纪律，ECHO-E16 同款装置）。
+  const rig = sRig({ budget: 40 });
+  const token = ledger.claimWait(rig.OWNER);
+  await rig.readyJob('job-crl2-a', 'A'.repeat(30));
+  rig.reads.set('job-crl2-b', { chunks: [{ channel: 'stdout', text: 'B'.repeat(30) }] });
+  ledger.noteJobStarted(rig.ctx, { ...rig.config, maxResultChars: 4000 }, 'job-crl2-b', rig.OWNER);
+  await ledger.readSettled('job-crl2-b');
+  await ledger.releaseWait(token, rig.OWNER);
+  const textB = rig.calls.inject.map(textOf).find((text) => text.includes('job-crl2-b'));
+  assert.ok(textB !== undefined, '第 2 条照常投递');
+  assert.ok(textB.includes('Character limit for this result: 40'),
+    '旧批在册：说明行报批保存值 40，不取当前 config 的 4000');
+  assert.ok(!textB.includes('Character limit for this result: 4000'),
+    '当前编辑值不作设置值（需求 5.7.10：{上限} 为本次实际生效字符数）');
+});
+
+hostTest('CRL-D3（交付载体·zh）：zh 档两行逐字＝需求 5.7.10 锁定原文', async () => {
+  const rig = sRig({ budget: 10, lang: 'zh' });
+  const token = ledger.claimWait(rig.OWNER);
+  await rig.readyJob('job-crl3-a', '中'.repeat(30));
+  await ledger.releaseWait(token, rig.OWNER);
+  const text = textOf(rig.calls.inject[0]);
+  assert.ok(text.includes('本次结果字符上限：10'), '事实行（zh）报批保存值');
+  assert.ok(text.includes('查看「结果字符上限」；异步工具设置 → 发送给 Agent 的内容 → 结果字符上限'),
+    '定位行（zh）逐字＝锁定原文');
+});
+
 
 // ═══ ECHO-WORKFLOW-01 定案 M3：预期附原文而因预算未附的两形态一律注记 ═══
 //
@@ -4579,17 +4784,16 @@ hostTest('ECHO-E6＋R2 活性：partial 续段批次附原文恰一次（截断�
   const entry = ledger.jobs.get('job-e6');
   assert.equal(entry.deliveredFact.partial, true, 'partial 事实');
   assert.equal(entry.echoAttached, false, '原文未置一次性状态');
-  // 第二批（关批恢复全额预算——关批判定＋闭合证据①，§2.6）：续段 50 字符完整交付，原文 42 ≤ 剩余 50 → 附上。
+  // 第二批（关批恢复全额预算——关批判定＋闭合证据①，§2.6）：partial 续段
+  // 不经完成消息补投（已交付事实阻断），由等待载体装配——续段 50 字符完整
+  // 交付，原文 42 ≤ 剩余 50 → 附上（跨批恰一次——E6 判据主体）。
   ledger.closeBatchIfIdle(rig.OWNER);
   fireClaimed(rig);
-  const token2 = ledger.claimWait(rig.OWNER);
-  await ledger.releaseWait(token2, rig.OWNER);
-  assert.equal(rig.calls.inject.length, 2, '续段批恰一条');
-  const second = textOf(rig.calls.inject[1]);
-  assert.ok(second.includes('E6-ECHO-MARK'), '续段批附上原文');
-  assert.equal([...rig.calls.inject.map(textOf)].filter((t) => t.includes('E6-ECHO-MARK')).length, 1,
-    '原文全窗恰一次（跨批一次性——E6 判据主体）');
-  assert.equal(entry.echoAttached, true);
+  const second = ledger.collectBatch(rig.OWNER, {});
+  assert.equal(rig.calls.inject.length, 1, '续段不经完成消息（partial 排除项）');
+  assert.equal(second.delivered.length, 1, '续段经等待载体装配恰一条');
+  assert.ok(String(second.delivered[0].echo).includes('E6-ECHO-MARK'), '续段批附上原文');
+  assert.equal(entry.echoAttached, true, '一次性状态置位（等待载体装配同置）');
   // R2 受控重演（判据活性，T7 先例）：清一次性状态与交付事实（模拟「实现丢失
   // echoAttached 去重」的变异形态）后由下一载体再装配 → 原文第二次进入装配产物。
   // 断言第二次携带原文：证明上方「恰一次」合计判据在同窗双附变异下必红。
@@ -4901,6 +5105,451 @@ hostTest('RN-G：聚合活计数与关批竞速——deferFlush 先登记后冲�
 });
 
 
+// ═══ 延后说明未被接受时的重投（设计 §2.6「延后说明未被接受时的重投」）═══
+//
+// DN 系列（ledger 级受控回归）：完成消息路径的延后说明
+//（delivery.deferredNotice／delivery.deferredAggregate）是说明型投递登记——
+// items 为空，不带正文回滚凭据。修前冲刷失败对它不做任何事，去重集合仍把该
+// 作业记作「已说明」：说明没到达模型，同批不再说明，完成消息路径上没有时间
+// 或次数上的界（验收受控反例：说明失败后同批复查零新说明）。改法＝只重新
+// 说明，正文的载体规则不变——未被宿主接受的说明撤销登记（去重集合与名额；
+// 入队次数不退），所述条目仍处于额度延后则记「延后说明未被接受」；让位终局
+// 复查到达该条目时只按当批剩余名额重新入队说明（逐条名额用尽时入聚合），
+// 同批每作业合计至多入队 2 次。装置沿用 sRig（injectFailsAt／followupThrows／
+// agentsGet／constructFailsAt）与 RC-G2 的 buildRig（DN-8）。
+
+/** 捕获模块级 console.warn（冲刷失败的诊断出口）；用完调 restore。 */
+const captureWarn = () => {
+  const lines = [];
+  const original = console.warn;
+  console.warn = (...args) => { lines.push(args.map(String).join(' ')); };
+  return { lines, restore: () => { console.warn = original; } };
+};
+const pad2 = (i) => String(i).padStart(2, '0');
+/** 逐条延后说明的完整文本（en 首变体——作业编号短，adaptiveNote 取首个入界变体）。 */
+const noteTextOf = (jobId) => t('en', 'delivery.deferredNotice', { jobId });
+/** 完成消息路径延后说明的形态（逐条或聚合，en）。 */
+const NOTE_SHAPE = /did not fit this batch|more settled job/;
+/** 聚合说明的计数短语（en：`N more settled job(s) were also deferred`）。 */
+const AGGREGATE_NOTE = /(\d+) more settled job/;
+const occurrences = (text, needle) => text.split(needle).length - 1;
+
+/** 空输出作业在活等待压住时就绪，返回活等待令牌。默认 15 个（10 正文＋3 逐条＋
+ * 1 聚合的成例形态，RN-E）；`from` 起号，用于分段就绪。 */
+const readyJobs = async (rig, prefix, count = 15, from = 1) => {
+  const token = ledger.claimWait(rig.OWNER);
+  for (let i = from; i < from + count; i += 1) {
+    await rig.readyJob(`${prefix}${pad2(i)}`, '');
+  }
+  return token;
+};
+/** 同批再做一次让位终局复查（等待返回提交、活等待注销走同一入口）。 */
+const review = (rig) => ledger.releaseWait(ledger.claimWait(rig.OWNER), rig.OWNER);
+
+hostTest('DN-1：忙路径说明项注入失败——同批复查只重投说明（第 12、13 作业逐条、聚合计数 2），正文不投；每作业入队 2 次，被接受的说明仍 ≤3＋1', async () => {
+  const rig = sRig({ injectFailsAt: 12 }); // 第 12 次 inject＝队内第 2 条逐条说明
+  const warn = captureWarn();
+  try {
+    await ledger.releaseWait(await readyJobs(rig, 'job-dn1-'), rig.OWNER);
+    // 首次到达：队内 14 条（10 正文＋3 逐条＋1 聚合），第 12 次注入抛错；前 11 条
+    // 被接受（10 正文＋第 11 作业的说明）。
+    assert.equal(rig.calls.inject.length, 12, '首次到达注入 12 次');
+    assert.ok(warn.lines.some((text) => text.includes('failed at item 12/14')),
+      '诊断行记录失败位置（队内 14 条，第 12 条被拒）');
+    assert.equal(textOf(rig.calls.inject[11]), noteTextOf('job-dn1-12'), '前置：失败项＝第 12 作业的逐条说明');
+    // 同批复查：只重投说明，正文不投。
+    await review(rig);
+    assert.equal(rig.calls.inject.length, 15, '新增 3 条说明，共 15 次注入（修前仍 12 次）');
+    const retried = rig.calls.inject.slice(12).map(textOf);
+    assert.deepEqual(retried.slice(0, 2), [noteTextOf('job-dn1-12'), noteTextOf('job-dn1-13')],
+      '第 12、13 作业各一条逐条说明');
+    assert.match(retried[2], /2 more settled job/, '聚合计数 2（第 14、15 作业）');
+    assert.ok(retried.every((text) => NOTE_SHAPE.test(text)), '重投的 3 条都是说明');
+    // 入队次数（同批每作业合计至多 2 次）：首次到达与重投各入队一次。inject
+    // 只数到达注入的项——首次到达自第 12 项起即止，第 13 作业的说明与聚合说明
+    // 首次没有到达 inject；入队次数读批对象上的计数。
+    const texts = rig.calls.inject.map(textOf);
+    assert.equal(texts.filter((text) => text === noteTextOf('job-dn1-12')).length, 2,
+      '第 12 作业的逐条说明注入 2 次（失败尝试与重投都到达 inject）');
+    const attempts = ledger.subjects.get(rig.OWNER).batch.deferredNotes.attempts;
+    assert.equal(attempts.get('job-dn1-11'), 1, '第 11 作业的说明入队 1 次（首次即被接受）');
+    for (let i = 12; i <= 15; i += 1) {
+      assert.equal(attempts.get(`job-dn1-${pad2(i)}`), 2, `第 ${String(i)} 作业入队 2 次（首次失败＋重投）`);
+    }
+    // 被宿主接受的说明每批仍至多 3 逐条＋1 聚合（同批入队 7 次、接受 4 次）。
+    const accepted = texts.filter((_, index) => index !== 11).filter((text) => NOTE_SHAPE.test(text));
+    assert.equal(accepted.filter((text) => AGGREGATE_NOTE.test(text)).length, 1, '被接受的聚合说明 1 条');
+    assert.equal(accepted.length, 4, '被接受的说明合计 4 条＝3 逐条＋1 聚合');
+    for (let i = 11; i <= 15; i += 1) {
+      const entry = ledger.jobs.get(`job-dn1-${pad2(i)}`);
+      assert.ok(entry.deferredByQuota === true && entry.deferredNoteUnaccepted === false,
+        `第 ${String(i)} 作业：仍额度延后（正文留缓冲）、说明已被接受`);
+      assert.equal(entry.deliveredFact, null, `第 ${String(i)} 作业正文未经完成消息投递`);
+    }
+    await review(rig);
+    assert.equal(rig.calls.inject.length, 15, '同批第三次复查零新 send');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('DN-2：连续失败的上限——通道持续抛错、同批三次到达：说明入队 2 次后第三次不再构造；关批后的新批重新入队说明', async () => {
+  // 首次到达（忙路径）：10 正文被接受，首条说明注入抛错——4 个作业的说明各
+  // 入队 1 次后撤销登记。
+  const rig = sRig({ injectFailsAt: 11 });
+  await ledger.releaseWait(await readyJobs(rig, 'job-dn2-'), rig.OWNER);
+  assert.equal(rig.calls.inject.length, 11, '前置：10 正文被接受、4 个作业的说明入队 1 次后失败');
+  // 连续失败阶段走空闲路径：每次到达把整队合并成一条 followup，通道每次都拒绝
+  // ——正文已被交付事实阻断，队列只含说明，合并消息的正文即该次到达入队的
+  // 全部说明（忙路径逐条注入在首条被拒即止，看不到队内后续）。
+  rig.agent.status = 'idle';
+  rig.agent.followup = (message) => { rig.calls.followup.push(message); throw new Error('followup refused'); };
+  const notesOf = (message) => {
+    const text = textOf(message);
+    const individual = [11, 12, 13]
+      .reduce((sum, i) => sum + occurrences(text, noteTextOf(`job-dn2-${pad2(i)}`)), 0);
+    return individual + occurrences(text, 'were also deferred');
+  };
+  await review(rig);
+  assert.equal(rig.calls.followup.length, 1, '第二次到达：合并 followup 被拒');
+  assert.equal(notesOf(rig.calls.followup[0]), 4, '第二次到达入队 4 条说明（各作业第 2 次）');
+  await review(rig);
+  assert.equal(rig.calls.followup.length, 1, '第三次到达零新投递：说明入队已满 2 次、不再构造（入队上限的断言；修前第二次到达已零投递，红在上一条）');
+  const subject = ledger.subjects.get(rig.OWNER);
+  assert.ok(subject.batch !== null, '前置：三次到达同属一批');
+  assert.deepEqual([11, 12, 13, 14, 15].map((i) => subject.batch.deferredNotes.attempts.get(`job-dn2-${pad2(i)}`)),
+    [2, 2, 2, 2, 2], '同批每作业入队恰 2 次');
+  for (let i = 11; i <= 15; i += 1) {
+    const entry = ledger.jobs.get(`job-dn2-${pad2(i)}`);
+    assert.ok(entry.deferredByQuota === true && entry.deferredNoteUnaccepted === true,
+      `第 ${String(i)} 作业：仍额度延后、标记仍在（说明始终未被接受）`);
+  }
+  fireClaimed(rig); // 关批：入队次数与名额随批对象复位
+  assert.equal(ledger.subjects.get(rig.OWNER).batch, null, '前置：批已关闭');
+  await review(rig);
+  assert.equal(rig.calls.followup.length, 2, '新批到达再投一条合并 followup');
+  assert.equal(notesOf(rig.calls.followup[1]), 4, '新批重新入队说明（次数从 0 重计）');
+});
+
+hostTest('DN-3：空闲路径合并投递失败后恢复、投递注册表缺席后恢复——下一次复查的消息含重投的说明；重投被接受后同批零新 send', async () => {
+  // ① followup 抛错后恢复。正文先经忙路径交付；主体转为空闲后第 11–15 作业就绪
+  // ——说明首次入队即走空闲路径，合并 followup 被拒、整队撤销登记；通道恢复后
+  // 的下一次复查再投一条合并 followup，队列只含说明，正文可逐条核对。
+  {
+    const rig = sRig();
+    await ledger.releaseWait(await readyJobs(rig, 'job-dn3a-', 10), rig.OWNER);
+    assert.equal(rig.calls.inject.length, 10, '前置：10 条正文经忙路径交付');
+    rig.agent.status = 'idle';
+    rig.agent.followup = (message) => { rig.calls.followup.push(message); throw new Error('followup refused'); };
+    await ledger.releaseWait(await readyJobs(rig, 'job-dn3a-', 15, 11), rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, '前置：空闲路径的合并 followup 被拒');
+    assert.equal(rig.calls.inject.length, 10, '前置：被拒的到达零注入');
+    rig.agent.followup = (message) => { rig.calls.followup.push(message); };
+    await review(rig);
+    assert.equal(rig.calls.followup.length, 2, '恢复后的复查再投一条合并 followup（修前零新投递）');
+    const merged = textOf(rig.calls.followup[1]);
+    for (const i of [11, 12, 13]) {
+      assert.equal(occurrences(merged, noteTextOf(`job-dn3a-${pad2(i)}`)), 1,
+        `第 ${String(i)} 作业的逐条说明重投恰一次`);
+    }
+    assert.equal(occurrences(merged, 'were also deferred'), 1, '聚合说明重投恰一次');
+    assert.match(merged, /2 more settled job/, '聚合说明计数 2（第 14、15 作业）');
+    assert.ok(!merged.includes('job-dn3a-01'), '合并消息不含已交付的正文');
+    await review(rig);
+    assert.equal(rig.calls.followup.length, 2, '重投被接受后同批复查零新 send');
+    for (let i = 11; i <= 15; i += 1) {
+      const entry = ledger.jobs.get(`job-dn3a-${pad2(i)}`);
+      assert.ok(entry.deferredByQuota === true && entry.deferredNoteUnaccepted === false,
+        `第 ${String(i)} 作业：仍额度延后，未被接受标记已清`);
+    }
+  }
+  // ② 投递注册表缺席后恢复。
+  {
+    const rig = sRig();
+    const warn = captureWarn();
+    try {
+      await ledger.releaseWait(await readyJobs(rig, 'job-dn3b-', 10), rig.OWNER);
+      assert.equal(rig.calls.inject.length, 10, '前置：10 条正文经忙路径交付');
+      const originalGet = rig.ctx.get;
+      rig.ctx.get = () => undefined; // 投递注册表缺席
+      await ledger.releaseWait(await readyJobs(rig, 'job-dn3b-', 15, 11), rig.OWNER);
+      assert.equal(rig.calls.inject.length, 10, '前置：说明的投递整队回滚、零注入');
+      assert.ok(warn.lines.some((text) => text.includes('agent registry miss')),
+        '前置：诊断行记录注册表缺席');
+      rig.ctx.get = originalGet;
+      await review(rig);
+      const texts = rig.calls.inject.map(textOf);
+      assert.equal(texts.length, 14, '恢复后的复查重投 4 条说明（修前零新说明）');
+      assert.deepEqual(texts.slice(10, 13), [11, 12, 13].map((i) => noteTextOf(`job-dn3b-${pad2(i)}`)),
+        '逐条说明重投 3 条');
+      assert.match(texts[13], /2 more settled job/, '聚合说明重投（计数 2）');
+      for (let i = 11; i <= 15; i += 1) {
+        const entry = ledger.jobs.get(`job-dn3b-${pad2(i)}`);
+        assert.ok(entry.deferredByQuota === true && entry.deferredNoteUnaccepted === false,
+          `第 ${String(i)} 作业：仍额度延后，未被接受标记已清`);
+      }
+    } finally {
+      warn.restore();
+    }
+  }
+});
+
+hostTest('DN-4：说明被接受后不重复——失败→同批重投被接受→关批→新批复查零新说明（接受点清标记）', async () => {
+  const rig = sRig({ injectFailsAt: 12 });
+  await ledger.releaseWait(await readyJobs(rig, 'job-dn4-'), rig.OWNER);
+  assert.equal(rig.calls.inject.length, 12, '前置：第 12 次注入抛错');
+  await review(rig);
+  assert.equal(rig.calls.inject.length, 15, '同批复查重投 3 条说明并被接受（修前零新说明）');
+  // 同批内看不出接受点是否清标记：失败一次加重投一次已到 2 次上限。
+  await review(rig);
+  assert.equal(rig.calls.inject.length, 15, '同批再复查零新 send');
+  fireClaimed(rig); // 关批：入队次数与名额随批对象复位
+  assert.equal(ledger.subjects.get(rig.OWNER).batch, null, '前置：批已关闭');
+  await review(rig);
+  assert.equal(rig.calls.inject.length, 15, '新批复查零新说明——重投已被接受，标记已清');
+  for (let i = 11; i <= 15; i += 1) {
+    const entry = ledger.jobs.get(`job-dn4-${pad2(i)}`);
+    assert.ok(entry.deferredByQuota === true && entry.deferredNoteUnaccepted === false,
+      `第 ${String(i)} 作业：仍额度延后，未被接受标记已清`);
+  }
+});
+
+/** 「说明在队时条目被等待载体交付、随后说明冲刷失败」装置（DN-5 ②、DN-7 ②）：
+ * 首次到达的队列＝10 正文＋4 说明；冲刷读 agent.status 时（登记之后、注入之前，
+ * RN-G ② 形态的关批竞速点）同步重入——领取事件关批，等待载体点名领取第 12
+ * 作业（新批额度充足，延后条目全部随批交付）。随后正文逐条被接受、首条说明
+ * 注入抛错，未被接受的说明撤销登记。返回装置（`picked`＝等待载体的装配结果）。 */
+const pickupDuringFlush = async (prefix) => {
+  const rig = sRig({ injectFailsAt: 11 }); // 首条说明注入抛错
+  const token = await readyJobs(rig, prefix);
+  const claimed = rig.listeners.get('agent/inbox/claimed');
+  let fired = false;
+  Object.defineProperty(rig.agent, 'status', {
+    get() {
+      if (!fired) {
+        fired = true;
+        claimed({ agent: { id: rig.OWNER } });
+        rig.picked = ledger.collectBatch(rig.OWNER, { triggerJobIds: [`${prefix}12`] });
+      }
+      return 'running';
+    }
+  });
+  await ledger.releaseWait(token, rig.OWNER);
+  return rig;
+};
+
+hostTest('DN-5：说明失败后等待载体仍可领取——点名领取交付正文、额度延后与未被接受标记一并清除，之后复查零说明；说明在队时条目被等待载体交付则不置标记', async () => {
+  // ① 失败后不复查，直接走等待载体点名领取（领取事件先关批，与生产同序）。
+  {
+    const rig = sRig({ injectFailsAt: 12 });
+    await ledger.releaseWait(await readyJobs(rig, 'job-dn5a-'), rig.OWNER);
+    assert.equal(rig.calls.inject.length, 12, '前置：第 12 作业的说明注入被拒');
+    assert.equal(ledger.jobs.get('job-dn5a-12').deferredNoteUnaccepted, true, '前置：第 12 作业记未被接受标记');
+    fireClaimed(rig);
+    const { delivered, deferred } = ledger.collectBatch(rig.OWNER, { triggerJobIds: ['job-dn5a-12'] });
+    assert.equal(delivered[0].jobId, 'job-dn5a-12', '点名领取：第 12 作业经等待载体交付');
+    assert.deepEqual(deferred, [], '新批额度充足，无延后');
+    for (let i = 11; i <= 15; i += 1) {
+      const entry = ledger.jobs.get(`job-dn5a-${pad2(i)}`);
+      assert.ok(entry.deferredByQuota === false && entry.deferredNoteUnaccepted === false,
+        `第 ${String(i)} 作业：额度延后与未被接受标记都为假`);
+      assert.equal(entry.deliveredFact?.via, 'wait', `第 ${String(i)} 作业经等待载体交付`);
+    }
+    await review(rig);
+    assert.equal(rig.calls.inject.length, 12, '之后复查零说明');
+  }
+  // ② 说明在队时条目被等待载体交付、随后说明冲刷失败：条目上无标记，之后零说明。
+  const rig = await pickupDuringFlush('job-dn5b-');
+  assert.equal(rig.calls.inject.length, 11, '前置：10 正文被接受、首条说明注入抛错');
+  assert.deepEqual(rig.picked.delivered.map((item) => item.jobId).slice(0, 2), ['job-dn5b-12', 'job-dn5b-11'],
+    '前置：说明在队时，等待载体点名领取在新批交付延后条目');
+  assert.equal(rig.picked.delivered.length, 5, '前置：第 11–15 作业全部经等待载体交付');
+  for (let i = 11; i <= 15; i += 1) {
+    const entry = ledger.jobs.get(`job-dn5b-${pad2(i)}`);
+    assert.ok(entry.deferredByQuota === false && entry.deferredNoteUnaccepted === false,
+      `第 ${String(i)} 作业已被等待载体交付：说明撤销时不置标记`);
+    assert.equal(entry.deliveredFact?.via, 'wait', `第 ${String(i)} 作业经等待载体交付`);
+  }
+  await review(rig);
+  assert.equal(rig.calls.inject.length, 11, '之后复查零新 send（零说明）');
+});
+
+hostTest('DN-6：REL-NOTES-01 不回归——聚合说明注入失败后同批只重投聚合一条；被接受的说明每批仍至多 3 逐条＋1 聚合', async () => {
+  const rig = sRig({ injectFailsAt: 14 }); // 第 14 次 inject＝聚合说明（队内末项）
+  await ledger.releaseWait(await readyJobs(rig, 'job-dn6-'), rig.OWNER);
+  assert.equal(rig.calls.inject.length, 14, '前置：10 正文＋3 逐条说明被接受，聚合说明注入被拒');
+  assert.match(textOf(rig.calls.inject[13]), /2 more settled job/, '前置：失败项＝聚合说明');
+  for (const i of [11, 12, 13]) {
+    assert.equal(ledger.jobs.get(`job-dn6-${pad2(i)}`).deferredNoteUnaccepted, false,
+      `第 ${String(i)} 作业的逐条说明已被接受`);
+  }
+  for (const i of [14, 15]) {
+    assert.equal(ledger.jobs.get(`job-dn6-${pad2(i)}`).deferredNoteUnaccepted, true,
+      `第 ${String(i)} 作业（聚合成员）记未被接受标记`);
+  }
+  await review(rig);
+  assert.equal(rig.calls.inject.length, 15, '同批复查只重投聚合说明一条（修前零新说明）');
+  assert.match(textOf(rig.calls.inject[14]), /2 more settled job/, '重投的聚合说明计数 2');
+  const texts = rig.calls.inject.map(textOf);
+  const accepted = texts.filter((_, index) => index !== 13).filter((text) => NOTE_SHAPE.test(text));
+  assert.equal(accepted.filter((text) => AGGREGATE_NOTE.test(text)).length, 1, '被接受的聚合说明 1 条');
+  assert.equal(accepted.length, 4, '被接受的说明合计 4 条＝3 逐条＋1 聚合（同批入队 5 次）');
+  await review(rig);
+  assert.equal(rig.calls.inject.length, 15, '同批再复查零新 send');
+});
+
+hostTest('DN-7：并发形态——①登记与冲刷之间关批且注入抛错：不抛错、新批复查重投；②说明在队时条目被等待载体交付：之后零说明；③忙路径部分失败：已接受说明的去重保持；④忙路径构造抛错：已接受说明保持登记、其后未接受的说明撤销登记（同批新到的作业照常得到说明，关批后在新批重投）', async () => {
+  // ① 关批竞速（RN-G ② 形态）：冲刷读 agent.status 时（登记之后、注入之前）
+  // 领取事件关批；首条说明注入抛错——撤销作用于登记时捕获的批对象，不抛错。
+  // 本腿区分不了「只重投说明」与「落入正文路径」：裸 claimed 只关批，新批的条目
+  // 额度仍被 10 条未领取的正文尾部占满，第 11–15 作业即使进入正文投递路径也
+  // 整条延后、照样产生说明，`retried` 两种做法下相同。「不投正文」只由 ④ 关批后
+  // 的新批断言锚定（尾部已清空，`fresh` 恰为 3 条说明）；DN-5 ① 锚定的是另一半
+  //——条目经等待载体交付后（不再额度延后、标记已清）复查不再说明。
+  {
+    const rig = sRig({ injectFailsAt: 11 }); // 第 11 次 inject＝首条说明
+    const token = await readyJobs(rig, 'job-dn7a-');
+    const claimed = rig.listeners.get('agent/inbox/claimed');
+    let fired = false;
+    Object.defineProperty(rig.agent, 'status', {
+      get() {
+        if (!fired) { fired = true; claimed({ agent: { id: rig.OWNER } }); }
+        return 'running';
+      }
+    });
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(fired, true, '前置：登记之后、冲刷读 status 时关批');
+    assert.equal(ledger.subjects.get(rig.OWNER).batch, null, '前置：批对象已丢弃');
+    assert.equal(rig.calls.inject.length, 11, '不抛错：10 正文被接受、首条说明被拒即止');
+    for (let i = 11; i <= 15; i += 1) {
+      assert.equal(ledger.jobs.get(`job-dn7a-${pad2(i)}`).deferredNoteUnaccepted, true,
+        `第 ${String(i)} 作业记未被接受标记`);
+    }
+    await review(rig);
+    const retried = rig.calls.inject.slice(11).map(textOf);
+    assert.equal(retried.length, 4, '新批复查重投 4 条说明（修前零新说明）');
+    assert.deepEqual(retried.slice(0, 3), [11, 12, 13].map((i) => noteTextOf(`job-dn7a-${pad2(i)}`)),
+      '逐条说明 3 条');
+    assert.match(retried[3], /2 more settled job/, '聚合说明 1 条（计数 2）');
+  }
+  // ② 说明在队时条目被等待载体交付（装置同 DN-5 ②），之后零说明。
+  {
+    const rig = await pickupDuringFlush('job-dn7b-');
+    assert.equal(rig.calls.inject.length, 11, '前置：10 正文被接受、首条说明注入抛错');
+    assert.equal(rig.picked.delivered.length, 5, '前置：第 11–15 作业经等待载体交付');
+    await review(rig);
+    assert.equal(rig.calls.inject.length, 11, '之后复查零新 send（零说明）');
+  }
+  // ③ 忙路径部分失败（内层 catch）：inject 在已接受的说明之后抛错。
+  {
+    const rig = sRig({ budget: 10, injectFailsAt: 3 });
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-dn7c-1', 'A'.repeat(10)); // 正文占满批预算
+    await rig.readyJob('job-dn7c-2', 'BODY-DN7C-2'); // 预算耗尽 → 逐条说明
+    await rig.readyJob('job-dn7c-3', ''); // 空正文 → 状态行
+    await rig.readyJob('job-dn7c-4', 'BODY-DN7C-4'); // 预算耗尽 → 逐条说明
+    await rig.readyJob('job-dn7c-5', ''); // 空正文 → 状态行
+    // 队列＝[正文 1、说明 2、状态行 3、说明 4、状态行 5]；第 3 次注入（状态行 3）
+    // 抛错——失败项及其后回滚，下标之前的说明 2 已被接受。
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.inject.length, 3, '前置：前 3 项被接受，第 3 次注入抛错');
+    assert.equal(textOf(rig.calls.inject[1]), noteTextOf('job-dn7c-2'), '前置：第 2 作业的说明已被接受');
+    const entry2 = ledger.jobs.get('job-dn7c-2');
+    const entry4 = ledger.jobs.get('job-dn7c-4');
+    assert.ok(entry2.deferredByQuota === true && entry2.deferredNoteUnaccepted === false,
+      '第 2 作业：说明已被接受，无标记');
+    assert.ok(entry4.deferredByQuota === true && entry4.deferredNoteUnaccepted === true,
+      '第 4 作业：说明未被接受，记标记');
+    await review(rig);
+    const again = rig.calls.inject.slice(3).map(textOf);
+    assert.equal(again.length, 3, '重投失败项及其后：状态行 3、说明 4、状态行 5（修前只有两条状态行）');
+    assert.match(again[0], /job-dn7c-3/, '状态行 3 补投');
+    assert.equal(again[1], noteTextOf('job-dn7c-4'), '说明 4 在队内的位置保持（先于其后的状态行）');
+    assert.match(again[2], /job-dn7c-5/, '状态行 5 补投');
+    assert.equal(rig.calls.inject.map(textOf).filter((text) => text === noteTextOf('job-dn7c-2')).length, 1,
+      '已接受的说明（第 2 作业）去重保持：不重投');
+  }
+  // ④ 忙路径构造抛错（外层 catch）。队列须只含说明：沿用 DN-1 的首次到达（10 条
+  // 正文已交付、4 个作业的说明失败，各入队 1 次），第二次到达的队列＝3 条 send
+  //（第 12、13 作业的逐条说明与第 14、15 作业的聚合说明，覆盖 4 个作业）：
+  // 第 1 条（累计第 13 次构造）构造并注入后被接受，第 2 条（累计第 14 次构造）
+  // 的载体消息构造抛错。队列只含说明——本腿断言的是说明的登记与名额；已接受
+  // 正文在同队后续构造抛错时不回滚，由 S8 单独锚定。抛错项及其后的说明入队
+  // 已满 2 次、同批不再构造，撤销对不对只能从登记状态、同批新到的延后作业与
+  // 关批后的新批看出。
+  {
+    const rig = sRig({ injectFailsAt: 12, constructFailsAt: 14 });
+    const warn = captureWarn();
+    try {
+      await ledger.releaseWait(await readyJobs(rig, 'job-dn7d-'), rig.OWNER);
+      assert.equal(rig.calls.inject.length, 12, '前置：10 正文已交付、4 个作业的说明失败');
+      await review(rig);
+      assert.equal(rig.calls.inject.length, 13, '构造抛错前的 1 条说明被接受，其后不再注入');
+      assert.ok(warn.lines.some((text) => text.includes('completion delivery for')
+        && text.includes('message construct #14 refused')),
+      '诊断行记录构造抛错（外层 catch）');
+      assert.equal(textOf(rig.calls.inject[12]), noteTextOf('job-dn7d-12'), '前置：被接受的是第 12 作业的说明');
+      // 登记状态：已接受的说明保持登记；构造抛错项及其后未接受的说明撤销登记
+      //（去重集合与名额），入队次数不退。
+      const notes = ledger.subjects.get(rig.OWNER).batch.deferredNotes;
+      assert.deepEqual([...notes.individualJobs], ['job-dn7d-11', 'job-dn7d-12'],
+        '已接受的逐条说明保持登记，未接受的移出去重集合');
+      assert.equal(notes.individual, 2, '逐条名额只占被接受的 2 条');
+      assert.equal(notes.aggJobs.size, 0, '聚合集合清空');
+      assert.equal(notes.aggSent, 0, '聚合名额退回');
+      assert.deepEqual([12, 13, 14, 15].map((i) => notes.attempts.get(`job-dn7d-${pad2(i)}`)), [2, 2, 2, 2],
+        '入队次数不退：各 2 次');
+      for (const i of [11, 12]) {
+        assert.equal(ledger.jobs.get(`job-dn7d-${pad2(i)}`).deferredNoteUnaccepted, false,
+          `第 ${String(i)} 作业：说明已被接受，标记已清`);
+      }
+      for (const i of [13, 14, 15]) {
+        assert.equal(ledger.jobs.get(`job-dn7d-${pad2(i)}`).deferredNoteUnaccepted, true,
+          `第 ${String(i)} 作业：未接受的说明已撤销登记，标记仍在`);
+      }
+      await review(rig);
+      assert.equal(rig.calls.inject.length, 13, '同批再复查零新 send（未接受的说明入队已满 2 次）');
+      // 同批新到的延后作业：名额没有被未接受的说明占住，照常得到逐条说明。
+      await rig.readyJob('job-dn7d-16', '');
+      assert.equal(rig.calls.inject.length, 14, '同批新到的第 16 作业入队说明');
+      assert.equal(textOf(rig.calls.inject[13]), noteTextOf('job-dn7d-16'), '第 16 作业得到逐条说明（撤销退回的名额可用）');
+      // 跨批：关批后入队次数复位，仍带标记的 13–15 作业在新批重新入队说明；已接受
+      // 的 11、12、16 作业无标记，不重投——撤销若误伤已接受的说明，会在这里显形。
+      fireClaimed(rig);
+      assert.equal(ledger.subjects.get(rig.OWNER).batch, null, '前置：批已关闭');
+      await review(rig);
+      const fresh = rig.calls.inject.slice(14).map(textOf);
+      assert.deepEqual(fresh, [13, 14, 15].map((i) => noteTextOf(`job-dn7d-${pad2(i)}`)),
+        '新批只为仍带标记的 13–15 作业重新入队说明（各一条逐条）');
+    } finally {
+      warn.restore();
+      rig.restoreMessageFactory();
+    }
+  }
+});
+
+hostTest('DN-9：逐条与聚合合并计数——同一作业先经逐条说明失败、重投时逐条名额已被占满而入聚合又失败；同批第三次到达不再为该作业构造说明', async () => {
+  const rig = sRig({ injectFailsAt: [12, 15] });
+  // 逐个结算（readSettled 即时冲刷），主体无活等待。
+  for (let i = 1; i <= 10; i += 1) {
+    await rig.readyJob(`job-dn9-${pad2(i)}`, '');
+  }
+  await rig.readyJob('job-dn9-11', ''); // 逐条说明：接受
+  await rig.readyJob('job-dn9-12', ''); // 逐条说明：第 12 次注入抛错
+  assert.equal(rig.calls.inject.length, 12, '前置：第 12 作业的逐条说明注入被拒（失败尝试也计入）');
+  await rig.readyJob('job-dn9-13', ''); // 逐条说明 2：接受
+  await rig.readyJob('job-dn9-14', ''); // 逐条说明 3：接受，逐条名额占满
+  assert.equal(rig.calls.inject.length, 14, '前置：第 13、14 作业的逐条说明被接受，逐条名额占满');
+  await review(rig);
+  assert.equal(rig.calls.inject.length, 15, '第 12 作业重投：入聚合，第 15 次注入抛错（修前仍 14 次）');
+  assert.match(textOf(rig.calls.inject[14]), /1 more settled job/, '重投的是聚合说明（计数 1）');
+  assert.equal(ledger.jobs.get('job-dn9-12').deferredNoteUnaccepted, true, '聚合说明又失败：标记仍在');
+  await review(rig);
+  assert.equal(rig.calls.inject.length, 15,
+    '同批第三次到达不再为第 12 作业构造说明（逐条与聚合合并计满 2 次）');
+});
+
+
 // ═══ WAIT-BUDGET-01：组稿间隙的预算记账（设计 §2.6）═══
 //
 // 宿主时序（rc.5 dsh-agent-loop，E1/E2）：preStep 内 inbox.claim()（逐消息发
@@ -5020,7 +5669,7 @@ hostTest('WB-5：批缺席的①不留陈旧扣除——③关批后①到达（
   assert.equal(ledger.subjects.get(rig.OWNER).unclaimedSends.size, 1, '当前在册＝B 自身（旧消息已出册）');
 });
 
-// ── WI 系列（WAIT-ITEMS-01，2026-11-17 验收返修）：条目占用的尾部记账 ────
+// ── WI 系列（WAIT-ITEMS-01）：条目占用的尾部记账 ────
 // 计量单位＝完成消息载体内的作业条目数（正文条目、空正文合成条目与读取失败
 // 注记各计 1；纯说明型 send 计 0——说明预算仍由批级 3＋1 配额独立有界，结转
 // 不放大）。unclaimedSends 字符与条目同址双计、按载体消息 id 记账，#newBatch
@@ -5186,7 +5835,7 @@ hostTest('NI-1：任意合法作业 ID 下延后/读失败/留存溢出说明仍
     {
       const rfShort = entryNoteLines({ readFailed: true, jobId: 'r'.repeat(20) }, lang).join('\n');
       assert.ok(rfShort.length <= 200, `${lang}：读失败短 id ≤200`);
-      assert.ok(rfShort.includes(`targets=[{kind:"job", id:"${'r'.repeat(20)}"}]`), `${lang}：读失败定向重试完整`);
+      assert.ok(new RegExp(`targets=\\[\\{kind:"job", ?id:"${'r'.repeat(20)}"\\}\\]`).test(rfShort), `${lang}：读失败定向重试完整`);
       const rfMid = entryNoteLines({ readFailed: true, jobId: 'q'.repeat(50) }, lang).join('\n');
       assert.ok(rfMid.length <= 200, `${lang}：读失败中长 id（50 字符）≤200`);
       if (lang === 'en') {
@@ -5214,7 +5863,7 @@ hostTest('NI-1：任意合法作业 ID 下延后/读失败/留存溢出说明仍
       assert.match(spLong, /async_wait\(wait_ms=0\)/, `${lang}：留存溢出降档出路完整`);
       assert.match(spLong, /job_list/, `${lang}：留存溢出 .minimal 出路＝job_list（不指认状态行）`);
     }
-    // 转义扩展（WAIT-NOTE-ESCAPE-01，2026-11-17）：含双引号／反斜杠的合法 ID
+    // 转义扩展（WAIT-NOTE-ESCAPE-01）：含双引号／反斜杠的合法 ID
     // 内嵌调用示例仍为有效调用串（id 位为 JSON 编码形态）；点名续取类键与
     // 子代理标识同规则；自然语言位置按宿主原文转述（不转义）。
     {
@@ -5501,7 +6150,7 @@ hostTest('RA-FOREIGN-DISCOVERY：账本外终态作业读取失败 → 状态行
 
 hostTest('RA-YIELD-FACTS：projectBatchEntry 投影——结局线索三载体逐字一致（单元锁）', async () => {
   // 共享投影（delivery.projectBatchEntry/terminalFacts）是让出出口与统一
-  // 等待/完成消息的对齐基准：必要结局（标记行＋诊断首行＋结构化字段）已知
+  // 等待/完成消息的共同基准：必要结局（标记行＋诊断首行＋结构化字段）已知
   // 才有；note 读取失败优先于 lossy；零退出成功不添噪声键。
   // ① 失败结局：非零退出码＋信号＋多行诊断。
   const failed = projectBatchEntry({
@@ -6336,7 +6985,7 @@ hostTest('ZW-D：窗口耗尽后迟到完成的查询被丢弃——无状态回
 
 hostTest('ZW-F2a：零等待检查窗内用户插话先到——按插话口径及时交回、真实结束原因在场（WAIT-F02）', async () => {
   // 修前红＝竞速对象没有 user 档视图：插话在窗内到达也不切断在途查询，
-  // 等满 1000 ms 检查窗按 unconfirmed 交回（wall≈1000 ms 且无插话口径）。
+  // 等满 1000 ms 检查窗按 unconfirmed 交回（实耗墙钟≈1000 ms 且无插话口径）。
   const rig = await buildRig('zw-f2a', [], { listChildren: () => new Promise(() => {}) });
   try {
     const started = Date.now();
@@ -6408,7 +7057,7 @@ hostTest('ZW-F2b（对照）：非用户消息先到不切断校验——窗口�
   }
 });
 
-hostTest('RC-A：完成消息接受点登记副本（via=message）；领取事件确认后显式点名不重发', async () => {
+hostTest('RC-A：完成消息接受点登记副本（via=message）；领取不确认、显式点名经份额重发', async () => {
   const rig = await buildRig('rc-a', []);
   ledger.attachClaimedListener(rig.ctx);
   try {
@@ -6427,19 +7076,21 @@ hostTest('RC-A：完成消息接受点登记副本（via=message）；领取事�
       { agent: { id: rig.parent.id }, message: { id: 'unrelated-msg-id' }, turn: 1 });
     assert.equal(ledger.jobs.get(jobId).confirmedAt ?? null, null,
       '无关消息领取：份额保持未确认');
+    // 同 id 领取：不确认份额（§2.6 送达证据独立——领取只是窗口观察），
+    // 副本保持在册；后续显式点名经第 1 档份额重发（带可能重复标记行）。
     rig.ctx.emit('agent/inbox/claimed',
       { agent: { id: rig.parent.id }, message: { id: rig.injections[0].id }, turn: 1 });
     const entry = ledger.jobs.get(jobId);
-    assert.notEqual(entry.confirmedAt ?? null, null, '领取确认：confirmedAt 置位');
-    assert.equal(ledger.subjects.get(rig.parent.id)?.recoveries?.get(jobId), undefined,
-      '确认清副本');
+    assert.equal(entry.confirmedAt ?? null, null, '同 id 领取：仍不确认');
+    assert.equal((ledger.subjects.get(rig.parent.id)?.recoveries?.get(jobId) ?? []).length, 1,
+      '副本保持在册（未确认，可恢复）');
     const again = await rig.waiter.execute(
       { wait_ms: 0, targets: [{ kind: 'job', id: jobId }] }, rig.exec()
     );
     assert.equal(again.status, 'completed', '终态照常');
-    assert.equal(again.output, '', '第 2 档：确认后不重发正文');
-    assert.ok(/already finished|先前已交付|已交付/.test(again.note),
-      '现行 alreadyDelivered 说明（不误读为无输出）');
+    assert.ok(String(again.output ?? '').length > 0, '第 1 档：未确认份额重发正文');
+    assert.ok(String(again.output ?? '').includes(t('en', 'delivery.recoveryMarker', { jobId })),
+      '重发携带可能重复标记行（与首次交付可区分）');
   } finally {
     await rig.dispose();
   }
@@ -6479,11 +7130,11 @@ hostTest('RC-C：领取前丢弃（agent/inbox/discarded）→ 副本退回未�
 });
 
 
-// RM-MATRIX（验收 ACCEPT-RECOVERY-MESSAGE-01）：份额确认/退回按**载体消息身份**
-// 匹配——一条消息多份额（同 id 全确认）、多消息各份额（逐 id）、无关消息零变动、
-// 事件无消息身份零变动、退回在先领取在后（M1：returned 不被确认复活）、热更边界
-// 前的旧份额（无 messageId）保守滞留。
-hostTest('RM-MATRIX：份额按载体消息身份确认/退回——无关消息、无身份事件、旧份额零变动', async () => {
+// RM-MATRIX（验收 ACCEPT-RECOVERY-MESSAGE-01）：份额退回按**载体消息身份**匹配
+// ——同 id 丢弃置 returned、领取不确认份额（§2.6 送达证据独立：领取只是窗口
+// 观察）、无关消息零变动、事件无消息身份零变动、退回在先领取在后（M1：
+// returned 不被复活）、热更边界前的旧份额（无 messageId）保守滞留。
+hostTest('RM-MATRIX：份额退回按载体消息身份匹配、领取不确认——无关消息、无身份事件、旧份额零变动', async () => {
   const rig = await buildRig('rm-mx', []);
   ledger.attachClaimedListener(rig.ctx);
   try {
@@ -6511,11 +7162,11 @@ hostTest('RM-MATRIX：份额按载体消息身份确认/退回——无关消息
     // ② 无消息身份的领取事件（旧宿主/降级形态）：保守零变动（保恢复能力）。
     rig.ctx.emit('agent/inbox/claimed', { agent: { id: owner } });
     assert.equal(ledger.jobs.get(j[0]).confirmedAt ?? null, null, '② 无身份事件：#1 仍未确认');
-    // ③ 同 id 领取：该消息的份额确认即清。
+    // ③ 同 id 领取：不确认份额（§2.6 送达证据独立）——份额保持在册，可经恢复出口重发。
     rig.ctx.emit('agent/inbox/claimed',
       { agent: { id: owner }, message: { id: rig.injections[0].id }, turn: 1 });
-    assert.ok(ledger.jobs.get(j[0]).confirmedAt !== null, '③ 同 id 领取：#1 确认');
-    assert.equal(ledger.subjects.get(owner)?.recoveries?.get(j[0]), undefined, '③ 确认清副本');
+    assert.equal(ledger.jobs.get(j[0]).confirmedAt ?? null, null, '③ 同 id 领取：#1 仍不确认（领取不确认份额）');
+    assert.equal(copiesOf(j[0]).length, 1, '③ 副本保持在册（未确认，可恢复）');
     assert.equal(ledger.jobs.get(j[1]).confirmedAt ?? null, null, '③ 他份额不受牵连');
     // ④ 退回在先（同 id 丢弃）→ returned 置位；随后领取同一 id 不复活（M1）。
     rig.ctx.emit('agent/inbox/discarded',
@@ -6550,8 +7201,8 @@ hostTest('RM-MATRIX：份额按载体消息身份确认/退回——无关消息
 
 // RM-IDLE（验收 ACCEPT-RECOVERY-MESSAGE-01）：空闲路径多作业合并成**一条**完成消息
 // （followup，S5 同款确定性装置）——一份载体、多份额同 messageId；领取该 id
-// 一次性确认全部。
-hostTest('RM-IDLE：合并载体一消息多份额同 id——领取一次全确认', async () => {
+// 不确认任何份额（§2.6 送达证据独立），全部保持在册待恢复。
+hostTest('RM-IDLE：合并载体一消息多份额同 id——领取不确认、份额保持在册', async () => {
   const rig = sRig({ status: 'idle' });
   const token = ledger.claimWait(rig.OWNER);
   await rig.readyJob('job-rm-ia', 'BODY-RM-A');
@@ -6566,9 +7217,9 @@ hostTest('RM-IDLE：合并载体一消息多份额同 id——领取一次全确
   rig.listeners.get('agent/inbox/claimed')(
     { agent: { id: rig.OWNER }, message: { id: rig.calls.followup[0].id } });
   for (const id of ['job-rm-ia', 'job-rm-ib']) {
-    assert.ok(ledger.jobs.get(id).confirmedAt !== null, `同 id 领取：${id} 确认`);
-    assert.equal(ledger.subjects.get(rig.OWNER)?.recoveries?.get(id), undefined,
-      `确认清副本：${id}`);
+    assert.equal(ledger.jobs.get(id).confirmedAt ?? null, null, `同 id 领取：${id} 不确认（送达证据独立）`);
+    assert.equal((ledger.subjects.get(rig.OWNER)?.recoveries?.get(id) ?? []).length, 1,
+      `副本保持在册：${id}`);
   }
 });
 
@@ -6672,12 +7323,12 @@ hostTest('RA-SPILL-RESET：留存清单重排 → 已列游标归零；同序追
     const entry = ledger.jobs.get('job-rst');
     assert.equal(entry.spillListed, 3, '前置：首批三条全列（游标推进到尾）');
     assert.equal(entry.spillPaths.length, 3, '在册清单三条');
-    // 领取确认（份额在册会占第 1 档——确认后第 2 档领取组才是本测断言面）：
-    // 同 id 领取事件确认该份额（sRig 的 inject 记录＝真实载体消息 id）。
+    // 已确认前置（RA-SPILL-PAGE ③ 同款直接置位）：领取事件不确认份额（§2.6
+    // 送达证据独立），份额在册会占第 1 档——本测断言面是留存清单游标重置，
+    // 与份额档位无关，置位同时清份额保持原断言面（第 2 档领取组）。
     assert.equal(rig.calls.inject.length, 1, '前置：完成消息经 inject 接受');
-    rig.listeners.get('agent/inbox/claimed')(
-      { agent: { id: rig.OWNER }, message: { id: rig.calls.inject[0].id } });
-    assert.ok(entry.confirmedAt !== null, '前置：领取确认（confirmedAt 置位）');
+    entry.confirmedAt = ledger.now();
+    ledger.subjects.get(rig.OWNER)?.recoveries?.delete('job-rst');
     // ② 重排（同集不同序）：真读路径（readIncremental 的读取回执）→ 归零重列。
     rig.reads.set('job-rst', {
       chunks: [],
@@ -7146,6 +7797,445 @@ hostTest('RC-G：完成消息通道失败→不登记副本；正文回滚后由
   }
 });
 
+hostTest('RC-G2（WAIT-S01）：首等直付窗口的通知失败——省略中段已入账、等待已注销后让位复查投递被拒，只回滚被拒通知；直付照常返回，中段与同主体条目可领取、不重发不丢失', async () => {
+  // 窗口（WAIT-S01「异常通知失败窗口」）：首次等待在等待内结算并直付——正文
+  // 超份额被裁剪，省略中段经 pendingTail 入账、首等交付事实置位；随后
+  // releaseWait 注销等待并做让位终局复查，同主体其他就绪条目此刻投完成消息。
+  // 通道若恰在此刻失败，回滚只能落在那些条目上：直付调用照常返回，首等交付
+  // 事实与中段不被回滚波及。RC-G 只覆盖让出后（保活链结算）的通道失败。
+  // 同主体另两条就绪条目各代表一种通知形态：B＝有正文——首等直付已用尽本批
+  // 份额，B 按额度延后、只投延后说明（说明型投递不带正文回滚凭据，发送失败时撤销说明登记）；C＝空输出——
+  // 投状态行完成消息（带回滚凭据）。忙路径逐条 inject，首条被拒即自该项起
+  // 整队回滚。受控点：B 的结算时刻（finisher）、通道（inject 抛错）。
+  const rig = await buildRig('rc-g2', [], { maxResultChars: 600 });
+  const warnings = [];
+  const originalWarn = console.warn;
+  const originalInject = rig.parent.inject;
+  try {
+    // B：真实编排作业，先让出（句柄路径）。结算时主体有本包活等待占位——完成
+    // 消息让位，正文留在缓冲、未认领。
+    const b = await rig.workflow.execute(
+      { ...WF_ARGS, yield_ms: 20, meta: { name: 'rc-g2-b', description: 'sibling body' } }, rig.exec());
+    assert.equal(b.status, 'running', '前置：B 让出');
+    const hold = ledger.claimWait(rig.parent.id);
+    rig.finisher(0, { proof: 'B_PAYLOAD' });
+    const entryB = ledger.jobs.get(b.job_id);
+    for (let i = 0; i < 400 && (entryB.terminal === null || !entryB.buffer.includes('B_PAYLOAD')); i += 1) {
+      await sleep(5);
+    }
+    assert.ok(entryB.terminal !== null && entryB.buffer.includes('B_PAYLOAD'), '前置：B 结算入账，正文在缓冲');
+    assert.equal(entryB.deliveredFact, null, '前置：B 就绪而未交付（活等待在场让位）');
+    // C：真实注册表作业、空输出结算；终态直接登记账本（结算不经本包等待）。
+    const jobC = rig.ctx.jobs.start({
+      kind: 'at-r57-cmd', label: 'empty output', owner: rig.parent.id,
+      run(job) {
+        job.append(''); // 空输出结算（touch/mkdir 类命令的形态）
+        return { cancel() {}, done: Promise.resolve({ status: 'completed', detail: 'exit code: 0' }) };
+      }
+    });
+    ledger.noteJobStarted(rig.ctx, resolveConfig({ maxResultChars: 600 }), jobC, rig.parent.id);
+    const entryC = ledger.jobs.get(jobC);
+    entryC.terminal = { status: 'completed', exitCode: 0 };
+    // 通道故障：此后 inject 一律拒绝并计数；诊断走模块级 console.warn，就地捕获。
+    let refused = 0;
+    rig.parent.inject = () => { refused += 1; throw new Error('rc-g2 inject refused'); };
+    console.warn = (...args) => { warnings.push(args.map(String).join(' ')); };
+    // A：首次等待内结算的直付。正文（原始 JSON）超过 600 份额——省略中段含
+    // A_MID，保留下来的首尾含 A_HEAD／A_TAIL。
+    const known = new Set(rig.ctx.jobs.list(rig.parent.id).map((row) => row.id));
+    const pendingA = rig.workflow.execute(
+      { ...WF_ARGS, yield_ms: 1000, meta: { name: 'rc-g2-a', description: 'first-wait direct payment' } },
+      rig.exec());
+    for (let i = 0; i < 200 && ledger.subjects.get(rig.parent.id).activeWaits.size < 2; i += 1) {
+      await sleep(5);
+    }
+    assert.equal(ledger.subjects.get(rig.parent.id).activeWaits.size, 2,
+      '前置：占位等待与 A 的首次等待都在册');
+    await ledger.releaseWait(hold, rig.parent.id); // A 的首次等待仍在册：此刻不复查
+    await sleep(10);
+    assert.equal(refused, 0, '前置：通道尚未被使用');
+    rig.finisher(1, { proof: `A_HEAD${'h'.repeat(500)}A_MID${'m'.repeat(400)}A_TAIL` });
+    const direct = await pendingA;
+    console.warn = originalWarn;
+    const jobA = rig.ctx.jobs.list(rig.parent.id).map((row) => row.id).find((id) => !known.has(id));
+    const entryA = ledger.jobs.get(jobA);
+    const subject = ledger.subjects.get(rig.parent.id);
+    // ① 直付：通道失败不吞直付——调用照常返回，首尾在场、中段省略。
+    assert.equal(direct.status, 'completed', '直付照常返回 completed');
+    assert.equal(direct.truncated, true, '直付按 600 份额裁剪');
+    assert.ok(direct.result.includes('A_HEAD') && direct.result.includes('A_TAIL'), '直付保留首尾');
+    assert.ok(!direct.result.includes('A_MID'), '直付不含省略中段');
+    // ② 让位复查的投递：两条通知排队（B 延后说明、C 状态行），首条被拒即止。
+    assert.equal(refused, 1, '复查恰发起一次 inject（首条被拒即止，不重试）');
+    assert.ok(warnings.some((text) => text.includes('completion delivery for') && text.includes('failed at item 1/2')),
+      '诊断行如实记录失败位置（队内 2 条，第 1 条被拒）');
+    assert.equal(rig.followups.length, 0, '窗口内无 followup 被接受');
+    assert.equal(rig.injections.length, 0, '窗口内无注入被接受');
+    // ③ 回滚只落在被拒通知对应的条目上：首等事实与中段原样。
+    assert.deepEqual(entryA.deliveredFact, { via: 'first-wait', partial: true }, '首等交付事实不被回滚波及');
+    assert.equal(entryA.claimedBy, null, '首等条目无悬挂认领');
+    assert.ok(entryA.buffer.includes('A_MID'), '省略中段原样在缓冲');
+    assert.ok(!entryA.buffer.includes('A_HEAD') && !entryA.buffer.includes('A_TAIL'),
+      '缓冲只含中段（首尾不重复进入续段）');
+    const copyA = (subject.recoveries.get(jobA) ?? [])[0];
+    assert.ok(copyA !== undefined && copyA.via === 'firstwait' && copyA.returned === false,
+      '首等恢复份额仍在册、未退回');
+    assert.ok(entryC.claimedBy === null && entryC.deliveredFact === null && entryC.readyAt !== null,
+      'C 的状态行完成消息被拒后回滚：不认领、不记已交付、保持就绪');
+    assert.ok(entryB.claimedBy === null && entryB.deliveredFact === null && entryB.buffer.includes('B_PAYLOAD'),
+      'B 正文未记已交付、缓冲完整');
+    assert.equal(subject.unclaimedSends.size, 0, '被拒投递不滞留尾部登记（下一批取全额预算）');
+    // ④ 通道恢复后的下一次让位终局复查（等待、创建认领释放走同一入口）：被回滚
+    // 的 C 由完成消息补投。B 的延后说明发送失败后登记已撤销（DN 系列，设计
+    // §2.6「延后说明未被接受时的重投」）——本次复查只重投说明一条，正文仍只在
+    // 缓冲待领取（等待载体可取，不由完成消息补投）。
+    const middleBefore = entryA.buffer;
+    const bodyBBefore = entryB.buffer;
+    const notices = () => [...rig.followups, ...rig.injections].map((message) => JSON.stringify(message));
+    rig.parent.inject = originalInject;
+    await ledger.releaseWait(ledger.claimWait(rig.parent.id), rig.parent.id);
+    assert.ok(notices().some((text) => text.includes(jobC)), '被回滚的 C 由完成消息补投');
+    assert.equal(entryC.deliveredFact?.via, 'message', 'C 经完成消息交付');
+    const bNotes = notices().filter((text) => text.includes(b.job_id)
+      && /did not fit this batch|未排进当前交付批次/.test(text));
+    assert.equal(bNotes.length, 1, 'B 的延后说明重投一条（修前零条：说明失败后同批不再说明）');
+    assert.ok(entryB.deliveredFact === null && entryB.buffer === bodyBBefore,
+      'B 仍在缓冲、未记已交付（重投的只有说明）');
+    // ⑤ 下一步（步边界证据关批取新批份额）按句柄点名续取中段，B 随同一批次到达。
+    rig.firePreStep();
+    const byHandle = await rig.waiter.execute(
+      { wait_ms: 0, targets: [{ kind: 'job', id: jobA }] }, rig.exec());
+    assert.equal(byHandle.job_id, jobA, '点名按句柄返回');
+    assert.ok(byHandle.output.includes('A_MID'), 'A 省略中段按句柄续取到');
+    assert.ok(!byHandle.output.includes('A_HEAD') && !byHandle.output.includes('A_TAIL'),
+      '续段不重发直付已付的首尾');
+    assert.equal(byHandle.truncated, false, '中段一次交齐');
+    assert.match(byHandle.note ?? '', /attached with this batch/, '附带续段注记在场（partialDelivered）');
+    // 点名形态：触发目标的续段在 output，同批其余成员在 outputs。
+    assert.equal(byHandle.output, middleBefore, 'A 中段原样一次交齐（与入账的省略中段逐字相同）');
+    const textOf = (result, id) => (result.outputs ?? [])
+      .find((item) => item.job_id === id)?.text;
+    assert.equal(textOf(byHandle, b.job_id), bodyBBefore, 'B 正文原样随批交付');
+    assert.equal(entryA.buffer, '', 'A 中段交齐（缓冲清空）');
+    assert.equal(entryB.buffer, '', 'B 正文交齐');
+    // ⑥ 不重发：再次无目标零等待不再出现任何已交付正文，完成消息也不携带 A、B
+    // 的正文。
+    rig.firePreStep();
+    const again = await rig.waiter.execute({ wait_ms: 0 }, rig.exec());
+    const carried = [direct.result, byHandle.output,
+      ...(byHandle.outputs ?? []).map((item) => item.text ?? ''),
+      ...((again.outputs ?? [{ text: again.output ?? '' }]).map((item) => item.text ?? ''))];
+    const count = (marker) => carried.reduce((sum, text) => sum + text.split(marker).length - 1, 0);
+    assert.equal(count('A_HEAD'), 1, 'A 首段恰出现一次（直付）');
+    assert.equal(count('A_MID'), 1, 'A 中段恰出现一次（续取）');
+    assert.equal(count('A_TAIL'), 1, 'A 尾段恰出现一次（直付）');
+    assert.equal(count('B_PAYLOAD'), 1, 'B 正文恰出现一次（等待批次）');
+    assert.equal(rig.followups.length, 0, '全程无 followup');
+    assert.ok(!notices().some((text) => /A_HEAD|A_MID|A_TAIL|B_PAYLOAD/.test(text)),
+      '完成消息不携带 A、B 的正文（已交付条目不补投）');
+  } finally {
+    console.warn = originalWarn;
+    rig.parent.inject = originalInject;
+    await rig.dispose();
+  }
+});
+
+// ══ 投递回滚恢复装配前的已交付事实（WAIT-S01 续；设计 §2.6「在途仲裁」回滚句）═══
+//
+// RC-G6：首等直付被裁剪的条目带 `{ via: 'first-wait', partial: true }` 事实与省略
+// 中段缓冲。修前 undoClaim 无条件把事实写空：续段装配（等待出口、让出批次）回滚
+// 后事实为空、缓冲仍是省略中段——出口清理的让位终局复查把中段当作首次交付以
+// 完成消息投出；该完成消息同被通道拒绝、或同主体另有活等待占位时，事实保持为
+// 空，下一次点名续取经 readSettled 重读宿主一次性 result，已付首尾与中段重复
+// 进入模型（设计探针读数 2／2／2）。改法＝三类回滚凭据（有正文条目、空正文
+// 条目、读取失败注记）一律带装配前的已交付事实 factBefore，undoClaim 恢复该值
+// 而不是写空。修后本线有一处行为变化：单次等待出口回滚后事实恢复为部分交付，
+// 完成消息路径对任何事实直接返回，让位终局复查不再以完成消息补投中段——中段
+// 只等下一次等待类调用（设计 §2.6「截断尾部不参加完成消息补投」）。
+// 标记计数口径：A_HEAD／A_MID／A_TAIL 在原始结果中各出现一次，正确交付下全部
+// 模型可见载体（直付、点名返回、完成消息）合计各为 1。
+
+/** RC-G6 首等直付：同主体只有 A，正文（原始 JSON）超过份额被裁剪。返回
+ * `{ jobId, entry, direct, middle }`，`middle`＝入账的省略中段（续段的比对基准）。 */
+const rcG6FirstWaitDirect = async (rig, label, proof) => {
+  const known = new Set(rig.ctx.jobs.list(rig.parent.id).map((row) => row.id));
+  const pending = rig.workflow.execute(
+    { ...WF_ARGS, yield_ms: 1000, meta: { name: label, description: 'first-wait direct payment' } },
+    rig.exec());
+  for (let i = 0; i < 200 && ledger.subjects.get(rig.parent.id)?.activeWaits.size < 1; i += 1) await sleep(5);
+  assert.equal(ledger.subjects.get(rig.parent.id)?.activeWaits.size, 1, '前置：A 的首次等待在册');
+  rig.finisher(undefined, proof);
+  const direct = await pending;
+  const jobId = rig.ctx.jobs.list(rig.parent.id).map((row) => row.id).find((id) => !known.has(id));
+  const entry = ledger.jobs.get(jobId);
+  assert.equal(direct.status, 'completed', '前置：直付照常返回');
+  assert.equal(direct.truncated, true, '前置：直付按份额裁剪');
+  assert.ok(direct.result.includes('A_MID') === false && entry.buffer.includes('A_MID'),
+    '前置：省略中段含 A_MID、留在缓冲（首尾已付）');
+  assert.deepEqual(entry.deliveredFact, { via: 'first-wait', partial: true }, '前置：首等事实为部分交付');
+  return { jobId, entry, direct, middle: entry.buffer };
+};
+
+/** 计数宿主 `jobs.read` 对指定作业的调用（点名续取不得重读一次性 result）。 */
+const rcG6CountHostReads = (rig, jobId) => {
+  const realRead = rig.ctx.jobs.read;
+  const state = { count: 0 };
+  rig.ctx.jobs.read = async (id, owner, signal) => {
+    if (id === jobId) state.count += 1;
+    return realRead.call(rig.ctx.jobs, id, owner, signal);
+  };
+  state.restore = () => { rig.ctx.jobs.read = realRead; };
+  return state;
+};
+
+/** 全部模型可见载体的标记计数（直付结果、点名返回、完成消息正文）。 */
+const rcG6MarkerCount = (texts, marker) => texts
+  .reduce((sum, text) => sum + String(text ?? '').split(marker).length - 1, 0);
+const rcG6Notices = (rig) => [...rig.followups, ...rig.injections].map((message) => JSON.stringify(message));
+
+/** 等待出口「装配后抛错一次」接缝（与设计探针 PROBE-EXIT 同款）：collectBatch
+ * 返回后，下一次 ledger.entryFor 抛错——此刻 wait.js 已记下 lastCollected，异常
+ * 落入出口 catch → undoClaim 按本次装配的真实条目回滚；随后 finally 的清理照常
+ * （releaseWait → 让位终局复查）。`refuse`＝复查投完成消息时 inject 抛错。 */
+const rcG6FailingWaitExit = async (rig, jobId, { refuse = false } = {}) => {
+  const realCollect = ledger.collectBatch;
+  const realEntryFor = ledger.entryFor;
+  const realInject = rig.parent.inject;
+  let armed = false;
+  let refused = 0;
+  ledger.collectBatch = (...args) => {
+    const batch = realCollect.apply(ledger, args);
+    armed = true;
+    return batch;
+  };
+  ledger.entryFor = (...args) => {
+    if (armed) {
+      armed = false;
+      throw new Error('rc-g6 after-assembly failure');
+    }
+    return realEntryFor.apply(ledger, args);
+  };
+  if (refuse) rig.parent.inject = () => { refused += 1; throw new Error('rc-g6 inject refused'); };
+  let thrown = '';
+  try {
+    await rig.waiter.execute({ wait_ms: 0, targets: [{ kind: 'job', id: jobId }] }, rig.exec());
+  } catch (error) {
+    thrown = String(error?.message ?? error);
+  } finally {
+    delete ledger.collectBatch;
+    delete ledger.entryFor;
+    rig.parent.inject = realInject;
+  }
+  assert.match(thrown, /rc-g6 after-assembly failure/, '前置：等待出口在装配之后抛错一次');
+  return { refused };
+};
+
+/** 回滚状态断言：事实恢复为 `fact`（装配前的值）、缓冲逐字等于 `buffer`、认领为空。 */
+const rcG6AssertRolledBack = (a, fact, buffer, label) => {
+  assert.deepEqual(a.entry.deliveredFact, fact, `${label}：回滚后事实恢复为装配前的值`);
+  assert.equal(a.entry.buffer, buffer, `${label}：缓冲逐字等于回滚前入账的省略中段`);
+  assert.equal(a.entry.claimedBy, null, `${label}：认领为空`);
+};
+
+/** 按句柄零等待点名续取并核对：宿主零读取、返回只含 `expectText`（续段）、附
+ * partialDelivered 注记；`carried`＝此前全部载体文本，续取后各标记合计恰 1 次、
+ * 事实经等待载体收尾。 */
+const rcG6PickupAndCount = async (rig, a, carried, reads, expectText) => {
+  const byHandle = await rig.waiter.execute(
+    { wait_ms: 0, targets: [{ kind: 'job', id: a.jobId }] }, rig.exec());
+  assert.equal(reads.count, 0, '点名续取对宿主 jobs.read 该作业零调用（事实短路，不重读一次性 result）');
+  assert.equal(byHandle.job_id, a.jobId, '点名按句柄返回');
+  assert.equal(byHandle.output, expectText, '返回只含省略中段，与入账的中段逐字相同（不重发已付首尾）');
+  assert.equal(byHandle.truncated, false, '中段一次交齐');
+  assert.match(byHandle.note ?? '', /attached with this batch/, '附续段注记（partialDelivered）');
+  const texts = [...carried, byHandle.output,
+    ...(byHandle.outputs ?? []).map((item) => item.text ?? ''), ...rcG6Notices(rig)];
+  for (const marker of ['A_HEAD', 'A_MID', 'A_TAIL']) {
+    assert.equal(rcG6MarkerCount(texts, marker), 1, `${marker} 全部载体合计恰 1 次`);
+  }
+  assert.deepEqual(a.entry.deliveredFact, { via: 'wait' }, '点名续取后事实经等待载体收尾');
+};
+
+/** RC-G6 共用正文：789 字符（原始 JSON），直付取 600 份额，省略中段 189 字符
+ * （含 A_MID）。回滚退还批额度：中段装配扣掉的字符与条目名额随回滚归还在用的
+ * 批（余额回到开批时的 600、名额回到 0，见 undoClaim 注释），活等待占位（批不
+ * 关）的形态下点名续取按全额开额一次交齐。 */
+const RC_G6_PROOF = `A_HEAD${'h'.repeat(460)}A_MID${'m'.repeat(300)}A_TAIL`;
+
+hostTest('RC-G6-1：等待出口装配续段后抛错回滚、出口清理的让位复查投完成消息时通道拒绝——回滚后事实为首等部分交付，点名续取不重读宿主、只交中段、各标记恰 1 次', async () => {
+  const rig = await buildRig('rc-g6-refuse', [], { maxResultChars: 600 });
+  const warn = captureWarn();
+  try {
+    const a = await rcG6FirstWaitDirect(rig, 'rc-g6-refuse-a', RC_G6_PROOF);
+    const reads = rcG6CountHostReads(rig, a.jobId);
+    rig.firePreStep();
+    await rcG6FailingWaitExit(rig, a.jobId, { refuse: true });
+    rcG6AssertRolledBack(a, { via: 'first-wait', partial: true }, a.middle, 'RC-G6-1');
+    rig.firePreStep();
+    await rcG6PickupAndCount(rig, a, [a.direct.result], reads, a.middle);
+  } finally {
+    warn.restore();
+    await rig.dispose();
+  }
+});
+
+hostTest('RC-G6-2：回滚时同主体另有活等待占位（出口清理的让位复查不投完成消息，点名期间不释放）——回滚后事实为首等部分交付，点名续取不重读宿主、只交中段、各标记恰 1 次', async () => {
+  const rig = await buildRig('rc-g6-hold', [], { maxResultChars: 600 });
+  let hold = null;
+  try {
+    const a = await rcG6FirstWaitDirect(rig, 'rc-g6-hold-a', RC_G6_PROOF);
+    const reads = rcG6CountHostReads(rig, a.jobId);
+    rig.firePreStep();
+    hold = ledger.claimWait(rig.parent.id);
+    await rcG6FailingWaitExit(rig, a.jobId);
+    assert.equal(rcG6Notices(rig).length, 0, '前置：占位期间没有完成消息');
+    rcG6AssertRolledBack(a, { via: 'first-wait', partial: true }, a.middle, 'RC-G6-2');
+    rig.firePreStep(); // 活等待在场，批不关：点名用回滚后批内余额
+    await rcG6PickupAndCount(rig, a, [a.direct.result], reads, a.middle);
+  } finally {
+    if (hold !== null) await ledger.releaseWait(hold, rig.parent.id);
+    await rig.dispose();
+  }
+});
+
+hostTest('RC-G6-3：单次等待出口回滚（复查的完成消息不被拒）——事实恢复为部分交付后让位复查不再以完成消息补投中段，点名续取只交中段、各标记恰 1 次', async () => {
+  // 修前事实为空，复查把中段当作首次交付以完成消息投出一条；修后完成消息路径
+  // 对任何事实直接返回，中段只等下一次等待类调用（设计 §2.6「截断尾部不参加
+  // 完成消息补投」）。
+  const rig = await buildRig('rc-g6-single', [], { maxResultChars: 600 });
+  try {
+    const a = await rcG6FirstWaitDirect(rig, 'rc-g6-single-a', RC_G6_PROOF);
+    const reads = rcG6CountHostReads(rig, a.jobId);
+    rig.firePreStep();
+    const { refused } = await rcG6FailingWaitExit(rig, a.jobId);
+    assert.equal(refused, 0, '回滚后的让位复查不再投完成消息（通道零调用）');
+    assert.equal(rcG6Notices(rig).length, 0, '回滚后到点名前没有完成消息（修前有一条携带中段）');
+    rcG6AssertRolledBack(a, { via: 'first-wait', partial: true }, a.middle, 'RC-G6-3');
+    rig.firePreStep();
+    await rcG6PickupAndCount(rig, a, [a.direct.result], reads, a.middle);
+  } finally {
+    await rig.dispose();
+  }
+});
+
+hostTest('RC-G6-4：续段的续段再回滚——等待载体两轮装配后第二段装配被拒，事实恢复为等待载体的部分交付（装配前的值，不是首等事实常量），点名续取不重读宿主', async () => {
+  // 正文 1629 字符：中段 1029，首次续取仍按 600 份额裁剪，余 429（含 A_MID）。
+  const rig = await buildRig('rc-g6-twice', [], { maxResultChars: 600 });
+  try {
+    const a = await rcG6FirstWaitDirect(rig, 'rc-g6-twice-a', `A_HEAD${'h'.repeat(900)}A_MID${'m'.repeat(700)}A_TAIL`);
+    const reads = rcG6CountHostReads(rig, a.jobId);
+    rig.firePreStep();
+    const first = await rig.waiter.execute({ wait_ms: 0, targets: [{ kind: 'job', id: a.jobId }] }, rig.exec());
+    assert.equal(first.truncated, true, '前置：首次续取仍按 600 份额裁剪');
+    assert.equal(first.output.includes('A_MID'), false, '前置：A_MID 仍在缓冲');
+    assert.deepEqual(a.entry.deliveredFact, { via: 'wait', partial: true }, '前置：等待载体的事实为部分交付');
+    const rest = a.entry.buffer;
+    rig.firePreStep();
+    await rcG6FailingWaitExit(rig, a.jobId);
+    assert.equal(rcG6Notices(rig).length, 0, '续段回滚后没有完成消息');
+    rcG6AssertRolledBack(a, { via: 'wait', partial: true }, rest, 'RC-G6-4');
+    assert.equal(reads.count, 0, '回滚后点名前宿主零读取');
+    rig.firePreStep();
+    await rcG6PickupAndCount(rig, a,
+      [a.direct.result, first.output, ...(first.outputs ?? []).map((item) => item.text ?? '')], reads, rest);
+  } finally {
+    await rig.dispose();
+  }
+});
+
+hostTest('RC-G6-5：让出批次回滚（async_workflow 到期让出时 releaseWait 抛错）——回滚后事实为首等部分交付，让位复查不再投完成消息，点名续取不重读宿主、只交中段、各标记恰 1 次', async () => {
+  // 让出出口：collectBatch 装配同主体续段后 releaseWait 抛错 → undoClaim
+  //（async_run 让出出口是同一段回滚代码）。releaseWait 只注销等待：本次调用的
+  // 在途创建认领尚未注销，它直接返回、不复查，然后才由本例的包装抛错。修前投出
+  // 中段的是 finally 里 releaseCreation 注销创建认领后在回滚之后触发的让位终局
+  // 复查（本例让通道拒绝）。
+  const rig = await buildRig('rc-g6-yield', [], { maxResultChars: 600 });
+  const warn = captureWarn();
+  const realReleaseWait = ledger.releaseWait;
+  const realInject = rig.parent.inject;
+  let armed = true;
+  let refused = 0;
+  try {
+    const a = await rcG6FirstWaitDirect(rig, 'rc-g6-yield-a', RC_G6_PROOF);
+    const reads = rcG6CountHostReads(rig, a.jobId);
+    rig.firePreStep();
+    ledger.releaseWait = async (...args) => {
+      const result = await realReleaseWait.apply(ledger, args);
+      if (armed) {
+        armed = false;
+        throw new Error('rc-g6 releaseWait exploded');
+      }
+      return result;
+    };
+    rig.parent.inject = () => { refused += 1; throw new Error('rc-g6 inject refused'); };
+    let thrown = '';
+    try {
+      await rig.workflow.execute(
+        { ...WF_ARGS, yield_ms: 20, meta: { name: 'rc-g6-yield-b', description: 'yield batch rollback' } }, rig.exec());
+    } catch (error) {
+      thrown = String(error?.message ?? error);
+    } finally {
+      delete ledger.releaseWait;
+      rig.parent.inject = realInject;
+    }
+    assert.match(thrown, /rc-g6 releaseWait exploded/, '前置：让出出口的 releaseWait 抛错、调用以该错误拒绝');
+    assert.equal(refused, 0, '让出出口回滚后的让位复查不再投完成消息（修前投出中段、被通道拒绝）');
+    rcG6AssertRolledBack(a, { via: 'first-wait', partial: true }, a.middle, 'RC-G6-5');
+    rig.firePreStep();
+    await rcG6PickupAndCount(rig, a, [a.direct.result], reads, a.middle);
+  } finally {
+    delete ledger.releaseWait;
+    rig.parent.inject = realInject;
+    warn.restore();
+    await rig.dispose();
+  }
+});
+
+hostTest('RC-G6-6：读取失败注记被拒——回滚后事实恢复为首等部分交付、注记占位复位、缓冲逐字不变（只断言回滚状态，不继续点名）', async () => {
+  // 首等直付截断后直接置 readFailed（与 readIncremental 失败分支同一置位），
+  // 让位复查投读取失败注记时通道拒绝。不继续点名：带事实且 readFailed 为真的
+  // 条目在生产流程中不可达（点名走事实短路、readFailed 不会被清除，collectBatch
+  // 先走读取失败分支，交回注记而不是中段），那个结局不作断言。
+  const rig = await buildRig('rc-g6-readfail', [], { maxResultChars: 600 });
+  const warn = captureWarn();
+  const realInject = rig.parent.inject;
+  try {
+    const a = await rcG6FirstWaitDirect(rig, 'rc-g6-readfail-a', RC_G6_PROOF);
+    a.entry.readFailed = true;
+    rig.parent.inject = () => { throw new Error('rc-g6 inject refused'); };
+    await ledger.releaseWait(ledger.claimWait(rig.parent.id), rig.parent.id);
+    assert.equal(rig.injections.length, 0, '前置：读取失败注记的完成消息被拒');
+    rcG6AssertRolledBack(a, { via: 'first-wait', partial: true }, a.middle, 'RC-G6-6');
+    assert.equal(a.entry.readFailedNoted, false, '注记占位复位（通知没送达，允许下一载体重投）');
+  } finally {
+    rig.parent.inject = realInject;
+    warn.restore();
+    await rig.dispose();
+  }
+});
+
+hostTest('RC-G6-7：读取失败注记经等待批次装配后出口回滚——恢复首等交付事实、注记占位复位、缓冲逐字不变（只断言回滚状态，不继续点名）', async () => {
+  // 同 RC-G6-6 的条目状态（带事实且 readFailed 为真，生产流程不可达——理由见
+  // RC-G6-6 注释），换等待载体：collectBatch 的读取失败分支把注记条目交进批次，
+  // 等待出口按 lastCollected 直传该条目回滚——注记条目须携带装配前的交付事实
+  // （factBefore），否则回滚把事实写空。出口清理的让位复查再投一次注记，通道
+  // 同样拒绝（RC-G6-6 走的就是这条完成消息路径）。
+  const rig = await buildRig('rc-g6-readfail-wait', [], { maxResultChars: 600 });
+  const warn = captureWarn();
+  try {
+    const a = await rcG6FirstWaitDirect(rig, 'rc-g6-readfail-wait-a', RC_G6_PROOF);
+    a.entry.readFailed = true;
+    rig.firePreStep();
+    const { refused } = await rcG6FailingWaitExit(rig, a.jobId, { refuse: true });
+    assert.equal(refused, 1, '让位复查恰再投一次读取失败注记（被拒即止）');
+    rcG6AssertRolledBack(a, { via: 'first-wait', partial: true }, a.middle, 'RC-G6-7');
+    assert.equal(a.entry.readFailedNoted, false, '注记占位复位（通知没送达，允许下一载体重投）');
+  } finally {
+    warn.restore();
+    await rig.dispose();
+  }
+});
+
 hostTest('RC-H：份额按登记序并存——连续取消的各份额都可先后恢复（无单槽覆盖守卫）', async () => {
   // §2.6 份额登记：每份装配必登记、不设覆盖守卫——returned 份额不被顶掉、也
   // 不阻止新份额入册（旧单槽守卫的缺陷形态：连续取消时后续份额无副本可恢复、
@@ -7447,11 +8537,11 @@ hostTest('RC-P：恢复流游标分批——切片＝min(批剩余,未服务长)
   }
 });
 
-hostTest('RC-Q：推进的确认与回退——中止信号回退游标并重发同区间；未中止对照份额清除＋确认转第 2 档', async () => {
-  // §2.6「推进的确认与回退」：恢复切片的推进记录带本次恢复调用的取消信号，回合
-  // 收尾复检——中止者回退（游标回到装配前、份额保留，重取区间按可能重复标记交
-  // 回）；未中止者定案（份额服务到末尾即清除、作业确认标记置位，后续点名按
-  // 第 2 档只交状态）。确认/回退判据挂在行监听（attachClaimedListener）。
+hostTest('RC-Q：推进的回退与未中止对照——中止信号回退游标并重发同区间；未中止对照份额保留未确认（drained）', async () => {
+  // §2.6「推进的确认与回退」：恢复切片的推进记录带本次恢复调用的取消信号，
+  // 回合收尾复检——中止者回退（游标回到装配前、份额置退回标记，重取区间按
+  // 可能重复标记交回）；未中止者不确认份额（§2.6 送达证据独立——收尾只是
+  // 窗口/清理观察）：份额保持在册、本回合流取尽后点名按 drained 形态交回。
   resetDeliveryLedger();
   const ctx = new Context();
   ledger.registerRow(ctx);
@@ -7489,7 +8579,8 @@ hostTest('RC-Q：推进的确认与回退——中止信号回退游标并重发
     assert.ok(resend.recoveryHead.includes(t('en', 'delivery.recoveryMarker', { jobId: 'rc-q-job-a' })),
       '重发携带可能重复标记行');
 
-    // 对照分支：信号未中止 → 回合收尾定案：份额清除＋确认，再次点名第 2 档。
+    // 对照分支：信号未中止 → 收尾不确认、不清除（送达证据独立）：份额保留在
+    // 册、确认标记不置；本回合流已取尽，再次点名按 drained 形态交回。
     const ownerB = `rc-q-b-${rcSuffix()}`;
     seedTerminalJob(ctx, ownerB, 'rc-q-job-b', { maxResultChars: 400, agentLang: 'en' }, 'w'.repeat(200));
     const steady = { aborted: false };
@@ -7500,11 +8591,13 @@ hostTest('RC-Q：推进的确认与回退——中止信号回退游标并重发
     assert.ok(ledger.collectBatch(ownerB, { consumeRecovery: true, lang: 'en', carrierSignal: steady }).delivered
       .some((one) => one.recovery === true), '前置：恢复切片一次取完份额');
     ctx.emit('agent/turn-stopping', { agent: { id: ownerB } });
-    assert.equal(subjectB.recoveries.get('rc-q-job-b'), undefined,
-      '未中止推进定案：份额清除（服务到末尾）');
-    assert.notEqual(ledger.jobs.get('rc-q-job-b').confirmedAt, null, '作业确认标记置位');
-    assert.deepEqual(ledger.stageRecovery('rc-q-job-b', ownerB), { tier: 2 },
-      '再次点名按第 2 档交回（不重发正文）');
+    const portionsB = subjectB.recoveries.get('rc-q-job-b');
+    assert.ok(portionsB !== undefined && portionsB.length === 1 && portionsB[0].returned === false,
+      '未中止对照：份额保留未确认（收尾不确认、不清除）');
+    assert.equal(ledger.jobs.get('rc-q-job-b').confirmedAt ?? null, null,
+      '确认标记不置（领取/收尾均不确认）');
+    assert.deepEqual(ledger.stageRecovery('rc-q-job-b', ownerB), { tier: 1, drained: true },
+      '本回合流已取尽：drained 形态（不挂起、不重发）');
   } finally {
     ledger.disposeRow(ctx);
   }
@@ -7559,11 +8652,11 @@ hostTest('RC-R：连续取消多份额并存——两份额退回在册不被覆
   }
 });
 
-hostTest('RC-S：流取尽待定案——同回合再次点名返回 drained 形态不挂起；收尾定案清除份额并置确认', async () => {
+hostTest('RC-S：流取尽待定案——同回合再次点名返回 drained 形态不挂起；收尾复检退回中止份额、不确认', async () => {
   // §2.6 恢复出口「流已取尽、待回合收尾定案」：份额被切片服务到末尾而推进尚未
   // 定案时，同回合的重复恢复请求不装配正文、不挂起（{tier:1,drained:true}）；
-  // 回合收尾（推进信号未中止）把份额定案清除并置作业确认标记——经恢复载体完成
-  // 交付。首装信号在此前中止，使份额不走等待载体的确认清除、专测推进定案路径。
+  // 回合收尾不再定案（送达证据独立）：中止信号份额经复检置退回标记保留在册、
+  // 确认标记不置。首装信号在此前中止，专测收尾复检对首装份额的退回路径。
   resetDeliveryLedger();
   const ctx = new Context();
   ledger.registerRow(ctx);
@@ -7584,12 +8677,15 @@ hostTest('RC-S：流取尽待定案——同回合再次点名返回 drained 形
     assert.deepEqual(ledger.stageRecovery('rc-s-job', owner), { tier: 1, drained: true },
       '同回合再次点名：drained 形态（不带正文、不挂起）');
     assert.equal(subject.stagedRecovery, null, 'drained 不挂起消费标记');
-    firstCarrier.aborted = true; // 首装份额落退回窗口：收尾不走确认清除，走推进定案
+    firstCarrier.aborted = true; // 首装份额信号中止：收尾复检置退回标记（保留在册）
     ctx.emit('agent/turn-stopping', { agent: { id: owner } });
-    assert.equal(subject.recoveries.get('rc-s-job'), undefined,
-      '推进定案：份额清除（经恢复载体完成交付）');
-    assert.notEqual(ledger.jobs.get('rc-s-job').confirmedAt, null, '作业确认标记置位');
-    assert.deepEqual(ledger.stageRecovery('rc-s-job', owner), { tier: 2 }, '后续点名按第 2 档');
+    const portions = subject.recoveries.get('rc-s-job');
+    assert.ok(portions !== undefined && portions.length === 1 && portions[0].returned === true,
+      '收尾复检：中止信号份额置退回标记（保留在册、确认信号对其无效）');
+    assert.equal(ledger.jobs.get('rc-s-job').confirmedAt ?? null, null,
+      '推进不定案：确认标记不置（收尾不确认）');
+    assert.deepEqual(ledger.stageRecovery('rc-s-job', owner), { tier: 1, drained: true },
+      '后续点名仍 drained 形态（份额在册可恢复、本回合不重发）');
   } finally {
     ledger.disposeRow(ctx);
   }
@@ -7741,11 +8837,11 @@ hostTest('RC-U：清除与丢失边界——行卸载清份额/游标/丢失清�
 });
 
 hostTest('RC-STABLE-ORD：份额清空后序号不复位＋新份额自 0 服务——首段部分恢复并确认后再登记，恢复流交新份额全文（SOL-RC-01）', async () => {
-  // §2.6 稳定份额身份：恢复份额序号按主体×作业单调递增，份额清空（确认／到
+  // §2.6 稳定份额身份：恢复份额序号按主体×作业单调递增，份额清空（期限／到
   // 期／逐出）不复位；份额清空的出口同步清恢复流记录。两者合成的不变量：首段
-  // 部分恢复并确认后再登记新份额，恢复流从新份额位置 0 完整服务——序号复位
-  // 会让新份额顶用旧序号，滞留游标把新输出前部当作「已服务」跳过。装置＝RC-P
-  // 同款 ledger 直驱＋回合收尾确认（RC-Q 对照分支形态）。
+  // 部分恢复并经期限清空后再登记新份额，恢复流从新份额位置 0 完整服务——序号
+  // 复位会让新份额顶用旧序号，滞留游标把新输出前部当作「已服务」跳过。装置＝
+  // RC-P 同款 ledger 直驱＋假时钟期限清扫（RC-U ② 形态）。
   resetDeliveryLedger();
   const ctx = new Context();
   ledger.registerRow(ctx);
@@ -7771,12 +8867,18 @@ hostTest('RC-STABLE-ORD：份额清空后序号不复位＋新份额自 0 服务
       && streamAfterPartial.ord === ord1 && streamAfterPartial.offset === 250,
       `前置：游标在份额 ${String(ord1)} 偏移 250`);
     subject.batch = null;
-    // 全部确认（清空）：回合收尾按 wait/firstwait 载体确认（装配信号未中止）。
-    ctx.emit('agent/turn-stopping', { agent: { id: owner } });
-    assert.equal(subject.recoveries.get('rc-so-job'), undefined, '确认清空在册份额');
+    // 份额清空改经期限（§2.6：收尾不确认——未确认份额保留至期限/逐出/行卸载）：
+    // 假时钟推进过恢复期限（RECOVERY_TTL_MS＝30 分钟），stageRecovery 现查现清
+    // （RC-U ② 同款）。
+    const realClockSO = ledger.now;
+    let fakeSO = ledger.now() + 31 * 60 * 1000;
+    ledger.now = () => (fakeSO += 31 * 60 * 1000);
+    const swept = ledger.stageRecovery('rc-so-job', owner);
+    ledger.now = realClockSO;
+    assert.equal(swept?.tier, 3, '期限到期：份额清扫入丢失清单（第 3 档附终态）');
+    assert.equal(subject.recoveries.get('rc-so-job'), undefined, '期限清空在册份额');
     assert.equal(subject.recoveryStreams.get('rc-so-job'), undefined,
       '份额清空出口同步清流记录（修前：游标滞留在已清份额＝红）');
-    assert.notEqual(ledger.jobs.get('rc-so-job').confirmedAt, null, '作业确认标记置位');
     // 再登记份额 2：运行中增量装配（RC-U 形态——无已交付事实的增量条目）——
     // 序号自单调计数发放，不复位。
     const body2 = 'c'.repeat(500);
@@ -7992,13 +9094,13 @@ hostTest('RC-V2：运行中增量份额过期——第 3 档缺失说明与已�
   }
 });
 
-hostTest('RC-PARTIAL-CONFIRM：中段确认、首尾过期——stageRecovery 按第 3 档 partialConfirmed 交回丢失清单（SOL-RC-02）', async () => {
-  // §2.6 部分确认档：作业确认标记非空（已有份额经载体消息身份确认送达）且
-  // 丢失清单非空（其余份额到期）时，恢复出口不得伪称全部已交付——按第 3 档
-  // 如实说明缺失（partialConfirmed＋丢失序号）；丢失清单空才第 2 档。装置＝
-  // RC-P 同款 ledger 直驱：份额按完成消息载体形态在册（via 'message'＋
-  // messageId，RC-U 合成份额先例），确认走真实 claimed 事件（按消息身份匹配），
-  // 假时钟推进过恢复期限（RECOVERY_TTL_MS＝30 分钟）。
+hostTest('RC-PARTIAL-CONFIRM：领取不确认、全部份额到期——stageRecovery 按第 3 档交回全量丢失清单（SOL-RC-02）', async () => {
+  // §2.6 送达证据独立：无公开证据通道能证明载体消息送达——领取事件（含消息
+  // 身份匹配的同 id 领取）不确认份额、不清在册；份额只经期限、逐出、行卸载
+  // 或恢复流服务清理。到期后 stageRecovery 按第 3 档如实说明缺失（丢失序号
+  // 随终态事实），不伪称已交付。装置＝RC-P 同款 ledger 直驱：份额按完成消息
+  // 载体形态在册（via 'message'＋messageId，RC-U 合成份额先例），领取走真实
+  // claimed 事件，假时钟推进过恢复期限（RECOVERY_TTL_MS＝30 分钟）。
   resetDeliveryLedger();
   const ctx = new Context();
   ledger.registerRow(ctx);
@@ -8031,20 +9133,20 @@ hostTest('RC-PARTIAL-CONFIRM：中段确认、首尾过期——stageRecovery �
     ctx.emit('agent/inbox/claimed', { agent: { id: owner }, message: { id: 'mid-unknown' } });
     assert.equal(subject.recoveries.get('rc-pc-job').length, 3, '身份不匹配：零份额变动');
     assert.equal(entry.confirmedAt, null, '身份不匹配：不置确认');
-    // 确认中间份额（mid-2）：按消息身份匹配清除该份额、置作业确认标记。
+    // 同 id 领取（mid-2）：不确认份额、不清在册（送达证据独立——消息身份
+    // 只用于退回匹配，不构成确认证据）。
     ctx.emit('agent/inbox/claimed', { agent: { id: owner }, message: { id: 'mid-2' } });
-    assert.deepEqual(subject.recoveries.get('rc-pc-job').map((one) => one.ord), [1, 3],
-      '中间份额按消息身份确认清除（首尾在册）');
-    assert.notEqual(entry.confirmedAt, null, '作业确认标记置位（已有份额送达）');
-    // 假时钟推进过恢复期限——首尾未服务完即到期，序号入丢失清单。
+    assert.equal(subject.recoveries.get('rc-pc-job').length, 3,
+      '同 id 领取：份额保持在册（领取不确认、不清理）');
+    assert.equal(entry.confirmedAt ?? null, null, '领取不置确认标记');
+    // 假时钟推进过恢复期限——份额未服务完即到期，序号全部入丢失清单。
     fakeNow += 30 * 60 * 1000 + 1;
     assert.deepEqual(ledger.stageRecovery('rc-pc-job', owner), {
       tier: 3,
       terminal,
       spillPaths: [],
-      lost: [1, 3],
-      partialConfirmed: true
-    }, '第 3 档 partialConfirmed：确认不掩盖首尾缺失（修前：确认标记压过丢失清单按第 2 档交回＝红）');
+      lost: [1, 2, 3]
+    }, '第 3 档：全部份额序号入丢失清单、终态事实随行（不伪造正文）');
   } finally {
     ledger.now = realClock;
     ledger.disposeRow(ctx);
@@ -8379,11 +9481,13 @@ hostTest('RC-J：出口中止的登记现查——装配时信号已中止即置
     assert.equal(copies.length, 2, '两份额并存（中止窗口内的装配同样登记）');
     assert.equal(copies[1]?.returned, true,
       '中止窗口内的装配直接带 returned 落册（登记现查）');
-    // M1：回合收尾确认未标记份额（份额 1 删除）、带标记份额免疫确认信号。
+    // M1：回合收尾不确认未标记份额（§2.6 送达证据独立）——份额 1 保持在册；
+    // 带标记份额免疫一切确认信号（仍可恢复）。
     ctx.emit('agent/turn-stopping', { agent: { id: owner } });
     const rest = ledger.subjects.get(owner).recoveries.get('rc-j-job') ?? [];
-    assert.equal(rest.length, 1, '份额 1 经回合收尾确认清除');
-    assert.equal(rest[0]?.returned, true, '带标记份额对确认信号免疫（仍可恢复）');
+    assert.equal(rest.length, 2, '收尾不确认、不清除：两份额均在册');
+    assert.equal(rest[0]?.returned, false, '份额 1 保持未退回（其载体信号未中止）');
+    assert.equal(rest[1]?.returned, true, '带标记份额保持退回（仍可恢复）');
   } finally {
     ledger.disposeRow(ctx);
   }
@@ -8434,15 +9538,16 @@ hostTest('RC-K：恢复条目回滚＝游标回退——undoClaim 不写作业�
     const next = ledger.collectBatch(owner, { consumeRecovery: true, lang: 'en' });
     const again = next.delivered.find((item) => item.recovery === true);
     assert.equal(again?.text, 'RC-K-BODY-唯一正文', '同区间切片重发（游标回退即送达保护）');
-    // 回合收尾定案（载体信号未中止）：份额清除＋确认，后续恢复第 2 档、批次
-    // 不再投该作业。
+    // 回合收尾不确认份额（§2.6 送达证据独立）：份额保持在册、后续点名仍按
+    // 第 1 档自游标续取；批次不再按普通条目投该作业（已交付事实阻断——修前：
+    // 标记行当正文再投＝红）。
     ctx.emit('agent/turn-stopping', { agent: { id: owner } });
-    assert.equal(subject.recoveries.get('rc-k-job'), undefined, '定案清除份额');
-    assert.equal(ledger.stageRecovery('rc-k-job', owner)?.tier, 2, '确认后第 2 档');
+    assert.ok((subject.recoveries.get('rc-k-job') ?? []).length === 1, '定案不发生：份额保持在册');
+    assert.equal(ledger.stageRecovery('rc-k-job', owner)?.tier, 1, '收尾后仍第 1 档（可恢复）');
     subject.batch = null;
     const later = ledger.collectBatch(owner, { consumeRecovery: true, lang: 'en' });
-    assert.equal(later.delivered.filter((item) => item.job_id === 'rc-k-job').length, 0,
-      '后续批次不再投该作业（修前：标记行当正文再投＝红）');
+    assert.equal(later.delivered.filter((item) => item.job_id === 'rc-k-job' && item.recovery !== true).length, 0,
+      '后续批次不再按普通条目投该作业');
   } finally {
     ledger.disposeRow(ctx);
   }
@@ -8797,24 +9902,24 @@ trcGate('T-RC-1 真 agent-loop 装置：真投影折叠＋真实事件时序驱�
       assert.ok((waitOut.delivered ?? []).length === 1, '前置：等待载体装配条目');
       const wfJobId = waitOut.delivered[0].job_id;
 
-      // ④ turn-stopping 时序断言：tool/result 持久提交**先于**回合收尾信号——
-      // 真会话日志在事件发射前已含 tool/result（生产顺序＝先 append 后 emit，
-      // rc.2 dsh-agent-loop lib/index.js L970/L984 与 L1000-1005 的程序序）。
-      //（真实回执带 surfaceOp 标记——rc.2 dsh-agent-loop lib/index.js L984-986 同款
-      // 第三参，dsh-session 对 surface-eligible 事件强制要求）。
+      // ④ turn-stopping：真会话日志在回合收尾信号前已含 tool/result（生产顺序＝
+      // 先 append 后 emit，rc.2 dsh-agent-loop 的程序序；真实回执带 surfaceOp 标记
+      // ——dsh-session 对 surface-eligible 事件强制要求）——收尾事件到达时份额
+      // 不确认（§2.6 送达证据独立）：等待载体副本保持在册、确认标记不置。
       session.append('tool/result', { callId: 'trc1-call', output: 'trc1-ok' },
         { surfaceOp: 'append' });
       assert.ok(session.snapshotEvents().some((event) => event.type === 'tool/result'),
         '前置：tool/result 已持久提交（真会话日志在场）');
       root.emit('agent/turn-stopping',
         { agent: { id: 'trc1-hot' }, turn: 1, signal: new AbortController().signal });
-      assert.equal(ledger.subjects.get('trc1-hot').recoveries.get(wfJobId), undefined,
-        '回合收尾确认等待载体副本（真事件时序：tool/result 先在册）');
-      assert.ok(ledger.jobs.get(wfJobId)?.confirmedAt !== null, '条目已确认');
+      assert.equal((ledger.subjects.get('trc1-hot').recoveries.get(wfJobId) ?? []).length, 1,
+        '回合收尾不确认等待载体副本（送达证据独立）——份额保持在册');
+      assert.equal(ledger.jobs.get(wfJobId)?.confirmedAt ?? null, null,
+        '条目不确认（收尾只是窗口/清理观察）');
 
-      // ⑤ 完成消息载体（领取确认）：无活等待后 run1 结算 → inject 接受＝副本
+      // ⑤ 完成消息载体（领取不确认）：无活等待后 run1 结算 → inject 接受＝副本
       // 登记 → 完成消息插入真收件箱（append 同形）→ claim（纯删除 splice＋逐条
-      // claimed emit，源码 L103-111 同形）→ 副本确认即清。
+      // claimed emit）→ 领取不确认份额（§2.6 送达证据独立），副本保持在册。
       await ledger.releaseWait(hold, 'trc1-hot');
       rig.finisher(1);
       await sleep(150);
@@ -8832,10 +9937,10 @@ trcGate('T-RC-1 真 agent-loop 装置：真投影折叠＋真实事件时序驱�
         { target: 'next-step', start: 0, removedCount: 1, inserted: [] });
       root.emit('agent/inbox/claimed',
         { agent: { id: 'trc1-hot' }, message: { id: rig.injections[0].id }, turn: 2 });
-      assert.ok(ledger.jobs.get(msgJobId)?.confirmedAt !== null,
-        '领取事件确认消息载体副本（真实领取时序）');
-      assert.equal(ledger.subjects.get('trc1-hot').recoveries.get(msgJobId), undefined,
-        '确认即清副本');
+      assert.equal(ledger.jobs.get(msgJobId)?.confirmedAt ?? null, null,
+        '领取事件不确认消息载体副本（送达证据独立）');
+      assert.equal((ledger.subjects.get('trc1-hot').recoveries.get(msgJobId) ?? []).length, 1,
+        '副本保持在册（未确认，可恢复）');
 
       // ⑥ 退回（取消待处理输入）：run2 结算 → 第二条完成消息（副本 #2）→
       // remove 语义＝outcome:'canceled' 的持久 splice＋逐条 discarded emit
@@ -8843,8 +9948,9 @@ trcGate('T-RC-1 真 agent-loop 装置：真投影折叠＋真实事件时序驱�
       rig.finisher(2);
       await sleep(150);
       assert.equal(rig.injections.length, 2, '前置：第二条完成消息接受');
-      assert.equal(msgCopies().length, 1, '前置：第二份消息副本在册');
-      const dropJobId = msgCopies()[0][0];
+      const dropPair = msgCopies().find(([, copy]) => copy.messageId === rig.injections[1].id);
+      assert.ok(dropPair !== undefined, '前置：第二份消息副本在册（按 messageId 定位）');
+      const dropJobId = dropPair[0];
       session.append('agent/inbox/spliced', {
         target: 'next-step', start: 0, inserted: [{ id: rig.injections[1].id, kind: 'notice' }]
       });
@@ -8969,9 +10075,10 @@ hostTest('RA-BARRIER-WAKE-A：屏障查询在途窗口到达的合法目标消�
   // 验收 P1 形态：目标 A 的目录关系查询在途时，目标 B 的 relay 消息到达。
   // 修前：一次性唤醒信号 resolve 后，A 按未证实（timeout 标记）交回、B 的
   // 屏障查询再与它竞速立即败北 → 整次 ~85ms 交回 unconfirmed（预算 5000ms）。
-  // 修后：唤醒标记已消费（后续竞速排除该信号），A 的同一在途查询只与取消、
-  // 总截止竞速重等；全部目标校验完成后由入口 earlyWake 扫描消费消息——
-  // changed＋出口指向 B（与消息先于调用在场的 P1b 形态同款结果）。
+  // 修后（WAIT-STEER-PREP-01 双信号形态）：屏障准备竞速只挂用户插话信号，
+  // 转达不进竞速也不消费任何信号；A 的同一在途查询只与取消、总截止竞速
+  // 重等；全部目标校验完成后由入口 earlyWake 扫描消费消息——changed＋出口
+  // 指向 B（与消息先于调用在场的 P1b 形态同款结果）。
   let childCalls = 0;
   let releaseFirst;
   const gate = new Promise((resolve) => { releaseFirst = resolve; });
@@ -9070,6 +10177,203 @@ hostTest('RA-BARRIER-WAKE-B：屏障在途窗口到达的结算通知——校�
     assert.equal(childCalls, 2, `同一在途查询重等、B 一次新查询（实得 ${String(childCalls)} 次）`);
   } finally {
     releaseFirst();
+    await rig.dispose();
+  }
+});
+
+hostTest('WAIT-STEER-PREP-01-A（D1 锚）：目录持续挂起＋同主体目标转达→用户插话——插话及时 interrupted，不被先到的转达挤占', async () => {
+  // 盲审 D1 形态：单目标的目录关系查询持续挂起（入口屏障不放行），窗口内先到同主体
+  // 转达、其后到达用户插话。修前（单一次性唤醒信号＋wakeSpent 排除）：转达
+  // resolve 信号后，插话在整个准备／挂起期不可观察——等待烧满预算按 unconfirmed
+  // 交回（违反需求 2.1.2 及时打断）。修后（双信号）：准备竞速只挂用户插话信号，
+  // 转达 settle 通用信号但不消费用户信号——插话到达即胜出屏障竞速，按 interrupted
+  // 及时交回；转达留收件箱（未被等待侧消费），关系未证仍按 unknown 标注。
+  resetAgentBaselines();
+  let releaseGate;
+  const gate = new Promise((resolve) => { releaseGate = resolve; });
+  const rows = [{ id: 'at-sp-a-child', label: '挂起目录目标', activity: 'running' }];
+  const rig = await buildWaitRig('sp-a', rows, {
+    agentsGet: (id) => ({ id, status: 'running' }),
+    listChildren: () => gate.then(() => rows)
+  });
+  try {
+    const started = Date.now();
+    const pending = rig.waiter.execute(
+      { wait_ms: 4000, targets: [{ kind: 'agent', id: 'at-sp-a-child' }] },
+      rig.exec()
+    );
+    await sleep(80); // 屏障查询在途（目录挂起）
+    const { message: relay } = inboxPayload({
+      agent: rig.parent, sourceKind: 'agent-message', form: 'relay',
+      summary: 'relay before steer', senderSessionId: 'at-sp-a-child', target: 'next-step'
+    });
+    rig.ctx.emit('agent/inbox/inserted', { agent: { id: rig.parent.id }, message: relay });
+    await sleep(60); // 转达已 settle 通用信号；目录仍挂起
+    const { message: steer } = inboxPayload({
+      agent: rig.parent, sourceKind: 'user', text: '用户插话打断', target: 'next-step'
+    });
+    rig.ctx.emit('agent/inbox/inserted', { agent: { id: rig.parent.id }, message: steer });
+    const outcome = await pending;
+    const wall = Date.now() - started;
+    assert.equal(outcome.status, 'interrupted', '先转达后插话：插话必须及时打断（不被转达消费信号挤占）');
+    assert.ok(wall < 1500, `不等满预算（实耗 ${String(wall)} ms；修前形态烧满 4000ms 按 unconfirmed 交回）`);
+    assert.match(outcome.note, /async_wait\(wait_ms=/, 'interrupted 附恢复指引');
+    assert.ok(Array.isArray(outcome.targets) && outcome.targets.length === 1
+      && outcome.targets[0].kind === 'agent' && outcome.targets[0].status === 'unknown',
+      '关系未证：被切断校验的目标在 targets 行按 unknown 如实标注（不猜关系）');
+    assert.ok(
+      rig.parent.inbox.nextStep.some((entry) => entry?.id === relay.id),
+      '转达留收件箱（interrupted 出口不消费它——正文留给宿主领取节奏）'
+    );
+  } finally {
+    releaseGate();
+    await rig.dispose();
+  }
+});
+
+hostTest('WAIT-STEER-PREP-01-B（对照·仅转达）：目录持续挂起＋只有转达、无插话——烧窗口按 unconfirmed 交回，转达不被消费', async () => {
+  resetAgentBaselines();
+  let releaseGate;
+  const gate = new Promise((resolve) => { releaseGate = resolve; });
+  const rows = [{ id: 'at-sp-b-child', label: '挂起目录目标', activity: 'running' }];
+  const rig = await buildWaitRig('sp-b', rows, {
+    agentsGet: (id) => ({ id, status: 'running' }),
+    listChildren: () => gate.then(() => rows)
+  });
+  try {
+    const pending = rig.waiter.execute(
+      { wait_ms: 1100, targets: [{ kind: 'agent', id: 'at-sp-b-child' }] },
+      rig.exec()
+    );
+    await sleep(80);
+    const { message: relay } = inboxPayload({
+      agent: rig.parent, sourceKind: 'agent-message', form: 'relay',
+      summary: 'relay without steer', senderSessionId: 'at-sp-b-child', target: 'next-step'
+    });
+    rig.ctx.emit('agent/inbox/inserted', { agent: { id: rig.parent.id }, message: relay });
+    const outcome = await pending;
+    assert.equal(outcome.status, 'unconfirmed', '仅转达、目录挂起：目标资格未证实按 unconfirmed 交回（转达不作关系证据）');
+    assert.match(outcome.note, /at-sp-b-child/, 'unconfirmed 附未证实目标清单');
+    assert.ok(
+      rig.parent.inbox.nextStep.some((entry) => entry?.id === relay.id),
+      '转达留收件箱未被消费'
+    );
+  } finally {
+    releaseGate();
+    await rig.dispose();
+  }
+});
+
+hostTest('WAIT-STEER-PREP-01-C（对照·排队插话）：目录挂起＋转达＋排队（next-turn）用户消息——排队不 settle 插话信号，按 unconfirmed 交回', async () => {
+  // 设计 §8.6 对照组：排队消息（target next-turn）只在轮次边界投递，本轮内
+  // 不可见——不得打断等待（R12）；它与转达并存也不改变 unconfirmed 结局。
+  resetAgentBaselines();
+  let releaseGate;
+  const gate = new Promise((resolve) => { releaseGate = resolve; });
+  const rows = [{ id: 'at-sp-c-child', label: '挂起目录目标', activity: 'running' }];
+  const rig = await buildWaitRig('sp-c', rows, {
+    agentsGet: (id) => ({ id, status: 'running' }),
+    listChildren: () => gate.then(() => rows)
+  });
+  try {
+    const pending = rig.waiter.execute(
+      { wait_ms: 1100, targets: [{ kind: 'agent', id: 'at-sp-c-child' }] },
+      rig.exec()
+    );
+    await sleep(80);
+    const { message: relay } = inboxPayload({
+      agent: rig.parent, sourceKind: 'agent-message', form: 'relay',
+      summary: 'relay then queued', senderSessionId: 'at-sp-c-child', target: 'next-step'
+    });
+    rig.ctx.emit('agent/inbox/inserted', { agent: { id: rig.parent.id }, message: relay });
+    const { message: queued } = inboxPayload({
+      agent: rig.parent, sourceKind: 'user', text: '排队的消息', target: 'next-turn'
+    });
+    rig.ctx.emit('agent/inbox/inserted', { agent: { id: rig.parent.id }, message: queued });
+    const outcome = await pending;
+    assert.equal(outcome.status, 'unconfirmed', '排队消息不 settle 插话信号：结局与仅转达相同（不错打断）');
+    assert.ok(
+      rig.parent.inbox.nextTurn.some((entry) => entry?.id === queued.id),
+      '排队消息仍在 next-turn（未被当作插话消费）'
+    );
+  } finally {
+    releaseGate();
+    await rig.dispose();
+  }
+});
+
+hostTest('WAIT-STEER-PREP-01-D（对照·他人插话）：目录挂起＋转达＋其他主体收到的插话——不命中本等待，按 unconfirmed 交回', async () => {
+  resetAgentBaselines();
+  let releaseGate;
+  const gate = new Promise((resolve) => { releaseGate = resolve; });
+  const rows = [{ id: 'at-sp-d-child', label: '挂起目录目标', activity: 'running' }];
+  const rig = await buildWaitRig('sp-d', rows, {
+    agentsGet: (id) => ({ id, status: 'running' }),
+    listChildren: () => gate.then(() => rows)
+  });
+  try {
+    const pending = rig.waiter.execute(
+      { wait_ms: 1100, targets: [{ kind: 'agent', id: 'at-sp-d-child' }] },
+      rig.exec()
+    );
+    await sleep(80);
+    const { message: relay } = inboxPayload({
+      agent: rig.parent, sourceKind: 'agent-message', form: 'relay',
+      summary: 'relay then foreign steer', senderSessionId: 'at-sp-d-child', target: 'next-step'
+    });
+    rig.ctx.emit('agent/inbox/inserted', { agent: { id: rig.parent.id }, message: relay });
+    // 别的主体的插话：forAgent 过滤（payload.agent.id ≠ 等待方）不命中本订阅。
+    const foreign = { id: 'session-someone-else', session: {}, inbox: { nextStep: [], nextTurn: [] } };
+    const { message: foreignMsg } = inboxPayload({
+      agent: foreign, sourceKind: 'user', text: '别人的插话', target: 'next-step'
+    });
+    rig.ctx.emit('agent/inbox/inserted', { agent: { id: foreign.id }, message: foreignMsg });
+    const outcome = await pending;
+    assert.equal(outcome.status, 'unconfirmed', '他人插话不命中本等待的插话信号（不越权打断）');
+  } finally {
+    releaseGate();
+    await rig.dispose();
+  }
+});
+
+hostTest('WAIT-STEER-PREP-01-E（对照·转达后目录完成）：单目标挂起＋转达→目录及时返回——校验完成，转达由返回条件消费（changed）', async () => {
+  // RA-BARRIER-WAKE-A 的单目标形态：转达不切断校验（§3.2.2），目录完成后由
+  // 入口 earlyWake 扫描消费转达 → changed＋出口指向该目标。
+  resetAgentBaselines();
+  let releaseGate;
+  const gate = new Promise((resolve) => { releaseGate = resolve; });
+  const rows = [{ id: 'at-sp-e-child', label: '挂起目录目标', activity: 'running' }];
+  const rig = await buildWaitRig('sp-e', rows, {
+    agentsGet: (id) => ({ id, status: 'running' }),
+    listChildren: () => gate.then(() => rows)
+  });
+  try {
+    const started = Date.now();
+    const pending = rig.waiter.execute(
+      { wait_ms: 4000, targets: [{ kind: 'agent', id: 'at-sp-e-child' }] },
+      rig.exec()
+    );
+    await sleep(80);
+    const { message: relay } = inboxPayload({
+      agent: rig.parent, sourceKind: 'agent-message', form: 'relay',
+      summary: 'relay then release', senderSessionId: 'at-sp-e-child', target: 'next-step'
+    });
+    rig.ctx.emit('agent/inbox/inserted', { agent: { id: rig.parent.id }, message: relay });
+    await sleep(40);
+    releaseGate();
+    const outcome = await pending;
+    const wall = Date.now() - started;
+    assert.equal(outcome.status, 'changed', '目录完成后转达由返回条件消费（changed，不误报 interrupted）');
+    assert.equal(outcome.agent_id, 'at-sp-e-child', '出口指向消息来源目标');
+    assert.ok(outcome.note.includes(t('en', 'wait.targetMessage', { summary: 'relay then release' })),
+      'targetMessage 文案在场');
+    assert.ok(wall < 1500, `不等满预算（实耗 ${String(wall)} ms）`);
+    assert.ok(
+      rig.parent.inbox.nextStep.some((entry) => entry?.id === relay.id),
+      '转达留收件箱（等待以它为返回条件，不由等待侧删除）'
+    );
+  } finally {
+    releaseGate();
     await rig.dispose();
   }
 });
@@ -9423,3 +10727,1022 @@ hostTest('RA-BASELINE-LIFECYCLE：存在屏障确认查无清除已报告登记'
 
 // RA-BASELINE-LIFECYCLE 的终态保留由 W-GATE-A 覆盖：停止交付后再次等待得到
 // settled 与 targetsSettled「维持已确认静止」，不能把终态交付当作登记清理时机。
+
+// ═══ RR：投递回滚退还批内容字符与条目名额（设计 §2.6「在途仲裁」）═══
+//
+// 修前被拒的装配（通道注入被拒、等待出口装配后抛错、让出出口回滚）没进模型
+// 输入，却占着批的内容字符与条目名额：紧预算的批次在通道失败一次之后余额为
+// 零，同窗的下一次让位复查对同一份内容只能投延后说明（盲测 RB-1／DN-2 的
+// 形态）。修后四类凭据（正文、空正文合成条目、读取失败注记、恢复条目）带计费
+// 时的批对象引用与本条计费字符，undoClaim 只在该批仍是主体当前的开放批时退
+// 还被拒装配自己的字符与 1 个条目名额，同一凭据只退一次；延后说明的名额与首等
+// 直付的条目名额不退，关批或步边界之后到达的回滚不退。
+//
+// 判据结构同 S 系列：装置只替换装载边界（agents 的 inject／followup、jobs
+// 读取），驱动走账本的公开调用链；R6 两腿走真实工具的让出出口。设计清单的
+// R12／R13 针对 0.2.2 线的 spent 记账，本线没有该记账，不适用。
+
+/** 宿主实际接受的消息（inject 与 followup 两条通道）——sRig 的 calls 记的是
+ * 尝试，含被拒的那几次。记录器包在通道最外层：须在拒绝类装置之后安装，
+ * 被拒的那次（原函数已返回、外层包装再抛错）不计入。 */
+const rrAccepted = (rig) => {
+  const accepted = [];
+  for (const channel of ['inject', 'followup']) {
+    const real = rig.agent[channel];
+    rig.agent[channel] = (message) => {
+      real(message);
+      accepted.push(message);
+    };
+  }
+  return accepted;
+};
+
+/** followup 抛错一次，其后转交原函数（空闲合并投递的通道失败一次）。 */
+const rrRefuseFollowupOnce = (rig) => {
+  let refused = false;
+  const real = rig.agent.followup;
+  rig.agent.followup = (message) => {
+    real(message);
+    if (refused) return;
+    refused = true;
+    throw new Error('rr followup refused');
+  };
+};
+
+/** 宿主 jobs.read 对指定作业抛错一次（读取失败注记的触发点），其后恢复。 */
+const rrFailReadOnce = (rig, jobId) => {
+  let failed = false;
+  const real = rig.ctx.jobs.read;
+  rig.ctx.jobs.read = async (id, owner, signal) => {
+    if (id === jobId && !failed) {
+      failed = true;
+      throw new Error('rr host read failed');
+    }
+    return real(id, owner, signal);
+  };
+};
+
+/** 宿主 jobs.read 对指定作业的调用次数（点名续取不得重读一次性 result）。 */
+const rrCountHostReads = (rig, jobId) => {
+  const real = rig.ctx.jobs.read;
+  const state = { count: 0 };
+  rig.ctx.jobs.read = async (id, owner, signal) => {
+    if (id === jobId) state.count += 1;
+    return real(id, owner, signal);
+  };
+  return state;
+};
+
+/** 主体当前批的记账读数 `[remaining, items]`；未开批为 null。 */
+const rrBatch = (rig) => {
+  const batch = ledger.subjects.get(rig.OWNER)?.batch ?? null;
+  return batch === null ? null : [batch.remaining, batch.items];
+};
+
+/** 账面条目的回滚状态快照：事实、认领、缓冲。 */
+const rrSnapshot = (entry) => ({ fact: entry.deliveredFact, claimedBy: entry.claimedBy, buffer: entry.buffer });
+
+/** 延后说明的判别短语（en：完成消息与等待载体的逐条、聚合、合计句）。 */
+const RR_NOTE = /did not fit this batch|more settled job|more results deferred by the batch budget/;
+
+/** 文本数组合计某片段的出现次数。 */
+const rrCount = (texts, needle) => texts.reduce((sum, text) => sum + occurrences(text, needle), 0);
+
+/** 让出出口的 releaseWait 抛错一次（RC-G6-5 同款包装）：先转交原函数（等待照常
+ * 注销），再抛错——让出路径的 catch 按本次装配的条目回滚后原样上抛。返回前
+ * 包装已撤除。 */
+const rrYieldWithReleaseFailure = async (run) => {
+  const realReleaseWait = ledger.releaseWait;
+  let armed = true;
+  ledger.releaseWait = async (...args) => {
+    const result = await realReleaseWait.apply(ledger, args);
+    if (armed) {
+      armed = false;
+      throw new Error('rr releaseWait exploded');
+    }
+    return result;
+  };
+  let thrown = '';
+  try {
+    await run();
+  } catch (error) {
+    thrown = String(error?.message ?? error);
+  } finally {
+    delete ledger.releaseWait;
+  }
+  assert.match(thrown, /rr releaseWait exploded/, '前置：让出出口的 releaseWait 抛错、调用以该错误拒绝');
+};
+
+/** RR-R6 两腿的回滚后共同判据：记账回到装配前、两条就绪条目的事实与缓冲回到
+ * 装配前；注销占位的等待触发让位终局复查，两条正文经 inject 各恰一次、零说明，
+ * 接受后的记账＝两次装配。 `injections`＝装置的完成消息记录数组。 */
+const rrAssertYieldRefund = async (owner, hold, injections, entries, before) => {
+  const batch = ledger.subjects.get(owner).batch;
+  assert.ok(batch !== null, '前置：让出批次装配过两条正文（批已开）');
+  assert.deepEqual([batch.remaining, batch.items], [100, 0],
+    '回滚后记账等于装配前（修前：两条正文的计费与两个条目名额仍被占着）');
+  assert.deepEqual(entries.map(rrSnapshot), before, '两条的事实、认领、缓冲回到装配前');
+  assert.equal(injections.length, 0, '回滚后到注销占位前没有完成消息');
+  await ledger.releaseWait(hold, owner);
+  const texts = injections.map(textOf);
+  assert.equal(texts.length, 2, '让位复查经 inject 投出两条完成消息');
+  for (const [index, one] of before.entries()) {
+    assert.equal(rrCount(texts, one.buffer), 1, `第 ${String(index + 1)} 条正文恰一次`);
+    assert.deepEqual(entries[index].deliveredFact, { via: 'message' },
+      `第 ${String(index + 1)} 条的交付事实为完成消息`);
+  }
+  assert.equal(texts.some((text) => RR_NOTE.test(text)), false, '零说明');
+  assert.deepEqual([batch.remaining, batch.items],
+    [100 - before.reduce((sum, one) => sum + one.buffer.length, 0), 2], '接受后的记账＝两次装配');
+};
+
+/**
+ * RR-R6b 装置：真 Context＋真 LocalJobRegistry＋真实 `createRunTool`，进程句柄
+ * 形状与 T7 装置一致（状态／退出码／信号／done／观测读／增量读／kill），由
+ * 计时器驱动而不是真实子进程：命令含 `long` 的作业不自行结束、只响应 kill
+ * （供装置处置），其余 150 ms 后以退出码 0 结束并给出 stdout。真实子进程的
+ * 启动在开发沙箱被拒（spawn EPERM，T7 因此常红），那一形态未在本例验证。
+ */
+async function rrRunRig(label, { maxResultChars } = {}) {
+  resetDeliveryLedger();
+  const base = new Context();
+  const injections = [];
+  const followups = [];
+  const parent = {
+    id: `at-rr-run-${label}-${Math.random().toString(36).slice(2, 8)}`,
+    ctx: base,
+    session: { append() {} },
+    inbox: { nextStep: [], nextTurn: [] },
+    followup(message) { followups.push(message); },
+    inject(message) { injections.push(message); }
+  };
+  base.provide('agents', { get: (id) => (id === parent.id ? parent : { id, status: 'running' }) });
+  base.provide('subagents', { listChildren: async () => [], interrupt() {} });
+  await base.plugin(LocalJobRegistry, {
+    maxConcurrentJobsPerOwner: 10, retainBytes: 1048576, settledRetainBytes: 1048576, pumpPollMs: 10
+  });
+  const ctx = await new Promise((resolve) => {
+    base.inject(['jobs', 'subagents'], async (c) => resolve(c));
+  });
+  const detach = ctx.jobs.attachController(`at-rr-run-${label}`);
+  const living = new Set();
+  const adapter = {
+    jobs: ctx.jobs,
+    subagents: ctx.subagents,
+    agents: ctx.agents,
+    on: (...args) => ctx.on(...args),
+    get: (name) => (name === 'agents' ? ctx.agents : undefined),
+    workingDirectory: { ensure: async () => '/at-rr-work' },
+    logger: { info() {}, warn() {} },
+    timer: {
+      timeout: (fn, ms) => { const handle = setTimeout(fn, ms); return () => clearTimeout(handle); },
+      interval: (fn, ms) => { const handle = setInterval(fn, ms); return () => clearInterval(handle); }
+    },
+    shell: {
+      sandboxMode: undefined,
+      resolve: (request) => ({ ...request }),
+      execute: (request) => {
+        const out = `RR-R6B-OUT:${String(request?.command ?? '')}`;
+        const long = out.includes('long');
+        let shown = '';
+        let killed = false;
+        let timer = null;
+        let finish = () => {};
+        const proc = {
+          status: 'running',
+          exitCode: null,
+          signal: null,
+          done: new Promise((resolve) => {
+            finish = () => {
+              proc.exitCode = killed ? null : 0;
+              proc.signal = killed ? 'SIGTERM' : null;
+              proc.status = killed ? 'killed' : 'completed';
+              living.delete(proc);
+              resolve(proc);
+            };
+            if (!long) timer = setTimeout(() => { shown = out; finish(); }, 150);
+          }),
+          observed: {
+            stdout: { readFrom: (from) => ({ text: shown.slice(Math.max(0, from)), nextOffset: shown.length, lossy: false }) },
+            stderr: { readFrom: () => ({ text: '', nextOffset: 0, lossy: false }) }
+          },
+          readOutput: () => ({ delta: '', lossy: false }),
+          kill: () => {
+            killed = true;
+            if (timer !== null) clearTimeout(timer);
+            finish();
+          }
+        };
+        living.add(proc);
+        return Promise.resolve(proc);
+      }
+    },
+    shellEnv: { collect: () => '' }
+  };
+  ledger.registerRow(adapter);
+  ledger.attachClaimedListener(adapter);
+  const config = resolveConfig({
+    toolName: 'async_run', minYieldMs: 1, defaultYieldMs: 20, maxYieldMs: 1000,
+    ...(maxResultChars === undefined ? {} : { maxResultChars })
+  });
+  const runTool = checkedTool(buildRunTool(adapter, config));
+  return {
+    ctx, detach, injections, followups, parent, runTool,
+    exec: () => ({ agent: parent, signal: new AbortController().signal }),
+    dispose: async () => {
+      for (const proc of [...living]) proc.kill();
+      await ctx.jobs.disposeAll();
+      detach();
+    }
+  };
+}
+
+hostTest('RR-R1：忙路径紧预算（盲测 RB-1 形态）——注入被拒的截断装配退还批内容字符与条目名额，同窗复查投出正文恰一次、零说明', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ injectFailsAt: 1, budget: 60 });
+    const accepted = rrAccepted(rig);
+    // 66 字符：份额 60，省略 6 个 m；首尾保留后三处标记都仍在场。
+    const body = `H1${'h'.repeat(30)}M1${'m'.repeat(30)}T1`;
+    await rig.readyJob('job-r1', body);
+    assert.equal(rig.calls.inject.length, 1, '前置：恰一次 inject 尝试，被宿主拒绝');
+    const entry = ledger.jobs.get('job-r1');
+    assert.ok(entry.deliveredFact === null && entry.claimedBy === null && entry.buffer === body,
+      '前置：事实、认领与缓冲回到装配前');
+    assert.deepEqual(rrBatch(rig), [60, 0], '回滚后批内容字符与条目名额回到装配前（修前 0／1）');
+    // 同窗的下一次让位复查：同一份批预算重新装配，截断的 60 字符被接受。
+    await review(rig);
+    assert.equal(accepted.length, 1, '同窗恰接受一条完成消息');
+    const text = textOf(accepted[0]);
+    assert.ok(text.includes('H1') && text.includes('M1') && text.includes('T1'), '首尾保留的截断正文（三处标记在场）');
+    assert.ok(text.includes('(60 chars)'), '状态行按实际交付计量（60 字符）');
+    assert.equal(RR_NOTE.test(text), false, '零说明（修前：余额为零，只能投一条延后说明）');
+    assert.deepEqual(rrBatch(rig), [0, 1], '接受后的记账＝这一次装配');
+    // 关批后经等待领取省略的 6 个字符：各标记在全部载体合计恰一次。
+    fireClaimed(rig);
+    firePreStep(rig);
+    const token = ledger.claimWait(rig.OWNER);
+    const rest = ledger.collectBatch(rig.OWNER, {});
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.deepEqual(rest.delivered.map((one) => one.jobId), ['job-r1'], '续段经等待载体领取');
+    const carriers = [text, ...rest.delivered.map((one) => one.text)];
+    for (const marker of ['H1', 'M1', 'T1']) {
+      assert.equal(rrCount(carriers, marker), 1, `${marker} 全部载体合计恰一次`);
+    }
+    assert.equal(entry.buffer, '', '续段领取后缓冲为空');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('RR-R2：连续被拒两次（盲测 RB-2 形态）——每次回滚后记账都是装配前的值、不累加，第三次恰交付一次', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ injectFailsAt: [1, 2] });
+    const accepted = rrAccepted(rig);
+    await rig.readyJob('job-r2', 'BODY-RB2');
+    assert.equal(rig.calls.inject.length, 1, '前置：第一次 inject 被拒');
+    assert.deepEqual(rrBatch(rig), [4000, 0], '第一次回滚后：全额、零条目（修前 3992／1）');
+    await review(rig);
+    assert.equal(rig.calls.inject.length, 2, '前置：第二次 inject 被拒');
+    assert.deepEqual(rrBatch(rig), [4000, 0], '第二次回滚后仍是装配前的值（退还不累加）');
+    await review(rig);
+    assert.equal(rrCount(accepted.map(textOf), 'BODY-RB2'), 1, '第三次恰交付一次');
+    assert.deepEqual(rrBatch(rig), [3992, 1], '接受后的记账＝一次装配');
+    assert.deepEqual(ledger.jobs.get('job-r2').deliveredFact, { via: 'message' }, '交付事实为完成消息');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('RR-R3：空闲合并投递被拒一次（盲测 RB-3 形态）——整队回滚后记账恢复，下一次复查仍合并为一条、两份正文各恰一次、零说明', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ budget: 100, status: 'idle' });
+    rrRefuseFollowupOnce(rig); // 先装拒绝装置，再在其外记录宿主实际接受的消息
+    const accepted = rrAccepted(rig);
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-r3a', 'A'.repeat(60));
+    await rig.readyJob('job-r3b', `H3${'h'.repeat(30)}M3${'m'.repeat(30)}T3`); // 66 字符：余 40，省略 26
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, '前置：单条合并 followup 被拒');
+    for (const id of ['job-r3a', 'job-r3b']) {
+      const entry = ledger.jobs.get(id);
+      assert.ok(entry.deliveredFact === null && entry.claimedBy === null && entry.buffer !== '', `${id} 整队回滚`);
+    }
+    assert.deepEqual(rrBatch(rig), [100, 0], '整队回滚后两次装配的计费都退还（修前 0／2）');
+    await review(rig);
+    assert.equal(accepted.length, 1, '下一次复查合并为一条消息');
+    const text = textOf(accepted[0]);
+    assert.equal(rrCount([text], 'A'.repeat(60)), 1, '第一份正文恰一次（未截断）');
+    assert.ok(text.includes('H3') && text.includes('T3') && !text.includes('M3'), '第二份正文按 40 字符首尾保留');
+    assert.equal(RR_NOTE.test(text), false, '零说明（修前：余额为零，两份都只能投延后说明）');
+    assert.deepEqual(rrBatch(rig), [0, 2], '接受后的记账＝两次装配');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('RR-R4：等待出口装配后抛错（盲测 RB-5 形态，带一次性 result）——回滚后记账等于装配前，出口清理的让位复查经完成消息投出正文恰一次、零说明，宿主读取 1 次', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ budget: 100 });
+    const accepted = rrAccepted(rig);
+    const chunks = `H4${'h'.repeat(50)}M4${'m'.repeat(50)}T4`;
+    const result = 'RES_END_R4';
+    const body = `${chunks}\n${result}`; // 117 字符：份额 100，省略 17 个 m
+    const reads = rrCountHostReads(rig, 'job-r4');
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-r4', chunks, undefined, { result });
+    const entry = ledger.jobs.get('job-r4');
+    assert.equal(entry.buffer, body, '前置：缓冲＝增量＋换行＋一次性 result');
+    const first = ledger.collectBatch(rig.OWNER, { triggerJobIds: ['job-r4'] });
+    assert.equal(first.delivered.length, 1, '前置：等待载体装配该条目');
+    assert.deepEqual(rrBatch(rig), [0, 1], '前置：装配后份额用尽');
+    ledger.undoClaim(rig.OWNER, first.delivered); // 出口 catch 的回滚（装配后抛错）
+    assert.deepEqual(rrBatch(rig), [100, 0], '回滚后记账等于装配前（修前 0／1）');
+    assert.deepEqual(rrSnapshot(entry), { fact: null, claimedBy: null, buffer: body }, '事实、认领、缓冲回到装配前');
+    await ledger.releaseWait(token, rig.OWNER); // 出口 finally 的 releaseWait → 让位终局复查
+    assert.equal(accepted.length, 1, '复查经完成消息投出恰一条');
+    const text = textOf(accepted[0]);
+    assert.ok(text.includes('H4') && text.includes('T4'), '截断正文（100 字符）首尾保留');
+    assert.equal(RR_NOTE.test(text), false, '零说明（修前：余额为零，只能投延后说明）');
+    assert.deepEqual(rrBatch(rig), [0, 1], '接受后的记账＝这一次装配');
+    // 关批后经等待领取省略的 17 个字符：宿主读取不再发生（一次性 result 不重读）。
+    fireClaimed(rig);
+    firePreStep(rig);
+    const token2 = ledger.claimWait(rig.OWNER);
+    const rest = ledger.collectBatch(rig.OWNER, {});
+    await ledger.releaseWait(token2, rig.OWNER);
+    assert.deepEqual(rest.delivered.map((one) => one.jobId), ['job-r4'], '省略部分经等待载体领取');
+    const carriers = [text, ...rest.delivered.map((one) => one.text)];
+    for (const marker of ['H4', 'M4', 'T4', result]) {
+      assert.equal(rrCount(carriers, marker), 1, `${marker} 全部载体合计恰一次`);
+    }
+    assert.equal(entry.buffer, '', '领取后缓冲为空');
+    assert.equal(reads.count, 1, '宿主读取恰 1 次（一次性 result 不重读）');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('RR-R5：让出批次回滚（盲测 RB-9 形态）——两条就绪正文的计费与名额退还，让位复查投出两份正文加一条说明，关批后第三份经等待领取恰一次', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ budget: 100 });
+    const accepted = rrAccepted(rig);
+    const hold = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-r5y', 'Y'.repeat(60));
+    await rig.readyJob('job-r5w', 'W'.repeat(40));
+    await rig.readyJob('job-r5z', 'Z'.repeat(50));
+    assert.equal(rig.calls.inject.length, 0, '前置：持有等待期间没有完成消息');
+    const token = ledger.claimWait(rig.OWNER);
+    const assembled = ledger.collectBatch(rig.OWNER, { triggerJobIds: ['job-r5y', 'job-r5w'] });
+    assert.deepEqual(assembled.delivered.map((one) => one.jobId).sort(), ['job-r5w', 'job-r5y'],
+      '前置：让出批次装配 Y、W');
+    assert.deepEqual(assembled.deferred, ['job-r5z'], '前置：Z 额度不足延后');
+    assert.deepEqual(rrBatch(rig), [0, 2], '前置：份额用尽、两个条目');
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.inject.length, 0, '前置：占位的等待在场，releaseWait 不复查');
+    ledger.undoClaim(rig.OWNER, assembled.delivered); // 让出出口 catch 的回滚
+    assert.deepEqual(rrBatch(rig), [100, 0], '回滚后记账等于装配前（修前 0／2）');
+    for (const id of ['job-r5y', 'job-r5w']) {
+      const entry = ledger.jobs.get(id);
+      assert.ok(entry.deliveredFact === null && entry.claimedBy === null, `${id} 事实与认领回到装配前`);
+    }
+    await ledger.releaseWait(hold, rig.OWNER); // 让位终局复查
+    const texts = accepted.map(textOf);
+    assert.equal(texts.length, 3, '同窗接受三条完成消息');
+    assert.ok(texts[0].includes('job-r5y') && texts[1].includes('job-r5w'), '前两条是 Y、W 的正文');
+    assert.equal(texts.slice(0, 2).some((one) => RR_NOTE.test(one)), false, '前两条没有说明');
+    assert.ok(texts[2].includes('job-r5z') && RR_NOTE.test(texts[2]), '第三条是 Z 的延后说明');
+    assert.deepEqual(rrBatch(rig), [0, 2], '接受后的记账＝两次装配');
+    fireClaimed(rig);
+    firePreStep(rig);
+    const token2 = ledger.claimWait(rig.OWNER);
+    const rest = ledger.collectBatch(rig.OWNER, {});
+    await ledger.releaseWait(token2, rig.OWNER);
+    assert.deepEqual(rest.delivered.map((one) => one.jobId), ['job-r5z'], 'Z 经等待载体领取');
+    const carriers = [...texts, ...rest.delivered.map((one) => one.text)];
+    for (const [marker, label] of [['Y'.repeat(60), 'Y 正文'], ['W'.repeat(40), 'W 正文'], ['Z'.repeat(50), 'Z 正文']]) {
+      assert.equal(rrCount(carriers, marker), 1, `${label}全部载体合计恰一次`);
+    }
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('RR-R6a：让出出口回滚（真实 async_workflow：到期让出时 releaseWait 抛错）——两条就绪正文的计费与名额退还，让位复查投出两条正文各恰一次、零说明', async () => {
+  const rig = await buildRig('rr-r6a', [], { maxResultChars: 100 });
+  const owner = rig.parent.id;
+  const warn = captureWarn();
+  let hold = null;
+  try {
+    hold = ledger.claimWait(owner);
+    const handles = [];
+    for (const name of ['rr-r6a-a', 'rr-r6a-b']) {
+      handles.push(await rig.workflow.execute(
+        { ...WF_ARGS, yield_ms: 20, meta: { name, description: 'yield batch rollback' } }, rig.exec()));
+    }
+    rig.finisher(0, { proof: 'RR_R6A_A' });
+    rig.finisher(1, { proof: 'RR_R6A_B' });
+    await sleep(150); // 结算读取：活等待在场，两条完成消息都让位
+    assert.equal(rig.injections.length, 0, '前置：持有等待期间没有完成消息');
+    const entries = handles.map((handle) => ledger.jobs.get(handle.job_id));
+    const before = entries.map(rrSnapshot);
+    assert.ok(before.every((one) => one.fact === null && one.buffer.length > 0), '前置：两条就绪、未交付');
+    assert.equal(new Set(before.map((one) => one.buffer)).size, 2, '前置：两条正文互不相同');
+    await rrYieldWithReleaseFailure(() => rig.workflow.execute(
+      { ...WF_ARGS, yield_ms: 20, meta: { name: 'rr-r6a-carrier', description: 'yield batch rollback' } }, rig.exec()));
+    await rrAssertYieldRefund(owner, hold, rig.injections, entries, before);
+    hold = null;
+  } finally {
+    delete ledger.releaseWait;
+    if (hold !== null) await ledger.releaseWait(hold, owner);
+    warn.restore();
+    await rig.dispose();
+  }
+});
+
+hostTest('RR-R6b：让出出口回滚（真实 async_run：到期让出时 releaseWait 抛错）——两条就绪正文的计费与名额退还，让位复查投出两条正文各恰一次、零说明', async () => {
+  const rig = await rrRunRig('r6b', { maxResultChars: 100 });
+  const owner = rig.parent.id;
+  const warn = captureWarn();
+  let hold = null;
+  try {
+    hold = ledger.claimWait(owner);
+    const handles = [];
+    for (const command of ['rr-r6b-one', 'rr-r6b-two']) {
+      const handle = await rig.runTool.execute(
+        { command, description: `rr ${command}`, yield_ms: 20 }, rig.exec());
+      assert.equal(handle.status, 'running', '前置：预算内未结算，转后台');
+      handles.push(handle);
+    }
+    // 轮询真注册表到终态，再由账本读取（活等待在场：完成消息让位）。
+    for (const handle of handles) {
+      let row = null;
+      for (let i = 0; i < 100 && row === null; i += 1) {
+        await sleep(20);
+        const found = rig.ctx.jobs.list(owner).find((candidate) => candidate?.id === handle.job_id);
+        if (found !== undefined && ['completed', 'killed', 'failed'].includes(found.status)) row = found;
+      }
+      assert.ok(row !== null, '前置：轮询到终态');
+      await ledger.readSettled(handle.job_id);
+    }
+    assert.equal(rig.injections.length, 0, '前置：持有等待期间没有完成消息');
+    const entries = handles.map((handle) => ledger.jobs.get(handle.job_id));
+    const before = entries.map(rrSnapshot);
+    assert.ok(before.every((one) => one.fact === null && one.buffer.length > 0), '前置：两条就绪、未交付');
+    assert.equal(new Set(before.map((one) => one.buffer)).size, 2, '前置：两条正文互不相同');
+    await rrYieldWithReleaseFailure(() => rig.runTool.execute(
+      { command: 'rr-r6b-long-carrier', description: 'rr carrier', yield_ms: 20 }, rig.exec()));
+    await rrAssertYieldRefund(owner, hold, rig.injections, entries, before);
+    hold = null;
+  } finally {
+    delete ledger.releaseWait;
+    if (hold !== null) await ledger.releaseWait(hold, owner);
+    warn.restore();
+    await rig.dispose();
+  }
+});
+
+hostTest('RR-R7：迟到凭据（装配已被接受，关批与步边界之后才回滚）——零退还：新批记账不变，旧批对象也不被改写', async () => {
+  // 生产里装配被接受后局部队列已释放、凭据不再可达；本例直驱 undoClaim，只为
+  // 钉住「只对主体当前的开放批退还」的判定。
+  const rig = sRig({ budget: 100 });
+  const token = ledger.claimWait(rig.OWNER);
+  await rig.readyJob('job-r7', 'R'.repeat(60));
+  const first = ledger.collectBatch(rig.OWNER, { triggerJobIds: ['job-r7'] });
+  const oldBatch = ledger.subjects.get(rig.OWNER).batch;
+  await ledger.releaseWait(token, rig.OWNER);
+  assert.deepEqual([oldBatch.remaining, oldBatch.items], [40, 1], '前置：等待载体提交，装配的计费在批');
+  fireClaimed(rig);
+  firePreStep(rig);
+  assert.equal(ledger.subjects.get(rig.OWNER).batch, null, '前置：领取与步边界证据关批');
+  const hold = ledger.claimWait(rig.OWNER);
+  await rig.readyJob('job-r7b', 'B'.repeat(10));
+  ledger.collectBatch(rig.OWNER, { triggerJobIds: ['job-r7b'] });
+  const newBatch = ledger.subjects.get(rig.OWNER).batch;
+  assert.notEqual(newBatch, oldBatch, '前置：下一批是新对象');
+  assert.deepEqual([newBatch.remaining, newBatch.items], [90, 1], '前置：新批按全额开（等待返回不入尾部）');
+  ledger.undoClaim(rig.OWNER, first.delivered); // 迟到凭据
+  assert.deepEqual([newBatch.remaining, newBatch.items], [90, 1], '新批记账不变（零退还）');
+  assert.deepEqual([oldBatch.remaining, oldBatch.items], [40, 1], '旧批对象不被改写');
+  await ledger.releaseWait(hold, rig.OWNER);
+});
+
+hostTest('RR-R8：同一份凭据连续两次回滚——只退一次', async () => {
+  const rig = sRig({ budget: 100 });
+  const token = ledger.claimWait(rig.OWNER);
+  await rig.readyJob('job-r8', 'E'.repeat(60));
+  const first = ledger.collectBatch(rig.OWNER, { triggerJobIds: ['job-r8'] });
+  const batch = ledger.subjects.get(rig.OWNER).batch;
+  assert.deepEqual([batch.remaining, batch.items], [40, 1], '前置：装配扣减');
+  ledger.undoClaim(rig.OWNER, first.delivered);
+  assert.deepEqual([batch.remaining, batch.items], [100, 0], '第一次回滚退还');
+  ledger.undoClaim(rig.OWNER, first.delivered);
+  assert.deepEqual([batch.remaining, batch.items], [100, 0], '第二次回滚不再退还（去掉只退一次的标记时为 160／0）');
+  await ledger.releaseWait(token, rig.OWNER);
+});
+
+hostTest('RR-R9：恢复条目被拒——退还切片字符与条目名额，recoveryAssembled 保持（同批不再装配恢复条目），游标回退', () => {
+  resetDeliveryLedger();
+  const ctx = new Context();
+  ledger.registerRow(ctx);
+  ledger.attachClaimedListener(ctx);
+  try {
+    const owner = `rr-r9-owner-${rcSuffix()}`;
+    const entry = seedTerminalJob(ctx, owner, 'rr-r9-job', { maxResultChars: 4000, agentLang: 'en' }, 'v'.repeat(80));
+    ledger.collectBatch(owner, { consumeRecovery: true, lang: 'en' }); // 建主体＋份额 1 在册
+    const subject = ledger.subjects.get(owner);
+    subject.batch = null;
+    entry.config = { maxResultChars: 40, agentLang: 'en' }; // 恢复批按 40 额度开：切片 40/80
+    assert.equal(ledger.stageRecovery('rr-r9-job', owner)?.tier, 1, '前置：份额 1 可恢复');
+    const item = ledger.collectBatch(owner, { consumeRecovery: true, lang: 'en' }).delivered
+      .find((one) => one.recovery === true);
+    const batch = subject.batch;
+    assert.ok(item !== undefined && item.chars === 40, '前置：恢复切片 40/80');
+    assert.deepEqual([batch.remaining, batch.items, batch.recoveryAssembled], [0, 1, true],
+      '前置：切片占满额度、计一个条目');
+    ledger.undoClaim(owner, [item]);
+    assert.deepEqual([batch.remaining, batch.items, batch.recoveryAssembled], [40, 0, true],
+      '退还切片字符与条目名额；recoveryAssembled 保持（修前 0／1）');
+    assert.equal(subject.recoveryStreams.get('rr-r9-job')?.offset, 0, '游标回退到装配前起点（既有判据）');
+    // 被拒的恢复条目留到下一批再装：同批再来的恢复请求不装配（recoveryAssembled 未复位）。
+    assert.equal(ledger.stageRecovery('rr-r9-job', owner)?.tier, 1, '份额 1 仍可恢复');
+    const again = ledger.collectBatch(owner, { consumeRecovery: true, lang: 'en' });
+    assert.equal(again.delivered.some((one) => one.recovery === true), false, '同一批不再装配恢复条目');
+    assert.deepEqual([batch.remaining, batch.items], [40, 0], '同批的恢复请求不改变记账');
+  } finally {
+    resetDeliveryLedger();
+  }
+});
+
+hostTest('RR-R10a：读取失败注记被拒（完成消息载体）——回滚退还条目名额、字符按 0 退，注记占位复位、缓冲不变，下一次复查重投注记', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ injectFailsAt: 1, budget: 100 });
+    const accepted = rrAccepted(rig);
+    rig.reads.set('job-r10a', { chunks: [] }); // 注册表行在册（已结算）；读取由下方装置抛错
+    ledger.noteJobStarted(rig.ctx, rig.config, 'job-r10a', rig.OWNER);
+    ledger.jobs.get('job-r10a').buffer = 'KEPT_R10A'; // 已消费未交付的增量：回滚不得清空
+    rrFailReadOnce(rig, 'job-r10a');
+    await ledger.readSettled('job-r10a');
+    const entry = ledger.jobs.get('job-r10a');
+    assert.equal(rig.calls.inject.length, 1, '前置：注记的 inject 被拒');
+    assert.equal(entry.readFailed, true, '前置：读取失败已记');
+    assert.deepEqual(rrBatch(rig), [100, 0], '回滚退还条目名额、字符按 0 退（修前 100／1）');
+    assert.equal(entry.readFailedNoted, false, '注记占位复位');
+    assert.equal(entry.buffer, 'KEPT_R10A', '缓冲不变（注记的回滚走保缓冲分支）');
+    await review(rig);
+    assert.equal(accepted.length, 1, '下一次复查重投注记恰一条');
+    assert.match(textOf(accepted[0]), /\[read failed\] job-r10a/, '重投的是读取失败注记');
+    assert.deepEqual(rrBatch(rig), [100, 1], '接受后的记账＝一个条目、零字符');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('RR-R10b：读取失败注记被拒（等待载体）——回滚退还条目名额、字符按 0 退，注记占位复位', async () => {
+  const rig = sRig({ budget: 100 });
+  const token = ledger.claimWait(rig.OWNER);
+  rig.reads.set('job-r10b', { chunks: [] }); // 注册表行在册（已结算）；读取由下方装置抛错
+  ledger.noteJobStarted(rig.ctx, rig.config, 'job-r10b', rig.OWNER);
+  ledger.jobs.get('job-r10b').buffer = 'KEPT_R10B';
+  rrFailReadOnce(rig, 'job-r10b');
+  await ledger.readSettled('job-r10b');
+  assert.equal(rig.calls.inject.length, 0, '前置：活等待在场，没有完成消息');
+  const assembled = ledger.collectBatch(rig.OWNER, { triggerJobIds: ['job-r10b'] });
+  assert.equal(assembled.delivered.length, 1, '前置：等待载体装配一条');
+  assert.equal(assembled.delivered[0].readFailed, true, '前置：等待载体装配的是读取失败注记');
+  assert.deepEqual(rrBatch(rig), [100, 1], '前置：注记占一个条目名额、零字符');
+  ledger.undoClaim(rig.OWNER, assembled.delivered);
+  assert.deepEqual(rrBatch(rig), [100, 0], '回滚退还条目名额、字符按 0 退（修前 100／1）');
+  assert.equal(ledger.jobs.get('job-r10b').readFailedNoted, false, '注记占位复位');
+  assert.equal(ledger.jobs.get('job-r10b').buffer, 'KEPT_R10B', '缓冲不变');
+  await ledger.releaseWait(token, rig.OWNER);
+});
+
+hostTest('RR-R14：忙路径部分回滚（队列为 A、B，B 的注入被拒）——只退失败项：A 的计费与名额保留，下一次复查只补投 B', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ injectFailsAt: 2, budget: 200 });
+    const accepted = rrAccepted(rig);
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-r14a', 'A'.repeat(60));
+    await rig.readyJob('job-r14b', 'B'.repeat(40));
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.inject.length, 2, '前置：两次 inject 尝试，第二次被拒');
+    assert.deepEqual(ledger.jobs.get('job-r14a').deliveredFact, { via: 'message' }, '前置：A 已交付');
+    const b = ledger.jobs.get('job-r14b');
+    assert.ok(b.deliveredFact === null && b.buffer === 'B'.repeat(40), '前置：B 回滚');
+    assert.deepEqual(rrBatch(rig), [140, 1], '只退 B：记账＝全额减 A 的计费（不退时 100／2，连 A 一起退时 200／0）');
+    await review(rig);
+    const texts = accepted.map(textOf);
+    assert.equal(texts.length, 2, '累计接受两条完成消息');
+    assert.ok(texts[0].includes('job-r14a') && texts[1].includes('job-r14b'), '下一次复查只补投 B');
+    assert.equal(rrCount(texts, 'A'.repeat(60)), 1, 'A 正文合计恰一次');
+    assert.equal(rrCount(texts, 'B'.repeat(40)), 1, 'B 正文合计恰一次');
+    assert.deepEqual(rrBatch(rig), [100, 2], '接受后的记账＝两次装配');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('RR-R15a：回显份额随正文份额一起退还（fullCommandEcho；正文加回显的注入被拒一次）——回滚后计费回到装配前、一次性状态已清，重投时原文重新附上', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ injectFailsAt: 1, budget: 100, fullCommandEcho: true });
+    const accepted = rrAccepted(rig);
+    const echoText = 'ECHO-R15A-COMMAND-ORIGINAL';
+    await rig.readyJob('job-r15a', 'B'.repeat(40), undefined, undefined, { echoText, echoKind: 'command' });
+    assert.equal(rig.calls.inject.length, 1, '前置：inject 被拒');
+    const entry = ledger.jobs.get('job-r15a');
+    assert.equal(entry.echoAttached, false, '回滚清一次性状态');
+    assert.deepEqual(rrBatch(rig), [100, 0], '回滚后计费回到装配前（只退正文份额时 60／0；修前 34／1）');
+    await review(rig);
+    assert.equal(accepted.length, 1, '重投恰一条');
+    const text = textOf(accepted[0]);
+    assert.equal(rrCount([text], 'B'.repeat(40)), 1, '正文恰一次');
+    assert.equal(rrCount([text], echoText), 1, '原文重新附上、恰一次');
+    assert.deepEqual(rrBatch(rig), [100 - 40 - echoText.length, 1], '接受后的记账＝正文份额＋回显份额');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('RR-R15b：空正文条目的回显份额退还（fullCommandEcho；空正文加回显的注入被拒一次）——名额与回显字符都回滚，重投时原文重新附上', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ injectFailsAt: 1, budget: 100, fullCommandEcho: true });
+    const accepted = rrAccepted(rig);
+    const echoText = 'ECHO-R15B-SCRIPT-ORIGINAL';
+    await rig.readyJob('job-r15b', '', undefined, undefined, { echoText, echoKind: 'script' });
+    assert.equal(rig.calls.inject.length, 1, '前置：inject 被拒');
+    const entry = ledger.jobs.get('job-r15b');
+    assert.ok(entry.deliveredFact === null && entry.echoAttached === false, '回滚清事实与一次性状态');
+    assert.deepEqual(rrBatch(rig), [100, 0], '回滚后计费回到装配前（空正文凭据不带计费时 75／0；修前 75／1）');
+    await review(rig);
+    assert.equal(accepted.length, 1, '重投恰一条');
+    const text = textOf(accepted[0]);
+    assert.ok(text.includes('job-r15b'), '状态行在场');
+    assert.equal(rrCount([text], echoText), 1, '原文重新附上、恰一次');
+    assert.deepEqual(rrBatch(rig), [100 - echoText.length, 1], '接受后的记账＝回显份额＋一个条目');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('RR-OUTPUTS：回滚退还凭据只留在账本内部——让出返回（delivered／outputs）与点名等待返回（outputs／trigger）都不携带内部字段', async () => {
+  const rig = await buildRig('rr-outputs', [], { maxResultChars: 4000 });
+  const owner = rig.parent.id;
+  const INTERNAL_KEYS = /"(batch|charged|original|remainder|refunded|factBefore)"/;
+  let hold = null;
+  try {
+    hold = ledger.claimWait(owner);
+    const first = await rig.workflow.execute({ ...WF_ARGS, yield_ms: 20 }, rig.exec());
+    rig.finisher(0);
+    await sleep(150); // 结算读取：活等待在场，完成消息让位
+    const yielded = await rig.workflow.execute(
+      { ...WF_ARGS, yield_ms: 20, meta: { name: 'rr-outputs-carrier', description: 'outputs projection' } }, rig.exec());
+    assert.equal(yielded.status, 'running', '前置：第二次调用让出');
+    assert.deepEqual(yielded.delivered.map((one) => one.job_id), [first.job_id], '前置：让出返回携带同主体的就绪条目');
+    assert.equal(yielded.outputs.length, 1, '前置：条目投影在场');
+    assert.doesNotMatch(JSON.stringify(yielded), INTERNAL_KEYS, '让出返回不携带内部凭据字段');
+    // 点名等待返回：第二条作业在活等待下就绪，零等待点名经等待载体交付。
+    const second = await rig.workflow.execute(
+      { ...WF_ARGS, yield_ms: 20, meta: { name: 'rr-outputs-second', description: 'outputs projection' } }, rig.exec());
+    rig.finisher();
+    await sleep(150);
+    const body = ledger.jobs.get(second.job_id).buffer;
+    assert.ok(body.length > 0, '前置：第二条作业就绪');
+    const picked = await rig.waiter.execute(
+      { wait_ms: 0, targets: [{ kind: 'job', id: second.job_id }] }, rig.exec());
+    assert.ok((picked.output ?? '').includes(body), '前置：点名返回携带该作业正文');
+    assert.doesNotMatch(JSON.stringify(picked), INTERNAL_KEYS, '点名等待返回不携带内部凭据字段');
+  } finally {
+    if (hold !== null) await ledger.releaseWait(hold, owner);
+    await rig.dispose();
+  }
+});
+
+// ═══ 接受点按条各自成立（设计 §2.6 在途仲裁；盲测 A1／A3／A13 的真实路径）═══
+//
+// 冲刷的两条 catch 只撤销尚未被宿主接受的 send（queue.slice(acceptedCount)）：
+// 忙路径每条 inject 正常返回、空闲路径 followup 正常返回即为接受点。此前外层
+// catch 对整队 undoClaim，后一条载体构造抛错或某条在接受点释放认领抛错时，
+// 已入箱的正文被回滚、下次复查重复投递（需求 2.2.5「只出现一次」）。
+
+/** 主体尾部登记的读数 `[条数, 字符合计, 条目合计]`。 */
+const acceptedTail = (rig) => {
+  const tail = [...(ledger.subjects.get(rig.OWNER)?.unclaimedSends ?? new Map()).values()];
+  return [tail.length, tail.reduce((sum, one) => sum + one.chars, 0), tail.reduce((sum, one) => sum + one.items, 0)];
+};
+
+/** 无周期串：第 i 个字符取自互质步长的字母表游走，原文的任何真前缀都不等于
+ * 它的中段——回滚复原判别（`startsWith(remainder)`）不会假匹配。 */
+const aperiodic = (length) => Array.from({ length }, (_, i) => String.fromCharCode(65 + ((i * 7) % 26))).join('');
+
+hostTest('S8 忙路径后一条载体构造抛错：已接受正文不回滚（盲测 A1 形态，REL-SEND-01）', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ budget: 100, constructFailsAt: 2 });
+    const accepted = rrAccepted(rig);
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-s8a', 'A'.repeat(60));
+    await rig.readyJob('job-s8b', 'B'.repeat(20));
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.inject.length, 1, 'inject 恰 1 次（第 2 条在构造期抛错，未到通道）');
+    const a = ledger.jobs.get('job-s8a');
+    const b = ledger.jobs.get('job-s8b');
+    assert.deepEqual(a.deliveredFact, { via: 'message' }, 'A 已被宿主接受：事实保持（修前回滚清空）');
+    assert.equal(a.buffer, '', 'A 缓冲保持为空（修前复原为 60 字符原文）');
+    assert.ok(b.deliveredFact === null && b.claimedBy === null, 'B 构造失败：事实空、认领撤销');
+    assert.equal(b.buffer, 'B'.repeat(20), 'B 正文按原文退回缓冲');
+    assert.deepEqual(rrBatch(rig), [40, 1], '只退 B：记账＝全额减 A 的计费（修前连 A 一起退：100／0）');
+    assert.deepEqual(acceptedTail(rig), [1, 60, 1], '尾部 1 条：A 的登记在册');
+    assert.ok(warn.lines.some((line) => line.includes('message construct #2 refused')), '诊断行记录构造失败');
+    await review(rig);
+    const texts = accepted.map(textOf);
+    assert.equal(texts.length, 2, '复查后累计接受两条完成消息');
+    assert.equal(rrCount(texts, 'A'.repeat(60)), 1, 'A 正文合计恰一次（修前复查后再投：2 次）');
+    assert.equal(rrCount(texts, 'B'.repeat(20)), 1, 'B 正文合计恰一次');
+    assert.deepEqual(rrBatch(rig), [20, 2], '接受后的记账＝两次装配');
+    assert.deepEqual(acceptedTail(rig), [2, 80, 2], '尾部 2 条共 80 字符（修前 A 重复登记：140）');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('S8-对照 首条载体构造抛错：整队回滚不变', async () => {
+  const warn = captureWarn();
+  try {
+    const rig = sRig({ budget: 100, constructFailsAt: 1 });
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-s8ca', 'A'.repeat(60));
+    await rig.readyJob('job-s8cb', 'B'.repeat(20));
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.inject.length, 0, '首条在构造期抛错：零通道调用');
+    for (const id of ['job-s8ca', 'job-s8cb']) {
+      const entry = ledger.jobs.get(id);
+      assert.ok(entry.deliveredFact === null && entry.claimedBy === null, `${id} 整队回滚：事实空、认领撤销`);
+      assert.notEqual(entry.buffer, '', `${id} 正文退回缓冲`);
+    }
+    assert.deepEqual(rrBatch(rig), [100, 0], '记账回到装配前');
+    assert.deepEqual(acceptedTail(rig), [0, 0, 0], '尾部零登记');
+  } finally {
+    warn.restore();
+  }
+});
+
+hostTest('S9 忙路径接受点释放认领抛错：该条视为已接受，只回滚其后', async () => {
+  const warn = captureWarn();
+  const rig = sRig({ budget: 100, releaseFailsAt: 1 });
+  try {
+    const accepted = rrAccepted(rig);
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-s9a', 'A'.repeat(60));
+    await rig.readyJob('job-s9b', 'B'.repeat(20));
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.inject.length, 1, 'inject 恰 1 次：A 已入箱，抛错在接受点之后、B 未构造');
+    const a = ledger.jobs.get('job-s9a');
+    const b = ledger.jobs.get('job-s9b');
+    assert.deepEqual(a.deliveredFact, { via: 'message' }, 'A 事实保持（修前整队回滚清空）');
+    assert.equal(a.buffer, '', 'A 缓冲保持为空');
+    assert.equal(a.claimedBy, null, 'A 认领已清（抛错点在认领清除之后）');
+    const shares = ledger.subjects.get(rig.OWNER).recoveries.get('job-s9a') ?? [];
+    assert.equal(shares.length, 0, 'A 的份额未登记（抛错在份额入册之前；按已知限制登记）');
+    assert.deepEqual(acceptedTail(rig), [1, 60, 1], 'A 的尾部登记在册');
+    assert.ok(b.deliveredFact === null && b.claimedBy === null, 'B 回滚：事实空、认领撤销');
+    assert.equal(b.buffer, 'B'.repeat(20), 'B 正文退回缓冲');
+    assert.deepEqual(rrBatch(rig), [40, 1], '只退 B 的计费与名额');
+    assert.ok(warn.lines.some((line) => line.includes('claim release refused')), '诊断行记录接受点抛错');
+    await review(rig);
+    const texts = accepted.map(textOf);
+    assert.equal(rrCount(texts, 'A'.repeat(60)), 1, 'A 正文合计恰一次（修前回滚后再投：2 次）');
+    assert.equal(rrCount(texts, 'B'.repeat(20)), 1, 'B 正文合计恰一次');
+    assert.deepEqual(rrBatch(rig), [20, 2], '接受后的记账＝两次装配');
+  } finally {
+    rig.restoreClock();
+    warn.restore();
+  }
+});
+
+hostTest('S10 空闲路径 followup 后释放认领抛错：零回滚、逐 send 承接、截断续段仍可取', async () => {
+  const warn = captureWarn();
+  const rig = sRig({ status: 'idle', budget: 200, releaseFailsAt: 1 });
+  try {
+    const token = ledger.claimWait(rig.OWNER);
+    const textB = aperiodic(150);
+    await rig.readyJob('job-s10a', aperiodic(60));
+    await rig.readyJob('job-s10b', textB);
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, 'followup 恰 1 次（整队合并）');
+    const merged = rig.calls.followup[0];
+    const a = ledger.jobs.get('job-s10a');
+    const b = ledger.jobs.get('job-s10b');
+    const subject = ledger.subjects.get(rig.OWNER);
+    assert.deepEqual(a.deliveredFact, { via: 'message' }, 'A 事实保持（修前整队回滚清空）');
+    assert.equal(a.buffer, '', 'A 缓冲保持为空');
+    assert.equal(a.claimedBy, null, 'A 认领已清');
+    assert.equal((subject.recoveries.get('job-s10a') ?? []).length, 0, 'A 的份额未登记（抛错 send）');
+    assert.deepEqual(b.deliveredFact, { via: 'message', partial: true }, 'B 事实保持：截断交付（修前清空）');
+    assert.equal(b.buffer.length, 10, 'B 缓冲为 10 字符省略中段（150−140）');
+    assert.ok(textB.includes(b.buffer), 'B 的余段是原文中段（首尾已随合并消息投出）');
+    assert.equal(b.claimedBy, null, 'B 认领已清（逐 send 承接：A 抛错不中断 B 的释放；修前 B 滞留 message）');
+    const sharesB = subject.recoveries.get('job-s10b') ?? [];
+    assert.equal(sharesB.length, 1, 'B 的份额 1 份（A 抛错不影响 B 的登记）');
+    assert.equal(sharesB[0].via, 'message', 'B 的份额按完成消息载体登记');
+    assert.equal(sharesB[0].messageId, merged.id, 'B 的份额按合并消息 id 关联载体');
+    assert.deepEqual(rrBatch(rig), [0, 2], '记账＝两次装配（修前退还整队：200／0）');
+    assert.deepEqual(acceptedTail(rig), [1, 200, 2], '尾部 1 条：合并消息 id、200 字符、2 条目');
+    assert.equal([...subject.unclaimedSends.keys()][0], merged.id, '合并消息的尾部登记在册');
+    assert.ok(warn.lines.some((line) => line.includes('claim release refused')), '诊断行记录接受点抛错');
+    // 领取后点名续取：合并消息出册关批，新批取回 B 的余段；A 已完全交付不再取。
+    const remainderB = b.buffer;
+    assert.equal(remainderB.length, 10, '前置：续取前 B 的余段为 10 字符');
+    fireClaimed(rig);
+    assert.equal(subject.unclaimedSends.size, 0, '领取后合并消息出册');
+    const again = ledger.collectBatch(rig.OWNER, { triggerJobIds: ['job-s10b'] });
+    assert.deepEqual(again.delivered.map((one) => one.jobId), ['job-s10b'], '点名续取只取 B 的余段（不含 A）');
+    assert.equal(again.delivered[0].text, remainderB, '续段＝B 的 10 字符余段');
+    assert.equal(ledger.jobs.get('job-s10b').buffer, '', '续取后 B 缓冲清空');
+    assert.equal(rig.calls.followup.length, 1, 'followup 仍 1 次（无重复投递）');
+  } finally {
+    rig.restoreClock();
+    warn.restore();
+  }
+});
+
+hostTest('RR-R16 同一凭据连续两次回滚：缓冲不放大（盲测 A3 两腿）', async () => {
+  for (const [label, length] of [['未截断腿', 60], ['截断腿', 150]]) {
+    const rig = sRig({ budget: 100 });
+    const token = ledger.claimWait(rig.OWNER);
+    const original = aperiodic(length);
+    await rig.readyJob(`job-r16-${String(length)}`, original);
+    const first = ledger.collectBatch(rig.OWNER, { triggerJobIds: [`job-r16-${String(length)}`] });
+    assert.equal(first.delivered.length, 1, `${label}前置：装配一条`);
+    const entry = ledger.jobs.get(`job-r16-${String(length)}`);
+    const batch = ledger.subjects.get(rig.OWNER).batch;
+    assert.deepEqual([batch.remaining, batch.items], [100 - Math.min(length, 100), 1], `${label}前置：装配扣减（截断腿按份额 100 扣）`);
+    ledger.undoClaim(rig.OWNER, first.delivered);
+    assert.equal(entry.buffer, original, `${label}第一次回滚：缓冲＝原文`);
+    ledger.undoClaim(rig.OWNER, first.delivered);
+    assert.equal(entry.buffer, original, `${label}第二次回滚：缓冲仍＝原文（修前未截断腿 120）`);
+    assert.equal(entry.deliveredFact, null, `${label}事实空`);
+    assert.equal(entry.claimedBy, null, `${label}认领撤销`);
+    assert.deepEqual([batch.remaining, batch.items], [100, 0], `${label}记账回到装配前（RR-R8 的只退一次不变）`);
+    await ledger.releaseWait(token, rig.OWNER);
+  }
+});
+
+/** 让出出口的返回构造抛错一次：先转交原 `releaseWait`（等待照常注销），再对第一
+ * 条装配条目的 `terminal.detail` 置一次性抛错访问器——让出返回对象的 `terminalFacts`
+ * 读 `detail` 时抛 `rr6c render boom` 一次（其后返回原值），按 jobs.js／workflow.js
+ * 的真实路径触发返回构造段抛错。返回前包装已撤除。 */
+const rrYieldWithConstructThrow = async (run, entries) => {
+  const realReleaseWait = ledger.releaseWait;
+  let armed = true;
+  ledger.releaseWait = async (...args) => {
+    const result = await realReleaseWait.apply(ledger, args);
+    if (armed) {
+      armed = false;
+      const terminal = entries[0].terminal;
+      const realDetail = terminal.detail;
+      let thrown = false;
+      Object.defineProperty(terminal, 'detail', {
+        configurable: true, enumerable: true,
+        get() {
+          if (!thrown) { thrown = true; throw new Error('rr6c render boom'); }
+          return realDetail;
+        }
+      });
+    }
+    return result;
+  };
+  let caught = '';
+  try {
+    await run();
+  } catch (error) {
+    caught = String(error?.message ?? error);
+  } finally {
+    delete ledger.releaseWait;
+  }
+  assert.match(caught, /rr6c render boom/, '前置：让出出口的返回构造抛错、调用以该错误拒绝');
+};
+
+hostTest('RR-R6c：让出出口返回构造抛错（真实 async_workflow）——按真实装配回滚，让位复查投出两条正文各恰一次、零说明', async () => {
+  const rig = await buildRig('rr-r6c', [], { maxResultChars: 100 });
+  const owner = rig.parent.id;
+  const warn = captureWarn();
+  let hold = null;
+  try {
+    hold = ledger.claimWait(owner);
+    const handles = [];
+    for (const name of ['rr-r6c-a', 'rr-r6c-b']) {
+      handles.push(await rig.workflow.execute(
+        { ...WF_ARGS, yield_ms: 20, meta: { name, description: 'yield construct rollback' } }, rig.exec()));
+    }
+    rig.finisher(0, { proof: 'RR_R6C_A' });
+    rig.finisher(1, { proof: 'RR_R6C_B' });
+    await sleep(150); // 结算读取：活等待在场，两条完成消息都让位
+    assert.equal(rig.injections.length, 0, '前置：持有等待期间没有完成消息');
+    const entries = handles.map((handle) => ledger.jobs.get(handle.job_id));
+    const before = entries.map(rrSnapshot);
+    assert.ok(before.every((one) => one.fact === null && one.buffer.length > 0), '前置：两条就绪、未交付');
+    assert.equal(new Set(before.map((one) => one.buffer)).size, 2, '前置：两条正文互不相同');
+    await rrYieldWithConstructThrow(() => rig.workflow.execute(
+      { ...WF_ARGS, yield_ms: 20, meta: { name: 'rr-r6c-carrier', description: 'yield construct rollback' } }, rig.exec()), entries);
+    await rrAssertYieldRefund(owner, hold, rig.injections, entries, before);
+    hold = null;
+  } finally {
+    delete ledger.releaseWait;
+    if (hold !== null) await ledger.releaseWait(hold, owner);
+    warn.restore();
+    await rig.dispose();
+  }
+});
+
+hostTest('RR-R6d：让出出口返回构造抛错（真实 async_run）——按真实装配回滚，让位复查投出两条正文各恰一次、零说明', async () => {
+  const rig = await rrRunRig('r6d', { maxResultChars: 100 });
+  const owner = rig.parent.id;
+  const warn = captureWarn();
+  let hold = null;
+  try {
+    hold = ledger.claimWait(owner);
+    const handles = [];
+    for (const command of ['rr-r6d-one', 'rr-r6d-two']) {
+      const handle = await rig.runTool.execute(
+        { command, description: `rr ${command}`, yield_ms: 20 }, rig.exec());
+      assert.equal(handle.status, 'running', '前置：预算内未结算，转后台');
+      handles.push(handle);
+    }
+    for (const handle of handles) {
+      let row = null;
+      for (let i = 0; i < 100 && row === null; i += 1) {
+        await sleep(20);
+        const found = rig.ctx.jobs.list(owner).find((candidate) => candidate?.id === handle.job_id);
+        if (found !== undefined && ['completed', 'killed', 'failed'].includes(found.status)) row = found;
+      }
+      assert.ok(row !== null, '前置：轮询到终态');
+      await ledger.readSettled(handle.job_id);
+    }
+    assert.equal(rig.injections.length, 0, '前置：持有等待期间没有完成消息');
+    const entries = handles.map((handle) => ledger.jobs.get(handle.job_id));
+    const before = entries.map(rrSnapshot);
+    assert.ok(before.every((one) => one.fact === null && one.buffer.length > 0), '前置：两条就绪、未交付');
+    assert.equal(new Set(before.map((one) => one.buffer)).size, 2, '前置：两条正文互不相同');
+    await rrYieldWithConstructThrow(() => rig.runTool.execute(
+      { command: 'rr-r6d-long-carrier', description: 'rr carrier', yield_ms: 20 }, rig.exec()), entries);
+    await rrAssertYieldRefund(owner, hold, rig.injections, entries, before);
+    hold = null;
+  } finally {
+    delete ledger.releaseWait;
+    if (hold !== null) await ledger.releaseWait(hold, owner);
+    warn.restore();
+    await rig.dispose();
+  }
+});
+
+hostTest('RR-R17 同一凭据先按正文回滚、再以恢复凭据形态进入 undoClaim：恢复分支先于 undone 守卫，身份校验照常生效', () => {
+  // 守卫放在恢复分支之后这一结构性质，用自然形态观测不到：恢复凭据二次到达在
+  // 现行代码下本就是零操作（退还由 refunded 单独把关；身份校验要作废的推进记录
+  // 已随首次回滚出册——RC-V1 锚定「不动游标、只丢自身记录」）。可观测的构造：同一
+  // 凭据对象先以正文形态经产品自己的守卫回滚一次（打上 undone），再带上真实装配
+  // 的恢复身份字段进入 undoClaim——恢复分支在前时身份校验照常回退游标；守卫挪到
+  // 恢复分支之前时同一对象被拦下，游标与推进记录原样不动。
+  resetDeliveryLedger();
+  const ctx = new Context();
+  ledger.registerRow(ctx);
+  try {
+    const owner = `rr17-owner-${rcSuffix()}`;
+    const entry = seedTerminalJob(ctx, owner, 'rr17-rec', { maxResultChars: 4000, agentLang: 'en' }, 'r'.repeat(80));
+    seedTerminalJob(ctx, owner, 'rr17-txt', { maxResultChars: 4000, agentLang: 'en' }, 't'.repeat(20));
+    ledger.collectBatch(owner, { consumeRecovery: true, lang: 'en' }); // 建主体＋份额 1 在册
+    const subject = ledger.subjects.get(owner);
+    subject.batch = null;
+    entry.config = { maxResultChars: 40, agentLang: 'en' };
+    assert.equal(ledger.stageRecovery('rr17-rec', owner)?.tier, 1, '前置：第 1 档可恢复');
+    const rec = ledger.collectBatch(owner, { consumeRecovery: true, lang: 'en' }).delivered
+      .find((one) => one.recovery === true);
+    assert.ok(rec !== undefined && rec.chars === 40, '前置：部分恢复 40/80');
+    const stream = subject.recoveryStreams.get('rr17-rec');
+    assert.ok(stream !== undefined && stream.offset === 40 && stream.advances.length === 1,
+      '前置：流在偏移 40、推进记录 1 条');
+    // 同一凭据对象第一次到达：正文形态（不带 original，走前置退回分支），由守卫标记。
+    const credential = { jobId: 'rr17-txt', text: '' };
+    ledger.undoClaim(owner, [credential]);
+    // 第二次到达：恢复凭据形态，身份字段取自真实装配的恢复条目。
+    Object.assign(credential, {
+      recovery: true, jobId: 'rr17-rec',
+      recoveryOrd: rec.recoveryOrd, recoveryFrom: rec.recoveryFrom, recoveryTo: rec.recoveryTo,
+      recoveryInstance: rec.recoveryInstance
+    });
+    ledger.undoClaim(owner, [credential]);
+    const after = subject.recoveryStreams.get('rr17-rec');
+    assert.ok(after.offset === 0 && after.advances.length === 0,
+      '恢复分支先于守卫：身份校验照常回退游标到装配前、清推进记录（守卫挪前则被拦：仍为偏移 40、记录 1 条）');
+  } finally {
+    ledger.disposeRow(ctx);
+  }
+});

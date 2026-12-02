@@ -19,7 +19,10 @@
  * - **结构**：`.gitignore` 必须有 `.local/` 条目；非注释条目**只能**是本表登记的这几条
  *   （规则 1「单一例外目录」：新文件诞生即定归属，不再新增零散 ignore 条目）；`.local/` 这个
  *   字面在代码里的豁免位置以 `PUBLIC_SURFACE_ALLOWLIST` 为准（配置加载器、形状示例、
- *   变异脚本、本检查器自身与两个单测）。
+ *   变异脚本、本检查器自身与两个单测）。指纹另有**行级**豁免名册
+ *   `PUBLIC_SURFACE_LINE_ALLOWLIST`：只放行精确守卫行形态（如 mockd 的端口禁例——
+ *   端口字面量是**拒绝绑定**的判据数据，不是连接坐标）；同文件其它行的任何指纹、
+ *   `.local/` 字面量、乃至同端口的连接形态照报。
  * - **本机指纹零命中**：全部进入公开范围的文件逐个扫指纹表（每条带理由）。
  * - **内部引用零命中**：公开文档（`.md`）扫内部引用表——下沉的语料文件名、事实编号、
  *   过程稿名、历史运行产物路径。
@@ -103,6 +106,17 @@ const TOKEN_CHAR = /[A-Za-z0-9-]/;
 const PUBLIC_ID_TOKEN = /^(?:[A-Z0-9]{2,})(?:-[A-Z0-9]{2,})*$/;
 
 /**
+ * 正文允许作为公开问题编号提及的**精确**连字符词元（完整词元相等才算）。
+ *
+ * `DELIVERY-LOG-01` 是公开问题清单的稳定编号：整串符合公开 ID 形状，但
+ * `DELIVERY` 恰好落在首段，按「关键词须在非首段」的构造会被误判成交付索引引用。
+ * 这里只登记这一枚精确词元；`DELIVERY-INDEX`、`x-DELIVERY`、
+ * `ARCHIVE-DELIVERY-INDEX.md` 等其它形态仍按内部引用报红，路径上下文先判
+ * （见 `insidePublicId`）。
+ */
+const PUBLIC_ID_LITERALS = new Set(['DELIVERY-LOG-01']);
+
+/**
  * 取 `index` 所在的完整连字符词元（向左右扩张到非词元字符为止）。
  *
  * @param {string} line - 所在行。
@@ -147,6 +161,7 @@ function inPathContext(line, index) {
 function insidePublicId(line, index) {
   if (inPathContext(line, index)) return false;
   const { token, offsetInToken } = tokenAround(line, index);
+  if (PUBLIC_ID_LITERALS.has(token)) return true;
   if (!PUBLIC_ID_TOKEN.test(token)) return false;
   const prefix = token.slice(0, offsetInToken);
   return prefix.endsWith('-') && PUBLIC_ID_TOKEN.test(prefix.slice(0, -1));
@@ -205,6 +220,10 @@ const INTERNAL_REFS = [
  *
  * **导出**是给测试与变异证明用的：它们要在一棵合成树上复现"干净的树"，
  * 就得知道该铺哪些文件；让它们各自抄一份名单，迟早会与这里漂开。
+ *
+ * 文件级豁免是**整文件**放行（指纹与 `.local/` 都走影子计数）——只配给
+ * 判据字面量天然长在自己身上的文件（本检查器、配置加载器、形状示例、
+ * 变异脚本与两个单测）。其余按行豁免，见 `PUBLIC_SURFACE_LINE_ALLOWLIST`。
  */
 export const PUBLIC_SURFACE_ALLOWLIST = new Map([
   ['.gitignore', '结构判据**要求**它含 `.local/` 条目——本条是那一行的落点，不是漏网'],
@@ -214,6 +233,23 @@ export const PUBLIC_SURFACE_ALLOWLIST = new Map([
   ['tools/local-config.example.mjs', '配置形状示例：教读者把真件放在 `.local/config.mjs`'],
   ['test/public-surface.test.mjs', '本检查器的单测：合成语料里带指纹与内部引用'],
   ['test/tools-paths.test.mjs', '判据要写出"什么算盘符字面量"，被禁形态本身必须举出来']
+]);
+
+/**
+ * 行级豁免名单：**文件 → 精确守卫行形态**。与文件级不同，这里只放行
+ * **命中形态本身**：该文件里落在这些行上的指纹按影子计数（判据数据，
+ * 不是连接坐标），**同文件的任何其它行——无关指纹、`.local/` 字面量、
+ * 乃至同端口的连接形态——照红**。守卫行一旦被改动（不再匹配登记形态），
+ * 指纹恢复实报并且零命中守卫提示名单该清——收紧是有意的。
+ */
+export const PUBLIC_SURFACE_LINE_ALLOWLIST = new Map([
+  ['verify/probe-goal-inst-mockd.mjs', {
+    patterns: [
+      /^\s*if \(!Number\.isInteger\(PORT\) \|\| PORT < 1024 \|\| PORT > 65535 \|\| \[38114, 38200\]\.includes\(PORT\)\) \{\s*$/,
+      /^\s*console\.error\('mockd: 需要有效 --port（1024–65535，且不是 38114\/38200）'\);\s*$/
+    ],
+    why: 'mock 守护进程的端口禁例守卫：两种行形态里的端口字面量是**拒绝绑定**的判据数据（非连接坐标，脚本从不连接这些端口——mockd 只监听调用方指定的固定端口）'
+  }]
 ]);
 
 /** 文档扩展名（内部引用判据只扫这些）。 */
@@ -383,17 +419,21 @@ export function checkPublicSurface(root = MODULE_ROOT, { quiet = false, scope } 
     if (text.includes('\u0000')) { binarySkipped += 1; continue; }
 
     const exempt = PUBLIC_SURFACE_ALLOWLIST.has(file);
+    const lineExempt = PUBLIC_SURFACE_LINE_ALLOWLIST.get(file);
     const textLines = text.split('\n');
     const isDoc = DOC_EXTENSIONS.has(extname(file).toLowerCase());
 
     // 豁免文件照跑判据，但只记**影子计数**（不红）：名单守卫要求每条豁免
     // 真的用得上——登记了却零命中的豁免是名单烂了，循环结束后按红处理。
+    // 行级豁免同影子计数，但只覆盖**命中登记行形态**的指纹；同文件其余行
+    // 的指纹照实报（收窄：行级豁免不是整文件放行）。
     let shadowHits = 0;
     for (let i = 0; i < textLines.length; i += 1) {
       const line = textLines[i];
       for (const rule of FINGERPRINTS) {
         if (!rule.pattern.test(line)) continue;
-        if (exempt) shadowHits += 1;
+        const lineHit = lineExempt !== undefined && lineExempt.patterns.some((p) => p.test(line));
+        if (exempt || lineHit) shadowHits += 1;
         else note(file, '指纹', i + 1, line, rule.why);
       }
       if (isDoc) {
@@ -425,12 +465,13 @@ export function checkPublicSurface(root = MODULE_ROOT, { quiet = false, scope } 
           + `其余脚本一律经 \`tools/_local-config.mjs\` 取本机事实（要写路径就用它导出的 \`LOCAL_DIR\` 拼）`);
       }
     }
-    if (exempt) exemptHits.set(file, shadowHits);
+    if (exempt || lineExempt !== undefined) exemptHits.set(file, shadowHits);
   }
 
-  // 豁免名单自身的两条守卫：条目要在盘上，且**真的用得上**（零命中 = 名单烂了）。
-  // 只查本趟真正扫过的文件（`exemptHits` 有键）：scope 分块作业与二进制跳过
-  // 不在扫过的集合里，不因没扫而误判零命中。
+  // 豁免名单自身的守卫（文件级与行级同名册各查一遍）：条目要在盘上，且
+  // **真的用得上**（零命中 = 名单烂了）。只查本趟真正扫过的文件
+  // （`exemptHits` 有键）：scope 分块作业与二进制跳过不在扫过的集合里，
+  // 不因没扫而误判零命中。
   for (const [file, why] of PUBLIC_SURFACE_ALLOWLIST) {
     if (!existsSync(join(root, file))) {
       note(file, '结构', 0, '', `豁免名单里有它但盘上不存在（名单该清）：${why}`);
@@ -438,6 +479,15 @@ export function checkPublicSurface(root = MODULE_ROOT, { quiet = false, scope } 
     }
     if (exemptHits.has(file) && exemptHits.get(file) === 0) {
       note(file, '结构', 0, '', `豁免名单里有它但零命中（豁免没被用上，名单该清）：${why}`);
+    }
+  }
+  for (const [file, spec] of PUBLIC_SURFACE_LINE_ALLOWLIST) {
+    if (!existsSync(join(root, file))) {
+      note(file, '结构', 0, '', `行级豁免名单里有它但盘上不存在（名单该清）：${spec.why}`);
+      continue;
+    }
+    if (exemptHits.has(file) && exemptHits.get(file) === 0) {
+      note(file, '结构', 0, '', `行级豁免登记的守卫行形态已不命中（守卫被改动或名单该清）：${spec.why}`);
     }
   }
 
@@ -456,7 +506,8 @@ export function checkPublicSurface(root = MODULE_ROOT, { quiet = false, scope } 
   }
   say('');
   say(`扫过 ${String(files.length)} 个文件（跳过二进制/超大 ${String(binarySkipped)} 个）；`
-    + `豁免 ${String(PUBLIC_SURFACE_ALLOWLIST.size)} 个文件（逐条带理由）。`);
+    + `豁免 ${String(PUBLIC_SURFACE_ALLOWLIST.size)} 个文件（逐条带理由）`
+    + `＋行级 ${String(PUBLIC_SURFACE_LINE_ALLOWLIST.size)} 项（精确守卫行形态）。`);
   say(findings.length === 0
     ? '公开范围边界检查通过：结构合规、指纹零命中、内部引用零命中。'
     : `公开范围边界检查不通过：${String(findings.length)} 处命中。`);

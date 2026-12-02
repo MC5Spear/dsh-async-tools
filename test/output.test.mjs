@@ -3,8 +3,25 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cancelledNote, cancelledPreexistingNote, escapeLogValue, interruptedNote, settledNote, truncate, waitAgainNote, waitDigest, yieldDigest, yieldNote } from '../lib/output.js';
+import { cancelledNote, cancelledPreexistingNote, escapeLogValue, interruptedNote, resultLimitNotes, settledNote, truncate, waitAgainNote, waitDigest, yieldDigest, yieldNote } from '../lib/output.js';
 import { resolveConfig } from '../lib/config.js';
+
+test('resultLimitNotes（COPY-RESULT-LOCATION-01）：事实行带 {limit} 插值＋定位行锁定原文（两语逐字，无链接）', () => {
+  const en = resultLimitNotes('en', 40000);
+  assert.deepEqual(en, [
+    'Character limit for this result: 40000',
+    'View result character limit; Async tool settings → What the agent receives → Result character limit'
+  ], 'en 事实行插值当次上限；定位行＝需求 5.7.10 锁定原文（分号＋路径形态）');
+  const zh = resultLimitNotes('zh', 40000);
+  assert.deepEqual(zh, [
+    '本次结果字符上限：40000',
+    '查看「结果字符上限」；异步工具设置 → 发送给 Agent 的内容 → 结果字符上限'
+  ], 'zh 两行逐字＝需求 5.7.10 锁定原文（占位名按模型词典约定取 {limit}）');
+  for (const line of [...en, ...zh]) {
+    assert.ok(!line.includes('http') && !line.includes(']('),
+      '未证宿主支持从工具卡跨页导航——定位行是路径形态，不得造链接');
+  }
+});
 
 test('escapeLogValue（R29-f）：CR/LF/TAB 转成字面转义序列——操作者日志的单行防线', () => {
   assert.equal(escapeLogValue('line1\r\nline2\tend'), 'line1\\r\\nline2\\tend',

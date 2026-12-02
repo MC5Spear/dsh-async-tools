@@ -30,7 +30,7 @@ const waitModule = await loadOfflineSafe('../lib/wait.js');
 const deliveryModule = await loadOfflineSafe('../lib/delivery.js');
 const { createWorkflowTool: buildWorkflowTool, wrapScriptWithRootGuard: wrapScript } = workflowModule ?? {};
 const { createWaitTool: buildWaitTool } = waitModule ?? {};
-const { ledger } = deliveryModule ?? {};
+const { ledger, firstWaitDeferredNote } = deliveryModule ?? {};
 const bareHostTest = await hostTestFor('../lib/workflow.js', '../lib/wait.js');
 
 // §2.6 关批装置补丁：本装置共用主体（fakeAgent 默认 id 'session-1'），而合取
@@ -578,6 +578,122 @@ hostTest('async_workflow（F-D）：killed 无 detail → 渲染带终态状态�
   assert.match(withDetail, /^kill reason: budget/, 'detail 在场时头条仍是 detail，维持既有形态');
 });
 
+// ═══ 首等直付整条延后（WAIT-WORKFLOW-DEFER-01，设计 §8.6）════════════════════
+// 满批判定只覆盖 completed/killed：failed 满批也照抛原始错误（错误不是完成
+// 条目，没有可延后的正文）；延后句柄携带真实结局＋说明行，说明按 job_list
+// 现读结论组织领取出路（长 ID 降档见下方说明行专项）。
+
+hostTest('async_workflow（WAIT-WORKFLOW-DEFER-01·completed）：满批首等 → 真实结局＋延后句柄；说明行＝定向领取示例；不占批名额', async () => {
+  const { f, runs, agent, tool, config } = rig();
+  // 填满本主体批条目（10/10）——首等直付不得再占名额。
+  for (let i = 0; i < 10; i += 1) ledger.openFirstWaitShare(agent.id, config);
+  assert.equal(ledger.firstWaitItemsFull(agent.id), true, '前置：批条目已满');
+  const exec = { agent, signal: new AbortController().signal };
+  const pending = tool.execute(BASE_ARGS, exec);
+  runs[0]._resolve({ stopReason: 'completed', agentsStarted: 1, value: { ok: 1 } });
+  const result = await pending;
+  // 句柄形状（真实结局＋延后清单＋说明行；checkedTool 已按 schema 锁键集）。
+  assert.equal(result.status, 'completed', '真实结局照常携带');
+  const jobId = f.jobsFake.views()[0].id;
+  assert.equal(result.job_id, jobId);
+  assert.deepEqual(result.deferred, [jobId], '延后清单点名本作业');
+  assert.ok(typeof result.elapsed_ms === 'number', 'elapsed_ms 在场');
+  assert.equal(result.note, firstWaitDeferredNote(config.agentLang, jobId, true),
+    '说明行 = 词典定向变体（短 ID 内嵌转义 id 的领取示例；job_list 可核 → listed）');
+  assert.ok(result.note.includes(jobId) && result.note.includes('async_wait(targets=['),
+    '定向变体自含可执行领取调用');
+  // 正文不入直付名额（延后整条：正文经完成消息/显式零等待路径交付）——
+  // 批条目数保持 10（延后句柄不占第 11 个名额）。
+  assert.equal(ledger.subjects.get(agent.id)?.batch?.items ?? 10, 10,
+    '延后不新增批条目名额（items 保持满批 10）');
+});
+
+hostTest('async_workflow（WAIT-WORKFLOW-DEFER-01·killed）：满批 killed 同样延后（status=killed 的句柄形状）', async () => {
+  const { f, runs, agent, tool, config } = rig();
+  for (let i = 0; i < 10; i += 1) ledger.openFirstWaitShare(agent.id, config);
+  const exec = { agent, signal: new AbortController().signal };
+  const pending = tool.execute(BASE_ARGS, exec);
+  runs[0]._resolve({ stopReason: 'cancelled', agentsStarted: 0 });
+  const result = await pending;
+  assert.equal(result.status, 'killed', 'killed 也走延后句柄（不是完成条目的另半边）');
+  const jobId = f.jobsFake.views()[0].id;
+  assert.deepEqual(result.deferred, [jobId]);
+  assert.equal(result.note, firstWaitDeferredNote(config.agentLang, jobId, true));
+});
+
+hostTest('async_workflow（WAIT-WORKFLOW-DEFER-01·failed）：满批 failed 照抛原始错误——错误不是完成条目，不延后', async () => {
+  const { f, runs, agent, tool, config } = rig();
+  for (let i = 0; i < 10; i += 1) ledger.openFirstWaitShare(agent.id, config);
+  const exec = { agent, signal: new AbortController().signal };
+  const pending = tool.execute(BASE_ARGS, exec);
+  runs[0]._resolve({ stopReason: 'error', error: 'engine exploded' });
+  await assert.rejects(
+    pending,
+    (error) => error instanceof Error && error.message === 'engine exploded',
+    'failed 满批也按原始错误上抛（延后只覆盖 completed/killed——错误无正文可延）'
+  );
+  assert.equal(f.jobsFake.views()[0].status, 'failed', '注册表侧照实 failed（通知/恢复通道不受延后判定影响）');
+});
+
+hostTest('async_workflow（WAIT-WORKFLOW-DEFER-01·现读）：说明行的 job_list 结论现读——在册/不在册/读不出三态都如实取档', async () => {
+  // 短 ID 下三态都取定向变体（整行入界）；本组钉「现读」这个动作本身——
+  // list 被实际调用、结论传入说明行构造（长 ID 降档的分档逻辑在下方专项）。
+  for (const mode of ['listed', 'notListed', 'readFails']) {
+    const { f, runs, agent, tool, config } = rig();
+    let listCalls = 0;
+    const realList = f.ctx.jobs.list.bind(f.ctx.jobs);
+    f.ctx.jobs.list = (caller) => {
+      listCalls += 1;
+      if (mode === 'notListed') return [];
+      if (mode === 'readFails') throw new Error('registry unreadable');
+      return realList(caller);
+    };
+    for (let i = 0; i < 10; i += 1) ledger.openFirstWaitShare(agent.id, config);
+    const exec = { agent, signal: new AbortController().signal };
+    const pending = tool.execute(BASE_ARGS, exec);
+    runs[0]._resolve({ stopReason: 'completed', agentsStarted: 0, value: null });
+    const result = await pending;
+    assert.ok(listCalls >= 1, `${mode}：job_list 被现读（不是缓存结论）`);
+    const jobId = f.jobsFake.views()[0].id;
+    assert.equal(result.note, firstWaitDeferredNote(config.agentLang, jobId,
+      mode === 'listed' ? true : mode === 'notListed' ? false : null),
+      `${mode}：说明行按现读结论取档（短 ID 三态同取定向变体——整行入界）`);
+  }
+});
+
+hostTest('firstWaitDeferredNote（WAIT-WORKFLOW-DEFER-01·长 ID 降档）：在册→noTarget 指路；读不出/不在册→unconfirmed；末位 clamp 截断', () => {
+  // 度量事实（en 档实测）：定向变体 ≈ 基底+2×id 长，unconfirmed ≈ 基底+id+57，
+  // noTarget ≈ 基底+id——定向先超界时 noTarget 仍入界、unconfirmed 必经
+  // clampNote 收尾。分档判据＝取档互异＋noTarget 不内嵌转义 id＋unconfirmed
+  // 前缀与 noTarget 同源（同一句首、不虚构成另一次结算）。
+  const longId = 'async-workflow-' + 'x'.repeat(95);
+  const noTarget = firstWaitDeferredNote('en', longId, true);
+  const unconfirmed = firstWaitDeferredNote('en', longId, false);
+  const unreadable = firstWaitDeferredNote('en', longId, null);
+  assert.ok(noTarget.length <= 400, 'noTarget 变体入界（≤400；定向已超界时先降此档）');
+  assert.ok(noTarget.includes('job_list') && noTarget.includes('async_wait(wait_ms=0)'),
+    'noTarget 指路 job_list 取完整编号（正文不内嵌转义 id 的领取调用）');
+  assert.ok(!noTarget.includes(JSON.stringify(longId)), 'noTarget 不内嵌转义 id（长编号经 job_list 自取）');
+  assert.ok(unconfirmed.length <= 400, 'unconfirmed 经 clamp 收尾入界（≤400）');
+  assert.notEqual(noTarget, unconfirmed, '在册与不在册分档不同（clamp 后仍互异）');
+  assert.equal(unconfirmed, unreadable, '不在册与读不出同走 unconfirmed 档');
+  // 极端 id（两档都超界）由 clampNote 收尾——说明不放大档位、不抛错。
+  const absurd = firstWaitDeferredNote('en', 'async-workflow-' + 'x'.repeat(4000), true);
+  assert.ok(absurd.length <= 403, '全超限时 clamp 截断（省略号收尾）');
+  // 短 ID 定向变体内嵌可执行调用（转义 id 原样入串）。
+  const targeted = firstWaitDeferredNote('en', 'async-workflow-1', false);
+  assert.ok(targeted.includes('async-workflow-1') && targeted.includes('async_wait(targets=['),
+    '短 ID 不降档：定向变体自含可执行领取调用');
+});
+
+hostTest('async_workflow（WAIT-WORKFLOW-DEFER-01·渲染）：延后句柄可见文本＝说明行，不渲染缺席 result 为 "undefined"', () => {
+  const { tool } = rig();
+  const value = { status: 'completed', job_id: 'async-workflow-1', elapsed_ms: 7, note: '领取说明行', deferred: ['async-workflow-1'] };
+  const rendered = tool.output.render(BASE_ARGS, value).map((p) => p.text).join('\n');
+  assert.equal(rendered, '领取说明行', 'result 缺席 → 渲染 note（延后句柄的可见出路）');
+  assert.ok(!rendered.includes('undefined'), '不得把缺席字段渲染成 "undefined"');
+});
+
 hostTest('async_workflow（总预算平上界）：首次等待路径全程不得超有效 yield_ms + 300ms', async () => {
   // 首次等待路径同口径（设计 §2.1／§8.2 总预算行，真时钟）：全程上界＝
   // 有效 yield_ms＋300ms。engine 永不 resolve（真实形态：编排长时间运行），
@@ -737,8 +853,37 @@ hostTest('async_workflow（R34-h）：首直付预算只限正文——状态头
   // 泄漏进返回对象——宿主层 output.schema 对 completed 载体拒额外键，泄漏即整条
   // 结果被拒；直接断言对象形状，不依赖宿主层才红。
   assert.ok(!('bodyChars' in result), 'completed 返回对象不得携带内部计量键 bodyChars');
-  assert.deepEqual(Object.keys(result).sort(), ['result', 'status', 'truncated'],
-    '返回对象键集与 output.schema 的 completed 载体一致（status/result/truncated）');
+  // COPY-RESULT-LOCATION-01（需求 5.7.10）：截断形态新增 note 键（上限事实行＋
+  // 定位行）——键集＝status/result/truncated/note；bodyChars 仍不得泄漏。
+  assert.deepEqual(Object.keys(result).sort(), ['note', 'result', 'status', 'truncated'],
+    '返回对象键集与 output.schema 的 completed 载体一致（截断形态含 note）');
+  assert.match(result.note, /Character limit for this result: 1/,
+    'note 携带上限事实行（值＝批保存基数，此处 1）');
+});
+
+hostTest('async_workflow（COPY-RESULT-LOCATION-01）：首等直付被份额裁剪——note 附上限两行，值取批保存不取当前 config', async () => {
+  // 结果载体（需求 5.7.10，盲审 D3）：{上限} 取开批保存的配置值（batchLimitOf），
+  // 不取份额或当前编辑值；render 把 note 拼在结果正文之后。装置＝R34-h 同款＋
+  // 同窗先以小 config（40）开批（ECHO-E15「同主体先后两个 config」窗口形态），
+  // 再用大 config（4000）的工具直付——批对象未换，裁剪按份额 40 发生。
+  const { f, runs, agent, tool } = rig({ maxResultChars: 4000 });
+  agent.session.append = () => {};
+  ledger.openFirstWaitShare(agent.id, resolveConfig({ toolName: 'async_workflow', maxResultChars: 40 }));
+  assert.equal(ledger.batchLimitOf(agent.id), 40, '前置：批保存值为 40');
+  const exec = { agent, signal: new AbortController().signal };
+  const pending = tool.execute(BASE_ARGS, exec);
+  runs[0]._resolve({ stopReason: 'completed', agentsStarted: 1, value: { blob: 'x'.repeat(200) } });
+  const result = await pending;
+  assert.equal(result.truncated, true, '前置：确被批份额 40 裁剪');
+  assert.ok(result.note.includes('Character limit for this result: 40'),
+    '事实行报批保存值 40（开批基数，不是当前 config 的 4000）');
+  assert.ok(result.note.includes('View result character limit; Async tool settings → What the agent receives → Result character limit'),
+    '定位行＝需求 5.7.10 锁定原文');
+  assert.ok(!result.note.includes('4000'), '当前编辑值不作设置值');
+  // render：完成支正文后接 note（不读缺席字段；note 在正文之后）。
+  const rendered = tool.output.render(BASE_ARGS, result).map((part) => part.text).join('\n');
+  assert.ok(rendered.indexOf('Character limit for this result: 40')
+    > rendered.indexOf('workflow "wf-demo" completed'), '说明行拼在结果正文之后');
 });
 
 // ---------------------------------------------------------------------------

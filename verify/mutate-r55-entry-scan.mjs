@@ -175,7 +175,7 @@ function restore() {
   }
 }
 
-/** 对指定文件应用一组锚点替换。锚唯一性计数门：任一锚出现次数 ≠ 1 →
+/** 对指定文件应用一组锚点替换。锚唯一性计数检查：任一锚出现次数 ≠ 1 →
  *  整个变异失效当失败处理（撞句在变异前暴露，不靠失败用例集合反推）。 */
 function applyVariant(patches) {
   for (const { file, anchor } of patches) {

@@ -199,7 +199,7 @@ await ask(sid,
   const waitResultText = waitCallIndex >= 0 ? (results[waitCallIndex] ?? '') : '';
   const wokeByMessage = MESSAGE_MARKERS.WAIT_WOKE_BY_MESSAGE.test(waitResultText);
   const settledHit = MESSAGE_MARKERS.CHILD_SETTLED.some((m) => m.test(waitResultText));
-  record('等待收尾对齐该次调用：settled 三选一，或被消息唤醒且不冒称已结束',
+  record('等待收尾与该次调用对应：settled 三选一，或被消息唤醒且不冒称已结束',
     settledHit || (wokeByMessage && !settledHit && /still running|仍在运行/.test(waitResultText)
       && /async_wait/.test(waitResultText)),
     `片段=${waitResultText.slice(0, 100).replace(/\n/g, ' ')}`);

@@ -245,14 +245,29 @@ function ctxGetLiterals(text) {
  *   缺席只影响归属判定（按非本包预设处理），工具行为其余部分照常——
  *   写进 inject 同样会把缺席升级成整行不激活。
  *
- * （`settings` 与 `agentPresets` 不在此列：`lib/` 已无调用点。）
+ * - `profileContext`：安装锚（async_goal 的官方模块装载，需求 §3.5）。缺席
+ *   ＝非 profile 启动形态，目标继续按「官方运行时不可证」保守不合资格——
+ *   工具行其余行为完全不受影响，写进 inject 会把该形态升级成整行不激活。
+ *
+ * - `agentPresets`：预设组合目录（async_goal 的组合交叉印证，设计 §3.7.1）。
+ *   缺席＝无法交叉印证 → 保守不合资格；与 profileContext 同理可选。
+ *
+ * - `configEditor`：profile 文档哨兵取 `documentPath`（`lib/settings.js` 的
+ *   `startDocumentSentinel`——双进程宿主上「用户已提交翻转」在本侧最早的
+ *   信号源，见该函数头注）。缺席＝哨兵缺席，候选/活值/快照各层口径照常，
+ *   失效安全方向不变；写进 inject 会把宿主行耦合到编辑器装载序。
+ *
+ * （`settings` 不在此列：`lib/` 已无 `ctx.get` 调用点。）
  *
  * 除这些以外的任何名字都说明作者要么该写进 `inject`、要么该解释为什么可选——两种情况都要求人来看一眼。
  */
-const OPTIONAL_SERVICE_READS = new Set(['approval', 'sandboxPolicy', 'workflowEngine', 'subagentModelSelection', 'llm', 'sessions', 'systemPrompt']);
+const OPTIONAL_SERVICE_READS = new Set(['approval', 'sandboxPolicy', 'workflowEngine', 'subagentModelSelection', 'llm', 'sessions', 'systemPrompt', 'profileContext', 'agentPresets', 'configEditor']);
 
-/** cordis 自带的上下文成员：不是服务，不需要（也不能）写进 `inject`。 */
-const BUILTIN_CTX_MEMBERS = new Set(['effect', 'on', 'emit', 'get', 'logger', 'inject']);
+/** cordis 自带的上下文成员：不是服务，不需要（也不能）写进 `inject`。
+ * （`fiber`／`events`／`registry` 由 async_goal 接线行使用——fiber 是当前
+ * fiber 引用、events 是根事件枢纽（监听者清单枚举）、registry 是插件注册
+ * 表；三者与 effect／on 同级，是 cordis 上下文的原生成员。） */
+const BUILTIN_CTX_MEMBERS = new Set(['effect', 'on', 'emit', 'get', 'logger', 'inject', 'fiber', 'events', 'registry']);
 
 /**
  * 构造最小 cordis 上下文：注册假服务，并记录工具注册。

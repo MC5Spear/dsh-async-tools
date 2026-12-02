@@ -1454,6 +1454,63 @@ hostTest('async_run（prep 窗口）：prep 失败——execute 异步拒绝（�
   assert.match(views[0].detail, /spawn EPERM/);
 });
 
+hostTest('async_run（WAIT-RUN-DEFER-FAILED·满批守卫）：批条目名额已满时 failed 首等照抛原始错误——不走延后句柄', async () => {
+  // 满批延后只覆盖 completed/killed（RA-FIRSTWAIT-ITEMS）；failed 不是完成条目，
+  // `status !== 'failed'` 守卫必须把满批 failed 放行到 settleNow 的重抛——
+  // 否则错误被吞成「延后句柄」形状，模型拿不到失败原因（async_workflow 侧
+  // 的同判已有 WAIT-WORKFLOW-DEFER-01·failed 锚，async_run 侧在此补直测）。
+  const f = fakeCtx();
+  freezeTimers(f.ctx);
+  f.installShellExecute(() => Promise.reject(new Error('spawn EPERM at process creation')));
+  const tool = createRunTool(f.ctx, config);
+
+  // 前置：批条目名额占满（与 async_workflow 满批锚同款 10 份 openFirstWaitShare）。
+  for (let i = 0; i < 10; i += 1) ledger.openFirstWaitShare(exec.agent.id, config);
+  assert.equal(ledger.firstWaitItemsFull(exec.agent.id), true, '前置：批条目已满');
+
+  let resolved;
+  const pending = tool.execute({ command: 'fail-full-batch', description: 'failed under full batch', yield_ms: 600000 }, exec)
+    .then((value) => { resolved = value; return null; }, (error) => error);
+  const outcome = await pending;
+  assert.ok(outcome instanceof Error, '满批 failed 必须以拒绝收场（不得落成延后句柄返回值）');
+  assert.ok(String(outcome.message).includes('spawn EPERM at process creation'),
+    '原始错误原样上抛（不换形状、不并成别的诊断）');
+  assert.equal(resolved, undefined, '没有解析值：failed 分支不构造 deferred 形状的结果');
+  assert.doesNotMatch(String(outcome.message), /deferred|async_wait\(targets=/,
+    '错误文本不得混入延后句柄的领取指路（那是完成条目的出路）');
+  const views = f.jobsFake.views();
+  assert.equal(views[0].status, 'failed', '注册表侧照实 failed（满批判定不影响结算事实）');
+});
+
+hostTest('async_run（COPY-RESULT-LOCATION-01）：首等直付被份额裁剪——note 附上限两行，值取批保存不取当前 config', async () => {
+  // 结果载体（需求 5.7.10，盲审 D3）：completed 的 note 在真被裁剪时附「事实行
+  // ＋定位行」；{上限} 取**开批保存的配置值**（batchLimitOf——预算计算基数），
+  // 不取份额或当前编辑值。装置：同窗先以小 config（40）开批（ECHO-E15「同主体
+  // 先后两个 config」同款窗口形态），再用大 config（4000）的工具直付——批对象
+  // 未换，裁剪按批份额 40 发生，说明行报 40 而非 4000。
+  const f = fakeCtx();
+  freezeTimers(f.ctx);
+  const { proc } = fakeProc({ text: 'x'.repeat(60) });
+  f.installShellExecute(() => Promise.resolve(proc));
+  const tool = createRunTool(f.ctx, resolveConfig({ toolName: 'async_run', maxResultChars: 4000 }));
+
+  // 前置：同窗在册批以 40 开（保存 limit 40、剩余 40）。
+  ledger.openFirstWaitShare(exec.agent.id, resolveConfig({ toolName: 'async_run', maxResultChars: 40 }));
+  assert.equal(ledger.batchLimitOf(exec.agent.id), 40, '前置：批保存值为 40');
+
+  const result = await tool.execute({ command: 'crl', description: 'crl' }, exec);
+  assert.equal(result.status, 'completed', '完成支（60 字符按批份额 40 裁剪）');
+  assert.equal(result.truncated, true, '前置：确被裁剪');
+  const note = String(result.note ?? '');
+  assert.ok(note.includes('Character limit for this result: 40'),
+    '事实行报批保存值 40（开批基数）');
+  assert.ok(note.includes('View result character limit; Async tool settings → What the agent receives → Result character limit'),
+    '定位行＝需求 5.7.10 锁定原文');
+  assert.ok(!note.includes('Character limit for this result: 4000'),
+    '当前 config 值不作设置值（批在册仍报旧批保存值——设置自下一批生效）');
+  assert.ok(!note.includes('](http'), '未证宿主支持跨页导航——不造链接');
+});
+
 hostTest('async_run（RA-FIRSTWAIT-LEAK）：终态分支结算构造失败也注销等待登记——残留活等待会压住后续完成消息', async () => {
   // 缺陷形态（验收 RA-FIRSTWAIT-LEAK）：directWithTail 抛错路径原样重抛，
   // 但 claimWait 的登记未注销——#deliverIfNoWait 永远视为主体仍有等待，

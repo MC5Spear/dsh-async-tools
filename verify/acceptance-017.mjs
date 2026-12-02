@@ -546,7 +546,7 @@ async function phaseAgent() {
     ].join('\n'), 300000);
     const transcript = await page(sid);
     const { results } = parseEvents(transcript);
-    // 腿间窗口化（2026-11-12 现场轮校准）：page(sid) 取整段转录，judgeAgentRouting
+    // 腿间窗口化（现场轮校准）：page(sid) 取整段转录，judgeAgentRouting
     // 的锚在全量结果上必把第一腿的 requested 注记带进后续腿——OFF 腿判据
     // 「拒绝且不再 requested」在第一腿成功后结构性必红。转录结果只追加，
     // 按各腿已知条数切片后判定。

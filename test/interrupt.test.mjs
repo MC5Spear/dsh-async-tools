@@ -81,6 +81,59 @@ test('watchWakeSignal：user 插话落在 next-step → 唤醒 via=user', async 
   watcher.dispose();
 });
 
+test('watchWakeSignal 双信号（WAIT-STEER-PREP-01）：user 插话同时 settle 通用与用户两个信号', async () => {
+  const { ctx, emit } = fakeCtx();
+  const agent = fakeAgent();
+  const watcher = watchWakeSignal(ctx, agent);
+
+  emit('agent/inbox/inserted', inboxPayload({ agent, sourceKind: 'user', text: '插话', target: 'next-step' }));
+  const [general, user] = await Promise.all([watcher.promise, watcher.userPromise]);
+  assert.equal(general.via, 'user', '通用信号被插话 settle');
+  assert.equal(user.via, 'user', '用户信号同一条插话 settle（两信号各自一次性）');
+  watcher.dispose();
+});
+
+test('watchWakeSignal 双信号（WAIT-STEER-PREP-01）：relay settle 通用信号，不消费用户信号——其后插话仍及时可见', async () => {
+  // D1 的缺陷根（单一次性 promise）：目标转达先到即消费整个唤醒信号，其后到达的
+  // 用户插话在整个准备／挂起期不可观察。双信号下 relay 只 settle 通用信号；
+  // userPromise 保持活性，随后插话照常 settle。
+  const { ctx, emit } = fakeCtx();
+  const agent = fakeAgent();
+  const watcher = watchWakeSignal(ctx, agent, 'en', ['child-1']);
+
+  emit('agent/inbox/inserted', inboxPayload({
+    agent, sourceKind: 'agent-message', form: 'relay', summary: 'progress from child',
+    senderSessionId: 'child-1', text: 'Agent child-1 sent a message: progress', target: 'next-step'
+  }));
+  const general = await watcher.promise;
+  assert.equal(general.via, 'relay', '通用信号被目标转达 settle（返回条件消费的口径不变）');
+
+  const earlyUser = await Promise.race([
+    watcher.userPromise.then(() => 'user-woken'),
+    new Promise((resolve) => setTimeout(() => resolve('user-still-pending'), 20))
+  ]);
+  assert.equal(earlyUser, 'user-still-pending', 'relay 不得消费用户信号（插话观察保持活性）');
+
+  emit('agent/inbox/inserted', inboxPayload({ agent, sourceKind: 'user', text: '后来的插话', target: 'next-step' }));
+  const user = await watcher.userPromise;
+  assert.equal(user.via, 'user', 'relay 之后的插话仍及时 settle 用户信号（不被先到的转达挤占）');
+  watcher.dispose();
+});
+
+test('watchWakeSignal 双信号（WAIT-STEER-PREP-01）：排队插话（next-turn）不 settle 用户信号', async () => {
+  const { ctx, emit } = fakeCtx();
+  const agent = fakeAgent();
+  const watcher = watchWakeSignal(ctx, agent);
+
+  emit('agent/inbox/inserted', inboxPayload({ agent, sourceKind: 'user', text: '排队插话', target: 'next-turn' }));
+  const race = await Promise.race([
+    watcher.userPromise.then(() => 'woken'),
+    new Promise((resolve) => setTimeout(() => resolve('still-waiting'), 20))
+  ]);
+  assert.equal(race, 'still-waiting', '排队消息不得 settle 用户信号（与通用信号同向，R12）');
+  watcher.dispose();
+});
+
 test('watchWakeSignal：notice / relay 落在 next-step → 唤醒并带 via（§2.2 集合扩展）', async () => {
   const { ctx, emit } = fakeCtx();
   const agent = fakeAgent();
@@ -198,26 +251,37 @@ test('watchWakeSignal：dispose 后监听器被移除', () => {
   assert.equal(count('agent/inbox/inserted'), 0, 'disposer 必须真的摘掉监听器（R4 可逆性）');
 });
 
-test('watchSubagentActivity：结算通知只在文本含目标 id 时结算', async () => {
+test('watchSubagentActivity：结算通知按 source.senderSessionId 精确归属（WAIT-NOTICE-ID-01）——正文命中不作回退', async () => {
   const { ctx, emit } = fakeCtx();
   const agent = fakeAgent();
   const watcher = watchSubagentActivity(ctx, agent, CHILD);
 
-  emit('agent/inbox/inserted', inboxPayload({
-    agent, sourceKind: 'subagent-settled', form: 'notice', text: 'Background subagent other-child finished.'
-  }));
-  const race = await Promise.race([
-    watcher.settled.then(() => 'settled'),
-    new Promise((resolve) => setTimeout(() => resolve('still-waiting'), 20))
-  ]);
-  assert.equal(race, 'still-waiting', '别的子代理的结算通知不得结束本次等待');
-
+  // 他人 senderSessionId：正文即使提及目标 id 也不结算——文本命中不能证明
+  // 与本主体的关系（宿主旧投递形态的文本路径已删）。
   emit('agent/inbox/inserted', inboxPayload({
     agent, sourceKind: 'subagent-settled', form: 'notice',
-    text: `Background subagent ${CHILD} finished and will do no further work unless you send it more. Its closing message: done`
+    senderSessionId: 'other-child', text: `Background subagent ${CHILD} finished.`
+  }));
+  assert.equal(await stillPending(watcher.settled), true,
+    '他人 senderSessionId 不结算（正文提及目标 id 也不认）');
+
+  // 无 senderSessionId 的弱形态（旧宿主形态）：不结算、按未到达续等——
+  // 由备用轮询或状态事件观察到静止时按翻转出口交付。
+  emit('agent/inbox/inserted', inboxPayload({
+    agent, sourceKind: 'subagent-settled', form: 'notice',
+    text: `Background subagent ${CHILD} finished and will do no further work unless you send it more.`
+  }));
+  assert.equal(await stillPending(watcher.settled), true,
+    '无 senderSessionId 一律不命中（弱形态不算到达）');
+
+  // 精确命中：senderSessionId 等于目标——结算（正文可不含 id）。
+  emit('agent/inbox/inserted', inboxPayload({
+    agent, sourceKind: 'subagent-settled', form: 'notice',
+    senderSessionId: CHILD, text: 'Background subagent finished and will do no further work unless you send it more. Its closing message: done'
   }));
   const outcome = await watcher.settled;
   assert.equal(outcome.kind, 'settled');
+  assert.equal(outcome.via, 'settlement-notice');
   watcher.dispose();
 });
 

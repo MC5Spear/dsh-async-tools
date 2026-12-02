@@ -32,9 +32,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { hostTestFor, loadOfflineSafe } from './_host-gate.mjs';
-import { BUDGET_FIELD_KEYS, LANG_FIELD_KEYS, FLAG_FIELD_KEYS, DISPLAY_FIELD_KEYS, ASK_FIELD_KEYS, PRESET_FIELD_KEYS, resolveConfig } from '../lib/config.js';
+import { BUDGET_FIELD_KEYS, LANG_FIELD_KEYS, FLAG_FIELD_KEYS, DISPLAY_FIELD_KEYS, GOAL_FIELD_KEYS, ASK_FIELD_KEYS, PRESET_FIELD_KEYS, resolveConfig } from '../lib/config.js';
 import { DENIAL_ANCHOR_PAIRS, hasCaptureForm, hasDenialAnchors, silentFailureNotes } from '../lib/silent-failure.js';
-import { t } from '../lib/text.js';
+import { t, TEXT } from '../lib/text.js';
 import { seedSnapshot, clearSnapshot } from '../lib/settings.js';
 import { checkedTool, fakeAgent, fakeCtx, fakeProc } from './_helpers.mjs';
 import { makePrimitivesDouble } from './_primitives-double.mjs';
@@ -149,8 +149,8 @@ test('R28 判据2：签名 1 条件逐一缺失即无产出；exitCode=0 同样�
   // 区分，原「退出码 0 不出 note」判据按 SF-01 反转；提示保持条件式、不指使重跑。
   const exitZero = silentFailureNotes({ ...hit, exitCode: 0 });
   assert.equal(exitZero.length, 1, '退出码 0 ⇒ 同样出 note（SF-01：四条件无退出码例外）');
-  assert.match(exitZero.join('\n'), /Two readings remain possible|两种解释都成立/,
-    '提示保持条件式（两种解释并陈、不指使重跑）');
+  assert.match(exitZero.join('\n'), /not yet clear whether the command ran|暂时不能确定命令是否执行/,
+    '提示保持条件式（执行未确认、不指使重跑）');
   // 退出码未知（缺省 undefined/null）保持提示——保守方向。
   assert.equal(silentFailureNotes({ ...hit, exitCode: undefined }).length, 1,
     '退出码未知 ⇒ 仍提示（note 内含 $LASTEXITCODE 核实指引）');
@@ -182,10 +182,10 @@ test('R28 判据2b：输出重定向形态——note 指引先查目标文件（
     guard: true
   };
   const en = silentFailureNotes({ ...base, exitCode: 1, lang: 'en' }).join('\n');
-  assert.match(en, /redirection forms, check the target file first/,
+  assert.match(en, /If output was redirected to a file, check that file first/,
     'en：重定向形态点名「先查目标文件」（副作用核实的首选落点）');
   const zh = silentFailureNotes({ ...base, exitCode: 1, lang: 'zh' }).join('\n');
-  assert.match(zh, /重定向形态先查目标文件/, 'zh：同锚');
+  assert.match(zh, /如果重定向到文件，先检查该文件/, 'zh：同锚');
 });
 
 test('R28 判据2c：多语句行——note 不按整行未执行处置（ACCEPT-SILENT-01 反例⑤）', () => {
@@ -197,11 +197,23 @@ test('R28 判据2c：多语句行——note 不按整行未执行处置（ACCEPT
     guard: true
   };
   const en = silentFailureNotes({ ...base, exitCode: 1, lang: 'en' }).join('\n');
-  assert.match(en, /an earlier statement may have run even if a later one was killed/,
+  assert.match(en, /some may already have run/,
     'en：两解释并陈点名「前条可能已执行」');
-  assert.match(en, /do not treat the whole line as unexecuted/, 'en：不按整行未执行处置');
+  assert.doesNotMatch(en, /treat the whole line as unexecuted/, 'en：不按整行未执行处置（旧直断形态绝迹）');
   const zh = silentFailureNotes({ ...base, exitCode: 1, lang: 'zh' }).join('\n');
-  assert.match(zh, /前几条也可能已执行，不按整行未执行处置/, 'zh：同锚');
+  assert.match(zh, /前面的命令可能已经执行/, 'zh：同锚');
+});
+
+test('模型可见文案不含评审编号与需求章节号', () => {
+  // 评审编号（SF-01 一类）只在内部材料中有定义，模型无从解析；需求章节号
+  // （§6.3 一类）是未展开的引用，模型得不到可核对的清单。两档全表负向锚，
+  // 防 note.silentCapture 等模型可见串回潮。
+  for (const lang of ['en', 'zh']) {
+    for (const [key, value] of Object.entries(TEXT[lang])) {
+      assert.doesNotMatch(value, /SF-\d{2}|§\s*\d/,
+        `${lang} 档 ${key} 含内部评审编号或需求章节号`);
+    }
+  }
 });
 
 test('R28 判据3：纯空白结算算"空"（设计钉死口径）', () => {
@@ -229,26 +241,28 @@ test('R28 判据4：cmdlet 误报范围被接受，且文案必须是条件式�
   });
   assert.equal(notes.length, 1, '裁定接受的误发范围要有用例钉住');
   // 两步核实措辞锚（ACCEPT-SILENT-01）：两种解释并陈、不断言「没跑」、不诱导
-  // 重跑原命令；核实次序（机器侧退出码已过——note 只剩模型侧指引）与三条件
-  // 重跑决策必须在场；旧「按没跑处理／裸调用重试验证」直断形态必须绝迹。
-  assert.match(notes[0], /Silent-failure guard \(execution unconfirmed\)/, '执行未确认定性（非断言）');
-  assert.match(notes[0], /Two readings remain possible/, '两种解释并陈');
-  assert.match(notes[0], /the empty output alone proves neither/, '空输出不证明任何一种');
-  assert.match(notes[0], /Verify in order/, '核实次序在场');
-  assert.match(notes[0], /probe the execution channel with a separate, harmless command/,
-    '独立无害探针查通道（不以重跑原命令作通道检查）');
-  assert.match(notes[0], /not itself the channel check/, '重跑原命令≠通道核实');
+  // 重跑原命令；核实次序（机器侧退出码已过——note 只剩模型侧指引）与先核实
+  // 再考虑重跑的顺序必须在场；旧「按没跑处理／裸调用重试验证」直断形态必须绝迹。
+  assert.match(notes[0], /No command output is visible, so it’s not yet clear whether the command ran/, '执行未确认定性（非断言）');
+  assert.match(notes[0], /The sandbox may have blocked it before startup, or it may have run/, '两种解释并陈');
+  assert.match(notes[0], /some may already have run/, '多语句行：前几条可能已执行');
+  assert.match(notes[0], /First check the \[exit code\] marker/, '核实次序在场');
+  assert.match(notes[0], /test with a separate short command that changes nothing and prints directly/,
+    '独立无害检查（不以重跑原命令作通道检查）');
+  assert.match(notes[0], /Only consider rerunning the original command after checking what happened/,
+    '先核实、再考虑重跑');
   assert.doesNotMatch(notes[0], /treat it as "did not run"/, '旧直断「按没跑处理」必须绝迹');
   assert.doesNotMatch(notes[0], /Retry it once as a bare call/, '旧「裸调用重试验证」诱导必须绝迹');
   const zh = silentFailureNotes({
     proc: { sandbox: { mode: 'workspace-write' } }, collector: collector(''),
     command: 'Get-ChildItem 2>&1', exitCode: 1, escalationModes: ['workspace-write'], guard: true, lang: 'zh'
   });
-  assert.match(zh[0], /执行未确认/, 'zh 定性');
-  assert.match(zh[0], /两种解释都成立/, 'zh 两解释并陈');
-  assert.match(zh[0], /核实次序/, 'zh 核实次序');
-  assert.match(zh[0], /不带捕获形的探针命令/, 'zh 独立探针');
-  assert.match(zh[0], /重跑原命令本身不是通道核实/, 'zh 重跑≠通道核实');
+  assert.match(zh[0], /暂时不能确定命令是否执行/, 'zh 定性');
+  assert.match(zh[0], /沙箱可能在启动前阻止了命令/, 'zh 两解释并陈');
+  assert.match(zh[0], /前面的命令可能已经执行/, 'zh 多语句行');
+  assert.match(zh[0], /请先检查 \[exit code\] 标记/, 'zh 核实次序');
+  assert.match(zh[0], /另用一条不会改动数据、直接显示输出的短命令检查/, 'zh 独立检查');
+  assert.match(zh[0], /才考虑重跑原命令/, 'zh 先核实、再考虑重跑');
   assert.doesNotMatch(zh[0], /按「没跑」处理/, 'zh 旧直断绝迹');
 });
 
@@ -332,7 +346,7 @@ hostTest('R28 判据8：开关关 ⇒ 三防线同断（行为差异，不是存
   assert.deepEqual(silentFailureNotes({ ...armed, guard: undefined, collector: collector('') }), [],
     'guard 缺席 ⇒ 签名 1 不产出（失效安全方向 = 关）');
   // b：描述侧警示段消失——共享对象恒基础文本；会话投影（warnCapture）在开关
-  // 关时也不拼（三门缺一即无，PRESET-ISOLATION-02 后警示段只经投影出现）。
+  // 关时也不拼（三条件缺一即无，PRESET-ISOLATION-02 后警示段只经投影出现）。
   const conf = confinedCtx();
   const tool = createRunTool(conf.ctx, resolveConfig({ toolName: 'async_run', silentFailureGuard: false, owningPreset: 'dsh-async' }));
   assert.doesNotMatch(tool.description, /die silently at process creation/, '关 ⇒ b 段不拼');
@@ -393,7 +407,7 @@ hostTest('R28 判据9：前台出口——note 拼在标记之后且居尾；无
   const pending2 = createRunTool(conf2.ctx, config)
     .execute({ command: 'node x.mjs 2>&1', description: 'run node' }, c9Exec);  quiet.settle();
   const r2 = await pending2;
-  assert.match(r2.note, /killed at process creation/, '签名 1 提醒（两解释并陈形）到达模型可见文本');
+  assert.match(r2.note, /not yet clear whether the command ran/, '签名 1 提醒（执行未确认形）到达模型可见文本');
 
   // 开关关：无任何 note ⇒ note 键不得出现（"没有内容时不能写 note: ''"的口径）。
   const conf3 = confinedCtx();
@@ -434,8 +448,8 @@ hostTest('R28 判据10：后台出口——detail 尾部拼静默行，开关在
   // 判据 10 只要求 note 行居尾 + 结算时刻现读，不触碰后台首行既有格式。
   assert.ok(flippedOn.detail.startsWith('exit code: 1\n'), '退出码行在场（detail 首行，后台口径无方括号）');
   const onLines = flippedOn.detail.split('\n');
-  assert.equal(onLines.at(-1).includes('Silent-failure guard'), true, '静默行居 detail 尾部');
-  assert.match(flippedOn.detail, /Two readings remain possible/, '结算时刻读到的开关 = 开');
+  assert.equal(onLines.at(-1).includes('No command output is visible'), true, '静默行居 detail 尾部');
+  assert.match(flippedOn.detail, /not yet clear whether the command ran/, '结算时刻读到的开关 = 开');
 
   // 反向：注册时刻开、结算前关 ⇒ 不产出（"下一次生效"对后台作业同样成立）。
   const conf2 = confinedCtx();
@@ -505,22 +519,22 @@ hostTest('F3（范围判定·后台）：结算时刻主体不在本包预设 �
   assert.equal(bareView.detail.includes('Silent-failure guard:'), false, '服务缺席 ⇒ 范围不可判定 ⇒ 不产生诊断（失效安全＝关）');
 });
 
-hostTest('R28 判据11：b 段三门组合矩阵 + 会话遮蔽投影增删（不复制 c 的纪律文本；PRESET-BIND-01 按名单；PRESET-ISOLATION-02 按会话）', async () => {
+hostTest('R28 判据11：b 段三条件组合矩阵 + 会话遮蔽投影增删（不复制 c 的纪律文本；PRESET-BIND-01 按名单；PRESET-ISOLATION-02 按会话）', async () => {
   const warnAnchor = /can die silently at process creation/;
-  // 归属前提（需求 §6.3＋9.4）：警示段是**三门**——执行器在场 × 开关开 ×
+  // 归属前提（需求 §6.3＋9.4）：警示段是**三个条件**——执行器在场 × 开关开 ×
   // **读取描述的会话**实际预设 ∈ 当场绑定名单。PRESET-ISOLATION-02 后警示段
   // 不再放共享定义对象（装载期静态文本读不到会话，原行级证据形态是本缺陷）：
   // 共享对象恒基础文本；`warnCapture` 形态由 lib/index.js 的会话遮蔽定义在
   // 每次投影时现算传入（rebuildText 第二参）。
   const owned = { toolName: 'async_run', silentFailureGuard: true };
-  // ① 共享描述（构造与执行后都＝基础文本）：三门即便全开也不含警示段
+  // ① 共享描述（构造与执行后都＝基础文本）：三条件即便全成立也不含警示段
   //    ——未绑定会话读共享对象任何时点不见警示（失效安全＝防护关）。
   const on = confinedCtx();
   assert.doesNotMatch(
     createRunTool(on.ctx, resolveConfig({ ...owned })).description,
     warnAnchor, '共享描述＝基础文本（执行器 + 开 + 名单内会话也不拼）');
 
-  // ② 执行不再改写共享描述；会话投影（warnCapture=true）三门全开 ⇒ 警示在场。
+  // ② 执行不再改写共享描述；会话投影（warnCapture=true）三条件全成立 ⇒ 警示在场。
   const quiet = fakeProc({ text: 'ok', exitCode: 0, status: 'running', autoResolve: false });
   on.installShellExecute(() => Promise.resolve(quiet.proc));
   const live = { ...resolveConfig({ ...owned }) };
@@ -531,10 +545,10 @@ hostTest('R28 判据11：b 段三门组合矩阵 + 会话遮蔽投影增删（�
   const settled = await pending;
   assert.equal(settled.status, 'completed');
   assert.doesNotMatch(tool.description, warnAnchor, '执行后共享描述仍是基础文本（不再就地重建——未绑定会话不泄漏）');
-  assert.match(tool.rebuildText(view, true).description, warnAnchor, '会话投影（warnCapture）三门全开 ⇒ 警示在场');
+  assert.match(tool.rebuildText(view, true).description, warnAnchor, '会话投影（warnCapture）三条件全成立 ⇒ 警示在场');
   assert.doesNotMatch(tool.rebuildText(view, false).description, warnAnchor, '未绑定会话形态（warnCapture 缺席）⇒ 基础文本');
 
-  // ③ 开关关 / 无执行器 ⇒ 会话投影也不拼（三门缺一即无——不给走不通的指引）。
+  // ③ 开关关 / 无执行器 ⇒ 会话投影也不拼（三条件缺一即无——不给走不通的指引）。
   const offCfg = resolveConfig({ ...owned, silentFailureGuard: false });
   const offTool = buildRunTool(confinedCtx().ctx, offCfg);
   assert.doesNotMatch(offTool.rebuildText(offCfg, true).description, warnAnchor, '有执行器 + 关 ⇒ 投影不拼');
@@ -562,7 +576,7 @@ hostTest('R28 判据11：b 段三门组合矩阵 + 会话遮蔽投影增删（�
   current.silentFailureGuard = false;
   refreshToolDescriptions(flipTool, flipView);
   assert.doesNotMatch(flipTool.description, warnAnchor, '翻转关 + refresh ⇒ 共享描述仍基础文本');
-  assert.doesNotMatch(flipTool.rebuildText(flipView, true).description, warnAnchor, '翻转关 ⇒ 投影消失（buildToolText 自身的开关门）');
+  assert.doesNotMatch(flipTool.rebuildText(flipView, true).description, warnAnchor, '翻转关 ⇒ 投影消失（buildToolText 自身的开关条件）');
   current.silentFailureGuard = true;
   refreshToolDescriptions(flipTool, flipView);
   assert.match(flipTool.rebuildText(flipView, true).description, warnAnchor, '翻转开 + refresh ⇒ 投影再现（不重启）');
@@ -621,7 +635,7 @@ hostTest('F3b（§6.2 归属比对→名单匹配→PRESET-ISOLATION-02 会话�
     .execute({ command: 'node x.mjs 2>&1', description: 'run node' }, f3bExec('f3b-match'));
   quiet2.settle();
   const r2 = await pending2;
-  assert.match(r2.note, /Silent-failure guard \(execution unconfirmed\):/, '会话预设∈名单 ⇒ 前台诊断在场');
+  assert.match(r2.note, /No command output is visible/, '会话预设∈名单 ⇒ 前台诊断在场');
   assert.doesNotMatch(matchTool.description, warnAnchor, '执行后共享描述仍基础文本');
 
   // ③ 读取失败（stateOf 抛错）⇒ 失效安全＝关：诊断不产生；遮蔽 getter 退基础
@@ -671,8 +685,10 @@ hostTest('R28 判据12：c 段经 ctx.inject 注册 systemPrompt（预设过滤�
   };
   applyHostHalf(f.ctx, resolveConfig({ silentFailureGuard: false }));
   assert.equal(effects.length, 2, '快照源 + R30 ask 接线两个处置器挂到 ctx.effect');
-  assert.deepEqual(injectLists, [['systemPrompt'], ['sessions', 'sessionProjections', 'agents']],
-    '纪律段（context＋section）只等 systemPrompt（预设过滤经 ctx.get 现读，不进等待名单）；R30 ask 接线另立三服务子 scope');
+  // remoteAccess 子 scope（round-3 ASK-SUBMISSION-SCOPE-01 能力检查）：运行时
+  // 动态读部署侧授权配置标识，与三服务 fiber 相互独立（缺席不拦 ask 接线激活）。
+  assert.deepEqual(injectLists, [['systemPrompt'], ['remoteAccess'], ['sessions', 'sessionProjections', 'agents']],
+    '纪律段（context＋section）只等 systemPrompt（预设过滤经 ctx.get 现读，不进等待名单）；ask 能力检查另立 remoteAccess 子 scope；R30 ask 接线另立三服务子 scope');
 
   const entry = {};
   const sectionEntry = {};
@@ -1111,29 +1127,30 @@ realLayerTest('执行纪律 section：注册落在宿主组稿会收集的 globa
   for (const fiber of [...fibers].reverse()) await fiber.dispose();
 });
 
-test('R28 判据13：设置界面 20 字段逐项在场 + flag spec 矩阵 + resolveConfig 归一', async () => {
-  // —— 键集身份核对：20 字段＝预算 10 + 语言 2 + 开关 2 + 展示 2 + 提问 3 + 绑定 1
-  //（键集不变）；FIELDS 顺序改按设计 §5.3 六组渐进披露序（presets → ask〔含
-  //    askTimes 子组〕→ budget → agentContent → advanced → lang）——设置页字段
-  //    序、spec 序、组标记「按 FIELDS 序找首个问题」都吃这份顺序。
+test('R28 判据13：设置界面 21 字段逐项在场 + flag spec 矩阵 + resolveConfig 归一', async () => {
+  // —— 键集身份核对：21 字段＝预算 10 + 语言 2 + 开关 2 + 展示 3 + 提问 3 + 绑定 1
+  //（键集不变）；FIELDS 顺序改按设计 §5.3 七组渐进披露序（presets → ask〔含
+  //    askTimes 子组〕→ budget → agentContent → goalContinuation → advanced → lang）
+  //    ——设置页字段序、spec 序、组标记「按 FIELDS 序找首个问题」都吃这份顺序。
   const expectedKeys = [...PRESET_FIELD_KEYS, FLAG_FIELD_KEYS[1], ...ASK_FIELD_KEYS.slice(2), ...ASK_FIELD_KEYS.slice(0, 2),
     BUDGET_FIELD_KEYS[0], BUDGET_FIELD_KEYS[1], BUDGET_FIELD_KEYS[2],
     BUDGET_FIELD_KEYS[4], BUDGET_FIELD_KEYS[5], BUDGET_FIELD_KEYS[3], BUDGET_FIELD_KEYS[6],
-    'maxResultChars', ...DISPLAY_FIELD_KEYS,
+    'maxResultChars', ...DISPLAY_FIELD_KEYS, GOAL_FIELD_KEYS[0],
     'subagentProvider', 'jobKind', ...FLAG_FIELD_KEYS.slice(0, 1), ...LANG_FIELD_KEYS];
-  assert.equal(expectedKeys.length, 20, '20 = 1 绑定 + 1 提问接管开关 + 1 座位 + 2 加时 + 7 命令与等待 + 3 Agent 内容 + 3 高级 + 2 语言');
+  assert.equal(expectedKeys.length, 21, '21 = 1 绑定 + 1 提问接管开关 + 1 座位 + 2 加时 + 7 命令与等待 + 3 Agent 内容与目标继续 + 3 高级 + 2 语言');
   assert.equal(FLAG_FIELD_KEYS.length, 2);
   assert.equal(FLAG_FIELD_KEYS[0], 'silentFailureGuard');
   assert.equal(FLAG_FIELD_KEYS[1], 'askTakeover');
   assert.deepEqual(DISPLAY_FIELD_KEYS, ['workflowProgressLog', 'fullCommandEcho']);
+  assert.deepEqual(GOAL_FIELD_KEYS, ['agentManageGoal']);
   assert.deepEqual(ASK_FIELD_KEYS, ['askTimeoutMs', 'askExtendMs', 'askUiSeat']);
   assert.deepEqual(PRESET_FIELD_KEYS, ['boundPresets']);
   assert.deepEqual(expectedKeys, ['boundPresets', 'askTakeover', 'askUiSeat',
     'askTimeoutMs', 'askExtendMs',
     'defaultYieldMs', 'minYieldMs', 'maxYieldMs', 'minWaitMs', 'maxWaitMs', 'defaultWaitMs', 'pollIntervalMs',
-    'maxResultChars', 'workflowProgressLog', 'fullCommandEcho',
+    'maxResultChars', 'workflowProgressLog', 'fullCommandEcho', 'agentManageGoal',
     'subagentProvider', 'jobKind', 'silentFailureGuard',
-    'uiLang', 'agentLang'], '六组序显式锚（防常量错位拼出偶然通过）');
+    'uiLang', 'agentLang'], '七组序显式锚（防常量错位拼出偶然通过）');
 
   // —— 加载 client.js（CJS 包裹，浏览器侧无转译器——two-planes 的装载成例）。
   const ROOT = resolve(import.meta.dirname, '..');
@@ -1149,7 +1166,7 @@ test('R28 判据13：设置界面 20 字段逐项在场 + flag spec 矩阵 + res
   const double = makePrimitivesDouble(reactStub);
   const product = loaded.factory((name) => (name === 'react' ? reactStub : double));
   assert.deepEqual(product.FIELDS.map((field) => field.key), expectedKeys,
-    '设置卡 20 项逐项在场（缺一项即红，不只数个数）');
+    '设置卡 21 项逐项在场（缺一项即红，不只数个数）');
   assert.deepEqual(product.makeSpecs().map((spec) => spec.field), expectedKeys,
     'spec 列表与 FIELDS 逐项相等（顺序 = FIELDS 顺序）');
 
@@ -1201,7 +1218,7 @@ test('R28 判据13：设置界面 20 字段逐项在场 + flag spec 矩阵 + res
     'Ref 里的非布尔候选同样被类型检查拒绝');
 });
 
-// ── DOC-SHELL-01 断言扩展（2026-11-15 验收 U3；设计 §5.2 描述警示平台两态）──
+// ── DOC-SHELL-01 断言扩展（设计 §5.2 描述警示平台两态）──
 // b 防线警示段（tool.run.warnCapture）与纪律段同款按 process.platform 取形：
 // win32 档保留 pwsh 专有的 $LASTEXITCODE 核实指引；非 win32 档只锚定退出码
 // 标记与无捕获形探针——非 Windows 执行器的退出状态表达不由本包预设。两态

@@ -4,7 +4,7 @@
 > 需求与设计允许相互引用；除此之外，必要内容应自包含，不靠内部材料或外部资料补齐；文案写作原则可引用项目的公开文档原则。源码与测试用于核验，不代替缺失要求。
 > 正文按功能维护，同一规则只在一个主题下完整定义；变更直接更新该主题，历史由 Git 保存。暂缓事项单列于第 9 章，不纳入当前交付。
 
-本分支维护 0.2.1 兼容线；0.2.1 与 0.2.2 两条线均须满足通用功能和三项待答界面修复（徽标布局、自定义输入字号与编辑区、提交／不答动作尺寸）。0.2.2 线另验宿主适配。本线精确宿主集合见 7.3，验收结论按候选和宿主分别判断，不因另一条线已有相同代码就自动通过。
+本分支维护 0.2.1 兼容线；0.2.1 与 0.2.2 两条线均须满足通用功能和三项待答界面修复（徽标布局、自定义输入字号与编辑区、提交／不答动作尺寸）。两条线还须满足 3.5 的目标继续要求；Token 优化仅由 0.2.2 线提供。本线精确宿主集合见 7.3，验收结论按候选和宿主分别判断，不因另一条线已有相同代码就自动通过。
 
 ## 1. 产品目标与职责范围
 
@@ -20,7 +20,7 @@
 
 - **局部等待不阻断整体推进**：整体推进不以每项局部工作及时正常结束为前提。某项工作发生延迟、失败、挂起或不返回时，调用方仍应保留处理其他工作、判断问题和采取处置的机会。
 - **长期工作可持续、可控**：正常长期工作不应仅因耗时而被终止；调用方须能在有界等待后重新取得控制，任务状态可观察，并支持明确干预和停止。等待预算不是后台任务寿命，结束等待不等于停止后台工作，等待返回也不等于任务成功。
-- **自主推进遵守授权与安全边界**：无人回复不构成许可，提问到期只返回未答事实；缺少继续所必需的决定时，须明确说明阻碍。持续推进与可控性必须在有效授权和安全约束内同时满足；效率、体验和减少模型消耗属于优化目标。
+- **自主推进遵守授权与安全边界**：用户没有作答，或明确选择不答，都不构成许可。接管的提问结束时，插件按 4.1 交付答案和未答状态。如果后续动作必须得到用户决定，而 Agent 尚未收到该决定，Agent 应说明不能继续该动作。效率、体验和减少模型消耗是优化目标，不能代替授权和安全要求。
 - **以真实进展判断推进**：依据真实任务状态及后续行动判断进展，不把会话活跃、回合续接、工具调用次数或进程存活等同于有效推进。允许有目的地等待、结束当前回合或明确停止，不要求为接收将来消息一直等待。使用 goal（持续推进任务的目标机制）时，可围绕实际后台结果或明确任务依赖进行有界等待，减少结束回合后又被目标驱动唤醒的无效往返，而不以维持会话活跃为目的。
 
 ### 1.2 产品组成与影响范围
@@ -39,7 +39,7 @@
 
 #### 产品组成
 
-交付一个插件包、五个直接可调用的工具、两个 Agent 预设、插件设置表单及可选的提问接管和静默失败防护。
+交付一个插件包、下表五个基础工具、两个 Agent 预设和插件设置表单。可选功能包括提问接管、静默失败防护和目标继续。目标继续使用单独的可选工具 `async_goal`，按 3.5 提供；它不计入五个基础工具。
 
 | 工具 | 职责 |
 | --- | --- |
@@ -49,9 +49,9 @@
 | `async_workflow` | 将宿主编排引擎的一次运行作为后台作业管理 |
 | `async_list_subagent_models` | 只读列出或搜索供应商／模型，分页返回并说明对目标创建工具的适用性 |
 
-两个预设是 `dsh-async`（异步模式）与 `dsh-async-create`（异步创造模式）。工具随使用者挂载它的预设行生效，不被限定为只有这两个预设可用；本包不把工具注册进宿主全局工具层。工具使用新名称，不遮蔽原生工具；两个新增预设的定向组合规则见第 3 章。
+两个预设是 `dsh-async`（异步模式）与 `dsh-async-create`（异步创造模式）。五个基础工具随使用者挂载它的预设行生效，不限定为只有这两个预设可用，也不注册进宿主全局工具层。`async_goal` 按会话条件提供，不限于这两个预设，也不向所有会话无条件提供。原生工具如何组合见第 3 章。
 
-提问接管和静默失败防护默认关闭；开启后仅在预设功能绑定名单内生效。异步执行纪律也使用同一名单，不受这两个开关控制。名单的设置与生效规则见 3.4，默认范围见 5.2。提问接管只覆盖根 Agent 的普通提问，不接管审批或计划评审；具体范围见第 4 章。
+异步执行纪律、提问接管和静默失败防护按 3.4 选择适用预设。提问接管只覆盖根 Agent 的普通提问，范围见第 4 章。目标继续按 3.5 独立生效。各设置的默认值见 5.2。
 
 ## 2. 异步任务的执行、等待与结果
 
@@ -347,7 +347,7 @@
 
 ### 3.2 可见性与隔离
 
-工具行只在挂载它们的预设范围内注册；设置表单独立可见，不要求先切换到异步预设。宿主配置行不注册工具，缺省角色不能自动变成命令工具。
+基础工具行只在挂载它们的预设范围内注册；`async_goal` 的作用范围按 3.5。设置表单独立可见，不要求先切换到异步预设。宿主配置行不自动成为基础工具行。
 
 - 使用者可在自建预设按工具选择挂载，查询工具与异步创建工具可分别使用；本包不替使用者修改其预设，不保证自建组合会禁用已有同步工具。
 - 本包只默认将路由查询工具加入两个异步预设。用户是否将工具用于普通预设或其他工作流，由用户决定；查询工具不自动替换 dsh 原生创建／查询入口，不接管其他工作流。实时策略仅约束 `async_agent`，不改变 `async_workflow` 内部 `agent()` 钩子或其他引擎的策略和参数契约。
@@ -385,6 +385,24 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 - 保存后无需重启，对已有会话的后续组稿、工具调用和新提问使用当前名单。取消绑定后，后续组稿及工具描述不再添加绑定内容，后续命令结算不再添加该防护诊断，新提问交还宿主原生流程；已进入会话历史的文字不回写删除。
 - 已启动作业继续执行并按原有规则交付和管理，不因绑定变化被终止。已接管的待答批次继续保留原期限、作答与迟到答案送达规则，不因取消绑定被丢弃或重建。
 
+### 3.5 允许 Agent 继续已停止的目标
+
+目标停止自动续轮或进入暂停后，原会话因提醒、后台结果或用户消息等实际进入新回合时，顶层 Agent 可通过可选工具 `async_goal` 继续原目标。宿主异常退出或模型报错后，只要原会话能够进入这样的新回合，也适用这一规则。该工具只增加「继续」操作，使用宿主公开的目标服务。目标状态、历史、界面及自动续轮仍由宿主管理；没有新回合时，本功能不会自行恢复目标，也不负责启动进程、创建或修改提醒、重试模型请求或目标操作。
+
+- 可继续的目标仅限本会话中「仍为活动状态但已停止自动续轮」或「已暂停」的当前目标。暂停不分来源，包括用户亲自在目标栏或用原生命令暂停、Agent 暂停、宿主异常中断或来源不明。用户暂停仍按宿主原规则停止续轮；开启本功能后，后续回合中的 Agent 仍可继续该目标。本功能不追踪暂停来源，也不以无法确定暂停来源为由拒绝。目标仍启用自动续轮时（即使尚未开始下一轮），或目标已标记阻塞、已完成或轮次已用尽时，不能通过本工具继续。
+- Agent 用 DSH 原生 `get_goal` 读取目标状态、ID 与修订。继续时保持同一目标及已用轮次，不新建或替换目标、不重置轮次。不增加创建、暂停、报告阻塞、完成、编辑、清除或调整轮次上限的权限。
+- 保留 DSH 原生 `get_goal`、`create_goal`、`update_goal`（含 `resume`）和用户的目标栏及原生命令。无论本功能开启或关闭，都不隐藏、替换或改写这些入口的工具声明、指引、权限及行为；需要继续已阻塞的目标时，仍由宿主按原有规则处理。不为此新增原生目标工具或动作的停用选项。
+
+- 只有在宿主可信运行信息证实当前会话原本提供原生目标工具与服务、且确认开关开启时，才向该会话的顶层 Agent 提供可调用的 `async_goal` 和本包新增的调用指引。符合条件的内置与自建预设同样可用，不要求加入 3.4 的绑定名单或复制异步预设。工具出现在目录、宿主全局加载目标服务、或用户和模型提供的文字，都不能证明会话资格。资格不符或无法确认时，不提供该工具及调用指引，也不补装原生工具或服务。
+- 本轮仅支持宿主直接工具调用方式，不在程序化工具调用（PTC）会话提供 `async_goal` 或新增调用指引。PTC 的模型工具清单与程序内工具列表都不包含此入口，实际派发时也须拒绝通过 PTC 执行本工具；无论开关开启或关闭，PTC 会话均不保留此工具的定义，也不适用下述例外。DSH 原生目标工具及用户操作仍按原有规则处理。非 PTC 会话按其实际资格和写入条件判断，不因 PTC 暂不支持而一并关闭。
+- 开关默认关闭（见 5.2）。插件在 DSH 为本次模型请求选定工具清单时确认开关状态。只有当时确认开启，插件才可为这一次请求提供 `async_goal` 和调用指引。关闭后准备的新请求不再获得该工具和指引。若兼容宿主的公开接口确实不能撤下定义，可以在原本合资格的直调会话留下明确标为不可用的定义，但不附调用指引；PTC 不适用这一例外。
+- 在开关开启时已选定工具清单的合资格请求，可以在关闭后首次发出。模型尚未返回调用、DSH 尚未派发调用或调用已经开始时，也不会仅因关闭开关而失去资格。DSH 写入时仍须满足下述条件。这个资格只属于那一次请求；DSH 后来另发一次模型请求，即使复用原工具清单或仍在同一步，也不能沿用旧资格。重新开启不补发旧请求的资格。切换开关本身不会修改目标或启动续轮。
+- 插件必须依据宿主提供的可信信息，确认 DSH 确实把该合资格请求的模型结果派发给本包的 `async_goal`，并许可本次直接调用。模型请求和调用必须属于原会话的同一个活动回合。插件不得借用其他请求、会话、回合或调用的许可。工具名称、参数、指引或旧工具清单都不能单独证明这项关系。核对本次调用的许可时，不以原生 `resume` 在同一回合获准为前提。提醒和后台结果等消息保留真实来源，不冒充用户消息。
+- DSH 写入目标时，必须仍有本次直接调用的宿主许可，且该请求及调用所属的回合仍在运行，执行者仍是原会话的顶层 Agent。该回合必须在目标停止续轮或暂停后才实际开始。插件还须确认会话资格、目标服务和目标状态仍符合要求，当前目标的 ID 和修订号仍与本次调用所依据的 ID 和预期修订一致，且尚有剩余轮次。任何一项无法确认或已经失效，插件都拒绝写入。若用户已通过原生入口暂停或修改目标，旧调用不得覆盖已生效的变更。插件不换用其他目标或较新的修订号重试，也不在失败后自动改用原生工具。
+- 继续目标的功能应与宿主持久终端共存。只要其他条件仍符合，持久终端的打开、关闭或启动失败，本身不应让本会话或同一实例的其他会话失去 `async_goal`、新增调用指引或原本获准的目标操作。单次调用不能确认写入前提时，按前条拒绝此次写入；写入后再检查不能代替写入时的授权。
+- 若确认某宿主版本或组合没有满足上述写入条件的路径，则在确认受影响的范围内不提供可调用的 `async_goal`，也不提供新增调用指引，并拒绝实际调用；宿主原有目标操作按原规则处理。交验时注明受影响的版本、组合及会话范围，把已确认的支持缺口与尚未验证的情形分开。二者都不能算作终端共存通过，也不要求用户停用终端。
+- `async_goal` 的说明、提示和拒绝原因随 `agentLang`，说明本工具可继续的目标状态、所需条件及失败处理。只有宿主确认写入成功后才报告已继续；未确认时如实说明，不以文字回执代替实际续轮。
+
 ## 4. 提问接管与待答交互
 
 ### 4.1 接管范围与初始等待
@@ -392,15 +410,17 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 总开关为 `askTakeover`，默认关闭。只接管 3.4 绑定名单内预设的根 Agent 普通提问；没有 Agent、会话实际预设未选中、非根主体或计划评审时交还宿主原生流程。审批链不属于提问接管，不替换原生提问工具。
 
 - 一次提问调用是一批，可含多题；同批共享期限，各题保留独立答案状态。
-- 初始窗口采用请求进入时生效的 `askTimeoutMs`。窗口内作答返回真实答案，全部题作答或忽略后提前结束。
-- 截止时保留已答内容；未答题返回超时事实，允许 Agent 按最佳判断继续，明确之后仍可补答。不能替用户选择推荐项或伪造用户答案。未作答、用户明确不答与真实答案分别记录和显示，不能把模型操作指令呈现为用户自定义答案。
-- 调用取消保持取消语义，不被超时合成答案覆盖。
+- 提问开始时，插件使用当时生效的 `askTimeoutMs` 设置等待时间。同一批的每道题都已作答或被用户明确选为不答时，插件提前结束等待。仍有题未处理时，插件继续等待到当前截止时间。用户可以按 4.3 加时；取消按下文处理。
+- 提问结束时，工具结果只包含用户实际选中的选项和提交的自定义答案。部分题目有答案时，只返回这些题的答案；整批没有答案时，返回空的答案结果。插件不为没答的题填写推荐选项、占位文字或自定义答案。
+- 原提问调用正常结束时，如果有题到期未答，或用户在等待期间明确选择不答，插件在原发问会话中另发系统状态消息。消息标明对应题目，区分「等待已结束，用户没有回答」与「用户选择不答」。原提问调用结束后，Agent 继续处理时，第一次实际发送给模型的输入必须包含这条独立消息。只将消息放入待领取队列不算送达。消息须能和用户发言区分，不授予许可。Agent 可在不需要用户许可的范围内继续。等待截止后，补答或选择不答按 4.4 通知原发问会话。
+- 宿主接受消息不等于 Agent 已收到。送达状态不明时，插件不得报告送达，也不得让同一状态重复进入模型输入。分别核对模型是否收到消息、只读提问记录是否能区分状态。任一项有缺口，登记相应的宿主版本、位置和实际结果。不能确认模型已收到时不报告送达；只读记录缺少状态时也不补写用户答案。
+- 调用取消仍按取消处理。插件不把取消改记为超时、用户选择不答或作答。
 
 **异步执行纪律中的角色表达（ASK-01）。** 适用预设中的 Agent 应遵守：Agent 提问及选项不使用人称代词，涉及执行者、授权者或归属对象时使用明确、可区分的角色名称；涉及角色的选项写清角色与动作；收到选择后按相同角色理解。
 
 ### 4.2 全局待答面板
 
-本包接管的题从进入等待起出现在 Web 页面内待答面板，按会话分组；“全局”仅指页面聚合本包题目，不扩大接管范围，通知渠道限 Web 页面。同一题内不得有标签与说明都相同（或都无说明）的选项，重复即整批拒绝并返回可读错误；忽略或作答提交命中批次或题记录缺席，同判未送达。
+本包接管的题从进入等待起出现在 Web 页面内待答面板，按会话分组；“全局”仅指页面聚合本包题目，不扩大接管范围，给用户的待答提醒只在 Web 页面显示；这不限制 4.1 发给 Agent 的状态消息。同一题内不得有标签与说明都相同（或都无说明）的选项，重复即整批拒绝并返回可读错误；忽略或作答提交命中批次或题记录缺席，同判未送达。
 
 - `askUiSeat` 选择待答问题的显示方式。右下角浮窗直接显示问题；侧边栏底栏徽标显示未处理问题数，点击后展开问题。两种方式复用同一题目交互，切换不改提问、计时或答案交付规则。默认值见 5.2。
 - 徽标显示未处理问题数，包括仍可回答的已超时题。最新一次读取确认没有待答题且没有需处理的故障时，正常徽标消隐；读取失败仍提供状态入口，不将缓存数量或猜测的 0 当作当前读数。窄侧栏中徽标与底栏按钮同排，图标与一至三位计数各自完整、不相遮挡；面板展开后不压住徽标或侧栏。在更大计数下仍可打开面板并读到准确数量。
@@ -479,7 +499,7 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 本章是配置默认值和合法范围的唯一权威。功能节规定使用语义，设计引用本章，不维护第二份默认表。
 
 - 配置按从低到高的优先级合并：schema 默认值、宿主配置行、用户设置覆盖。用户层没有该字段时，继续使用组合层值；字段存在但值等于默认值，仍算用户覆盖。
-- 可编辑字段位于宿主行的 `config.settings` 嵌套子树。保存后无需重启，后续调用使用新值；描述和参数说明中的数字、语言及后端也随生效值刷新。
+- 可编辑字段位于宿主行的 `config.settings` 嵌套子树。保存后无需重启，后续调用使用新值；描述和参数说明中的数字、语言及后端也随生效值刷新。目标继续开关以 3.5 规定的模型请求为单位生效。
 - dsh 的子代理模型选择开关和允许名单由 dsh 管理，不复制到本包设置表单或配置快照；实时读取及失败处理按 2.3.2，查询工具对各目标的适用性按 2.3.4。
 - 工具行的 `toolName` 只决定本行注册哪个工具，不属于设置字段，也不参与宿主设置覆盖；宿主行缺省为不注册工具的配置角色。
 - 配置快照缺席时工具使用合法备用值，并给出设置未接线的诊断，不能出现界面保存成功、行为不变却没有线索。
@@ -492,6 +512,7 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 | 运行中收到非法配置 | 保留上一合法值并告警。 |
 | 启动时遇到跨字段非法持久值 | 保持设置修复入口，以合法默认值运行，明确显示降级状态。 |
 
+- `agentManageGoal` 决定新模型请求能否使用目标继续，生效时点见 3.5。未显式配置时，按本节的正常优先级取值。配置服务缺失、读取失败或无法确认有效值时，插件不向新请求授予权限，不能用备用值或上次的开启值放行。已经准备好工具清单的请求按 3.5 核对本次调用和写入条件。
 - 活动批次已采用的初始期限不因修改 `askTimeoutMs` 重置；延长动作采用点击时生效的追加值。
 - `maxResultChars` 的默认值只用于宿主配置行与用户层均未显式设置该字段的情况。升级后保留已有合法显式值，包括与旧默认值相同的覆盖；恢复默认并保存后清除用户覆盖，再按本节优先级取值。
 - 宿主配置行与用户层均未显式设置 `askUiSeat` 时，才使用其默认值。已有合法显式选择保持不变，不为应用默认值而清除覆盖或改写用户配置。显示方式不决定是否接管提问，接管开关按 4.1 生效。
@@ -522,6 +543,7 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 | `boundPresets` | `["dsh-async", "dsh-async-create"]` | 无重复的非空预设 ID 字符串数组；允许空数组，表示不绑定任何预设；行为见 3.4 |
 | `silentFailureGuard` | `false` | 布尔，绑定名单内预设的可选防护 |
 | `askTakeover` | `false` | 布尔，绑定名单内预设根 Agent 的普通提问 |
+| `agentManageGoal` | `false` | 布尔，允许顶层 Agent 继续本会话已停止的目标，见 3.5 |
 | `askTimeoutMs` | `60000` ms | 固定合法配置区间 `[10000,600000]`，初始提问窗口 |
 | `askExtendMs` | `60000` ms | 每次延长等待时长，正有限毫秒值，计时值遵守本章合法数值范围 |
 | `askUiSeat` | `sidebar` | `sidebar`（侧边栏底栏徽标）／`overlay`（右下角浮窗） |
@@ -549,7 +571,7 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 ### 5.3 两个独立语言开关
 
 - `uiLang` 管理本包控制的设置、待答和其他用户界面文案。自动档只读跟随宿主语言，无法确定为中文或英文时使用英文；显式选档不修改宿主全局语言。
-- `agentLang` 管理五工具的描述、参数说明、提示、错误和本包纪律文案，默认英文；中文档同样完整。宿主原封不动的提示原文可保留宿主语言；本包新增或改写的指令，包括结果收集句，随 `agentLang` 切换。混合来源逐段区分，不能因处于宿主同名提示段就把自有改写一并排除。
+- `agentLang` 管理本包工具的描述、参数说明、提示、错误及本包新增的目标继续指引和异步执行纪律，默认英文；中文档同样完整。宿主原封不动的提示原文可保留宿主语言；本包新增或改写的指令，包括结果收集句，随 `agentLang` 切换。混合来源逐段区分，不能因处于宿主同名提示段就把自有改写一并排除。
 - 两个语言设置各自生效。插件提供两语的入口不得因漏译显示键名或另一语言；同一份宿主消息无法分别渲染时，仍须按 5.7 定义共用模板及该位置的语言选择。
 - 工具名、模型路由、命令、题目和用户输入是数据，保持原样；翻译不能改变预算、字段或行为。
 - 宿主所控制的文案、包元数据及预设声明按宿主实际提供的显示规则处理，单语入口见 5.7.3；操作者日志格式不随语言开关变化。
@@ -581,10 +603,11 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 
 | 位置 | 常驻内容与展开内容 |
 | --- | --- |
-| 适用预设 | 首屏给出实际选中的预设，提供同页编辑入口；已保存的范围和未保存的选择分别表达。简要说明勾选使会话获得异步工具的使用指引，不安装工具，也不打开两个可选功能。完整目录与异常项按 5.4.1 展示，不让长列表挤走其他首屏操作。 |
+| 适用预设 | 首屏给出实际选中的预设，提供同页编辑入口；已保存的范围和未保存的选择分别表达。说明勾选使会话获得异步工具的使用指引，并确定 3.4 所列功能的适用范围；功能开关另行设置。完整目录与异常项按 5.4.1 展示，不让长列表挤走其他首屏操作。 |
 | 待答问题 | 首屏可查看和调整面板开关及问题出现位置。关闭时说明会沿用 DSH 的提问方式；已保存的显示位置仍可查，不把显示位置当作开启状态。首次等待和每次加时在该组内默认收起，仍可保持或编辑已有值。 |
 | 命令与等待 | 默认收起。将命令与工作流的首次等待默认值和上下限放在一起，再列 `async_wait` 的单次等待范围、仅用于示例的时长和备用状态检查间隔。上下限共享关系说明，不能看起来像最短实际执行时长。 |
-| 发送给 Agent 的内容 | 默认收起。集中放结果字符数上限、工作流进度、命令和脚本原文；说明改动影响 Agent 收到的内容，界面原始记录仍按权限可查。字符数不是 token 数；未批准新的 token 功能前不增加空组、预告开关或摊派新行为。 |
+| 发送给 Agent 的内容 | 默认收起。集中放结果字符数上限、工作流进度、命令和脚本原文；说明改动影响 Agent 收到的内容，界面原始记录仍按权限可查。字符数不是 token 数。 |
+| 目标继续 | 可查看和调整「允许 Agent 继续已停止的目标」。说明哪些会话可以使用、手动暂停的目标也可继续，以及关闭前在开关开启时已准备好工具清单的请求，仍可在符合条件时继续目标。 |
 | 高级设置 | 默认收起。放子代理创建后端、命令作业的类型标识和无输出诊断；子代理创建后端不是模型供应商。 |
 | 语言 | 入口在首屏可发现。插件界面与工具说明两项独立，不因切换其中一项改变另一项。 |
 
@@ -630,7 +653,7 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 | 位置与出现条件 | 中文 | English |
 | --- | --- | --- |
 | 设置区标题 | 异步工具设置 | Async tool settings |
-| 分组标题：按 5.5 的顺序。折叠按钮可访问名称使用组标题，展开状态由控件表达 | 适用预设；待答问题；命令与等待；发送给 Agent 的内容；高级设置；语言 | Presets; Pending questions; Commands and waits; What the agent receives; Advanced settings; Language |
+| 分组标题：按 5.5 的顺序。折叠按钮可访问名称使用组标题，展开状态由控件表达 | 适用预设；待答问题；命令与等待；发送给 Agent 的内容；目标继续；高级设置；语言 | Presets; Pending questions; Commands and waits; What the agent receives; Goal continuation; Advanced settings; Language |
 | 待答组内的可折叠子组 | 等待与加时 | Time limits and extensions |
 | 适用预设目录入口 | 选择预设 | Choose presets |
 | 设置服务不可用，没有可核实的生效值时同时使用下表的未知值 | 暂时无法读取设置。 | Settings are temporarily unavailable. |
@@ -638,7 +661,9 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 | 有可读数据但不能写入；仅当确认只读时 | 此处只能查看设置。 | Settings are read-only here. |
 | 启动时持久值无效，已确认使用出厂默认值时；先于字段显示，原值保留供修复 | 已保存的设置有误。插件暂时使用出厂默认值。请修正标出的设置后保存。 | Saved settings are invalid. The plugin is using factory defaults for now. Fix the marked settings and save. |
 | 设置不可写且已确认降级，替换上条动作 | 部分设置无效，插件暂时使用默认值。此处只能查看设置。 | Some settings are invalid, so the plugin is using defaults for now. Settings are read-only here. |
-| 运行中拒绝了非法更新，仍有最近合法设置时 | 新设置无效，插件仍在使用上次生效的值。 | The new settings are invalid. The plugin is still using the last valid values. |
+| 运行中拒绝非法更新，且确知所述设置仍使用上次生效值；不用于目标继续授权无法确认的状态 | 新设置无效，插件仍在使用上次生效的值。 | The new settings are invalid. The plugin is still using the last valid values. |
+| 无法确认目标继续设置，不能给新请求许可；不表示设置已保存为关闭 | 暂时无法确认目标继续设置。现在准备的模型请求不能使用本插件继续目标。DSH 原有权限不变。 | The goal continuation setting couldn’t be verified. Model requests prepared now can’t use this plugin to resume a goal. Existing DSH permissions are unchanged. |
+| 本版不提供插件的目标继续工具，且无法确认此设置。替代上一行，不把无法读取写成已保存为关闭 | 暂时无法确认目标继续设置。请使用 DSH 的目标栏继续目标。 | Couldn’t check the goal continuation setting. Use DSH’s goal bar to resume the goal. |
 | 保存按钮及保存进行中标签 | 保存；正在保存… | Save; Saving… |
 | 确认拒绝或写入失败；草稿保留。具体可用原因用独立一行，未知时不猜原因 | 没有保存设置。修改仍保留在此页。 | Settings weren’t saved. Your edits are still on this page. |
 | 未收到可确认的保存结果；保留草稿，核实生效值后再决定是否重试 | 无法确认是否保存。修改仍在，请先查看生效值再决定是否重试。 | Couldn’t confirm the save. Your edits are still here. Check the current values before trying again. |
@@ -676,20 +701,26 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 | --- | --- | --- | --- | --- |
 | `boundPresets`，首屏摘要和选择入口 | 适用预设 | Presets | 勾选后，使用该预设的会话会收到异步工具的使用指引。勾选不会安装工具，也不会打开待答面板或命令诊断。 | Sessions using a selected preset get guidance on using async tools. This doesn’t install tools or turn on the questions panel or command diagnostics. |
 | `askTakeover` | 在待答面板处理提问 | Handle questions in the pending panel | 已选预设的主 Agent 提出普通问题时，在待答面板作答。关闭此项时，仍使用 DSH 的提问方式。 | Answer ordinary questions from the main agent of a selected preset in the pending panel. When this setting is off, DSH handles questions as usual. |
+| `askTakeover`：本版不接管提问时用此说明，字段名称同上；支持接管时用上行 | 同上 | Same label | 本版仍在 DSH 原生题卡作答。打开此开关不会出现待答面板。 | Answer in DSH’s built-in question card in this version. Turning this setting on won’t open the plugin panel. |
 | `askUiSeat` | 待答问题出现位置 | Where questions appear | 侧栏底部的按钮显示待答数量，点击后展开；右下角浮窗直接显示问题。 | The sidebar button shows the pending count and opens the panel. The bottom-right panel shows questions directly. |
+| `askUiSeat`：本版不接管提问时用此说明，字段名称同上；支持接管时用上行 | 同上 | Same label | 本版可保存位置选择，但不会改变 DSH 题卡的位置。 | You can save a location here, but it won’t move DSH’s question card in this version. |
 | `askTimeoutMs` | Agent 等待回答的时长（毫秒） | Time to answer before the agent continues (ms) | 同批问题共享时限。到期后 Agent 可以继续，留在面板里的问题仍可作答。新时限用于后续提问。 | Questions asked together share a deadline. When time is up, the agent can continue, and questions still in the panel can be answered later. Changes apply to new questions. |
+| `askTimeoutMs`：本版不接管提问时用此说明，字段名称同上；支持接管时用上行 | 同上 | Same label | 此时长仅用于本插件接管的提问，不改变 DSH 原生题卡的等待时间。 | This applies only to questions handled by the plugin. It won’t change the wait on DSH’s built-in question card. |
 | `askExtendMs` | 每次加时（毫秒） | Time added per extension (ms) | 点击「增加等待时间」时，给该会话中尚未到期的问题加时。 | “Extend wait” adds this much time to questions in that session whose deadlines haven’t passed. |
+| `askExtendMs`：本版不接管提问时用此说明，字段名称同上；支持接管时用上行 | 同上 | Same label | 此时长仅用于本插件待答面板的加时，不影响 DSH 原生题卡。 | This applies only to extensions in the plugin panel, not to DSH’s built-in question card. |
 | `defaultYieldMs` | 默认首次等待（毫秒） | Default first wait (ms) | 命令和工作流默认先等多久。到时没完成，就返回作业编号，任务在后台继续。 | How long to wait when a command or workflow first starts. If it hasn’t finished when time is up, it keeps running in the background and the agent gets a job ID. |
 | `minYieldMs`／`maxYieldMs`，详见共用组说明 | 首次等待下限（毫秒）；首次等待上限（毫秒） | Minimum first wait (ms); Maximum first wait (ms) | — | — |
 | `defaultWaitMs` | 等待示例中的时长（毫秒） | Duration shown in wait examples (ms) | 只改示例。每次调用 `async_wait` 仍须填写 `wait_ms`。 | Changes the examples only. Each `async_wait` call still needs a `wait_ms` value. |
 | `minWaitMs`／`maxWaitMs`，详见共用组说明 | 单次等待下限（毫秒）；单次等待上限（毫秒） | Minimum wait per call (ms); Maximum wait per call (ms) | — | — |
 | `pollIntervalMs` | 子代理状态检查间隔（毫秒） | Subagent status check interval (ms) | 收不到子代理的状态更新时，按这个间隔再次检查。 | If no status update arrives from a subagent, check again at this interval. |
 | `maxResultChars` | 结果字符上限 | Result character limit | 限制同一次送给 Agent 的结果内容总量。多项结果共用上限；太长时会标明哪些内容被省略。 | Limits how much result text is sent to the agent at once. Results delivered together share the limit, and shortened results show what was omitted. |
-| `workflowProgressLog` | 向 Agent 发送工作流进度 | Send workflow progress to the agent | 开启后，Agent 除结果外也收到阶段进度。界面里的原始记录仍可查看。 | Include progress updates in what the agent receives. Original records are still available in the interface. |
+| `workflowProgressLog` | 向 Agent 发送工作流进度 | Send workflow progress to the agent | 开启后，后台作业的结果读取可附阶段进度；首次等待内直接完成的编排只返回完成信息与最终结果，不附这些进度。界面里的原始记录仍可查看。 | When on, reading a background job's result may include phase progress; a workflow that finishes within the first wait returns only its completion info and final result, without these updates. Original records are still available in the interface. |
 | `fullCommandEcho` | 向 Agent 附上命令和脚本原文 | Attach the original command or script for the agent | 开启后，交付后台结果时可附上命令或脚本原文；原文和结果共用字符上限。 | Include the original command or script with background results. It shares the same character limit as the result text. |
 | `subagentProvider` | 子代理创建后端 | Subagent backend | 选择由哪项服务创建子代理。此处不选模型。 | Choose the service that starts subagents. This does not select a model. |
 | `jobKind` | 命令作业类型标识 | Command job type | 用于在作业列表和日志中识别命令作业。 | Identifies command jobs in job lists and logs. |
 | `silentFailureGuard` | 提醒检查没有输出的命令 | Warn when a command may not have run | 在已选预设中，如果命令没有输出且有迹象表明它可能没运行，会提示 Agent 先检查。 | For selected presets, tell the agent to check when a command has no output and may not have run. |
+| `agentManageGoal` | 允许 Agent 继续已停止的目标 | Let the agent resume a stopped goal | 原会话开始新回合后，Agent 可以继续已暂停的当前目标，也可以继续仍为活动状态但已停止自动续轮的目标。用户手动暂停的目标也适用。关闭后，DSH 不再给新准备的请求提供此工具。如果 DSH 在开关开启时已为某次请求准备好工具清单，那一次仍可在满足其他条件时继续目标，即使关闭时还没有发出。后来另发的请求不沿用这次许可。此功能只适用于支持本插件的直接工具调用会话，程序化工具调用（PTC）会话不提供。DSH 原有目标操作不变。 | In a new turn of the original session, the agent can resume its current goal if it is paused or still active but no longer continues automatically. This includes goals you paused yourself. Turning this setting off blocks newly prepared requests from using the tool. If DSH prepared a request’s tool list while the setting was on, that request can still resume the goal if the other conditions hold, even if DSH sends it for the first time after the setting is off. Later requests do not inherit that permission. This feature is available only in supported direct tool calling sessions, not in programmatic tool calling (PTC) sessions. DSH’s existing goal controls are unchanged. |
+| `agentManageGoal`：本版在全部准入的 DSH 版本上均不提供本插件的目标继续工具；替代上一行说明，字段名称不变 | 同上 | Same label | 本版不提供插件的目标继续工具。打开此开关也不会启用它。要继续目标，请使用 DSH 的目标栏。 | This version doesn’t offer the plugin’s goal continuation tool. Turning this setting on won’t make it available. To resume a goal, use DSH’s goal bar. |
 | `uiLang` | 插件界面语言 | Plugin interface language | 用于本插件的设置、待答面板和其他由插件控制的界面文字。 | Used for settings, the questions panel, and other text this plugin controls in the interface. |
 | `agentLang` | 发给 Agent 的提示语言 | Language for agent instructions | 用于发给 Agent 的工具说明、参数说明、错误和提示。 | Used for tool descriptions, parameter help, errors, and guidance sent to the agent. |
 
@@ -707,6 +738,20 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 | 展开：创建后端 | 留空使用默认后端。所填服务必须已安装，并支持继续与子代理协作；否则创建时会说明原因。 | Leave blank to use the default backend. A custom backend must be available and support continuing a subagent session. If it can’t, the creation attempt explains why. |
 | 展开：适用预设的空名单 | 取消全部勾选并保存后，这些功能将不再应用于任何预设。已启动的任务和已经出现在面板里的问题不受影响。 | Clear all selections and save to apply these features to no presets. Running jobs and questions already in the panel are not affected. |
 | 展开：待答过期与补答。不把重启后留存能力写成已支持 | 问题还在面板时，可以补答。找不到题目或面板提示未送达时，请到原会话直接回复。 | You can answer later while the question is still in the panel. If it’s gone or the panel says the answer wasn’t delivered, reply in the original session. |
+| 展开待答分组：本版不接管提问时，替代上一行帮助 | 在问题所属的会话里打开 DSH 题卡。如果还需要补充答案，请在原会话回复。超时或不答都不代表同意。 | Open DSH’s question card in the session that asked. To add an answer later, reply in that session. A timeout or skipped question doesn’t grant permission. |
+
+字段旁的问号先显示能帮助用户选择、保存或排查的说明。需要查配置文件时，将配置键另列一段。共用的示例或限制不在每个字段重复。
+
+| 位置与出现条件 | 中文 | English |
+| --- | --- | --- |
+| 展开字段 `boundPresets` 的帮助 | 默认选中本插件的两个预设。已选的预设暂时找不到时，也能取消勾选。「刷新」只重新读取名单，不保存修改。 | The two bundled presets are selected by default. You can uncheck a saved preset even if it no longer appears in the list. Refresh reloads the list without saving edits. |
+| 展开字段 `defaultWaitMs` 的帮助 | 示例中的时间必须在「单次等待下限」和「单次等待上限」之间。要修改下限或上限，请先确认这个示例值仍在范围内。 | The example must be between Minimum wait per call and Maximum wait per call. If you change either limit, check that the example still fits. |
+| 展开字段 `pollIntervalMs` 的帮助 | 此间隔不能超过「单次等待上限」。有状态更新时，不必等到下次检查。 | This interval can’t exceed Maximum wait per call. An incoming state update doesn’t have to wait for the next check. |
+| 展开字段 `maxResultChars` 的帮助 | 例如，两份结果同时到达会共用上限。如果某份被截短，先按结果提示续取，不必改设置。请填正整数；这里数的是字符，不是 token。 | For example, two results delivered together share the limit. If one is shortened, follow the result’s instructions to read more without changing the setting. Enter a positive whole number. The limit counts characters, not tokens. |
+| 展开字段 `workflowProgressLog` 的帮助 | 阶段进度也占用结果字符数。想让 Agent 少读一些，但仍能查看界面里的进度，可保持关闭。 | Progress updates count toward the result character limit. Leave this off to send less text to the agent while keeping progress visible in the interface. |
+| 展开字段 `fullCommandEcho` 的帮助 | 结果先占用字符数；有余量时才附上命令或脚本。要查看没附上或被截短的原文，请打开界面的调用记录。 | The result uses the allowance first. The command or script is attached only if there’s room. For missing or shortened original text, open the tool call record in the interface. |
+| 展开字段 `jobKind` 的帮助 | 如果留空再保存，会清除自定义值。这个设置不改变命令怎样运行。 | Leaving the field blank and saving clears the custom value. It doesn’t change how the command runs. |
+| 展开字段 `silentFailureGuard` 的帮助 | 提示出现时，先查退出信息和预期变化。仍不能确定命令是否运行时，再用一条无副作用的命令检查，不要直接重跑。 | If this warning appears, first check the exit information and expected changes. If it’s still unclear whether the command ran, use a separate harmless check instead of immediately rerunning it. |
 
 #### 5.7.6 选择适用预设时的状态
 
@@ -771,15 +816,16 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 
 | 位置与出现条件 | 中文 | English |
 | --- | --- | --- |
-| 原生提问的只读记录：等待结束、尚无答案，不显示为用户填写的答案 | 未作答（等待已结束） | No answer before the wait ended |
+| 原生提问的只读记录：题目到期且用户未作答，也未选择不答 | 未作答（等待已结束） | No answer before the wait ended |
 | 原生提问的只读记录：用户明确选择不答，不当作空白自定义答案 | 用户选择不答 | Skipped by the user |
+| 会话里的超时状态已带题号和题干；若有插件接管的待答题，说明补答与清理条件，不把 24 小时写成固定答题截止 | 仍标为「可补答」时，可在原会话回答，答案会另行通知 Agent。下一批提问出现时，才会清除逾期超过 24 小时的记录。 | You can still answer in the original session while the question is marked “Can still answer”. The agent gets a separate notice. Records more than 24 hours past the deadline are cleared only when the plugin handles a new batch of questions. |
 | 记录及会话通知的区分标签；选项标签和原样正文是数据。若选项需以序号区分，显示与答案一致的真实序号 | 问题：{题目}；可选项：；已选答案：；自定义回答：{回答} | Question: {题目}; Options:; Selected answers:; Custom answer: {回答} |
 | 批次已超时后收到有效补答；会话折叠标题不重复正文，也不把通知伪装为用户发言 | 收到补答 · 问题 {题号} | Late answer · Question {题号} |
 | 批次已超时后用户明确选不答；折叠标题 | 用户选择不答 · 问题 {题号} | Skipped after time ran out · Question {题号} |
 | 补答和超时后不答的展开记录，以实际接收时间计算从提问起已过去的时间 | 提问后 {秒数} 秒 | {秒数} s after the question was asked |
 | 宿主已接受提问处理通知且仍待接收时；依可证种类分别用于补答、明确不答或种类未知。不重复答案、不另称已被 Agent 阅读 | 有补答等待处理；有不答通知等待处理；有提问处理通知等待查看 | A late answer is waiting to be processed; A skip notice is waiting to be processed; A question update is waiting to be viewed |
 
-补答通知展示题号、题目、完整选项和单选／多选性质，并单独列出实际答案或不答状态；没有的内容不生成空标签。模型处理指引与用户作答分别表达：超时不能显示成用户说出的指令，未答也不授予许可。区分未答、主动不答和真实自定义回答须依据可靠的事件或已证实状态，不能靠匹配句子推断来源。宿主如无法分别呈现，开发需注明具体版本、记录和限制交需求与验收 Agent 核实；不得靠占用用户回答、改写宿主协议、删除模型纪律或当作已实现来掩盖差距。单个消息同时供用户和 Agent 阅读时，使用两者都能理解的共用事实模板；模型所需而人不需要的调用说明不混入可拆分的人用提示。
+补答通知展示题号、题目、完整选项和单选／多选性质，并单独列出实际答案或不答状态；没有的内容不生成空标签。工具只返回真实答案。对到期未答或用户在等待期间明确选择不答的题，插件按 4.1 另发状态消息，不把状态写成用户回答。区分未答、主动不答和真实自定义回答须依据可靠的事件或已证实状态，不能靠匹配句子推断来源。宿主如无法分别呈现，开发需注明具体版本、记录和限制交需求与验收 Agent 核实；不得靠占用用户回答、改写宿主协议、删除模型纪律或当作已实现来掩盖差距。单个消息同时供用户和 Agent 阅读时，使用两者都能理解的共用事实模板；模型所需而人不需要的调用说明不混入可拆分的人用提示。
 
 #### 5.7.9 查看命令、工作流和作业详情
 
@@ -921,9 +967,9 @@ Windows 与 Linux 的两个预设提供一致的异步入口清单，均不出�
 
 `silentFailureGuard` 默认关闭，只在 3.4 绑定名单内生效，同时控制结果诊断、命令描述警示和沙箱执行纪律提示。关闭后这三处不产生本包防护内容；独立的异步执行纪律不受此开关控制。未选预设不产生这些提示。
 
-- 受限执行、未提权、存在约束执行器，且命令符合捕获形启发式并产生空白输出时，给条件式提示：若预期输出缺失，命令可能未执行，先裸调用验证；不直接断言失败。
+- 在受限执行、未提权且存在约束执行器时，如果命令含捕获输出的写法并没有可见输出，只提示执行尚未确认，不直接判定失败。先查退出信息和预期变化（重定向时先查目标文件）；还无法判断再用一条无副作用、直接显示输出的命令单独检查。空输出不能证明命令全部未执行或已经成功，一行多条命令时可能只执行了前面几条。重跑原命令必须核实情况，确认可以安全重复，并取得本次所需授权。
 - 捕获形的形态清单由设计 §6.2 维护；普通管道不纳入空输出启发式。良性 cmdlet 捕获形空输出可产生条件提示，不冒称确定拒绝。
-- 输出命中受限部署的可见拒绝签名时，可附诊断和裸调用／正常升权重试出路；这是附加解释，不替换宿主沙箱判定。
+- 输出与受限部署的明确拒绝特征一致时，可附诊断，并说明如何用不捕获输出的独立命令核实，或按宿主规则申请一次重试。这不替换宿主的沙箱判定。
 - 命令描述只在声明提权字段的部署显示警示；执行纪律紧凑且随开关和模型语言更新。部署特有的杀毒软件规则不能宣传为所有机器的通用事实，也不加入可移植的结果判定。
 - 本包防护导致的重复、误判或错误提示须修正；不承担所有宿主或环境异常的自动恢复。
 
@@ -1025,8 +1071,9 @@ alpha 渠道为 `adapt/dsh-0.2.1-alpha`，稳定渠道为 `adapt/dsh-0.2.1`，�
 | 路由查询 | 供应商／模型列表、跨供应商及供应商内搜索、准确模型与推理强度查询；默认及边界分页、大量数据、无匹配、部分失败、版本失效、稳定顺序及翻页完整性；允许但未列入目录的模型可查询；目录可见不冒充授权或远端可用，准确 ID 和必要分页信息不被截断 |
 | 目标适用性与复用 | 查询工具可单独挂入普通预设，与原生查询共存；异步工具按当前配置、原生工具按实际会话策略区分，覆盖全局新增／撤销的双向差异；多目标、未知工具、无创建入口、参数受限及无法确认策略时不误报可用；可复用字段和示例仅使用目标支持的参数，不混入搜索、分页或异步专有字段；不改写原生工具、其他预设或工作流钩子 |
 | 编排 | 脚本和钩子输入、局部与致命失败、引擎限制；首次等待结束和取消语义；活动日志、顶层记录与子调度边界；最终结果不丢 |
-| 预设隔离 | 两新增预设基线功能及五工具在场；创建入口唯一，管理入口及结果读取入口按 3.2 处理；预设功能绑定按 3.4 生效，未选预设的绑定行为不变，自建预设工具清单不被改写；Windows／Linux 分别核验 |
-| 提问 | 默认关闭及范围对照；明确角色及选后保持指向一致（4.1）；真实答案、忽略、超时和取消；两种显示方式及徽标点击展开；每次延长默认 60 秒、配置生效、批次与会话隔离、已过期不复活；迟到答案自含且可处理 |
+| 预设隔离 | 两新增预设基线功能及五个基础工具在场，`async_goal` 按 3.5 另验；创建入口唯一，管理入口及结果读取入口按 3.2 处理；预设功能绑定按 3.4 生效，未选预设的绑定行为不变，自建预设工具清单不被改写；Windows／Linux 分别核验 |
+| 提问 | 核对默认关闭、接管范围及提问前后的角色指向（4.1）。分别验证全部作答、部分作答、整批未答、主动不答和取消。用一批多题检查：已答与主动不答可混合结算，但只要仍有未处理题就不能提前结束。部分作答只返回真实答案，整批无答案返回空结果。取消仍返回取消，不发送超时或不答通知。 |
+| 提问状态与补答 | 用同批已答、主动不答和到期未答的题作对照，检查 Agent 恢复处理时的第一次实际模型输入及会话只读记录。补答或超时后选择不答只按 4.4 通知，不重复发送初次状态。系统消息标明对应题目，区分超时与主动不答，不作为用户发言或许可。用户提交与状态通知同文的自定义答案时，仍须保留原答案。核对消息无法送达、送达不明及只读记录无法区分时的实际处理。核对两种显示方式及点击徽标能否展开。另验默认每次加时 60 秒、设置生效、批次和会话隔离、到期不恢复原等待，以及迟到答案完整可用。 |
 | 作答选择与提交 | 按 4.2.1 至 4.2.4 验证单选互斥，以及多选的仅预设、仅自定义和两者组合；没有预设项时也能自定义；初始无选择、不默认选推荐项；输入有效文本自动选中、取消后草稿排除、再次点击输入框或输入有效文本重新选中、清空不恢复旧选择；无选择、自定义空白及多选混有空白自定义均禁止提交，按钮、快捷键与服务端一致，忽略独立；界面记录、窗口内返回和迟到通知中的答案部分只含实际选中的答案，题目提供的选项不冒充已选 |
 | 作答视觉与可访问性 | 按 4.2 验证窄侧栏图标与一至三位计数完整、面板与底栏无覆盖；核对 4.2.2 的触屏／默认及细指针字号和 4.2.3 两按钮的同排、同高及实际点击范围。两种面板位置、深浅主题及窄屏下，自定义项均为第一行选择控件与标题、下方多行输入框，输入框充分使用可用宽度且初始可见至少三行；短句及较长中文回答能自动换行、查看和修改，Enter 与输入法确认不误提交；预设与自定义项均有明显底纹、选择标记及辅助边框，普通、悬停、选中和焦点可辨，未选中的输入焦点不伪装成选中，长内容不遮标记；鼠标、触屏、键盘及辅助技术可辨认、选择和编辑；由具备视觉判断能力的独立子代理核验实际截图与编辑操作，不以样式声明或 DOM 状态代替视觉通过 |
 | 配置与语言 | 宿主未改提示可保留原语言，本包改写指令随 `agentLang`，已有会话后续组稿也生效；每字段身份、默认与范围、配对约束、覆盖来源；`askUiSeat` 未显式配置时按 5.2 取默认值，合法显式选择保持不变且不自动开启提问处理；后续调用生效及描述刷新；两语言独立、完整；错误和降级不静默 |
@@ -1063,6 +1110,16 @@ alpha 渠道为 `adapt/dsh-0.2.1-alpha`，稳定渠道为 `adapt/dsh-0.2.1`，�
 4. 新增预设自动出现且未选中；名称变化、同名不同 ID、删除、暂时缺席、加载异常、目录失败及恢复按 5.4.1 处理。刷新期间未保存草稿保留，失效项可以取消；目录恢复不擅自增删绑定，旧会话仍按保存的 ID 匹配。
 5. 保存后已有会话的后续操作使用新名单，已启动任务不停止、已接管问题不丢失；无实际预设或预设读取失败不误匹配，静默失败条件、提问根限制、计划评审排除与权限边界保持不变。
 6. 设置块的中英文说明与实际行为一致，复选列表在深浅主题、窄屏及键盘操作下可读可用；暂存、保存、异常项及读取失败状态均可辨认。公开使用说明在功能交付时同步，未实现前不将新用法写成当前可用行为。
+
+### 8.5 目标继续的验收用例
+
+1. **提供范围与原生对照。** 对照本线 7.3 的准入宿主，核对默认关闭、开启、再次关闭和已有会话的后续生效。覆盖合资格的内置和自建预设（含未加入 3.4 名单）、无原生目标工具、服务缺失或资格不明；不合资格时无新增工具及指引，调用不写入。核对两语设置说明、授权未知提示及工具指引。若关闭后仍显示不可用定义，记录该宿主公开接口确实不能撤下定义的证据，不以当前实现没有撤下为依据。比较开关两态下原生工具清单、`update_goal` 的全部动作和用户入口；验证原生权限和行为保持，包含创建、继续（含已阻塞目标）及原生阻塞报告的既有要求。新增工具只接受继续操作。
+2. **异常后继续原目标。** 在隔离实例以同一 HOME 重启并打开原会话，另复现模型额度错误及恢复。让定时提醒等宿主事件实际开启原会话的新回合；在没有直接用户消息的回合中，以相同来源和目标状态对照开关开启与关闭。对仍为活动但停止续轮、以及实际进入暂停的目标分开核对：开关开启时准备的合资格请求须能通过真实调用继续同一 ID 的目标，并保留已用轮次。检查宿主状态和实际续轮。开关关闭后准备的新请求不得写入目标。未取得某种状态的真实证据时记为未验证，不用替身作宿主实测。无新回合时本功能不自行恢复或安排唤醒。
+3. **状态与写入前提。** 在宿主与模型没有发生故障时，另验仍为活动状态但已停止自动续轮的目标：原会话实际进入新回合后，合资格的直接调用可继续同一目标并保留已用轮次。验证用户通过目标栏或原生命令（含宿主提供的别名）暂停、Agent 暂停及暂停来源不明后，均可在原会话新回合按本节条件继续；不要求验证日常使用中的暂停来源。对照已阻塞、已完成、已启用续轮、轮次耗尽、错误目标、过期修订、子代理、其他会话、已结束回合，以及目标停止后尚未进入新回合的旧活动回合，均无新增写入。写入前若无法证实调用来自合资格的请求，或者 DSH 对本次调用的许可失效或无法确认、所属回合已结束（即使同一会话已进入另一个新回合）、目标已被替换或修订，都不得写入。调用失败或结果未确认时，插件不自动重试或改用原生工具。
+4. **终端共存。** 在实际提供持久终端且存在安全写入路径的隔离实例中，选择同一实例内两个各自具备资格并已授权的会话。先在两会话分别核对工具、指引与真实目标写入；仅在其中一个会话操作终端。在终端成功打开期间、正常关闭后、以及另一次打开失败后，均在两个会话分别核对工具和指引，并通过真实调用及各自的宿主目标状态变更确认写入。比较时确保其他前提仍符合；受影响的写入路径按第 3 项核对调用许可和目标变更。按终端情形、会话和检查项分别记结论。已证实工具、指引或写入不符合要求的，记为未通过；只有环境无法完成相应测试或证据不足以判断该项时，才记为未验证。工具清单或监听计数不能代替实际写入证据。
+5. **宿主缺口时的拒绝。** 若已确认某宿主或组合没有满足写入条件的路径，不以第 4 项的写入基线成功为前提。在实际受影响的会话中核对没有可调用的 `async_goal` 和新增调用指引，尝试调用不写入，宿主原有目标操作保持。注明版本、组合、会话范围和未验证项；拒写正确不算终端共存通过。
+6. **PTC 暂不提供。** 在各准入宿主实际供应的 PTC 组合中，选用原本有 DSH 目标工具和服务的会话，分别在开启和关闭设置时核对模型工具清单、PTC 程序内工具列表和本包指引均无新增入口；分别验证通过 PTC 实际派发时拒绝且不写入，宿主原有目标操作及其他原本获准的工具保持。若无法到达或观察实际拒绝路径，将执行项记为未验证，不以工具未列出代替。与实际可安全写入的非 PTC 组合对照，不能把一并停供两种模式当作通过；没有正向运行证据时按 8.1 记录。
+7. **开关对模型请求的影响。** 分别在四个阶段关闭开关：DSH 已为合资格请求选定工具清单但尚未发出，已发出但模型尚未返回调用，模型已返回调用但 DSH 尚未派发，以及调用已开始但尚未写入。每次只改变开关；其他条件仍满足时，关闭前准备的那一次请求可以继续原目标。另验关闭后准备的新请求不提供该工具和指引（宿主例外按 3.5 核实）；DSH 即使在同一步复用原工具清单另发一次模型请求，也不能把旧请求的资格给这次请求。关闭后再开启，不向此前不合资格的旧请求补发资格；重新开启后准备的合资格新请求仍可继续目标。无法确认准备工具清单时开关已开启，或无法确认来自同一请求、会话、活动回合和调用时，插件拒绝写入。核对开关行为时，用其他条件仍成立的调用作对照，不靠去重、回合结束或修订变化造成的拒绝代替。另验实际写入前若 DSH 已保存目标的暂停或编辑，旧调用不能覆盖。分别核对实际请求、调用和目标状态。
 
 ## 9. 暂缓需求
 

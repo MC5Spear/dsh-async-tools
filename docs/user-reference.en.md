@@ -7,17 +7,16 @@ Find the task you need:
 - [Installation and version checks](<#1-installation-identity-and-prerequisites>), [first task and settings](<#2-first-use-and-settings>).
 - [Five-tool argument reference](<#3-tool-arguments-and-results>), [wait states, continued output, and recovery](<#4-wait-states-and-direct-delivery>).
 - [Discover a model, then create a child](<#5-model-catalogs-authorization-and-inheritance>), [answer questions and diagnose missing command results](<#6-question-takeover-and-silent-failures>).
+- [Goal continuation](<#resume-a-stopped-goal>).
 - [Custom presets and file configuration](<#7-advanced-composition>), [remove the plugin or report a problem](<#8-disable-recover-and-report-problems>).
 
 ## 1. Installation identity and prerequisites
 
-This is an alpha trial version for the `adapt/dsh-0.2.1-alpha` channel used below. **It has not passed stable acceptance.** Try it only in an isolated instance, and read the matching [known issues and verification gaps (Chinese)](<issues.md>) before use.
-
-The table is the package’s declared host admission set, not proof that every behavior has been verified. Check that the remote branch is accessible before installing. For repeatable installation, use a full commit ID or matching artifact and retain the actual source. Branches without `-alpha` are stable channels and are not updated by this alpha delivery.
+This is an alpha for isolated instances. The table lists which DSH versions can load the package, not which features have passed testing. Read the [known issues (Chinese)](<issues.md>) before installing, and check the full version afterward. The branch can change; keep the full commit ID or a matching package if you need to reinstall the same build.
 
 | Component | Current applicable version |
 | --- | --- |
-| Plugin version | `0.2.9-alpha.6+dsh.0.2.1-rc` |
+| Plugin version | `0.2.9-alpha.7+dsh.0.2.1-rc` |
 | Supported dsh host versions | `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.4`, `0.2.1-rc.5` |
 
 “Host” means the DSH instance loading the plugin. Only these four versions can load the package, not the final `0.2.1`, `0.2.0`, `0.2.2`, or an unlisted rc.
@@ -34,19 +33,15 @@ Existing profiles can retain old dependency copies, lockfiles, or installation s
 
 ### Usage limits and saving results
 
-**Trial coverage:** A fresh, isolated install of this candidate on `0.2.1-rc.5` used GLM-5.3-Flash to verify ordinary questions, on-time answers, continuation after timeout, and a model response after a late answer. These checks covered the service and session results, not the sidebar, the overlay, or the complete browser experience on other hosts. See [current issues (Chinese)](<issues.md>) for exact-source upgrades, same-instance restart and recovery, and other outstanding checks.
+Linux command execution and one-time permission escalation have not been tested on a real machine. macOS and remote environments have not been verified either. Check the command permissions, waiting, and result delivery you need in an isolated session first. The [known issues (Chinese)](<issues.md>) give the checks completed on each DSH version.
 
-Linux command execution and one-shot permission escalation have not been verified on a real machine. There are no verification conclusions for macOS or remote execution environments. Full real-host rechecking on rc.3/rc.4 is also incomplete. Before using those platforms or rc.3/rc.4, check the features needed in a separate test session, particularly command permissions, waiting, and result delivery.
-
-The pending-question panel has not been verified with a real OS input method, screen reader, or touchscreen. When relying on these input methods, first confirm that choices and submissions work. If the panel is unusable, open the original session and reply there.
-
-Pending-question behavior after page reconnection or hot updates has not been fully verified. If the panel repeatedly reports errors or stops updating, check the original session before submitting again. Reply directly in that session if needed, and retain the symptoms and triggering actions for the maintainer.
+This version does not use the plugin question panel. Answer in the built-in DSH card in the session that asked.
 
 When a tool call is canceled, DSH can replace its return with a cancellation error, leaving the Agent without the result body already generated. The plugin offers [limited recovery copies](<#a-tool-result-may-not-have-arrived-request-a-recovery-copy>), but cancellation and recovery at that instant have not been verified on a real host. Save important output promptly. If recovery fails, inspect the original UI records and any retained-output paths attached to the result; do not automatically repeat a task with side effects.
 
-**Reading results from other plugins' jobs:** after discovering a running job, this package observes its settlement and delivers the result, including through completion messages when no wait is active. For a job already settled when first discovered, `async_wait` checks the body's location. A body already included in a host message is not duplicated. Where this package has hidden the native `job_output` tool, it attempts to retrieve the original notification component's retained copy, then delivers any retrieved body within normal budgets. The Agent need not call a hidden tool. Verification across admitted hosts and real loading, preset, and reload combinations remains incomplete; recovery is not guaranteed in every composition.
+**Reading results from other plugins’ jobs:** after discovering a running job, this package observes it until it finishes. A completion message can arrive even when no wait is active. For a job already settled when first discovered, `async_wait` reads only what the job service can still provide; it does not recover copies kept by other plugins’ notification components. If no body is returned, its location may be unknown. That does not mean the job produced no output.
 
-If only a notice arrives without a body, check the original job ID with `job_list`, then name that job in a call with `wait_ms=0`. If no copy is obtained, the return gives terminal facts and a location explanation, not proof that the job produced no result. Once that explanation has been delivered, later explicit waits do not guarantee another attempt against the original component. Keep the job ID and notice, and ask the instance maintainer to check that component or the producer for an available copy. Reloading the component can lose its in-memory copy, and a new session remains subject to job-access restrictions. Without an available source, recovery cannot be guaranteed; do not repeat a side-effecting task to recreate its result.
+If a notice has no result body, check the original job ID with `job_list`, then name the job in a call with `wait_ms=0`. If native `job_output` is available in that session, it is another way to check. If the result is still missing, keep the ID and notice and check the original session record or ask the instance maintainer about retained output. Do not repeat a side-effecting task to recreate its result.
 
 ### Install, pin a source, and check the version
 
@@ -141,10 +136,10 @@ Do independent work while the task runs, and wait when its result is needed. Eve
 
 ### Edit and save settings
 
-1. Open the plugin list → this package's detail page. The settings form is between the description and component list.
-2. Presets, Pending questions, and Language start expanded. Open the relevant group for time limits and extensions, commands and waits, what the agent receives, or advanced settings. Opening a group or its help does not save changes.
-   Use the save area at the bottom of the form. If saving is blocked, read the reasons or choose **Go to first error** to open the group and focus the field. A failed save preserves the draft; save or note unsaved changes before leaving.
-3. Check the values and **Customized** indicators. Valid saved settings apply to subsequent calls without a restart.
+1. Open this plugin in **Plugins** and find **Async tool settings**. Scroll past the plugin description if needed.
+2. Select a group heading to expand or collapse it. A collapsed group still shows its description and any **Unsaved changes** or **Settings need attention** tags. You can open the group’s **?** help without expanding it.
+3. Select **Save** at the bottom. If saving is blocked, use **Go to first error** to open the group and focus the field. A failed save keeps your edits on this page; note anything you need to keep before leaving or reloading.
+4. After **Settings saved**, check the current values and **Customized** indicators. Ordinary settings apply to later actions without a restart.
 
 Writes are allowed only through the host's local loopback address. If the page is read-only or uses another address, follow its guidance to a writable entry.
 
@@ -154,7 +149,7 @@ Settings can come from three places, in descending priority: **user overrides** 
 
 When restoring a wait minimum or maximum, also check the related default duration against the field relationships below. Related fields can be edited and saved together. A failed save retains the draft; correct the fields as prompted, then check the effective values after a successful save.
 
-### 2.1 All 20 settings
+### 2.1 All 21 settings
 
 Wait durations use milliseconds (ms); 1000 ms is one second. The ranges below describe **settings that can be saved**. A tool call's duration is bounded by the current min/max: a value below the minimum becomes the minimum, and one above the maximum becomes the maximum. This is clamping. New invalid settings are rejected, not clamped.
 
@@ -197,33 +192,37 @@ A minimum is not a mandatory delay. Completion or an eligible message still retu
 
 | Field | Type | Default | Saved range | Unit | Purpose and effective time |
 | --- | --- | --- | --- | --- | --- |
-| `askTakeover` | boolean | `false` | true / false | — | Sends later ordinary questions to the panel, only for root Agents (main-session Agents) on listed presets |
-| `askTimeoutMs` | number | `60000` | 10000..600000; fractions allowed | ms | Initial wait for a new question batch; does not reset existing deadlines |
-| `askExtendMs` | number | `60000` | 1..2147483647; fractions allowed | ms | Duration added to still-active batches' existing deadlines on each extension |
-| `askUiSeat` | enum | `sidebar` | sidebar / overlay | — | Sidebar or lower-right overlay; changing position does not reset deadlines |
+| `askTakeover` | boolean | `false` | true / false | — | This version does not take over questions, even with this setting on. Use DSH’s built-in question card |
+| `askTimeoutMs` | number | `60000` | 10000..600000; fractions allowed | ms | Only for questions handled by this plugin. It does not change deadlines on DSH’s built-in cards in this version |
+| `askExtendMs` | number | `60000` | 1..2147483647; fractions allowed | ms | How much time to add in the plugin’s panel. It does not apply to DSH’s built-in cards in this version |
+| `askUiSeat` | enum | `sidebar` | sidebar / overlay | — | Keeps the sidebar and pop-up options. This version does not show the plugin panel |
 | `boundPresets` | string[] | `dsh-async, dsh-async-create` | Unique nonempty preset IDs; empty array allowed | — | Presets receiving operating instructions and auxiliary features, matched against each session's current preset |
+
+#### Optional features
+
+| Field | Type | Default | Saved range | Unit | Purpose and effective time |
+| --- | --- | --- | --- | --- | --- |
+| `agentManageGoal` | boolean | `false` | true / false | — | Setting retained; even when on, this candidate does not provide `async_goal`; see [Goal continuation](<#resume-a-stopped-goal>) |
 
 ### Applicable presets and the two switches
 
-`boundPresets` controls three features:
+**Presets** (`boundPresets`) selects the two bundled presets by default. Selected presets get instructions on using async tools. If you also turn on **Warn when a command may not have run**, those presets get that warning. In this version, selecting a preset or turning on `askTakeover` does not change how questions are handled.
 
-| Feature | Required conditions |
-| --- | --- |
-| Asynchronous instructions in the Agent's system prompt | Current preset is listed; no separate switch |
-| Silent-command-failure diagnostics and warnings | Current preset is listed and silentFailureGuard is enabled |
-| Ordinary questions handled by the pending panel | Current preset is listed and askTakeover is enabled |
-
-The default list contains the two shipped presets; both switches default to off. Uncheck all entries and save the empty array `[]` to unbind all three features. **The list neither installs nor removes tools.** Custom presets still need [tools mounted first](<#7-advanced-composition>). An unlisted preset does not receive these auxiliary features even if it uses the same tool.
+Clear all selections and save to stop adding these instructions for every preset. Running jobs continue. Selecting a preset does not install tools; [add the tools](<#7-advanced-composition>) separately to a custom preset.
 
 Candidates come from the DSH preset registry; Refresh reads them again. Bound IDs that are currently absent remain available for removal. Failed-to-load entries show the host's reason and cannot be newly selected, but existing bindings can be removed. A failed registry read preserves saved bindings instead of displaying the failure as an empty list; while a read is in progress or has failed, unsaved checked drafts likewise stay visible and can be unchecked, and the candidate list is never shown as empty.
 
 Select Refresh to update the candidate list without saving settings or discarding selection drafts. Refreshing during a read schedules an update after that read finishes. Retry as prompted if an error appears. If loading persists or retries fail, keep the error details and ask the instance maintainer to check the preset directory service. Record unsaved drafts before reopening or reloading the page, because reloading discards them.
 
+### Resume a stopped goal
+
+**This candidate does not provide the plugin’s `async_goal` tool.** The setting remains off by default, and turning it on does not add the tool. If an old call reports that it is unsupported, use the DSH goal bar or native commands. The plugin does not start a new turn, schedule a reminder, or replace native goal operations. See the [current issues (Chinese)](<issues.md>).
+
 ### Configuration warnings and recovery
 
-A degraded-configuration warning means the form's stored values may differ from those tools are using. Damaged booleans, preset lists, or cross-field relationships at startup can cause tools to use factory defaults while keeping the form available for repair. Invalid configuration received during operation keeps the previous valid values. Out-of-range numbers or enums may instead prevent a plugin row from loading; use the load log to identify the field.
+The value shown on the page is not always the value a tool is using. If saved settings are invalid at startup, the plugin can temporarily use factory defaults. Rejected edits while it is running do not replace the last valid values. An out-of-range number or option can also stop the plugin from loading.
 
-Correct every invalid field and relationship, then save. Resaving damaged values unchanged may receive a success response without clearing the warning. After saving, confirm that the warning clears and tool descriptions show the expected effective values. If it remains, use its details or the load log to continue correcting the configuration.
+Use the save feedback or the instance’s load log to find and correct invalid fields before saving again. Resaving the same invalid configuration is not a repair. Check a later tool call or its description for the actual wait duration or other affected setting. If the values still disagree, send the affected fields and sanitized details to the instance administrator.
 
 Editing files is needed only for composition defaults or old file-configuration migration; see [file configuration](<#file-configuration-and-migration>).
 
@@ -407,7 +406,7 @@ A wait ending does not mean a task ended. Check `status` before deciding whether
 | Child `changed` / `settled` | The target changed, or is not currently observed running. The final answer arrives separately; this state alone is not success |
 | Query or read failure | Retry reading the original target, not running the task; a failed read does not mark unread content as read |
 
-User steering ends a wait; queued messages stay for the next turn. Untargeted waits can also wake for Agent messages, notices, and package late answers. With explicit targets, non-target messages remain for normal host processing.
+User steering ends a wait; queued messages stay for the next turn. Untargeted waits can also return for messages from agents or job notices. With explicit targets, non-target messages remain for normal host processing.
 
 Use `job_kill` to actually stop a job, `interrupt_agent` to stop a child, and `send_message` to continue its conversation. If a child is `settled` but its answer has not arrived, do other work. If none remains, report progress and end the turn so the separate message can arrive. Repeated waits on a static target return immediately rather than producing its final text; no sleep job is needed to keep waiting.
 
@@ -417,7 +416,7 @@ Multiple-target results report each known state separately. `not_found` means co
 
 Job results arrive in the initial call's return, an in-flight `async_wait` return, or a completion message. No separate retrieval tool is needed. Normal reads send only content not already delivered; consumed history cannot be arbitrarily replayed. Save anything that must be kept.
 
-A failed read gives an explanation and retry instructions rather than saying the result is empty. Retry the original target as instructed to continue reading unread content.
+A read failure is not an empty result. If a retry is available, check the same job ID. If `async_wait` reports an invalid return or gives no useful details, read the original `async_run` result or completion message first. Keep the job ID for troubleshooting; do not rerun the command just to recover its output.
 
 Other plugins may provide jobs accessible to multiple sessions. Each authorized session can check their status, but content read by one session is not replayed to the others. Later reads return only content not yet read. If a result is needed in another session, save it in the session that receives it.
 
@@ -429,18 +428,11 @@ For a result marked `truncated`, omitted middle sections, or deferred entries, c
 async_wait(wait_ms=0)
 ```
 
-`maxResultChars` defaults to 12000, measured by JavaScript `String.length`, not bytes. Results share the allowance within a delivery batch. The triggering target has priority, followed by readiness order. Unclaimed completion messages use part of the shared 10-entry allowance, including empty results and read-failure notices. When the entry allowance is full, results can be deferred even for commands and workflows that finish during the initial wait. If a workflow receipt lacks retrieval instructions, use `job_list` to find the original job ID and follow the next section rather than rerunning the task. Status and diagnostics are counted separately. `maxResultChars` is not a cap on the whole model input.
+Results delivered together share the `maxResultChars` limit (12,000 by default, counted with JavaScript `String.length`, not bytes). The result that ended the wait comes first, then other ready results. There is also a limit of 10 entries, including empty results, read-error notices and completion messages that haven’t reached the agent yet. If there is no room, even a job that finishes during the initial wait may have its result held for later. An oversized result displays the beginning and end first. For a workflow receipt without reading instructions, use `job_list` to find its job ID.
 
-Once the allowance is exhausted, immediately repeating zero-wait may return only another deferral notice. Within one window, an earlier creation call or other result can spend the allowance before a later wait, leaving that wait with only status and deferral information. This does not mean the body is empty or lost.
+Completion messages still waiting to reach the agent can keep taking up room for later results. Don’t keep issuing zero-wait calls while everything is still deferred. If you still need the result at a later model step, check again with `wait_ms=0`. If it remains deferred, keep the job ID and notice, report what is still missing, and do other work or end the turn. Ask the instance administrator if you need help. Deferral alone does not mean the output is lost.
 
-This line closes the old batch on input-boundary evidence supplied by the host. A new batch deducts completion messages already injected but not yet claimed into a model input. Those messages keep using allowance across steps until claimed or discarded. A long interval, work with other tools, and repeated zero-wait calls do not grant extra allowance.
-
-- **rc.5:** After processing the current return, use zero-wait in a later model step when unread content is still needed. Messages not yet claimed can keep the content deferred.
-- **rc.2, rc.3, and rc.4:** Their exact host sources expose the same step event, but runtime wiring for this candidate remains unverified. If later steps keep deferring content, retain the job ID, report unread content, end the current turn, and continue after later input.
-
-If deferral persists, do independent work or end the current phase, retain the ID and explanation, and ask the instance maintainer to investigate. Totals within real model requests remain unverified, so the setting alone cannot predict request length. Status explanations, conversation history, and other sources are counted separately.
-
-An oversized entry keeps its head and tail while its middle remains for later reading. Excess entries are deferred in full. Status, necessary error explanations, and retained-output paths are outside the body allowance. **Shortened display does not mean the content was lost.**
+The setting limits result text, not the full model request. Status, diagnostic messages, output file locations and conversation history are separate. The exact total reaching a real model request still needs verification.
 
 Very long job IDs cause notices to use shorter instructions. The shortest form directs the Agent to obtain the full ID from `job_list`, then retry the original job explicitly; do not reconstruct it from a shortened status line. Targeted call examples escape quotes, backslashes, and other characters as string content. When filling a tool argument manually, use the original complete ID rather than treating its escaped display as a different ID. These calls read the original job; they do not rerun it.
 
@@ -460,9 +452,7 @@ When allowance is available, unread middle sections and deferred content arrive 
 
 Copies are kept for up to 30 minutes by default, with at most 10 per session. When their total exceeds `2 × maxResultChars` characters, the plugin removes older copies first. A newly recorded copy can exceed that threshold if it is the only one. Unloading the corresponding plugin row also clears its copies. If a copy is unavailable, inspect original UI records and known retained-output paths. Without a body source, recovery cannot be guaranteed.
 
-Different output copies from the same job are handled separately. Confirmation of one portion does not make known expired content count as fully delivered. For a terminal job with some content confirmed and other copies unavailable, recovery reports partial confirmation and the missing portions.
-
-Once no unread body remains and the request enters copy recovery, it reports known expired or removed copies even while the job is running; a running state is not treated as proof that earlier content arrived. Recovery continues from its current position. The “may duplicate” marker means the original result may already have been received, so resent text is not new output. Check the content ranges if this occurs rather than repeating the task. If content is incomplete, keep the job ID, inspect original records and known retained paths, and contact the instance maintainer if needed. Do not repeat a side-effecting task to recover its result.
+A job can have some text delivered and other text missing. Even if it is still running, the recovery reply can explain which part is no longer available. “May duplicate” means you might already have the text; compare it with the earlier result before using it. If text is still missing, keep the job ID, check the original conversation or known output files, and ask the instance administrator if needed. Do not rerun work with side effects just to recover a result.
 
 ### The host reports lost buffering: inspect known retained paths
 
@@ -530,41 +520,13 @@ For custom presets that supply child-model defaults, see [child defaults and sel
 
 ## 6. Question takeover and silent failures
 
-### Enable the panel and find questions
+### Find and answer questions
 
-Enable `askTakeover` and save. Ordinary questions from root Agents on presets in boundPresets then enter the pending panel. Approvals, plan reviews, child questions, and unlisted presets remain with DSH.
+**Use DSH’s built-in question card in the session that asked.** This version does not take over questions. Selecting a preset and turning on **Handle questions in the pending panel** does not change that. You can still save panel location, deadline, and extension options; they do not affect DSH’s question card.
 
-With askUiSeat set to sidebar, click the unanswered count at the sidebar bottom to expand the panel. With overlay, questions appear at the lower right. The panel can open the original session, answer, ignore, or extend time. New questions announce the added count to assistive technology without taking keyboard focus or automatically reading the whole question. The countdown does not repeat the announcement.
+If a session is waiting for a decision, check the question or approval request in that session. A missing answer or an answer that failed to arrive does not grant permission.
 
-If the pending-state read fails, the sidebar entry remains available and the overlay shows an error. The panel retries automatically. The sidebar error entry has no question count; open it to read the error. Actual counts return after a successful read. The panel title shows the pending count in three states: a confirmed count after a successful read; the count from the last successful read, marked as stale, while reading has failed; and "count unknown" when no count has been confirmed — an unknown count is never displayed as 0. If questions seem missing or errors persist, check the original session and its deadline, reply there if needed, and give the instance maintainer redacted symptoms and triggering steps.
-
-### Answer or ignore
-
-Single-choice questions accept one preset option or the custom answer. Multiple-choice questions can combine choices; custom text is an independent answer, not a note appended to an option. Nothing starts selected, including recommendations.
-
-The custom answer uses a multiline input below its title and choice control, about three lines high and vertically resizable. Clicking it or typing non-whitespace text selects the custom option. Moving keyboard focus into it alone does not change selection. Enter inserts a line break; use the button to submit. Submission is temporarily disabled during IME composition. After composition ends, submit explicitly again; nothing is sent automatically.
-
-Deselecting the custom option can retain its draft without sending it. Clearing a selected custom answer keeps it selected, so enter valid text or deselect it. No selection, or a selected whitespace-only custom answer, prevents submission even when a multiple-choice question has other choices. Select the separate **Skip** button to leave a question unanswered.
-
-Answer text and line breaks are delivered unchanged. Unselected options and drafts are not included.
-
-### Deadlines, extensions, and late answers
-
-Questions from one call share a deadline, default 60 seconds. At expiry, answered and ignored states remain. Unanswered questions return `selected=[]` to the Agent with a timeout explanation in custom, without choosing an answer. **Timeout is not permission**: if a necessary decision is missing, the Agent must still explain why work cannot continue. The read-only record may show timeout or skip text in the custom answer field; this is not a user-written answer.
-
-For more time, use the session group's extension action. It adds askExtendMs, default 60 seconds, to each batch still active at click time. New questions are unaffected, and expired calls are not reopened. If confirmation is missing, refresh and check the actual deadline before clicking again.
-
-After expiry, questions can still be answered or ignored in the panel. A notification returns to the original session with the full question, options and descriptions, actual answer or ignore state, and time. If the session is idle with no pending late-answer notice, this answer starts a turn. If the session is running or already has such a notice waiting to start, the answer arrives at a later message-claim point. Untargeted async_wait calls wake only after the host accepts the notification; waits targeting jobs or children are not interrupted by unrelated answers.
-
-### Missing acknowledgement or failed submission
-
-Check the panel's submission response. Explicit delivery failure reopens the question for retry as instructed; replying directly in the original session is also possible. If the panel reports that the batch or question no longer exists and the answer was not delivered, reply in the original session. If confirmation is merely missing, wait for the panel to refresh before deciding. Do not resubmit when the panel says another client has already answered. An unreadable receipt also leaves delivery unconfirmed. A button that still accepts clicks is not evidence that the original answer failed to arrive.
-
-Panel records are held only in memory. Unhandled records more than 24 hours past expiry are cleared when a new question batch is intercepted. With no new batch, they can last longer, so 24 hours is not a fixed late-answer deadline.
-
-When the plugin's takeover service unloads normally, unfinished questions return to an available host flow; if hand-back is unavailable, they are canceled. Restarting the instance loses in-memory records and does not guarantee that the original question cards return. Expired calls are not handed back. Before restarting or uninstalling, finish pending answers or write important answers into the original session.
-
-If a question call is rejected as a whole, check that questions is an array and that no question has duplicate options with identical labels and descriptions. The same label with different descriptions is allowed. A multi-question batch is not partially handled.
+If you are moving from an environment that used the plugin’s panel: its tool returns only answers the user actually submitted. A timeout or a skip is not an answer. The old panel’s late-answer records do not migrate with the session. The old panel cleared records more than 24 hours past expiry only as it received another batch; that was not a deadline for DSH’s built-in card. To add an answer in this version, reply directly in the original session.
 
 ### A command should have produced output, but did not
 
@@ -618,7 +580,7 @@ If no custom preset exists yet, copy a complete shipped preset. This retains the
 2. Locate the target profile overlay described above. Keep its existing contents and append the copied declaration as a new top-level list item; do not replace the file.
 3. Change only the outer preset declaration's identity: replace its row id, preset-dsh-async, with a unique value such as preset-my-async. Change its config.id from dsh-async to my-async and config.name to a new display name; description can also be changed. Keep all contents of config.plugins. Do not globally replace dsh-async or insert another preset using the original IDs.
 4. Save, arrange for active tasks to finish, and reload as required by the host. Create a session, select the new display name or ID, and confirm all five tools are visible.
-5. Select my-async under boundPresets in the plugin settings and save to give the preset asynchronous operating instructions. Refresh the list if the new candidate has not appeared. Silent-failure warnings and the question panel still need their respective switches.
+5. Select my-async under boundPresets in the plugin settings and save to give the preset asynchronous operating instructions. Refresh the list if the new candidate has not appeared. Turn on `silentFailureGuard` separately if you want command warnings. Use the built-in DSH card for questions in this version.
 
 Make subsequent tool and default changes only in the copied preset. It retains the original's basic services and asynchronous tools without changing the shipped preset.
 
@@ -656,7 +618,7 @@ The first four rows each mount a tool; the final group puts the workflow tool be
 
 The engine also needs DSH's subagents, ptcRuntime, sandboxPolicy, and workingDirectory services. Use composition and engine load logs to locate missing provider rows rather than removing dependency checks to force startup. If the engine cannot execute the current sandbox policy, choose an engine and host configuration supporting that policy or stop the workflow, without automatic escalation.
 
-After a safe reload, create a session with the custom preset and confirm all five tools are visible. Add its ID to boundPresets and save if asynchronous instructions are wanted. Also enable silentFailureGuard or askTakeover for command warnings or the question panel. **Mounting is not binding, and binding does not mount tools.** Model discovery can coexist with native discovery.
+After a safe reload, create a session with the custom preset and confirm all five tools are visible. Add its ID to boundPresets and save if asynchronous instructions are wanted. Enable silentFailureGuard for command warnings. The shipped candidate keeps questions with native DSH even if askTakeover is enabled. **Mounting is not binding, and binding does not mount tools.** Model discovery can coexist with native discovery.
 
 ### Child defaults and selectable presets
 

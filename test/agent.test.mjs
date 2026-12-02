@@ -787,7 +787,12 @@ hostTest('async_agent：getProvider 抛错 → providerQueryFailed 承载原始�
   assert.ok(caught.message.includes('looking up subagent provider "spawn" failed'), 'providerQueryFailed 口径');
   assert.ok(caught.message.includes('provider registry exploded'), '{reason} 承载原始错误文本');
   assert.ok(!caught.message.includes('is not registered'), '不改写成「未注册」的正常宿主口径');
-  assert.ok(!/[\r\n\t]/.test(caught.message), '模型侧单行化');
+  // COPY-RESULT-LOCATION-01（需求 5.7.11）后：消息＝三行结构（事实行／定位行／
+  // 细节行）——单行化口径改为**逐行**：{reason} 注入的细节行自身不得引入控制
+  // 字符（结构换行是本包自己的，不是模型可控文本伪造的）。
+  const caughtLines = caught.message.split('\n');
+  assert.equal(caughtLines.length, 3, '三行结构：事实行＋定位行＋细节行');
+  assert.ok(caughtLines.every((line) => !/[\r\n\t]/.test(line)), '模型侧逐行单行化（细节行自身无控制字符）');
   assert.deepEqual(env.activations, [], '零派生');
   const notice = captured.split('\n').find((line) => line.includes('subagent provider lookup failed'));
   assert.ok(notice !== undefined, '操作者日志有一行承接通告');
@@ -802,6 +807,63 @@ hostTest('async_agent：getProvider 抛错 → providerQueryFailed 承载原始�
     (error) => error.message.includes('查询子代理后端 "spawn" 失败：boom-zh'),
     'zh 档承接文案'
   );
+});
+
+hostTest('async_agent（COPY-RESULT-LOCATION-01·5.7.11）：后端三态事实行＋定位行置于细节之前；装配服务缺席不归设置', async () => {
+  // provider 族失败按锁定原文给「三态事实行＋定位行」，**先事实后细节**（需求
+  // 5.7.11 表头：宿主工具卡显示首行错误——首行必须是表定事实，细节殿后）；
+  // 映射：未注册＝不可用、能力缺席＝不支持这项请求。装配服务缺席是装配问题
+  // 不是设置问题：专用文案、无定位行、不指「查看设置」。
+  const messageLines = async (env) => {
+    try {
+      await createAgentTool(env.ctx, env.view).execute({ description: 'x', prompt: 'y' }, EXEC);
+      return null;
+    } catch (error) {
+      return error.message.split('\n');
+    }
+  };
+  // ① 未注册 → 不可用（en）：首行＝事实行，次行＝定位行（锁定原文），末行＝细节。
+  const envMissing = agentEnv({ providers: {} });
+  const linesMissing = await messageLines(envMissing);
+  assert.deepEqual(linesMissing.slice(0, 3), [
+    "[async-tools] The subagent backend is unavailable.",
+    "View subagent backend; Backend for this request: spawn",
+    "subagent provider \"spawn\" is not registered — check the async-tools setting 'subagentProvider' (the default is \"spawn\")"
+  ], '未注册：事实行＋定位行（en 锁定原文）在细节之前');
+  assert.deepEqual(envMissing.activations, [], '零派生');
+  // ② 未注册（zh）：两行逐字＝锁定原文。
+  const envMissingZh = agentEnv({ providers: {} });
+  envMissingZh.setConfig({ agentLang: 'zh' });
+  const linesZh = await messageLines(envMissingZh);
+  assert.equal(linesZh[0], '[async-tools] 当前子代理后端不可用。', '事实行（zh 锁定原文）');
+  assert.equal(linesZh[1], '查看「子代理创建后端」；本次后端：spawn', '定位行（zh 锁定原文）');
+  assert.ok(linesZh[2].includes('未注册'), '细节行在后');
+  // ③ 能力缺席（无 prepareContinuable）→ 不支持这项请求。
+  const envNoCont = agentEnv({ providers: { spawn: { name: 'spawn', capabilities: {} } } });
+  const linesNoCont = await messageLines(envNoCont);
+  assert.equal(linesNoCont[0], "[async-tools] The subagent backend doesn't support this request.",
+    '能力缺席首行＝不支持事实行');
+  assert.equal(linesNoCont[1], 'View subagent backend; Backend for this request: spawn', '定位行在场');
+  assert.ok(linesNoCont[2].includes('missing prepareContinuable'), '细节行在后');
+  // ④ 装配服务缺席（subagents 整体不在）→ 专用文案、无定位、不笼统归设置。
+  const envNoService = agentEnv();
+  delete envNoService.ctx.subagents;
+  const linesNoService = await messageLines(envNoService);
+  assert.deepEqual(linesNoService, [
+    "[async-tools] the subagents service is not available in this composition; no subagent was started"
+  ], '服务缺席：单行专用文案——无定位行（设置与该失败无关）');
+  assert.ok(!linesNoService.join('\n').includes('View subagent backend'), '不附后端定位');
+  assert.ok(!linesNoService.join('\n').includes('setting'), '不指查看设置（装配问题不归设置）');
+  assert.deepEqual(envNoService.activations, [], '零派生（启动前拒绝）');
+  // ⑤ 服务对象在但 getProvider 非函数（部分装配）同判。
+  const envHalf = agentEnv();
+  envHalf.ctx.subagents = { startActivation() {} };
+  await assert.rejects(
+    createAgentTool(envHalf.ctx, envHalf.view).execute({ description: 'x', prompt: 'y' }, EXEC),
+    (error) => error.message.includes('the subagents service is not available in this composition'),
+    'getProvider 非函数＝服务缺席同判'
+  );
+  assert.deepEqual(envHalf.activations, [], '零派生');
 });
 
 // ── AG-01 宿主委派深度上限（设计 §3.3、8.2.1-H）───────────────────────────

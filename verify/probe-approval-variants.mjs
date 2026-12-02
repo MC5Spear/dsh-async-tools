@@ -478,7 +478,7 @@ await runVariant('AV-3 web 默认形态（转发器占链挂起）', undefined, 
     // decided 才判 PASS——短窗无 decided 不足以排除宿主在慢周转后降级的
     // 形态漂移）。noReceipt 为冗余合取项（prompt 未给出回执 token 且明令
     // 不回复，模型不可能产出该串——条件恒真、不承担判据职能，保留只为
-    // 与另两变体的判据结构对齐）。
+    // 与另两变体的判据结构一致）。
     const orphanAskedV3 = ctx.approvals.orphanAskedData.some((ask) => String(ask.reason ?? '').includes('PROBE:V3') && ask.toolName === 'async_run');
     const noDecided = ctx.approvals.pairs.length === 0;
     const noResult = !ctx.toolResults.some((t) => /rejected|unavailable|not composed/.test(t));

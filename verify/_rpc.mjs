@@ -85,6 +85,82 @@ export async function rowOf(sessionId) {
   return row;
 }
 
+/**
+ * 网关 client-request 直调（复用本模块的认证 cookie；探针用）。
+ *
+ * 与 {@link rpc} 的差别：**不要求 `result.ok === true`**——`{ok:false,error}` 的
+ * 拒绝形状本身常是真机判据（如 ask 写口的 stale-generation/bad-envelope 拒绝包），
+ * 原样返回交调用方判读；HTTP 非 2xx 也按同一形状返回（`httpStatus` 附注）。
+ * 只读性由调用方自证：本函数不做重试（写方法不自动重发的纪律见 rpc 注释）。
+ * @param {string} method - 完整 wire 方法名（可含 `#` 命名空间，如插件 remote 服务）。
+ * @param {object} args - payload.args 数组内容。
+ * @returns {Promise<object>} 网关 result 形状（或 `{noResult:true,...}`）。
+ */
+export async function rawCall(method, args) {
+  const rpcId = `probe-${Math.random().toString(36).slice(2, 10)}`;
+  const body = JSON.stringify({ type: 'client-request', rpcId, method, payload: { args } });
+  const response = await fetch(`${BASE}/api/${encodeURIComponent(method)}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie },
+    body,
+    redirect: 'manual'
+  });
+  assertApiNotRedirected(response, method);
+  const parsed = JSON.parse(await response.text());
+  return parsed?.result ?? { noResult: true, httpStatus: response.status };
+}
+
+/**
+ * 结构化调用（P2⑥ 返修）：**任何失败都不抛**——网络断连、认证失效
+ * （API 被重定向/401）、HTTP 非 2xx、响应体不可解析，各自落
+ * `{ ok:false, transport:'failed', stage:'network'|'auth'|'http'|'parse', detail }`
+ * 结构化记录（探针据此留痕：真机判据的通道故障是证据，不是探针崩溃）。
+ * 成功＝网关 result 原样（含 `{ok:false,error}` 的业务拒绝——拒绝形状本身
+ * 常是判据）。只读性由调用方自证：本函数不做重试（写方法不自动重发的
+ * 纪律见 rpc 注释）。
+ * @param {string} method - 完整 wire 方法名。
+ * @param {object} args - payload.args 数组内容。
+ * @returns {Promise<object>} 网关 result 形状或结构化失败记录。
+ */
+export async function structuredCall(method, args) {
+  const rpcId = `probe-${Math.random().toString(36).slice(2, 10)}`;
+  const body = JSON.stringify({ type: 'client-request', rpcId, method, payload: { args } });
+  let response;
+  try {
+    response = await fetch(`${BASE}/api/${encodeURIComponent(method)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body,
+      redirect: 'manual'
+    });
+  } catch (error) {
+    return { ok: false, transport: 'failed', stage: 'network',
+      detail: String(error instanceof Error ? error.message : error) };
+  }
+  if (response.status === 401 || response.status === 403) {
+    return { ok: false, transport: 'failed', stage: 'auth', httpStatus: response.status,
+      detail: `认证被拒（HTTP ${String(response.status)}）——cookie 失效或令牌被撤销` };
+  }
+  if (response.status === 301 || response.status === 302 || response.status === 303
+    || response.status === 307 || response.status === 308) {
+    return { ok: false, transport: 'failed', stage: 'auth', httpStatus: response.status,
+      detail: `API 重定向（HTTP ${String(response.status)}）——凭据交换形态变化，按认证失效留痕` };
+  }
+  const raw = await response.text();
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    return { ok: false, transport: 'failed', stage: 'parse', httpStatus: response.status,
+      detail: `响应体不可解析（${String(error instanceof Error ? error.message : error)}）：${raw.slice(0, 160)}` };
+  }
+  if (parsed?.result === undefined) {
+    return { ok: false, transport: 'failed', stage: 'http', httpStatus: response.status,
+      detail: `网关响应无 result 字段：${raw.slice(0, 160)}` };
+  }
+  return parsed.result;
+}
+
 /** 读一个会话的完整转录。 */
 export async function transcriptOf(sessionId) {
   const row = await rowOf(sessionId);

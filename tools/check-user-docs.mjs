@@ -45,7 +45,7 @@ export function checkUserDocs(root = ROOT, { quiet = false, packageFiles } = {})
   const fail = message => problems.push(message);
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const { facts, tools, bounds } = settingFacts(root);
-  if (facts.size !== 20 || tools.length < 5) fail('源码设置或工具集合提取失败，须更新事实提取规则');
+  if (facts.size !== 21 || tools.length < 5) fail('源码设置或工具集合提取失败，须更新事实提取规则');
   const docs = new Map();
   for (const file of USER_DOCUMENTS) {
     try { docs.set(file, readFileSync(join(root, file), 'utf8')); }
@@ -162,7 +162,13 @@ export function checkUserDocs(root = ROOT, { quiet = false, packageFiles } = {})
       if (!/(?:实时|每次|现读|live|each|current)/i.test(policyText)) fail(`${file} 缺少本线模型策略生效说明`);
       for (const tool of headings) if (!tools.includes(tool)) fail(`${file} 混入本线不存在工具 ${tool}`);
       if (!text.includes('2147483647') || !text.includes('1000000') || !text.includes('10000')) fail(`${file} 缺少设置合法边界`);
-      for (const risk of ['settled', 'job_list', 'job_kill', 'selected=[]']) if (!text.includes(risk)) fail(`${file} 缺少状态或恢复要素 ${risk}`);
+      for (const risk of ['settled', 'job_list', 'job_kill']) if (!text.includes(risk)) fail(`${file} 缺少状态或恢复要素 ${risk}`);
+      // ask 答案归属语义（原 `selected=[]` 字面判据，裁定①改语义判）：语义＝
+      // 工具结果只含用户实际提交的答案——未作答／超时不产生答案项，结果中的
+      // 缺项不是许可证据。按断言含义判、不按词面判（同 DOC-CHECK-02 口径）：
+      // 等义改写合法（正例见 user-docs 测试），语义整句缺失仍红。
+      const submittedOnly = /只返回(?:用户)?(?:实际|真正)提交的答案|returns? only (?:the )?answers (?:that )?the user (?:actually )?submitted/;
+      if (!submittedOnly.test(text)) fail(`${file} 缺少 ask 答案归属语义（工具只返回用户实际提交的答案）`);
       if (!/(?:24\s*(?:小时|h|hours)|24-hour)/i.test(text)) fail(`${file} 缺少迟到答案清扫阈值`);
     }
   }
