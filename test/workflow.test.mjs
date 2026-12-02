@@ -686,7 +686,13 @@ hostTest('async_workflow（R34-g）：超长返回值截断——保首尾、标
   const result = await pending;
   assert.equal(result.result.slice(0, 20), 'workflow "wf-demo" c', '头部说明与正文开头必须保留');
   assert.match(result.result, /\[output truncated: 176 chars omitted\]/, '省略量标注必须在场（双语键 render.truncated）');
-  assert.ok(result.result.endsWith('"\n}'), 'JSON 尾部必须保留——尾部内容不得因首截断永久丢失（需求 §2.2.3）');
+  assert.ok(result.result.includes('"\n}\n'), 'JSON 尾部必须保留——尾部内容不得因首截断永久丢失（需求 §2.2.3）');
+  // D2/COPY-RESULT-LOCATION-01（需求 5.7.10）：编排直付被份额裁剪 ⇒ 正文尾随
+  // 当次上限行＋定位行（值＝本次实际生效份额 40，非当前编辑值；说明行不计
+  // 正文份额——bodyChars 口径不变，见 R34-h）。
+  assert.ok(result.result.endsWith('Async tool settings → What the agent receives → Result character limit'),
+    '定位行收尾（en 档路径档逐字）');
+  assert.ok(result.result.includes('Character limit for this result: 40'), '当次上限行在场（值＝份额 40）');
 });
 
 hostTest('async_workflow（R34-g·zh）：完成渲染与截断标注随 agentLang 切换', async () => {
@@ -698,7 +704,9 @@ hostTest('async_workflow（R34-g·zh）：完成渲染与截断标注随 agentLa
   const result = await pending;
   assert.match(result.result, /workflow「wf-demo」已完成（2 个子代理）。/, '中文档头部说明必须为中文（需求 §5.3）');
   assert.match(result.result, /\[输出已截断：省略 176 字符\]/, '截断标注必须随语言档切换');
-  assert.ok(result.result.endsWith('"\n}'), '中文档同样保首尾');
+  assert.ok(result.result.includes('"\n}\n'), '中文档同样保首尾');
+  assert.ok(result.result.includes('本次结果字符上限：40'), 'zh 档当次上限行逐字（{上限} 占位名按需求表存储）');
+  assert.ok(result.result.endsWith('异步工具设置 → 发送给 Agent 的内容 → 结果字符上限'), 'zh 档定位行逐字收尾');
 });
 
 hostTest('async_workflow（R34-h）：首直付预算只限正文——状态头整段保留，头部额度不得流入结果尾部', async () => {
@@ -713,10 +721,11 @@ hostTest('async_workflow（R34-h）：首直付预算只限正文——状态头
   assert.ok(result.result.startsWith(head), '状态头必须整段保留（需求 §2.2.3：状态说明另计、不占内容份额）');
   assert.ok(result.result.includes(`[output truncated: ${String(body.length - 1)} chars omitted]`),
     `省略量必须按正文计算（正文 ${String(body.length)} 字符、份额 1）`);
-  assert.ok(result.result.endsWith('}'), '正文可见尾部恰为份额 1 的最后一个字符——头部额度不得流入结果尾部');
+  assert.ok(result.result.includes('}\nCharacter limit for this result: 1\nAsync tool settings → What the agent receives → Result character limit'),
+    '正文可见尾恰为份额 1 的最后一个字符；上限行随裁剪事实附在正文尾（D2，说明行不占份额）');
   const markerless = result.result.slice(head.length).replace(/\[output truncated: \d+ chars omitted\]/, '');
   assert.ok(!/x/.test(markerless), '正文可见字符不得超过份额（markerless 段不得含任何 x）');
-  // RA-WORKFLOW-BODY-BUDGET 的对象面锚（实现盲审 m4）：内部计量 bodyChars 不得
+  // RA-WORKFLOW-BODY-BUDGET 的对象面锚：内部计量 bodyChars 不得
   // 泄漏进返回对象——宿主层 output.schema 对 completed 载体拒额外键，泄漏即整条
   // 结果被拒；直接断言对象形状，不依赖宿主层才红。
   assert.ok(!('bodyChars' in result), 'completed 返回对象不得携带内部计量键 bodyChars');

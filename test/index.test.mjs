@@ -246,15 +246,27 @@ function ctxGetLiterals(text) {
  *   缺席只影响归属判定（按非本包预设处理），工具行为其余部分照常——
  *   写进 inject 同样会把缺席升级成整行不激活。
  *
+ * - `agents`：宿主 Agent 注册表（`async_goal` 的资格链现读，设计 §3.7.1）。
+ *   目标继续工具执行时经 `ctx.get('agents')` 现读注册表做身份与回合边界
+ *   复核；缺席或查无此 Agent 只影响这一条路径（`goal.error.ineligible` 可读
+ *   拒绝），工具照常注册——与 `sessions` 同口径的可选读。
+ *
+ * - `profileContext`：剖面上下文（`async_goal` 的锚点枢纽定位现读，设计
+ *   §3.7.1）。它只在带 profile 的部署存在；缺席时目标继续功能整体按
+ *   `combinationUnsupported` 降级，其余全部功能不受影响——写进 inject 会把
+ *   无 profile 部署的整行不激活。
+ *
  * （`settings` 不在此列：`lib/` 已无调用点。`agentPresets` 0.2.2 线已进
  *   `inject` 十项，缺席即整行不激活，也不再属可选读。）
  *
  * 除这些以外的任何名字都说明作者要么该写进 `inject`、要么该解释为什么可选——两种情况都要求人来看一眼。
  */
-const OPTIONAL_SERVICE_READS = new Set(['approval', 'sandboxPolicy', 'workflowEngine', 'subagentModelSelection', 'llm', 'sessions', 'systemPrompt']);
+const OPTIONAL_SERVICE_READS = new Set(['approval', 'sandboxPolicy', 'workflowEngine', 'subagentModelSelection', 'llm', 'sessions', 'systemPrompt', 'agents', 'profileContext']);
 
-/** cordis 自带的上下文成员：不是服务，不需要（也不能）写进 `inject`。 */
-const BUILTIN_CTX_MEMBERS = new Set(['effect', 'on', 'emit', 'get', 'logger', 'inject']);
+/** cordis 自带的上下文成员：不是服务，不需要（也不能）写进 `inject`。`baseUrl`
+ * 是宿主装载上下文的环境属性（声明身份要素，设计 §3.8.2——与宿主
+ * `dsh-agent-preset` 同款读取），也不是 inject 服务。 */
+const BUILTIN_CTX_MEMBERS = new Set(['effect', 'on', 'emit', 'get', 'logger', 'inject', 'registry', 'baseUrl']);
 
 /**
  * 构造最小 cordis 上下文：注册假服务，并记录工具注册。
@@ -859,7 +871,7 @@ test('T20：tool:jobs 提示遮蔽——隐藏 job_output 的同一 Agent ctx �
 
 test('T20b：遮蔽段与宿主 tool:jobs 原文同步——前缀逐字互锚＋收集句收窄判据（宿主改版必红）', async (t) => {
   // 宿主 dsh-tool-jobs 的全局 tool:jobs 段源文（守卫式读取：真离线形态自跳过
-  // ——独立盲审风险点③的对策：遮蔽段静态复制宿主文案，宿主改版不会自动跟进）。
+  // ——对策针对的残余风险：遮蔽段静态复制宿主文案，宿主改版不会自动跟进）。
   // 取材直接从 lib/jobs-shadow.js 导入（不 loadHost 整个入口模块——那会拖入
   // 五工具与宿主半边的依赖图）。
   // 解析基点（BA-07/T-HOST）：本包 ESM 解析钩子（tools/_host-hooks.mjs）只改
@@ -1354,7 +1366,7 @@ test('T14：lib/ 的裸包 import 清单 ⊆ package.json 的 deps∪peers——
     `lib/ import 了未声明的包（R15 代际核查覆盖不到）：${undeclared.join(', ')}`);
 });
 
-test('T15（R38；R44 换钉）：九个 dsh* peer 共用同一支持集合——集合外宿主拒载；cordis/timer 随宿主树升窗；本包 version 随核心版本', async () => {
+test('T15（R38；R44 换钉）：十个 dsh* peer 共用同一支持集合——集合外宿主拒载；cordis/timer 随宿主树升窗；本包 version 随核心版本', async () => {
   // 为什么需要：peer 校验只看 @deepseek-ai/dsh 与 dsh-* 前缀，支持集合让
   // 「集合内任一宿主可装、集合外拒载」为本包工作。任一条漏改或写成不同集合，
   // 在集合外宿主上就是中间态（failed to import / skipping profile bundle）——
@@ -1365,9 +1377,11 @@ test('T15（R38；R44 换钉）：九个 dsh* peer 共用同一支持集合—�
   // 这里的期望串是**测试侧的需求固定副本**：按需求 §7.3 固定预期支持集合，用来发现
   // 包清单被悄悄改写（声明漂移）。测试期望作为需求副本，与包清单的 peer 原文并存是合理的；
   // 运行期判据（准入、junction、安装说明）一律从包清单取集合。集合变化时本用例变红，
-  // 提示同步需求、版本与文档。0.2.2 适配线三成员（rc.1／rc.2／rc.3 同包，设计 §7.4.6）：
-  // rc.2 与 rc.3 的消费面逐文件一致属证据复用判断，peer 原文仍三成员逐字同串。
-  const SUPPORT = '0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3';
+  // 提示同步需求、版本与文档。0.2.2 适配线五成员（rc.1–rc.5 同包，设计 §7.4.6）：
+  // rc.4／rc.5 的证据复用按分包哈希划定（设计 §7.4.10），peer 原文仍五成员逐字同串。
+  // Token 停用轮（TOKEN-STOP-01）新增 @deepseek-ai/dsh-scope（代内标记行的
+  // scopeOf/scopeParentOf）为第十条 dsh peer，同一支持集合（五树实核同 rc 在场）。
+  const SUPPORT = '0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5';
   const expected = {
     '@deepseek-ai/cordis': '~4.1.0',
     '@deepseek-ai/cordis-plugin-timer': '~1.2.0',
@@ -1375,6 +1389,7 @@ test('T15（R38；R44 换钉）：九个 dsh* peer 共用同一支持集合—�
     '@deepseek-ai/dsh-jobs': SUPPORT,
     '@deepseek-ai/dsh-llm': SUPPORT,
     '@deepseek-ai/dsh-sandbox': SUPPORT,
+    '@deepseek-ai/dsh-scope': SUPPORT,
     '@deepseek-ai/dsh-shell': SUPPORT,
     '@deepseek-ai/dsh-shell-env': SUPPORT,
     '@deepseek-ai/dsh-subagent': SUPPORT,
@@ -1385,26 +1400,26 @@ test('T15（R38；R44 换钉）：九个 dsh* peer 共用同一支持集合—�
     `peerDependencies 必须与需求 §7.3 兼容基准逐键逐值一致（实际：${JSON.stringify(pkg.peerDependencies)}）`);
   assert.deepEqual(pkg.peerDependenciesMeta,
     Object.fromEntries(Object.keys(expected).map((name) => [name, { optional: true }])),
-    '11 条 peer 必须全部标记 optional:true 且键集与 peerDependencies 完全一致——防止开启自动补齐（autoInstallPeers:true）的 profile 安装补装宿主依赖树；宿主准入不读该键，集合外拒载不受影响');
+    '12 条 peer 必须全部标记 optional:true 且键集与 peerDependencies 完全一致——防止开启自动补齐（autoInstallPeers:true）的 profile 安装补装宿主依赖树；宿主准入不读该键，集合外拒载不受影响');
   assert.equal(pkg.engines?.dsh, undefined,
-    '不得声明 engines.dsh——宿主在场时它会顶替九条 peer 单独决定，支持集合因此失效');
+    '不得声明 engines.dsh——宿主在场时它会顶替十条 peer 单独决定，支持集合因此失效');
   assert.equal(pkg.dependencies?.['@deepseek-ai/schemastery'], '~3.19.0',
     'schemastery 叶子依赖形态不变（~ 窗随宿主树）');
   // 需求 §7.3.1：稳定形态为 `<核心>+dsh.<兼容线>`，alpha 形态为 `<核心>-alpha.N+dsh.<兼容线>`
   // （构建元数据不算预发布）。判形用锚定正则，不放宽成「任意版本」：核心号与
   // 兼容线元数据逐字固定，预发布标识只认 alpha.N（N≥1）；漏元数据、错核心、
-  // 错兼容线、beta/rc 标识、alpha.0、多余后缀都必须红。本轮核心号随宿主适配
-  // 递增至 0.2.11（需求 §7.3.1 修订）。
-  const versionOk = (v) => /^0\.2\.11(?:-alpha\.[1-9]\d*)?\+dsh\.0\.2\.2$/.test(v);
+  // 错兼容线、beta/rc 标识、alpha.0、多余后缀都必须红。本轮核心号随支持集合
+  // 扩充递增至 0.2.12（需求 §7.3.1 修订）。
+  const versionOk = (v) => /^0\.2\.12(?:-alpha\.[1-9]\d*)?\+dsh\.0\.2\.2$/.test(v);
   assert.ok(versionOk(pkg.version),
-    `本包 version 必须按需求 §7.3.1 带构建元数据全标识（核心 0.2.11 + 兼容线 dsh.0.2.2，稳定或 alpha.N 形态；实际：${pkg.version}）——漏元数据会让用户失去兼容信息`);
-  assert.ok(versionOk('0.2.11+dsh.0.2.2') && versionOk('0.2.11-alpha.3+dsh.0.2.2'),
+    `本包 version 必须按需求 §7.3.1 带构建元数据全标识（核心 0.2.12 + 兼容线 dsh.0.2.2，稳定或 alpha.N 形态；实际：${pkg.version}）——漏元数据会让用户失去兼容信息`);
+  assert.ok(versionOk('0.2.12+dsh.0.2.2') && versionOk('0.2.12-alpha.3+dsh.0.2.2'),
     '合法稳定形态与合法 alpha 形态都必须被接受——判形不得只认其中一种');
   for (const bad of [
-    '0.2.11', '0.2.11-alpha.2', '0.2.11+dsh.0.2.2-rc.1', '0.2.11+dsh.0.2.1-rc',
-    '0.2.10-alpha.2+dsh.0.2.2', '0.2.11-beta.1+dsh.0.2.2', '0.2.11-rc.1+dsh.0.2.2',
-    '0.2.11-alpha+dsh.0.2.2', '0.2.11-alpha.0+dsh.0.2.2', '0.2.12-alpha.2+dsh.0.2.2',
-    'x0.2.11-alpha.2+dsh.0.2.2'
+    '0.2.12', '0.2.12-alpha.2', '0.2.12+dsh.0.2.2-rc.1', '0.2.12+dsh.0.2.1-rc',
+    '0.2.11-alpha.2+dsh.0.2.2', '0.2.12-beta.1+dsh.0.2.2', '0.2.12-rc.1+dsh.0.2.2',
+    '0.2.12-alpha+dsh.0.2.2', '0.2.12-alpha.0+dsh.0.2.2', '0.2.13-alpha.2+dsh.0.2.2',
+    'x0.2.12-alpha.2+dsh.0.2.2'
   ]) {
     assert.ok(!versionOk(bad), `错误版本形态必须被拒绝：${bad}`);
   }
@@ -1506,6 +1521,93 @@ test('T21：refreshToolDescriptions 递归同步嵌套参数说明——en→zh�
   assert.strictEqual(targets.items.properties.kind, kind, '回切后 kind 子节点引用不变');
   assert.strictEqual(targets.items.properties.id, targetId, '回切后 id 子节点引用不变');
   assert.deepEqual(targets.items.required, requiredBefore, '回切后 required 不变');
+});
+
+test('WAIT-F04：设置链三处 logger.warn 的 detail 经 escapeLogValue 单行化——多行 detail 不伪造日志行（jobs 注册拒绝出口已修，既有判据在 test/jobs.test.mjs「async_run（WAIT-F04）」锚，随回归同跑）', async () => {
+  // 修前红：启动降级／快照刷新失败／提交自检失败三处 warn 原样插值 detail——
+  // 注入含 CR/LF/TAB 的自检失败原文即可把一条告警拆成多行（伪造操作者视野的
+  // 日志行）。修后：detail 一律经 escapeLogValue（lib/output.js 同款，jobs 注册
+  // 拒绝出口 L690-691 为成例），一条告警恰一行。
+  const { attachSnapshotSource, clearSnapshot, clearDegraded } = await import('../lib/settings.js');
+  clearSnapshot();
+  clearDegraded();
+  const warns = [];
+  const mkCtx = () => {
+    const listeners = new Map();
+    return {
+      listeners,
+      ctx: {
+        on: (name, cb) => { listeners.set(name, cb); return () => { listeners.delete(name); }; },
+        logger: { warn: (message) => warns.push(String(message)) }
+      }
+    };
+  };
+
+  // ① 启动降级：首播自检抛多行错。getter「抛一次」注入——catch 路径的降级基线
+  // 解析（resolveSettingsValue）随后读同一 getter 必须拿到合法值，否则接线自身
+  // 抛错、根本到不了 warn。
+  {
+    const boom = { mode: 'armed' };
+    const badLive = {
+      get minWaitMs() {
+        if (boom.mode === 'armed') { boom.mode = 'spent'; throw new Error('cross check line1\r\nline2\ttabbed'); }
+        return 250;
+      },
+      maxWaitMs: 600000
+    };
+    const { ctx, listeners } = mkCtx();
+    const wiring = attachSnapshotSource(ctx, badLive);
+    assert.equal(wiring.degraded, true, '前置：首播降级成立');
+    assert.ok(warns.some((line) => line.includes('宿主行配置自检失败')), '前置：降级 warn 在场');
+    wiring.dispose();
+  }
+
+  // ② 快照刷新失败：合法首播后 volatile 提交再抛多行错（同款「抛一次」getter）。
+  {
+    const boom = { mode: 'idle' };
+    const live = {
+      get minWaitMs() {
+        if (boom.mode === 'armed') { boom.mode = 'spent'; throw new Error('volatile line1\r\nline2\ttabbed'); }
+        return 250;
+      },
+      maxResultChars: 30000,
+      maxWaitMs: 600000
+    };
+    const { ctx, listeners } = mkCtx();
+    const wiring = attachSnapshotSource(ctx, live);
+    boom.mode = 'armed';
+    listeners.get('loader/volatile-update')();
+    assert.ok(warns.some((line) => line.includes('volatile 提交后配置自检失败')), '前置：刷新失败 warn 在场');
+    wiring.dispose();
+  }
+
+  // ③ 提交自检失败：internal/config waterfall 上本包行候选自检抛多行错
+  //（候选 toolName 先行通过归属甄别，minWaitMs getter 在 snapshotFromConfig 的
+  // 物化展开中抛错；本路径不做降级基线二次解析，getter 每次都抛）。
+  {
+    const { ctx, listeners } = mkCtx();
+    const wiring = attachSnapshotSource(ctx, { minWaitMs: 250, maxWaitMs: 600000 });
+    const candidate = {
+      toolName: 'async_run',
+      get minWaitMs() { throw new Error('recent commit line1\r\nline2\ttabbed'); }
+    };
+    const fiber = { runtime: { name: 'dsh-async-tools' } };
+    assert.doesNotThrow(() => { listeners.get('internal/config')(fiber, () => candidate); },
+      '自检失败只登记不抛（waterfall 始终放行）');
+    assert.ok(warns.some((line) => line.includes('最近提交的原始值自检失败')), '前置：提交自检 warn 在场');
+    wiring.dispose();
+  }
+
+  // 判据：三处 warn 每条恰一行（无原始 CR/LF/TAB），换行以字面 \r\n 在场。
+  assert.ok(warns.length >= 3, `前置：三处告警都已触发（实测 ${String(warns.length)} 条）`);
+  for (const line of warns) {
+    assert.ok(!/[\r\n\t]/.test(line),
+      `WAIT-F04：logger.warn 每条单行——多行 detail 的 CR/LF/TAB 必须转义（实测：${JSON.stringify(line.slice(0, 120))}）`);
+  }
+  assert.ok(warns.some((line) => line.includes('line1\\r\\nline2\\ttabbed')),
+    '转义后字面 \\r\\n／\\t 在场（escapeLogValue 同款口径）');
+  clearSnapshot();
+  clearDegraded();
 });
 
 

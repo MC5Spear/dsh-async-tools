@@ -32,9 +32,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { hostTestFor, loadOfflineSafe } from './_host-gate.mjs';
-import { BUDGET_FIELD_KEYS, LANG_FIELD_KEYS, FLAG_FIELD_KEYS, DISPLAY_FIELD_KEYS, ASK_FIELD_KEYS, PRESET_FIELD_KEYS, resolveConfig } from '../lib/config.js';
+import { BUDGET_FIELD_KEYS, LANG_FIELD_KEYS, FLAG_FIELD_KEYS, DISPLAY_FIELD_KEYS, ASK_FIELD_KEYS, PRESET_FIELD_KEYS, TOKEN_FIELD_KEYS, GOAL_FIELD_KEYS, resolveConfig } from '../lib/config.js';
 import { DENIAL_ANCHOR_PAIRS, hasCaptureForm, hasDenialAnchors, silentFailureNotes } from '../lib/silent-failure.js';
-import { t } from '../lib/text.js';
+import { t, TEXT } from '../lib/text.js';
 import { seedSnapshot, clearSnapshot } from '../lib/settings.js';
 import { checkedTool, fakeAgent, fakeCtx, fakeProc } from './_helpers.mjs';
 import { makePrimitivesDouble } from './_primitives-double.mjs';
@@ -208,6 +208,18 @@ test('R28 判据2：签名 1 条件逐一缺失即无产出；退出码档位不
     '独立探针拿到输出 ⇒ 不产出');
 });
 
+test('模型可见文案不含评审编号与需求章节号', () => {
+  // 评审编号（SF-01 一类）只在内部材料中有定义，模型无从解析；需求章节号
+  // （§6.3 一类）是未展开的引用，模型得不到可核对的清单。两档全表负向锚，
+  // 防模型可见串回潮（note.silentCapture 已按 ACCEPT-SILENT-01 重写，此处守现状）。
+  for (const lang of ['en', 'zh']) {
+    for (const [key, value] of Object.entries(TEXT[lang])) {
+      assert.doesNotMatch(value, /SF-\d{2}|§\s*\d/,
+        `${lang} 档 ${key} 含内部评审编号或需求章节号`);
+    }
+  }
+});
+
 test('R28 判据3：纯空白结算算"空"（设计钉死口径）', () => {
   const base = {
     proc: { sandbox: { mode: 'workspace-write' } },
@@ -233,26 +245,28 @@ test('R28 判据4：cmdlet 误报范围被接受，且文案必须是条件式�
   });
   assert.equal(notes.length, 1, '裁定接受的误发范围要有用例钉住');
   // 两步核实措辞锚（ACCEPT-SILENT-01）：两种解释并陈、不断言「没跑」、不诱导
-  // 重跑原命令；核实次序（机器侧退出码已过——note 只剩模型侧指引）与三条件
-  // 重跑决策必须在场；旧「按没跑处理／裸调用重试验证」直断形态必须绝迹。
-  assert.match(notes[0], /Silent-failure guard \(execution unconfirmed\)/, '执行未确认定性（非断言）');
-  assert.match(notes[0], /Two readings remain possible/, '两种解释并陈');
-  assert.match(notes[0], /the empty output alone proves neither/, '空输出不证明任何一种');
-  assert.match(notes[0], /Verify in order/, '核实次序在场');
-  assert.match(notes[0], /probe the execution channel with a separate, harmless command/,
-    '独立无害探针查通道（不以重跑原命令作通道检查）');
-  assert.match(notes[0], /not itself the channel check/, '重跑原命令≠通道核实');
+  // 重跑原命令；核实次序（机器侧退出码已过——note 只剩模型侧指引）与先核实
+  // 再考虑重跑的顺序必须在场；旧「按没跑处理／裸调用重试验证」直断形态必须绝迹。
+  assert.match(notes[0], /No command output is visible, so it’s not yet clear whether the command ran/, '执行未确认定性（非断言）');
+  assert.match(notes[0], /The sandbox may have blocked it before startup, or it may have run/, '两种解释并陈');
+  assert.match(notes[0], /some may already have run/, '多语句行：前几条可能已执行');
+  assert.match(notes[0], /First check the \[exit code\] marker/, '核实次序在场');
+  assert.match(notes[0], /test with a separate short command that changes nothing and prints directly/,
+    '独立无害检查（不以重跑原命令作通道检查）');
+  assert.match(notes[0], /Only consider rerunning the original command after checking what happened/,
+    '先核实、再考虑重跑');
   assert.doesNotMatch(notes[0], /treat it as "did not run"/, '旧直断「按没跑处理」必须绝迹');
   assert.doesNotMatch(notes[0], /Retry it once as a bare call/, '旧「裸调用重试验证」诱导必须绝迹');
   const zh = silentFailureNotes({
     proc: { sandbox: { mode: 'workspace-write' } }, collector: collector(''),
     command: 'Get-ChildItem 2>&1', exitCode: 1, escalationModes: ['workspace-write'], guard: true, lang: 'zh'
   });
-  assert.match(zh[0], /执行未确认/, 'zh 定性');
-  assert.match(zh[0], /两种解释都成立/, 'zh 两解释并陈');
-  assert.match(zh[0], /核实次序/, 'zh 核实次序');
-  assert.match(zh[0], /不带捕获形的探针命令/, 'zh 独立探针');
-  assert.match(zh[0], /重跑原命令本身不是通道核实/, 'zh 重跑≠通道核实');
+  assert.match(zh[0], /暂时不能确定命令是否执行/, 'zh 定性');
+  assert.match(zh[0], /沙箱可能在启动前阻止了命令/, 'zh 两解释并陈');
+  assert.match(zh[0], /前面的命令可能已经执行/, 'zh 多语句行');
+  assert.match(zh[0], /请先检查 \[exit code\] 标记/, 'zh 核实次序');
+  assert.match(zh[0], /另用一条不会改动数据、直接显示输出的短命令检查/, 'zh 独立检查');
+  assert.match(zh[0], /才考虑重跑原命令/, 'zh 先核实、再考虑重跑');
   assert.doesNotMatch(zh[0], /按「没跑」处理/, 'zh 旧直断绝迹');
 });
 
@@ -285,7 +299,7 @@ test('R28 判据6：签名 2 锚对矩阵——同对两枚都在场才命中，
   // 分档断言（DOC-SILENT-RETRY-CAPABILITY）：有无提权目标的文案必须是两条不同的
   // 出路——NoEscalation 档的 sandbox_permissions 只以否定形态出现（「没有提权入口」），
   // 正向档才给「带 sandbox_permissions 重试」的指引；用整句锚保持区分度，避免
-  // /sandbox_permissions/ 单词锚被否定句继续命中（实现盲审 m2）。
+  // /sandbox_permissions/ 单词锚被否定句继续命中。
   const noEsc = silentFailureNotes({
     proc: {}, collector: collector('failed to run: Access is denied'),
     command: 'anything', escalationModes: [], guard: true, lang: 'en'
@@ -359,7 +373,8 @@ hostTest('R28 判据8：开关关 ⇒ 三防线同断（行为差异，不是存
     systemPrompt: {
       context: (entry) => { Object.assign(captured, entry); },
       section: () => {}
-    }
+    },
+    on: () => {}
   });
   assert.equal(captured.text({ agent: { id: 'session-1' } }), '', '关 ⇒ c 段文本为空串（渲染层过滤）');
   clearSnapshot();
@@ -394,7 +409,7 @@ hostTest('R28 判据9：前台出口——note 拼在标记之后且居尾；无
   const pending2 = createRunTool(conf2.ctx, config)
     .execute({ command: 'node x.mjs 2>&1', description: 'run node' }, exec);  quiet.settle();
   const r2 = await pending2;
-  assert.match(r2.note, /killed at process creation/, '签名 1 提醒（两解释并陈形）到达模型可见文本');
+  assert.match(r2.note, /not yet clear whether the command ran/, '签名 1 提醒（执行未确认形）到达模型可见文本');
 
   // 开关关：无任何 note ⇒ note 键不得出现（"没有内容时不能写 note: ''"的口径）。
   const conf3 = confinedCtx();
@@ -435,8 +450,8 @@ hostTest('R28 判据10：后台出口——detail 尾部拼静默行，开关在
   // 判据 10 只要求 note 行居尾 + 结算时刻现读，不触碰后台首行既有格式。
   assert.ok(flippedOn.detail.startsWith('exit code: 1\n'), '退出码行在场（detail 首行，后台口径无方括号）');
   const onLines = flippedOn.detail.split('\n');
-  assert.equal(onLines.at(-1).includes('Silent-failure guard'), true, '静默行居 detail 尾部');
-  assert.match(flippedOn.detail, /Two readings remain possible/, '结算时刻读到的开关 = 开');
+  assert.equal(onLines.at(-1).includes('No command output is visible'), true, '静默行居 detail 尾部');
+  assert.match(flippedOn.detail, /not yet clear whether the command ran/, '结算时刻读到的开关 = 开');
 
   // 反向：注册时刻开、结算前关 ⇒ 不产出（"下一次生效"对后台作业同样成立）。
   const conf2 = confinedCtx();
@@ -614,7 +629,7 @@ hostTest('F3b（§6.2 归属比对→名单匹配→PRESET-ISOLATION-02 会话�
     .execute({ command: 'node x.mjs 2>&1', description: 'run node' }, exec);
   quiet2.settle();
   const r2 = await pending2;
-  assert.match(r2.note, /Silent-failure guard \(execution unconfirmed\):/, '会话预设∈名单 ⇒ 前台诊断在场');
+  assert.match(r2.note, /No command output is visible/, '会话预设∈名单 ⇒ 前台诊断在场');
   assert.doesNotMatch(matchTool.description, warnAnchor, '执行后共享描述仍基础文本');
 
   // ③ 读取失败（presetForSession 抛错）⇒ 失效安全＝关：诊断不产生；遮蔽 getter 退基础
@@ -663,19 +678,31 @@ hostTest('R28 判据12：c 段经 ctx.inject 注册 systemPrompt（预设过滤�
     return undefined;
   };
   applyHostHalf(f.ctx, resolveConfig({ silentFailureGuard: false }));
-  assert.equal(effects.length, 2, '快照源 + R30 ask 接线两个处置器挂到 ctx.effect');
+  // 三个处置器：快照源、R30 ask 接线、目标继续状态 RPC（GoalStateService 随
+  // cordis Service 基座挂 ctx.effect，设计 §3.7.2）。
+  assert.equal(effects.length, 3, '快照源 + R30 ask 接线 + 目标继续状态服务三个处置器挂到 ctx.effect');
   assert.deepEqual(injectLists, [['systemPrompt'], ['sessions', 'agentPresets', 'agents']],
     '纪律段（context＋section）只等 systemPrompt（预设过滤经 ctx.get 现读，不进等待名单）；R30 ask 接线另立三服务子 scope');
 
   const entry = {};
   const sectionEntry = {};
+  const scopeListeners = [];
   const assembly = { agent: { id: 'session-1' } };
   injectFns.get('systemPrompt')({
     systemPrompt: {
       context: (e) => { Object.assign(entry, e); },
       section: (e) => { Object.assign(sectionEntry, e); }
-    }
+    },
+    // Token 优化纪律段（设计 §3.8.1）走 waterfall：第三件注册在同一 systemPrompt
+    // 子 scope 上以 scope.on('system-prompt/assemble', …, {prepend: true}) 挂监听
+    //（prepend＝最外层——await next() 后才能确认 PTC 两段证据）。行为矩阵在
+    // test/token-guidance.test.mjs；这里钉注册形状。
+    on: (event, handler, options) => { scopeListeners.push({ event, handler, options }); }
   });
+  assert.equal(scopeListeners.length, 1, 'Token 纪律段恰注册一个 waterfall 监听');
+  assert.equal(scopeListeners[0].event, 'system-prompt/assemble', '监听挂在组稿 waterfall 事件上');
+  assert.equal(scopeListeners[0].options?.prepend, true, '监听以 prepend 注册（最外层，next() 的回值是最终呈现）');
+  assert.equal(typeof scopeListeners[0].handler, 'function', '监听是函数');
   assert.equal(entry.name, 'async-tools:discipline', '段名命名空间化（sandbox:policy 成例）');
   assert.equal(entry.order, 130, '段序 130（内置三名的 110/115/120 之后）');
   assert.equal(typeof entry.text, 'function', 'text 是函数——每次组稿现求');
@@ -767,7 +794,8 @@ hostTest('执行纪律 section：语言档现读 agentLang、变体按目标预�
   applyHostHalf(f.ctx, resolveConfig({ silentFailureGuard: false }));
   const entry = {};
   injectFns.get('systemPrompt')({
-    systemPrompt: { context: () => {}, section: (e) => { Object.assign(entry, e); } }
+    systemPrompt: { context: () => {}, section: (e) => { Object.assign(entry, e); } },
+    on: () => {}
   });
   const assembly = { agent: { id: 'session-1' } };
 
@@ -821,7 +849,8 @@ hostTest('P14（PRESET-BIND-01）：纪律变体按名单选择——两内置�
   applyHostHalf(f.ctx, resolveConfig({ agentLang: 'en' }));
   const entry = {};
   injectFns.get('systemPrompt')({
-    systemPrompt: { context: () => {}, section: (e) => { Object.assign(entry, e); } }
+    systemPrompt: { context: () => {}, section: (e) => { Object.assign(entry, e); } },
+    on: () => {}
   });
   const assembly = { agent: { id: 'session-1' } };
   try {
@@ -1132,17 +1161,26 @@ realLayerTest('执行纪律 section：注册落在宿主组稿会收集的 globa
   for (const fiber of [...fibers].reverse()) await fiber.dispose();
 });
 
-test('R28 判据13：设置界面 20 字段逐项在场 + flag spec 矩阵 + resolveConfig 归一', async () => {
-  // —— 键集身份核对：FIELDS = 预算 + 语言 + 开关 + 展示 + 提问 + 预设绑定六组之和
-  //（顺序也一致；开关组 2 枚、展示组 2 枚、ASK 组 3 枚、预设组 1 枚，合计 20）。
-  const expectedKeys = [...BUDGET_FIELD_KEYS, ...LANG_FIELD_KEYS, ...FLAG_FIELD_KEYS, ...DISPLAY_FIELD_KEYS, ...ASK_FIELD_KEYS, ...PRESET_FIELD_KEYS];
-  assert.equal(expectedKeys.length, 20, '20 = 10 预算 + 2 语言 + 2 开关 + 2 展示 + 3 提问 + 1 绑定');
+test('R28 判据13：设置界面 22 字段逐项在场 + flag spec 矩阵 + resolveConfig 归一', async () => {
+  // —— 键集身份核对：FIELDS = 预算 + 语言 + 开关 + 展示 + 提问 + 预设绑定 + Token
+  // 优化 + 目标继续八组之和（顺序也一致；开关组 2 枚、展示组 2 枚、ASK 组 3 枚、
+  // 预设组 1 枚、Token 组 2 枚、目标继续组 1 枚，合计 23；其中 askUiSeat 本轮
+  // 退役——客户端 FIELDS 为 22，lib 侧键集保留兼容旧配置读取）。
+  const libKeys = [...BUDGET_FIELD_KEYS, ...LANG_FIELD_KEYS, ...FLAG_FIELD_KEYS, ...DISPLAY_FIELD_KEYS, ...ASK_FIELD_KEYS, ...PRESET_FIELD_KEYS, ...TOKEN_FIELD_KEYS, ...GOAL_FIELD_KEYS];
+  const expectedKeys = libKeys.filter((key) => key !== 'askUiSeat');
+  assert.equal(libKeys.length, 23, '23 = 10 预算 + 2 语言 + 2 开关 + 2 展示 + 3 提问 + 1 绑定 + 2 Token + 1 目标继续（lib 侧）');
+  assert.equal(expectedKeys.length, 22, '客户端 22 项（askUiSeat 随座位退役）');
   assert.equal(FLAG_FIELD_KEYS.length, 2);
   assert.equal(FLAG_FIELD_KEYS[0], 'silentFailureGuard');
   assert.equal(FLAG_FIELD_KEYS[1], 'askTakeover');
   assert.deepEqual(DISPLAY_FIELD_KEYS, ['workflowProgressLog', 'fullCommandEcho']);
   assert.deepEqual(ASK_FIELD_KEYS, ['askTimeoutMs', 'askExtendMs', 'askUiSeat']);
+  assert.ok(!expectedKeys.includes('askUiSeat'), '退役键不得再出现在设置卡');
   assert.deepEqual(PRESET_FIELD_KEYS, ['boundPresets']);
+  assert.deepEqual(TOKEN_FIELD_KEYS, ['tokenOptimization', 'tokenPresetChoices'],
+    'Token 优化组两键（需求 §3.6/§5.4.2：总开关 + 按预设选择对象）');
+  assert.deepEqual(GOAL_FIELD_KEYS, ['agentManageGoal'],
+    '目标继续组一键（需求 §3.5：允许 Agent 继续已停止的目标）');
 
   // —— 加载 client.js（CJS 包裹，浏览器侧无转译器——two-planes 的装载成例）。
   const ROOT = resolve(import.meta.dirname, '..');
@@ -1158,7 +1196,7 @@ test('R28 判据13：设置界面 20 字段逐项在场 + flag spec 矩阵 + res
   const double = makePrimitivesDouble(reactStub);
   const product = loaded.factory((name) => (name === 'react' ? reactStub : double));
   assert.deepEqual(product.FIELDS.map((field) => field.key), expectedKeys,
-    '设置卡 20 项逐项在场（缺一项即红，不只数个数）');
+    '设置卡 21 项逐项在场（缺一项即红，不只数个数；askUiSeat 退役）');
   assert.deepEqual(product.makeSpecs().map((spec) => spec.field), expectedKeys,
     'spec 列表与 FIELDS 逐项相等（顺序 = FIELDS 顺序）');
 

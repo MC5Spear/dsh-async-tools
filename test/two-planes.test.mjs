@@ -62,12 +62,15 @@ test('T1：设置快照链——宿主行播报、工具行读快照、任何地
 
 test('T2（R6）：宿主入口不注册任何工具', () => {
   const code = stripComments(read('lib/host.js'));
+  // 措辞要准：**"可见"不等于"每个预设都会用"**——每个预设都有自己的工具列表，
+  // 使用者可以取舍。被禁的是"**不经选择地默认塞给所有预设**"，差别在**同意**，不在功能取舍。
+  // 判据收窄到 `tools.register`（注册）：Token 优化纪律段的适用性求值需要**只读**
+  // 的 `ctx.tools.definitions(scope, toolSet)` 取当步实际准入集（需求 §3.6.1，
+  // 设计 §3.8.1——只读取证不是注册，不把工具塞进任何预设）；注册禁令维持原样。
   assert.doesNotMatch(
     code,
-    /tools\.register|ctx\.tools/,
-    // 措辞要准：**"可见"不等于"每个预设都会用"**——每个预设都有自己的工具列表，
-    // 使用者可以取舍。被禁的是"**不经选择地默认塞给所有预设**"，差别在**同意**，不在功能取舍。
-    'lib/host.js 不得接触工具表：宿主侧注册的工具会进全局工具层，于是**每个预设都默认带上它们**，不需要也无法拒绝'
+    /tools\.register/,
+    'lib/host.js 不得注册工具：宿主侧注册的工具会进全局工具层，于是**每个预设都默认带上它们**，不需要也无法拒绝'
   );
   // 宿主入口也不该把工具的工厂 import 进来——import 了迟早会被用上。
   // （这条正则必须覆盖 agent.js——光改注释不改正则，
@@ -724,8 +727,9 @@ test('T16：plugins.bundle.config keyed 槽契约 + 毫秒换算秒读数', asyn
   assert.match(code, /var hint = composeHint\(t, field, state\.effective\[field\.key\], fieldState\.text\);/,
     '说明行必须由 composeHint 以（生效值, 暂存文本）两输入拼出——输入段才有数据源');
 
-  // ③ formatSeconds 行为（浏览器外可验证）：整数秒不带小数，小数保留两位，亚 10 ms
-  //    显示 `< 0.01 s`（值只写秒文本——毫秒原值输入框里
+  // ③ formatSeconds 行为（浏览器外可验证；本轮本地化——秒文本与亚秒短句走词典键，
+  //    缺 t 的模块内路径回退内置英文档）：整数秒不带小数，小数保留两位，亚 10 ms
+  //    显示「小于 0.01 秒」档（值只写秒文本——毫秒原值输入框里
   //    本来就有；正数不得读成 0 s——逐位键入时不给"读数归零"的错觉）。
   const { makePrimitivesDouble } = await import('./_primitives-double.mjs');
   const made16 = [];
@@ -743,23 +747,32 @@ test('T16：plugins.bundle.config keyed 槽契约 + 毫秒换算秒读数', asyn
   new Function('window', source)({ __ModuleLoader__: { load: (spec) => { loaded = spec; } } });
   const product = loaded.factory((name) => (name === 'react' ? reactRecord : double));
   assert.equal(typeof product.formatSeconds, 'function', 'formatSeconds 必须导出（浏览器外判据）');
-  assert.equal(product.formatSeconds(20000), '20 s', '20000 ms → "20 s"');
-  assert.equal(product.formatSeconds(1500), '1.5 s', '1500 ms → "1.5 s"');
-  assert.equal(product.formatSeconds(250), '0.25 s', '250 ms → "0.25 s"');
-  assert.equal(product.formatSeconds(4), '< 0.01 s', '4 ms → "< 0.01 s"（亚 10 ms 不得读成 0）');
-  assert.equal(product.formatSeconds(9), '< 0.01 s', '9 ms → "< 0.01 s"（亚 10 ms 上界内侧）');
-  assert.equal(product.formatSeconds(10), '0.01 s', '10 ms → "0.01 s"（恰好可表示，不带 < 号）');
-  assert.equal(product.formatSeconds(999), '1 s', '999 ms → "1 s"（两位舍入进位，不带拖零）');
-  assert.equal(product.formatSeconds(0), '', '0 不得显示读数（不是有效的时长）');
-  assert.equal(product.formatSeconds(-5), '', '负数不得显示读数');
-  assert.equal(product.formatSeconds('x'), '', '非数字不得显示读数');
+  const zhT = (key) => ({ 'readout.seconds': '{数值} 秒', 'readout.subSecond': '小于 0.01 秒' }[key]);
+  assert.equal(product.formatSeconds(20000, zhT), '20 秒', '20000 ms → "20 秒"（zh 词典档）');
+  assert.equal(product.formatSeconds(20000), '20 s', '缺 t 的模块内路径回退内置英文档');
+  assert.equal(product.formatSeconds(1500, zhT), '1.5 秒', '1500 ms → "1.5 秒"');
+  assert.equal(product.formatSeconds(250, zhT), '0.25 秒', '250 ms → "0.25 秒"');
+  assert.equal(product.formatSeconds(4, zhT), '小于 0.01 秒', '4 ms → 亚 10 ms 短句（不得读成 0）');
+  assert.equal(product.formatSeconds(9, zhT), '小于 0.01 秒', '9 ms → 亚 10 ms 上界内侧');
+  assert.equal(product.formatSeconds(10, zhT), '0.01 秒', '10 ms → "0.01 秒"（恰好可表示）');
+  assert.equal(product.formatSeconds(999, zhT), '1 秒', '999 ms → "1 秒"（两位舍入进位，不带拖零）');
+  assert.equal(product.formatSeconds(0, zhT), '', '0 不得显示读数（不是有效的时长）');
+  assert.equal(product.formatSeconds(-5, zhT), '', '负数不得显示读数');
+  assert.equal(product.formatSeconds('x', zhT), '', '非数字不得显示读数');
 
   // ③-b composeHint 行为（两段形状、换行、分隔符、秒文本值、空姿态）：
-  //    测试词典 `t` 的约定：键 + '|'；读数键带 `{v}` 占位（实现用 replace 填值——
-  //    没有占位的桩会让"值没填进去"漏过）。非毫秒字段无读数；两段相等也不隐藏。
+  //    测试词典 `t` 的约定：键 + '|'；读数键带 `{值}` 占位（实现用 replace 填值——
+  //    没有占位的桩会让"值没填进去"漏过）；秒/亚秒/未知键给可读桩。非毫秒字段
+  //    无读数；两段相等也不隐藏；生效段不可核实时显示「未知」文字。
   assert.equal(typeof product.composeHint, 'function', 'composeHint 必须导出（读数拼接的浏览器外判据）');
   assert.equal(typeof product.draftReadout, 'function', 'draftReadout 必须导出（输入段姿态的浏览器外判据）');
-  const tt = (key) => (key === 'readout.effective' || key === 'readout.input' ? `${key}|{v}` : `${key}|`);
+  const tt = (key) => ({
+    'readout.effective': 'readout.effective|{值}',
+    'readout.input': 'readout.input|{值}',
+    'readout.seconds': 'S:{数值}',
+    'readout.subSecond': 'SUB',
+    'readout.unknown': 'UNK'
+  }[key] ?? `${key}|`);
   const msField = { key: 'defaultYieldMs', ms: true };
   const plainField = { key: 'jobKind' };
   /** 说明行 children → {desc, hasBr, eff, effClass, input, inClass}（结构读数，非字符串比对）。 */
@@ -787,17 +800,17 @@ test('T16：plugins.bundle.config keyed 槽契约 + 毫秒换算秒读数', asyn
   let shape = shapeOf(product.composeHint(tt, msField, 20000, '20000'));
   assert.ok(shape.desc === 'hint.defaultYieldMs|' && shape.hasBr && shape.dot === ' · ',
     '毫秒字段的说明行 = 字段说明 + 换行 + 两段读数（行首不带点，与字段说明分行）');
-  assert.equal(shape.eff, 'readout.effective|20 s', '生效段 = 标签 + 秒文本（无毫秒、无等号）');
-  assert.equal(shape.input, 'readout.input|20 s', '无草稿时输入段也在场（两段相等也不隐藏）');
+  assert.equal(shape.eff, 'readout.effective|S:20', '生效段 = 标签 + 本地化秒文本（无毫秒、无等号）');
+  assert.equal(shape.input, 'readout.input|S:20', '无草稿时输入段也在场（两段相等也不隐藏）');
   assert.ok(!shape.inClass.includes('ats-sec-invalid'), '合法草稿不得带非法标记');
   shape = shapeOf(product.composeHint(tt, msField, 500, '04321'));
-  assert.equal(shape.eff, 'readout.effective|0.5 s');
-  assert.equal(shape.input, 'readout.input|4.32 s', '输入段取解析值的换算（04321 → 4.32 s），未保存就反映键入');
+  assert.equal(shape.eff, 'readout.effective|S:0.5');
+  assert.equal(shape.input, 'readout.input|S:4.32', '输入段取解析值的换算（04321 → 4.32），未保存就反映键入');
   shape = shapeOf(product.composeHint(tt, msField, 500, '4'));
-  assert.equal(shape.eff, 'readout.effective|0.5 s', '生效段不动');
-  assert.equal(shape.input, 'readout.input|< 0.01 s', '逐位键入的中间态给亚 10 ms 读数（不得 0 s、不得消失）');
+  assert.equal(shape.eff, 'readout.effective|S:0.5', '生效段不动');
+  assert.equal(shape.input, 'readout.input|SUB', '逐位键入的中间态给亚 10 ms 读数（不得 0 s、不得消失）');
   shape = shapeOf(product.composeHint(tt, msField, 500, ''));
-  assert.equal(shape.eff, 'readout.effective|0.5 s', '空草稿：生效段仍在');
+  assert.equal(shape.eff, 'readout.effective|S:0.5', '空草稿：生效段仍在');
   assert.equal(shape.input, 'readout.input|—', '空文本 → 输入段 — 占位（不残留旧读数、不给秒数）');
   assert.ok(!shape.inClass.includes('ats-sec-invalid'), '空草稿不是非法（清除覆盖的意图），不得标红');
   shape = shapeOf(product.composeHint(tt, msField, 500, '  '));
@@ -806,17 +819,25 @@ test('T16：plugins.bundle.config keyed 槽契约 + 毫秒换算秒读数', asyn
     shape = shapeOf(product.composeHint(tt, msField, 500, bad));
     assert.equal(shape.input, 'readout.input|—', `${bad} → 输入段 — 占位`);
     assert.ok(shape.inClass.includes('ats-sec-invalid'), `${bad} → 输入段带非法标记（颜色侧走 state-error）`);
-    assert.equal(shape.eff, 'readout.effective|0.5 s', `${bad} → 生效段仍在`);
+    assert.equal(shape.eff, 'readout.effective|S:0.5', `${bad} → 生效段仍在`);
   }
-  assert.deepEqual(product.draftReadout('4321'), { fill: '4.32 s', invalid: false }, 'draftReadout：正数 → 秒文本');
-  assert.deepEqual(product.draftReadout(''), { fill: '—', invalid: false }, 'draftReadout：空 → — 不标非法');
-  assert.deepEqual(product.draftReadout('abc'), { fill: '—', invalid: true }, 'draftReadout：非数字 → — 标非法');
+  // 生效值不可核实（undefined/非法）→「未知」文字（需求 5.7.4），不以 — 冒充；
+  // 四「—」字段 hint 缺席（resolveCopy 对裸键名按缺席处理）时读数行独立在场
+  //（说明文字退场、换行不出现）。桩词典对 hint.minYieldMs 返回裸键名模拟缺键。
+  const ttNoHint = (key) => (key === 'hint.minYieldMs' ? key : tt(key));
+  shape = shapeOf(product.composeHint(ttNoHint, { key: 'minYieldMs', ms: true }, undefined, '20000'));
+  assert.equal(shape.eff, 'readout.effective|UNK', '生效值不可核实 → 未知文字（readout.unknown）');
+  assert.ok(!shape.hasBr, '说明缺席时无换行（读数行独立在场）');
+  assert.deepEqual(product.draftReadout(tt, '4321'), { fill: 'S:4.32', invalid: false }, 'draftReadout：正数 → 秒文本');
+  assert.deepEqual(product.draftReadout(tt, ''), { fill: '—', invalid: false }, 'draftReadout：空 → — 不标非法');
+  assert.deepEqual(product.draftReadout(tt, 'abc'), { fill: '—', invalid: true }, 'draftReadout：非数字 → — 标非法');
   assert.equal(product.ENTRY, 'async-tools-host', 'ENTRY 导出必须等于宿主行 id（三同串）');
 
   // ④ 槽位注册的**运行期**判据：静态 grep 只能证明"源码里出现过某个词"，
   //    证明不了"注册真的发生、键真的等于包名、绑定的是本包词典"。这一条同时就是
   //    可推翻对照：删掉卡片注册 → registrations 为空；改错槽键 → 键比对变红。
   const registrations = [];
+  const published = [];
   const fakeCtx = {
     locale: { register: function () { return function () {}; } },
     configForms: {
@@ -825,12 +846,21 @@ test('T16：plugins.bundle.config keyed 槽契约 + 毫秒换算秒读数', asyn
         return { getSnapshot: () => ({ status: 'ready', value: {}, user: {} }), subscribe: () => () => {}, mutate: async () => true };
       }
     },
-    // ask 接线的两个 effect 需要 remote（$mount 挂命名空间）与 uiWorkspace（跳转动作）。
+    // ask 接线的 effect 需要 remote（$mount 挂命名空间）；本轮起不再注入
+    // uiWorkspace（面板随会话渲染，跳转动作随座位一并退役）。
     remote: { $mount: function () { return Promise.resolve(function () {}); }, $on: function () { return function () {}; } },
     // connection/reset 是预设目录刷新通知的宿主接口（PRESET-BIND-01）。
     on: function () { return function () {}; },
-    uiWorkspace: { openSession: function () {} },
-    // ask 座位在 $mount 生效后经**动态** ctx.inject(['remote.async-tools-ask'])
+    // uiSession 待回答域（设计 §4.3）：registerPendingInteraction 返回 publish。
+    uiSession: {
+      registerPendingInteraction: function () {
+        return function (interaction, delegate) {
+          published.push({ interaction, delegate });
+          return function () {};
+        };
+      }
+    },
+    // ask 面板在 $mount 生效后经**动态** ctx.inject(['remote.async-tools-ask'])
     // 装配（自 mount 命名空间的取用口径——不能直接读 ctx.remote 下标）；注入即回调。
     // 预设目录服务（remote.agentPresets）经同一动态 inject 形态注入。
     inject: function (list, fn) {
@@ -843,12 +873,12 @@ test('T16：plugins.bundle.config keyed 槽契约 + 毫秒换算秒读数', asyn
     effect: function (fn) { return fn(); }
   };
   product.apply(fakeCtx);
-  // ask 座位在 $mount promise 的微任务之后注册（真机同款顺序）——冲两轮微任务再数。
+  // ask 面板在 $mount promise 的微任务之后注册（真机同款顺序）——冲两轮微任务再数。
   await Promise.resolve();
   await Promise.resolve();
-  // apply() 注册**三**个座位：设置卡 + ask overlay + ask sidebar（后两个默认关——
-  // 计数 0 时组件渲染 null，注册本身在场是零行为口径的一部分：渲染 null = 无行为）。
-  assert.equal(registrations.length, 3, 'apply() 注册一张设置卡 + 两个 ask 座位');
+  // apply() 注册**两**个槽位：设置卡 + conversation.input.dock 独立槽 entry（ask
+  // 面板随会话视图常驻渲染；座位与徽标已随 askUiSeat 退役）。
+  assert.equal(registrations.length, 2, 'apply() 注册一张设置卡 + 一个 input.dock 槽 entry');
   const registered = registrations[0].options;
   assert.equal(registered.name, 'plugins.bundle.config', '槽位名必须是 plugins.bundle.config（bundle 页槽）');
   assert.equal(registered.key, 'dsh-async-tools', 'bundle 槽的键必须是被配置的包名');
@@ -856,11 +886,19 @@ test('T16：plugins.bundle.config keyed 槽契约 + 毫秒换算秒读数', asyn
   assert.equal(product.SLOT_NAME, 'plugins.bundle.config', 'SLOT_NAME 导出必须与注册的槽一致');
   assert.equal(registered.locale, 'settings.async-tools', '卡片必须绑本插件的词典命名空间');
   assert.equal(typeof registrations[0].Component, 'function', '注册的必须是卡片组件');
-  assert.equal(registrations[1].options.name, 'shell.overlay', 'ask overlay 座位 = shell.overlay（/G2：ui-layout 声明）');
-  assert.equal(registrations[1].options.id, 'async-tools-ask', 'ask overlay 座位 id 固定');
-  assert.equal(registrations[2].options.name, 'sidebar.footer.action', 'ask sidebar 座位 = sidebar.footer.action');
-  assert.equal(typeof registrations[1].Component, 'function', 'overlay 座位注册的是组件');
-  assert.equal(typeof registrations[2].Component, 'function', 'sidebar 座位注册的是组件');
+  // input.dock 独立槽 entry（设计 §4.3，ASK-APPROVAL-VISIBILITY-01）：会话列表
+  // 槽——面板常驻会话视图、不与原生待回答互斥；inject 递 ask 模型。list 槽以
+  // `id` 作条目身份、`order` 参与同列排序（宿主 SlotCore.register 合约；以 key
+  // 登记会被拒，见 ask-takeover 的 DOCK-REG）。
+  const entry = registrations[1].options;
+  assert.equal(entry.name, 'conversation.input.dock', 'ask 面板 = conversation.input.dock 独立槽 entry');
+  assert.equal(entry.id, 'dsh-async-tools', 'dock entry 条目身份 = 包名');
+  assert.equal(entry.order, 30, 'dock entry 排在宿主 todo 0／forge 5／goal 10／queue 20 之后');
+  assert.equal(typeof entry.inject, 'function', 'entry 必须带 inject（把 ask 模型递进组件）');
+  assert.equal(typeof registrations[1].Component, 'function', 'entry 注册的是 AskPanel 组件');
+  const carrier = new product.AtsAskInteraction('session-x', 'question');
+  assert.equal(carrier.key, 'dsh-async-tools-ask:session-x', '载体 key 按会话命名空间化');
+  assert.equal(carrier.kind, 'question', '载体 kind 恒 question（待回答只反映在等题，优先级固定 -1）');
 });
 
 // CL-INJECT（验收 ACCEPT-CLIENT-INJECT-01）：预设目录服务的动态注入按 fiber
@@ -903,7 +941,6 @@ test('CL-INJECT：预设目录注入走 fiber 生命周期——dispose 恰一�
     },
     remote: { $mount: () => Promise.resolve(() => {}), $on: () => () => {} },
     on: () => () => {},
-    uiWorkspace: { openSession() {} },
     // 真机同款形态：ctx.inject 返回 fiber——宿主在 fiber 内跑回调，回调返回的
     // 清理函数挂到 fiber 生命周期（dispose 时执行）。ask 座位的动态注入
     //（remote.async-tools-ask）同走本口，返回最小 fiber 形状。
@@ -1130,7 +1167,7 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   // 控制器替身：真实形态是 `ctx.configForms.get(<entryId>)` 返回的 `ConfigFormController`
   // （`getSnapshot` / `subscribe` / `mutate`）。假件必须给**完整** SettingsFormScope
   // ——模型构造时就 subscribe（T9 ② 验过缺成员会抛错）。value/user 层给**全字段**
-  // 嵌套形状（真机 describe 把 20 字段展平在 `settings` 键下——毫秒说明行的读数
+  // 嵌套形状（真机 describe 把 22 字段展平在 `settings` 键下——毫秒说明行的读数
   // 才有东西可换算；client.js 经 makeSettingsScopeView 适配官方模型的平铺寻址）。
   const DEFAULTS = {
     defaultYieldMs: 20000, minYieldMs: 20000, maxYieldMs: 600000,
@@ -1139,7 +1176,8 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
     jobKind: 'async-command', subagentProvider: '', uiLang: 'auto', agentLang: 'en',
     silentFailureGuard: false,
     askTakeover: false, askTimeoutMs: 60000, askExtendMs: 60000, askUiSeat: 'sidebar',
-    boundPresets: ['dsh-async', 'dsh-async-create']
+    boundPresets: ['dsh-async', 'dsh-async-create'],
+    tokenOptimization: false, tokenPresetChoices: {}
   };
   const snapshot = (revision, user, overrides) => ({
     status: 'ready',
@@ -1154,6 +1192,7 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   const listeners = [];
   const mutateCalls = [];
   let mutateOk = true;
+  let mutateRejects = false; // ⑤b：传输层断连形态（无可确认的保存结果）
   const controller = {
     getSnapshot: () => current,
     subscribe: (listener) => {
@@ -1163,7 +1202,11 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
         if (at >= 0) listeners.splice(at, 1);
       };
     },
-    mutate: async (ops, rev) => { mutateCalls.push({ ops, rev }); return mutateOk; }
+    mutate: async (ops, rev) => {
+      mutateCalls.push({ ops, rev });
+      if (mutateRejects) throw new Error('transport cut');
+      return mutateOk;
+    }
   };
   const asked = [];
   const registrations = [];
@@ -1173,11 +1216,13 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
       whileServed: (ids, load) => load(),
       get: (id) => { asked.push(id); return controller; }
     },
-    // ask 接线需要 remote（$mount）与 uiWorkspace（跳转动作，惰性调用）。
-    // $on/on 是预设目录刷新通知的宿主接口（PRESET-BIND-01）。
+    // ask 接线需要 remote（$mount）与 uiSession（待回答域）。$on/on 是预设目录
+    // 刷新通知的宿主接口（PRESET-BIND-01）。本轮起不再注入 uiWorkspace。
     remote: { $mount: () => Promise.resolve(() => {}), $on: () => () => {} },
     on: () => () => {},
-    uiWorkspace: { openSession: () => {} },
+    uiSession: {
+      registerPendingInteraction: () => () => () => {}
+    },
     // ask 座位经 $mount 后的动态 ctx.inject 装配（注入即回调）；预设目录服务
     //（remote.agentPresets）同形态注入——目录里放两个预设供绑定块渲染。
     inject: (list, fn) => fn({ remote: {
@@ -1196,9 +1241,16 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   await Promise.resolve();
   await Promise.resolve();
   const Card = registrations[0];
-  // 测试词典约定：键 + '|'；读数键带 `{v}` 占位（实现用 replace 填值——没有占位的桩
-  // 会让"值没填进去"漏过）。真机上 props.t 是宿主翻译函数，语义相同。
-  const t = (key) => (key === 'readout.effective' || key === 'readout.input' ? `${key}|{v}` : `${key}|`);
+  // 测试词典约定：键 + '|'；读数键带 `{值}` 占位（实现用 replace 填值——没有占位的桩
+  // 会让"值没填进去"漏过）；秒/亚秒/未知键给可读桩。真机上 props.t 是宿主翻译函数，
+  // 语义相同。
+  const t = (key) => ({
+    'readout.effective': 'readout.effective|{值}',
+    'readout.input': 'readout.input|{值}',
+    'readout.seconds': 'S:{数值}',
+    'readout.subSecond': 'SUB',
+    'readout.unknown': 'UNK'
+  }[key] ?? `${key}|`);
 
   // 全树展开：卡片 → 官方 SettingsForm → 全部字段组件（值字段/枚举字段/开关/徽标）都是
   // 函数组件，逐个展开（每个组件调 begin 切自己的 hook 槽、调 flush 跑它排的 effect）。
@@ -1228,36 +1280,191 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
     findNode(tree, (node) => (node.type === 'input' || node.type === 'select') && node.props.id === id);
 
   // ① 渲染本身：**props 里没有 `form`**（bundle 槽不传）。值必须来自控制器。
-  //    判据 1：四组全部字段逐项在场，id = `plugin-config-<键>`。
+  //    判据 1：六组全部字段逐项在场，id = `plugin-config-<键>`。渐进披露（设计
+  //    §5.5）：默认开 = 适用预设/待答问题/语言，默认收 = 命令与等待/发送给
+  //    Agent 的内容/高级设置＋「等待与加时」子组——先断默认开合，再展开收起组
+  //    做全字段断言（开合是纯显示，不碰草稿）。
   let tree = renderCard();
   // `configForms.get` 被调**两次**：ask 模型在 apply 期取一次（待答界面），
   // 卡片模型在挂载期取一次——两次都必须按 entry id（不是按包名）。
   assert.deepEqual(asked, ['async-tools-host', 'async-tools-host'], 'ask 模型与卡片都必须按 entry id 向 configForms 取控制器（不是按包名）');
   assert.equal(listeners.length, 2, '卡片模型与 ask 模型各订阅控制器恰好一次（bind 一次 + 订阅一次）');
+  const groupHead = (aTree, key) => findNode(aTree, (node) =>
+    node.type === 'button' && node.props['aria-controls'] === `ats-group-${key}`);
+  const GROUP_KEYS = ['presets', 'ask', 'askTimed', 'commands', 'agentContent', 'tokenOptimization', 'goalManagement', 'advanced', 'language'];
+  for (const key of GROUP_KEYS) {
+    assert.ok(groupHead(tree, key) !== undefined, `组 ${key} 的折叠头必须在场（aria-controls 关联组 region）`);
+  }
+  assert.equal(groupHead(tree, 'presets').props['aria-expanded'], 'true', '适用预设组默认展开');
+  assert.equal(groupHead(tree, 'ask').props['aria-expanded'], 'true', '待答问题组默认展开');
+  assert.equal(groupHead(tree, 'language').props['aria-expanded'], 'true', '语言组默认展开');
+  assert.equal(groupHead(tree, 'tokenOptimization').props['aria-expanded'], 'true', 'Token 优化组默认展开（总开关直接可查，设计 §5.5）');
+  assert.equal(groupHead(tree, 'goalManagement').props['aria-expanded'], 'true', '目标继续组默认展开（单开关直接可查，需求 5.5/§3.5）');
+  assert.equal(groupHead(tree, 'askTimed').props['aria-expanded'], 'false', '等待与加时子组默认收起');
+  assert.equal(groupHead(tree, 'commands').props['aria-expanded'], 'false', '命令与等待组默认收起');
+  assert.equal(groupHead(tree, 'agentContent').props['aria-expanded'], 'false', '发送给 Agent 的内容组默认收起');
+  assert.equal(groupHead(tree, 'advanced').props['aria-expanded'], 'false', '高级设置组默认收起');
+  // 折叠视觉锚（设计 §4.1/§4.2；B1 与 S1/S2 的实现审查）：组卡 data-open 与组头
+  // aria-expanded 同值；收起组的组体不在 DOM；组头首个子元素是前导 12px 箭头
+  //（aria-hidden，开合语义只由按钮的 aria-expanded 承担），标题在箭头之后；
+  // 展开组组体同时挂 ats-group-region 与 ats-group-body（B1 的级联前提）。
+  const groupSection = (aTree, key) => findNode(aTree, (node) =>
+    node.type === 'section' && typeof node.props.className === 'string'
+    && node.props.className.split(' ').includes('ats-group-card')
+    && findNode(node, (inner) => inner.type === 'button'
+      && inner.props['aria-controls'] === `ats-group-${key}`) !== undefined);
+  const headChildren = (aTree, key) => {
+    const children = groupHead(aTree, key).props.children;
+    return Array.isArray(children) ? children : [children];
+  };
+  for (const key of GROUP_KEYS) {
+    const head = groupHead(tree, key);
+    const chevron = headChildren(tree, key)[0];
+    assert.equal(chevron?.props?.className, 'ats-group-chevron',
+      `组 ${key} 的首个子元素必须是前导箭头（标题之前）`);
+    assert.equal(chevron.props['aria-hidden'], 'true', '箭头 aria-hidden（开合语义由按钮承担）');
+    assert.equal(chevron.props.children?.type, 'svg', '箭头内是 svg');
+    assert.deepEqual([chevron.props.children.props.width, chevron.props.children.props.height],
+      [12, 12], '箭头几何 12×12（宿主设置组同档）');
+    const titleAt = headChildren(tree, key).findIndex((node) =>
+      node !== null && node.type === 'span'
+      && (node.props.className === 'ats-group-title' || node.props.className === 'ats-subgroup-title'));
+    assert.ok(titleAt > 0, `组 ${key} 的标题必须排在箭头之后`);
+  }
+  // data-open 只挂在顶层组卡（子组 askTimed 没有自己的 section）；按顶层键核对同值。
+  for (const key of GROUP_KEYS.filter((candidate) => candidate !== 'askTimed')) {
+    const head = groupHead(tree, key);
+    const section = groupSection(tree, key);
+    assert.ok(section !== undefined, `组 ${key} 必须以 section.ats-group-card 包住组头`);
+    assert.equal(section.props['data-open'], head.props['aria-expanded'],
+      `组 ${key} 的 data-open 必须与组头 aria-expanded 同值`);
+  }
+  for (const key of ['askTimed', 'commands', 'agentContent', 'advanced']) {
+    assert.equal(findNode(tree, (node) => node.type === 'div' && node.props.id === `ats-group-${key}`),
+      undefined, `收起组 ${key} 的组体必须不渲染（渐进披露是真卸载）`);
+  }
+  assert.equal(findNode(tree, (node) => node.type === 'div' && node.props.id === 'ats-group-presets')
+    .props.className, 'ats-group-region ats-group-body',
+  '展开组组体保留 ats-group-region 并追加 ats-group-body（设计 §4.1）');
+  // B1 的样式级断言（与 G7b／token-guidance 的规则声明表成例同套写法）：解析
+  // ENUM_CSS 的规则声明表，只取能匹配单个元素的复合类选择器；按「特异度优先、
+  // 同特异度源序在后」挑出生效 padding。修前组体（同时挂两个类）被排在后面的
+  // .ats-group-region 压成 0 0 8px ⇒ 左右 0，本断言红。
+  const enumRules = [];
+  const enumRuleRe = /([^{}]+)\{([^{}]*)\}/g;
+  let enumMatch;
+  while ((enumMatch = enumRuleRe.exec(product.ENUM_CSS)) !== null) {
+    const decls = {};
+    for (const part of enumMatch[2].split(';')) {
+      const colon = part.indexOf(':');
+      if (colon > 0) decls[part.slice(0, colon).trim()] = part.slice(colon + 1).trim();
+    }
+    enumRules.push({ selector: enumMatch[1].trim(), decls });
+  }
+  const classTokensOf = (selector) => selector.match(/\.[A-Za-z0-9_-]+/g) ?? [];
+  const matchesElement = (selector, classes) => /^(?:\.[A-Za-z0-9_-]+)+$/.test(selector)
+    && classTokensOf(selector).every((token) => classes.includes(token.slice(1)));
+  const paddingWinnerOf = (classes) => {
+    let winner = null;
+    for (let index = 0; index < enumRules.length; index += 1) {
+      const rule = enumRules[index];
+      if (!matchesElement(rule.selector, classes) || rule.decls.padding === undefined) continue;
+      const specificity = classTokensOf(rule.selector).length;
+      if (winner === null || specificity > winner.specificity
+        || (specificity === winner.specificity && index > winner.index)) {
+        winner = { selector: rule.selector, specificity, index, padding: rule.decls.padding };
+      }
+    }
+    return winner;
+  };
+  const bodyPadding = paddingWinnerOf(['ats-group-region', 'ats-group-body']);
+  assert.ok(bodyPadding !== null, '组体的左右内距必须有 CSS 规则声明');
+  const paddingParts = bodyPadding.padding.split(/\s+/).map((token) => {
+    if (token === '0') return 0;
+    const px = /^([\d.]+)px$/.exec(token);
+    return px === null ? NaN : Number(px[1]);
+  });
+  const padding = paddingParts.length === 1
+    ? [0, 1, 2, 3].map(() => paddingParts[0])
+    : paddingParts.length === 2
+      ? [paddingParts[0], paddingParts[1], paddingParts[0], paddingParts[1]]
+      : paddingParts.length === 3
+        ? [paddingParts[0], paddingParts[1], paddingParts[2], paddingParts[1]]
+        : paddingParts;
+  assert.equal(padding.length, 4, 'padding 简写必须能解析成四边');
+  assert.ok(padding.every(Number.isFinite), `组体 padding 必须是 px 值（实得 ${bodyPadding.padding}）`);
+  assert.ok(padding[3] >= 14 && padding[1] >= 14,
+    `组体左右内距必须 ≥14px（实得 ${bodyPadding.padding}，来自 ${bodyPadding.selector}）`);
+  assert.equal(bodyPadding.specificity, 2,
+    '组体 padding 必须来自复合选择器（同特异度的单类规则只能靠源序，B1 即由此失效）');
+  // 收起组的字段不在 DOM（渐进披露的真语义——不是 CSS 隐藏）。
+  assert.equal(inputById(tree, 'plugin-config-jobKind'), undefined,
+    '默认收起组（高级设置）的字段不得在 DOM——渐进披露是真卸载不是视觉隐藏');
+  for (const key of ['askTimed', 'commands', 'agentContent', 'advanced']) {
+    groupHead(tree, key).props.onClick();
+  }
+  tree = renderCard();
+  for (const key of GROUP_KEYS) {
+    assert.equal(groupHead(tree, key).props['aria-expanded'], 'true', `展开后组 ${key} 常驻展开（开合态由卡片层持有）`);
+  }
+  // 组说明（四「—」共用组说明字段——设计 §5.5/§5.6）：常驻组头下，不随开合退场。
+  assert.ok(textOf(tree).join('').includes('groupNote.yieldRange|'),
+    '命令与等待组必须常驻组说明（yieldRange——首次等待四字段共用）');
+  assert.ok(textOf(tree).join('').includes('groupNote.waitRange|'),
+    '命令与等待组必须常驻组说明（waitRange——单次等待四字段共用）');
   const inputs = collectByType(tree, 'input').filter((node) => node.props.type !== 'checkbox');
   const selects = collectByType(tree, 'select');
-  // 12 个值字段（10 预算 + askTimeoutMs + askExtendMs）、3 个枚举下拉
-  // （两语言 + askUiSeat）。预设绑定块的复选框（type=checkbox）不算值字段输入框。
+  // 12 个值字段（10 预算 + askTimeoutMs + askExtendMs）、2 个枚举下拉
+  //（两语言；askUiSeat 已退役——需求 §5.1/设计 §4.3）。预设绑定块的复选框
+  //（type=checkbox）不算值字段输入框。DOM 呈现序 = **组序**（渐进披露的分组
+  // 顺序），不是 FIELDS 平铺序——期望序由 FIELD_GROUPS 展平（组字段 + 子组
+  // 字段；绑定/开关不进值字段清单）。
+  const domFieldOrder = [];
+  for (const group of product.FIELD_GROUPS) {
+    if (group.fields !== undefined) domFieldOrder.push(...group.fields);
+    if (group.sub !== undefined) domFieldOrder.push(...group.sub.fields);
+  }
   assert.equal(inputs.length, 12, '十二个值字段必须以官方 input 在场（10 预算 + R30 askTimeoutMs + askExtendMs）');
-  assert.equal(selects.length, 3, '三个枚举字段必须以 select 在场（两语言 + R30 askUiSeat；控件本体自绘，裁定 B）');
-  // 四个布尔开关（静默失败防护 + 提问接管 + 两个展示开关）：控件本体是自绘
-  // role="switch" 按钮（UI-SETTINGS-AX：官方 P.Switch 收不了 id/aria 关联），
-  // 不进 input/select 的 id 清单——按无障碍属性（role/aria-label/aria-checked）
-  // 钉在场；id/label-for/aria-describedby 由 ② 段的统一循环钉（不再豁免）。
+  assert.equal(selects.length, 3, '三个下拉在场：Token 块的预设选择器 + 两个语言枚举（askUiSeat 已退役；Token 选择器是块控件不是枚举字段）');
+  const expectedDomInputKeys = domFieldOrder
+    .filter((key) => ['boundPresets', 'askTakeover', 'silentFailureGuard',
+      'workflowProgressLog', 'fullCommandEcho', 'tokenOptimization', 'agentManageGoal', 'uiLang', 'agentLang'].indexOf(key) === -1);
+  assert.deepEqual(inputs.map((node) => node.props.id),
+    expectedDomInputKeys.map((key) => `plugin-config-${key}`),
+    '值字段身份必须按 id 逐项核对（判据 1，FIELD_GROUPS 组序——渐进披露的呈现序）');
+  const expectedDomSelectKeys = domFieldOrder
+    .filter((key) => key === 'uiLang' || key === 'agentLang');
+  // Token 组在语言组之前（需求 5.5 组序）：预设选择器（块内控件）先于两语言下拉。
+  assert.deepEqual(selects.map((node) => node.props.id),
+    ['plugin-config-tokenPresetChoices-preset', ...expectedDomSelectKeys.map((key) => `plugin-config-${key}`)],
+    '下拉身份必须按 id 逐项核对（Token 预设选择器 + 语言组内 uiLang 在 agentLang 前）');
+  // 六个布尔开关（提问接管 + 两个展示开关 + Token 优化总开关 + 目标继续 +
+  // 静默失败防护）：控件本体是自绘 role="switch" 按钮（UI-SETTINGS-AX：官方
+  // P.Switch 收不了 id/aria 关联），不进 input/select 的 id 清单——按无障碍属
+  // 性（role/aria-label/aria-checked）钉在场；id/label-for/aria-describedby 由
+  // ② 段的统一循环钉（不再豁免）。DOM 序 = 组序（ask → agentContent →
+  // tokenOptimization → goalManagement → advanced）。Token 块内 16 条纪律
+  // 开关在收起的子组里，默认不在 DOM（展开断言在 token 专测文件）。
   const switchButtons = collectByType(tree, 'button').filter((node) => node.props.role === 'switch');
-  assert.equal(switchButtons.length, 4, '四个布尔开关必须以 role=switch 的按钮在场（silentFailureGuard/askTakeover/workflowProgressLog/fullCommandEcho）');
-  assert.equal(switchButtons[0].props['aria-label'], 'silentFailureGuard|',
-    '开关的无障碍名 = 可见标签（桩词典约定键 + \'|\'）');
-  assert.equal(switchButtons[0].props['aria-checked'], false, '默认关：无覆盖时开关显示生效姿态 false');
-  assert.equal(switchButtons[1].props['aria-label'], 'askTakeover|',
-    'R30 总开关同形：无障碍名 = 可见标签');
-  assert.equal(switchButtons[1].props['aria-checked'], false, 'R30 总开关默认关（零行为硬边界的界面证据）');
-  assert.equal(switchButtons[2].props['aria-label'], 'workflowProgressLog|',
+  assert.equal(switchButtons.length, 6, '六个布尔开关必须以 role=switch 的按钮在场（askTakeover/workflowProgressLog/fullCommandEcho/tokenOptimization/agentManageGoal/silentFailureGuard）');
+  assert.equal(switchButtons[0].props['aria-label'], 'askTakeover|',
+    'R30 总开关无障碍名 = 可见标签（桩词典约定键 + \'|\'）');
+  assert.equal(switchButtons[0].props['aria-checked'], false, 'R30 总开关默认关（零行为硬性边界的界面证据）');
+  assert.equal(switchButtons[1].props['aria-label'], 'workflowProgressLog|',
     '展示开关同形：无障碍名 = 可见标签');
-  assert.equal(switchButtons[2].props['aria-checked'], false, 'workflowProgressLog 默认关（需求 9.3.4）');
-  assert.equal(switchButtons[3].props['aria-label'], 'fullCommandEcho|',
+  assert.equal(switchButtons[1].props['aria-checked'], false, 'workflowProgressLog 默认关（需求 9.3.4）');
+  assert.equal(switchButtons[2].props['aria-label'], 'fullCommandEcho|',
     '展示开关同形：无障碍名 = 可见标签');
-  assert.equal(switchButtons[3].props['aria-checked'], false, 'fullCommandEcho 默认关（需求 9.3.4）');
+  assert.equal(switchButtons[2].props['aria-checked'], false, 'fullCommandEcho 默认关（需求 9.3.4）');
+  assert.equal(switchButtons[3].props['aria-label'], 'tokenOptimization|',
+    'Token 总开关无障碍名 = 可见标签');
+  assert.equal(switchButtons[3].props['aria-checked'], false, 'Token 优化默认关（未经用户同意不注入可选纪律，需求 §3.6）');
+  assert.equal(switchButtons[4].props['aria-label'], 'agentManageGoal|',
+    '目标继续开关无障碍名 = 可见标签');
+  assert.equal(switchButtons[4].props['aria-checked'], false, '目标继续默认关（未经用户同意不提供继续写入入口，需求 §3.5）');
+  assert.equal(switchButtons[5].props['aria-label'], 'silentFailureGuard|',
+    '开关的无障碍名 = 可见标签');
+  assert.equal(switchButtons[5].props['aria-checked'], false, '默认关：无覆盖时开关显示生效姿态 false');
   // 开关字段的说明行与值/枚举字段同形（p + id），文案走同一条 hint 通道——在此钉住，
   // 补足 ② 循环豁免后的结构覆盖。
   const flagMessage = findNode(tree, (node) =>
@@ -1266,44 +1473,45 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   assert.ok(String(flagMessage.props.children).includes('hint.silentFailureGuard|'),
     '开关说明行必须带该字段的说明文案');
   const expectedKeys = product.FIELDS.map((field) => field.key);
-  // askTimeoutMs（input）排在语言枚举（select）之后，DOM 收集是「全部 input
-  // 再全部 select」——分型别各自按 FIELDS 顺序核对，不拼交错序。绑定字段
-  //（binding: true）以独立的预设绑定块渲染（复选组），不进 input/select 清单。
-  const expectedInputKeys = product.FIELDS
-    .filter((field) => field.options === undefined && field.flag !== true && field.binding !== true).map((field) => field.key);
-  const expectedSelectKeys = product.FIELDS
-    .filter((field) => field.options !== undefined).map((field) => field.key);
-  assert.deepEqual(inputs.map((node) => node.props.id),
-    expectedInputKeys.map((key) => `plugin-config-${key}`),
-    '值字段身份必须按 id 逐项核对（判据 1，FIELDS 顺序）');
-  assert.deepEqual(selects.map((node) => node.props.id),
-    expectedSelectKeys.map((key) => `plugin-config-${key}`),
-    '枚举字段身份必须按 id 逐项核对（判据 1，FIELDS 顺序）');
-  assert.deepEqual(selects.map((node) => node.props.children.map((option) => option.props.value)),
-    [['auto', 'zh', 'en'], ['en', 'zh'], ['sidebar', 'overlay']], '选项集就是契约（写错值宿主会 fail-fast；askUiSeat 选项序 [sidebar, overlay]——需求 §5.2/5.5，默认标记位在 sidebar）');
+  // Token 选择器的选项来自预设目录（两跳 promise 的首读：loading → ready）——
+  // 冲几轮微任务再重渲染，选项才是目录桩的两预设（绑定块同源同拍）。
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  tree = renderCard();
+  const readySelects = collectByType(tree, 'select');
+  // 三个下拉的选项集（Token 预设选择器＝目录桩的两预设；语言两枚举）。
+  assert.deepEqual(readySelects.map((node) => node.props.children.map((option) => option.props.value)),
+    [['dsh-async', 'dsh-async-create'], ['auto', 'zh', 'en'], ['en', 'zh']], '选项集就是契约（Token 选择器＝目录预设；语言组内 uiLang 在前；askUiSeat 退役后无更多枚举）');
   assert.equal(inputById(tree, 'plugin-config-uiLang').props.value, 'auto',
-    '无覆盖时下拉显示生效值（不是空选项——下拉为空等于丢掉当前生效值，硬条目①）');
-  assert.equal(inputById(tree, 'plugin-config-askUiSeat').props.value, 'sidebar',
-    'askUiSeat 无覆盖时下拉显示生效值 sidebar（需求 §5.2：默认值即 sidebar）');
+    '无覆盖时下拉显示生效值（不是空选项——下拉为空等于丢掉当前生效值，硬性条目①）');
+  assert.equal(inputById(tree, 'plugin-config-askUiSeat'), undefined,
+    'askUiSeat 退役：设置页不得再有该字段的控件（需求 §5.1/设计 §4.3）');
 
   // ② label↔id 绑定 + 说明行（判据 2 的结构；0.5px 分隔线是计算样式，真机探针验）。
   // 布尔开关自绘后（UI-SETTINGS-AX）不再豁免：button[id] 也是控件本体，label
-  // `for`/`aria-describedby` 判据与 select/input 同一条。绑定字段仍不进：预设
-  // 绑定块有自己的头注/帮助/读数结构（P18/P19 单独钉），不复用字段壳的 for/id 契约。
+  // `for`/`aria-describedby` 判据与 select/input 同一条。块状字段不进：预设
+  // 绑定块与 Token 选择块有自己的头注/帮助/读数结构（P18/P19 与 token 专测
+  // 单独钉），不复用字段壳的 for/id 契约。
   const controlById = (aTree, id) => findNode(aTree, (node) =>
     (node.type === 'input' || node.type === 'select'
       || (node.type === 'button' && node.props.role === 'switch')) && node.props.id === id);
-  for (const key of expectedKeys.filter((k) => k !== 'boundPresets')) {
+  // 四「—」共用组说明字段（设计 §5.5/§5.6）：无字段级 hint——说明行只剩读数
+  //（读数不退场），hint 文案断言对其豁免、由组说明键承载（上方已断言）。
+  const SHARED_NOTE_KEYS = ['minYieldMs', 'maxYieldMs', 'minWaitMs', 'maxWaitMs'];
+  for (const key of expectedKeys.filter((k) => k !== 'boundPresets' && k !== 'tokenPresetChoices')) {
     const control = controlById(tree, `plugin-config-${key}`);
     const label = findNode(tree, (node) =>
       node.type === 'label' && node.props.htmlFor === `plugin-config-${key}`);
     assert.ok(label !== undefined, `字段 ${key} 的 label 必须以 for=<id> 绑定控件`);
     const message = findNode(tree, (node) => node.type === 'p' && node.props.id === `plugin-config-${key}-message`);
     assert.ok(message !== undefined, `字段 ${key} 必须有说明/错误行（aria-describedby 的指向）`);
-    assert.ok(String(message.props.children).includes(`hint.${key}|`),
-      `字段 ${key} 的说明行必须带该字段的说明文案`);
+    if (!SHARED_NOTE_KEYS.includes(key)) {
+      assert.ok(String(message.props.children).includes(`hint.${key}|`),
+        `字段 ${key} 的说明行必须带该字段的说明文案`);
+    }
     assert.equal(control.props['aria-describedby'], `plugin-config-${key}-message`,
-      `字段 ${key} 的控件必须以 aria-describedby 指向说明行（同形硬条目②）`);
+      `字段 ${key} 的控件必须以 aria-describedby 指向说明行（同形硬性条目②）`);
   }
   // 毫秒字段的说明行带**两段**读数（决定 D / 判据 10 / 用户决定）：字段说明
   // **换行**接 `生效：{v} · 输入：{v}`——行首不带点、值只写秒文本（毫秒原值输入框里
@@ -1329,15 +1537,17 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   const msKeys = product.FIELDS.filter((field) => field.ms).map((field) => field.key);
   for (const key of msKeys) {
     const readout = readoutOf(tree, key);
-    assert.ok(readout.desc.startsWith(`hint.${key}|`), `毫秒字段 ${key} 的说明行第一行必须是字段说明`);
-    assert.ok(readout.hasBr, `毫秒字段 ${key} 的读数必须与字段说明换行（行首不带点）`);
-    assert.match(String(readout.eff), /^readout\.effective\|[\d.]+ s$/,
-      `毫秒字段 ${key} 的生效段 = 标签 + 秒文本（恒显示）`);
-    assert.match(String(readout.input), /^readout\.input\|[\d.]+ s$/,
+    if (!SHARED_NOTE_KEYS.includes(key)) {
+      assert.ok(readout.desc.startsWith(`hint.${key}|`), `毫秒字段 ${key} 的说明行第一行必须是字段说明`);
+      assert.ok(readout.hasBr, `毫秒字段 ${key} 的读数必须与字段说明换行（行首不带点）`);
+    }
+    assert.match(String(readout.eff), /^readout\.effective\|S:[\d.]+$/,
+      `毫秒字段 ${key} 的生效段 = 标签 + 本地化秒文本（恒显示）`);
+    assert.match(String(readout.input), /^readout\.input\|S:[\d.]+$/,
       `毫秒字段 ${key} 无草稿时输入段也在场（两段相等也不隐藏）`);
   }
   const poll = () => readoutOf(tree, 'pollIntervalMs');
-  assert.equal(poll().eff, 'readout.effective|0.5 s', 'defaultYieldMs=20000 之外：生效段 = 生效值换算（500 → 0.5 s）');
+  assert.equal(poll().eff, 'readout.effective|S:0.5', 'defaultYieldMs=20000 之外：生效段 = 生效值换算（500 → 0.5 s）');
   for (const key of ['maxResultChars', 'jobKind', 'uiLang']) {
     assert.equal(messageNode(tree, key).props.children, `hint.${key}|`,
       `非毫秒字段 ${key} 的说明行不得带任何读数段（连 children 都还是纯字符串）`);
@@ -1349,12 +1559,12 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   //     （真机对应探针：`verify/_visual/probe-r24-bundle-config.mjs` 的两段读数断言。）
   inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '4' } });
   tree = renderCard();
-  assert.equal(poll().eff, 'readout.effective|0.5 s', '键入 4（未保存）：生效段不动');
-  assert.equal(poll().input, 'readout.input|< 0.01 s',
+  assert.equal(poll().eff, 'readout.effective|S:0.5', '键入 4（未保存）：生效段不动');
+  assert.equal(poll().input, 'readout.input|SUB',
     '键入 4（未保存）：输入段当场 = 亚 10 ms 读数（不得 0 s），读数接的是草稿');
   inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '04321' } });
   tree = renderCard();
-  assert.equal(poll().input, 'readout.input|4.32 s', '键入 04321：输入段显示解析值的换算（不是生效值）');
+  assert.equal(poll().input, 'readout.input|S:4.32', '键入 04321：输入段显示解析值的换算（不是生效值）');
   inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: 'not-a-number' } });
   tree = renderCard();
   // 契约（需求 §5.4／§5.6）：非法原因行（-invalid）是**附加**，常驻说明行（-message）
@@ -1363,7 +1573,7 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
     (node) => node.type === 'p' && node.props.id === `plugin-config-${key}-invalid`);
   assert.equal(String(invalidLineOf(tree, 'pollIntervalMs')?.props.children), 'invalidNumber|',
     '非数字 → 原因行（-invalid）= invalidNumber 档');
-  assert.equal(poll().eff, 'readout.effective|0.5 s', '非法态常驻行的生效段照常显示（不被原因行顶掉）');
+  assert.equal(poll().eff, 'readout.effective|S:0.5', '非法态常驻行的生效段照常显示（不被原因行顶掉）');
   assert.equal(poll().input, 'readout.input|—', '非法草稿的输入段给 — 占位（不给误导性秒数）');
   assert.ok(poll().inClass.includes('ats-sec-invalid'), '非法草稿的输入段标红');
   inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '0' } });
@@ -1372,7 +1582,7 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   // 的 belowRange 档走原因行（保存经 state.invalid 禁用），常驻读数同形保留。
   assert.equal(String(invalidLineOf(tree, 'pollIntervalMs')?.props.children), 'invalidBelow|',
     '0（可解析、低于下界 1）：belowRange 档走原因行（min 在 parse 里拦）');
-  assert.equal(poll().eff, 'readout.effective|0.5 s', '下界非法态常驻行的生效段照常显示');
+  assert.equal(poll().eff, 'readout.effective|S:0.5', '下界非法态常驻行的生效段照常显示');
   assert.equal(poll().input, 'readout.input|—', '下界非法草稿的输入段同样给 — 占位');
   inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '' } });
   tree = renderCard();
@@ -1388,6 +1598,26 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   inputById(tree, 'plugin-config-jobKind').props.onChange({ target: { value: 'my-kind' } });
   tree = renderCard();
   assert.equal(buttonByLabel(tree, 'save|').props.disabled, false, '有改动时保存可用');
+  // 组级标记（S1/S2）：脏字段让所属组头出现宿主 P.Tag（neutral）；标记不靠自绘
+  // pill 底色，收起后仍在——它是收起组里唯一的状态入口。
+  const markIn = (head, tone, text) => findNode(head, (node) => node.type === 'span'
+    && node.props['data-tone'] === tone && textOf(node).join('') === text);
+  const advancedHead = groupHead(tree, 'advanced');
+  const unsavedMark = markIn(advancedHead, 'neutral', 'group.unsaved|');
+  assert.ok(unsavedMark !== undefined, '有未保存修改 ⇒ 组头出现宿主 Tag（tone=neutral）');
+  assert.equal(unsavedMark.props.className, undefined,
+    '组级标记不复用自绘 .ats-group-mark 的 hover 底色 pill');
+  advancedHead.props.onClick();   // 收起 advanced（纯显示，不碰草稿）
+  tree = renderCard();
+  assert.equal(groupHead(tree, 'advanced').props['aria-expanded'], 'false',
+    '点击组头后 aria-expanded 翻转为 false');
+  assert.equal(groupSection(tree, 'advanced').props['data-open'], 'false', 'data-open 随之翻转');
+  assert.equal(findNode(tree, (node) => node.type === 'div' && node.props.id === 'ats-group-advanced'),
+    undefined, '收起后组体不渲染');
+  assert.ok(markIn(groupHead(tree, 'advanced'), 'neutral', 'group.unsaved|') !== undefined,
+    '收起后组级标记仍在（唯一状态入口）');
+  groupHead(tree, 'advanced').props.onClick();   // 恢复展开，后续相位沿用
+  tree = renderCard();
   await buttonByLabel(tree, 'save|').props.onClick();
   assert.equal(mutateCalls.length, 1, '保存必须恰一次 mutate（判据 8）');
   assert.deepEqual(mutateCalls[0].ops, [{ op: 'set', path: ['settings', 'jobKind'], value: 'my-kind' }],
@@ -1406,9 +1636,13 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   const badInput = inputById(tree, 'plugin-config-pollIntervalMs');
   assert.equal(buttonByLabel(tree, 'save|').props.disabled, true, '非法草稿必须挡下保存（!invalid）');
   assert.equal(badInput.props['aria-invalid'], true, '非法草稿的控件必须带 aria-invalid');
+  assert.ok(markIn(groupHead(tree, 'commands'), 'warning', 'group.invalid|') !== undefined,
+    '有设置需要修正 ⇒ 组头出现宿主 Tag（tone=warning）');
+  assert.ok(markIn(groupHead(tree, 'commands'), 'neutral', 'group.unsaved|') !== undefined,
+    '同一组同时有未保存修改时两枚标记并存（文案区分状态，不依赖颜色）');
   assert.match(String(findNode(tree, (node) => node.type === 'p' && node.props.id === 'plugin-config-pollIntervalMs-invalid').props.children),
     /invalidNumber\|/, '非法原因行（-invalid）必须给出原因文案');
-  assert.equal(poll().eff, 'readout.effective|0.5 s',
+  assert.equal(poll().eff, 'readout.effective|S:0.5',
     '非法态常驻说明行（-message）不得被原因行顶掉——生效段仍在（需求 §5.4 回归钉）');
   assert.equal(poll().input, 'readout.input|—', '非法态常驻行的输入段照常给 — 占位');
   assert.equal(badInput.props['aria-describedby'],
@@ -1439,6 +1673,42 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   assert.ok(!textOf(tree).join('').includes('saveFailed|'), '成功路径不得再显示失败文案');
   assert.equal(inputById(tree, 'plugin-config-pollIntervalMs').props.value, '600',
     '成功后字段由活 section 值回填');
+
+  // ⑤b 无可确认结果（SETTINGS-FEEDBACK-01，需求 5.7.4 行 708）：传输层断连
+  //（mutate 拒绝）→ 官方失败横幅按渲染时结局换 saveUnconfirmed 文案，草稿保留。
+  mutateRejects = true;
+  inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '700' } });
+  tree = renderCard();
+  await buttonByLabel(tree, 'save|').props.onClick();
+  tree = renderCard();
+  assert.ok(textOf(tree).join('').includes('saveUnconfirmed|'),
+    '无可确认结果：失败横幅换 saveUnconfirmed 文案（按渲染时最新结局取文）');
+  assert.ok(!textOf(tree).join('').includes('saveFailed|'),
+    '同一横幅位不再冒 saveFailed（确认拒绝与未确认分档，行 707/708）');
+  assert.equal(inputById(tree, 'plugin-config-pollIntervalMs').props.value, '700',
+    '未确认的保存同样保留草稿（不自动重发）');
+  // ⑤c 成功确认行（SETTINGS-FEEDBACK-01）：结局＝saved 且非脏 →「设置已保存。」
+  // 短暂在场（role=status）；再次编辑（脏）→ 让位。
+  mutateRejects = false;
+  const savedNote = () => findNode(tree, (node) => node.type === 'p'
+    && node.props.className === 'ats-group-note' && node.props.role === 'status'
+    && textOf(node).join('') === 'saved|');
+  inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '800' } });
+  tree = renderCard();
+  assert.equal(savedNote(), undefined, '有未保存修改时成功确认行不在场');
+  await buttonByLabel(tree, 'save|').props.onClick();
+  replace(snapshot(11, { pollIntervalMs: 800 }, { pollIntervalMs: 800, jobKind: 'my-kind' }));
+  tree = renderCard();
+  assert.notEqual(savedNote(), undefined, '成功确认且非脏：设置已保存行在场（role=status）');
+  assert.ok(!textOf(tree).join('').includes('saveUnconfirmed|'),
+    '成功保存换回常规状态（未确认横幅退场）');
+  inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '900' } });
+  tree = renderCard();
+  assert.equal(savedNote(), undefined, '再次编辑（脏）→ 确认行让位（短暂在场语义）');
+  // 收尾：把 ⑤c 的演示草稿存掉（staged 清空——⑥ 的覆盖徽标断言按 user 层单键数）。
+  await buttonByLabel(tree, 'save|').props.onClick();
+  replace(snapshot(12, { pollIntervalMs: 900 }, { pollIntervalMs: 900, jobKind: 'my-kind' }));
+  tree = renderCard();
 
   // ⑥ 覆盖徽标与「恢复默认」（判据 3）：user 层在场 ⇒ Tag + 恢复按钮；点击只暂存。
   //    本相位的 user 层只有 jobKind 一个键，所以"全树恰一枚徽标/恰一个恢复按钮"
@@ -1487,6 +1757,12 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   assert.equal(buttonByLabel(tree, 'save|').props.disabled, false, '卸载前必须有暂存');
   unmount();
   tree = renderCard();
+  // 重新挂载 = 全新 hook 状态：渐进披露回到默认开合（设计 §5.5），重开收起组
+  // 再核对字段（卸载丢弃断言的对象在高级设置组里）。
+  for (const key of ['askTimed', 'commands', 'agentContent', 'advanced']) {
+    groupHead(tree, key).props.onClick();
+  }
+  tree = renderCard();
   assert.equal(inputById(tree, 'plugin-config-jobKind').props.value, 'settled',
     '卸载（离开页面）必须丢弃草稿——字段回到生效值，不保存就不留痕');
   assert.equal(buttonByLabel(tree, 'save|').props.disabled, true, '重新挂载后无改动');
@@ -1503,9 +1779,9 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
     '只读部署下控件必须禁用');
   assert.ok(textOf(tree).join('').includes('readOnly|'), '只读态必须显示官方只读提示（labels.readOnly）');
   const ro = readoutOf(tree, 'defaultYieldMs');
-  assert.equal(ro.eff, 'readout.effective|20 s',
+  assert.equal(ro.eff, 'readout.effective|S:20',
     '只读态两段读数必须仍在位（判据 11：读数不随 writable 消失）');
-  assert.equal(ro.input, 'readout.input|20 s', '只读态输入段仍在位（= 生效值，无草稿可言）');
+  assert.equal(ro.input, 'readout.input|S:20', '只读态输入段仍在位（= 生效值，无草稿可言）');
   assert.ok(ro.hasBr, '只读态读数仍与字段说明换行');
   current = savedSnapshot;
   for (const listener of listeners) listener();
@@ -1556,7 +1832,7 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
     configForms: { whileServed: (ids, load) => load(), get: () => controller },
     remote: { $mount: () => Promise.resolve(() => {}), $on: () => () => {} },
     on: () => () => {},
-    uiWorkspace: { openSession: () => {} },
+    uiSession: { registerPendingInteraction: () => () => () => {} },
     inject: (list, fn) => fn({ remote: {
       'async-tools-ask': {},
       agentPresets: { list: () => Promise.resolve({ ok: true, value: { presets: [
@@ -1600,25 +1876,33 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
     findNode(tree, (node) => node.type === 'button' && node.props.className === 'ats-help-button'
       && node.props['aria-controls'] === `plugin-config-${key}-help`);
 
-  // ① 19 个字段壳各有问号按钮（type=button、aria-controls 指向 <id>-help、
-  //    aria-label 含字段名称——help.a11yName 模板）。预设绑定块复用同一帮助
-  //    模式（help.boundPresets，设计 §5.7 块头）——合计 20 个。
+  // ① 帮助按钮清单（渐进披露下的全量口径）：先展开全部收起组（含「等待与加时」
+  //    子组），此后 15 个有帮助正文的可编辑项（19 字段壳中 4 个「—」共用组说明
+  //    字段无字段级帮助——设计 §5.5/§5.6）＋ 1 个组级帮助（命令与等待组的
+  //    groupRanges）＝ 16 个问号按钮。预设绑定块复用同一帮助模式（help.boundPresets）。
   let tree = renderCard();
+  for (const key of ['askTimed', 'commands', 'agentContent', 'advanced']) {
+    const head = findNode(tree, (node) =>
+      node.type === 'button' && node.props['aria-controls'] === `ats-group-${key}`);
+    if (head !== undefined && head.props['aria-expanded'] === 'false') head.props.onClick();
+  }
+  tree = renderCard();
   const buttons = helpButtons(tree);
-  assert.equal(buttons.length, 20, '20 个可编辑项（19 字段壳 + 1 绑定块）必须各有帮助按钮（需求 §5.5）');
+  assert.equal(buttons.length, 16,
+    '16 个帮助按钮（15 个有正文的可编辑项 + 命令与等待组的组级帮助；四「—」字段无字段级帮助）');
   for (const button of buttons) {
     assert.equal(button.props.type, 'button', '帮助按钮必须 type=button（不提交表单）');
     assert.ok(typeof button.props['aria-controls'] === 'string'
       && button.props['aria-controls'].endsWith('-help'), 'aria-controls 必须指向帮助区 id');
     assert.equal(button.props['aria-expanded'], false, '初始收起');
-    assert.ok(button.props['aria-label'].endsWith(' 的说明'),
+    assert.ok(button.props['aria-label'].endsWith('的说明'),
       `可访问名必须来自 help.a11yName 模板（实得 ${String(button.props['aria-label'])}）`);
     assert.ok(findNode(button, (node) => node.type === 'svg'
       && node.props['data-icon'] === 'question-outline-regular') !== undefined,
       '按钮图标必须是替身的 IconQuestionOutlineRegular（带圈问号）');
   }
   assert.equal(helpButtonOf(tree, 'defaultYieldMs').props['aria-label'],
-    '默认首次等待时长（毫秒） 的说明', '可访问名必须含字段名称（需求 §5.6）');
+    '默认首次等待（毫秒）的说明', '可访问名必须含字段名称（需求 §5.6）');
 
   // ② 点击展开 region#<id>-help（role=region、分段渲染），再点收起；开合只影响本字段
   //    （替身 hook 槽按组件＋元素 key 分槽——19 个同函数实例互踩时这条必红）。
@@ -1627,19 +1911,20 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
   let region = regionOf(tree, 'defaultYieldMs');
   assert.ok(region !== undefined, '点击后必须渲染展开区 div#<id>-help');
   assert.equal(region.props.role, 'region', '展开区必须带 role=region');
-  assert.equal(region.props['aria-label'], '默认首次等待时长（毫秒） 的说明',
+  assert.equal(region.props['aria-label'], '默认首次等待（毫秒）的说明',
     '展开区 aria-label 与按钮可访问名同名');
   const paragraphs = (region.props.children || []).filter((child) => child.type === 'p');
-  assert.ok(paragraphs.length >= 3, `正文按 \\n\\n 分段渲染（实得 ${String(paragraphs.length)} 段）`);
+  assert.ok(paragraphs.length >= 2, `正文按 \\n\\n 分段渲染（实得 ${String(paragraphs.length)} 段）`);
   const helpText = textOf(region).join('');
-  assert.ok(helpText.startsWith('配置键：defaultYieldMs'), '首段必须是技术标识行（设计 §5.6）');
-  assert.ok(helpText.includes('直接取得结果') && helpText.includes('先取得作业编号'),
-    '首次等待示例必须区分「直接取得结果」与「先取得作业编号」（需求 §5.5 末段）');
-  assert.ok(helpText.includes('演示值，非当前生效值'), '示例必须标注「演示值，非当前生效值」');
+  assert.ok(helpText.startsWith('例如，首次等待设为 20 秒。'),
+    '首段是用户要看的话（本轮定稿：示例在前）');
+  assert.ok(helpText.includes('配置键：defaultYieldMs'), '第二段保留原配置键行（技术标识不丢）');
+  assert.ok(helpText.includes('就直接拿到结果') && helpText.includes('先拿到作业编号'),
+    '首次等待示例必须区分「直接拿到结果」与「先拿到作业编号」');
   assert.equal(helpButtonOf(tree, 'defaultYieldMs').props['aria-expanded'], true, '展开后 aria-expanded=true');
-  assert.ok(regionOf(tree, 'minYieldMs') === undefined,
+  assert.ok(regionOf(tree, 'defaultWaitMs') === undefined,
     '开合只影响本字段——同函数其他实例的帮助区不得跟着出现（组件＋key 分槽的红判据）');
-  assert.equal(helpButtonOf(tree, 'minYieldMs').props['aria-expanded'], false,
+  assert.equal(helpButtonOf(tree, 'defaultWaitMs').props['aria-expanded'], false,
     '其他字段的按钮保持收起');
 
   // ③ aria-describedby：展开时并入帮助区 id（官方控件同形），收起时只有说明行。
@@ -1694,7 +1979,7 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
   assert.ok(invalidMessage !== undefined, '非法草稿时常驻说明行仍在（不被原因行顶掉）');
   const invalidReason = findNode(tree, (node) => node.type === 'p'
     && node.props.id === 'plugin-config-defaultYieldMs-invalid');
-  assert.ok(textOf(invalidReason).join('').includes('不是该字段可接受'),
+  assert.ok(textOf(invalidReason).join('').includes('请输入有效数字'),
     '原因行（-invalid）显示非法原因而不是消失（需求 §5.4 口径：两行并存）');
   const invalidButton = helpButtonOf(tree, 'defaultYieldMs');
   assert.notEqual(invalidButton.props.disabled, true, '非法草稿态帮助按钮可用');
@@ -1721,7 +2006,7 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
   await findNode(tree, (node) => node.type === 'button'
     && textOf(node).join('') === '保存').props.onClick();
   tree = renderCard();
-  assert.ok(textOf(tree).join('').includes('保存中'), '前提：保存挂起时页脚在保存中态');
+  assert.ok(textOf(tree).join('').includes('正在保存'), '前提：保存挂起时页脚在保存中态');
   const savingMessage = findNode(tree, (node) => node.type === 'p'
     && node.props.id === 'plugin-config-jobKind-message');
   assert.ok(savingMessage !== undefined, '保存中说明行仍在（三态可读）');
@@ -1748,13 +2033,15 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
     && node.props.id === 'plugin-config-jobKind-message') === undefined,
     'hint.<键> 缺席 → 说明行退场，不渲染空段');
 
-  // ⑦ 座位默认与显式保留（需求 §5.2/设计 §4.3）：无覆盖显示 sidebar；显式 overlay
-  //    保留（value 层是宿主的合成生效层，user 层是覆盖徽标的事实源——两层都给）。
+  // ⑦ askUiSeat 退役（需求 §5.1/设计 §4.3）：快照里仍有旧值（宿主 schema 容留）
+  //    也不得复活该字段的控件——设置页不再有待答问题显示方式项。
   replace(snapshot(12, { askUiSeat: 'overlay' }, { askUiSeat: 'overlay', uiLang: 'zh' }));
   tree = renderCard();
   assert.equal(findNode(tree, (node) => node.type === 'select'
-    && node.props.id === 'plugin-config-askUiSeat').props.value, 'overlay',
-    '显式 overlay 保留原值（不被清洗回默认）');
+    && node.props.id === 'plugin-config-askUiSeat'), undefined,
+    'askUiSeat 退役：快照携带旧值（宿主 schema 容留）也不得复活该字段控件');
+  assert.ok(!textOf(tree).join('').includes('askUiSeat'),
+    'askUiSeat 退役：设置页任何位置不得再出现该字段名');
   unmount();
 });
 
@@ -1812,7 +2099,6 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
     configForms: { whileServed: (ids, load) => load(), get: () => controller },
     remote: { $mount: () => Promise.resolve(() => {}), $on: (event, listener) => { noticeSubs.push({ event, listener }); return () => {}; } },
     on: (event, listener) => { noticeSubs.push({ event, listener }); return () => {}; },
-    uiWorkspace: { openSession: () => {} },
     inject: (list, fn) => fn({ remote: { 'async-tools-ask': {}, agentPresets: fakeAgentPresets } }),
     slots: { inject: (slotName, load) => load(), register: (options, Component) => { registrations.push(Component); } },
     effect: (fn) => fn()
@@ -1820,9 +2106,9 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   await Promise.resolve();
   await Promise.resolve();
   const Card = registrations[0];
-  // 桩词典约定同 T18；带 {reason} 占位的键（preset.failed / preset.brokenReason）
-  // 单列——实现用 replace 填值，桩里没有占位会让"原因没填进去"漏过。
-  const t = (key) => (key === 'preset.failed' || key === 'preset.brokenReason' ? `${key}|{reason}` : `${key}|`);
+  // 桩词典约定同 T18（键 + '|'）；本轮起 preset.failed 不再有 {reason} 占位
+  //（原因改走「查看详情」展开的 preset.reason 行），preset.reason 带 {原因} 占位。
+  const t = (key) => (key === 'preset.reason' ? `${key}|{原因}` : `${key}|`);
 
   const expand = (node) => {
     if (node === null || node === undefined || typeof node !== 'object') return node;
@@ -1873,14 +2159,12 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   tree = renderCard();
   const group = findNode(tree, (node) => node.type === 'ul' && node.props.role === 'group');
   assert.ok(group !== undefined, '条目区必须以 role=group 的列表在场（P22）');
-  // RA-BIND-LABEL：组名 = 可见标题（aria-labelledby 指向真实标题元素）——
-  // 不再留指向不存在控件的 label htmlFor，也不另立 aria-label 文案。
-  assert.equal(group.props['aria-labelledby'], 'plugin-config-boundPresets-title',
-    'group 经 aria-labelledby 指向块头标题（组标题语义，块头不再是"伪控件 label"）');
-  const groupTitle = findNode(tree, (node) => node.type === 'span'
-    && node.props.id === 'plugin-config-boundPresets-title');
-  assert.ok(groupTitle !== undefined && textOf(groupTitle).join('').includes('boundPresets|'),
-    '块头标题元素在场、带 id 且渲染词典标签');
+  // RA-BIND-LABEL：选择列表以目录入口键为可及名（需求 5.7.4「适用预设目录入口」
+  // ＝ 选择预设）——不再留指向不存在控件的 label htmlFor，也不另立伪标题。
+  assert.equal(group.props['aria-label'], 'preset.chooseEntry|',
+    'group 的可及名 = 目录入口键（preset.chooseEntry，5.7.4 选择预设行）');
+  assert.ok(textOf(tree).join('').includes('boundPresets|'),
+    '块头标题元素在场、渲染词典标签');
   const strayBlockLabels = collectByType(tree, 'label')
     .filter((node) => node.props.htmlFor === 'plugin-config-boundPresets');
   assert.equal(strayBlockLabels.length, 0, '块头不得再有指向无控件 id 的 label htmlFor（各条目 label for 保留）');
@@ -1907,18 +2191,41 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
     && node.props.className === 'ats-preset-id') !== undefined, 'name≠id ⇒ ID 小字在场');
 
   // ── P17·broken（RA-BIND-BROKEN）：宿主真实形状是诊断字符串——truthy 即异常。
-  //    未绑定的 broken 项禁选；注记 = 异常标记 + 诊断原因原文（{reason} 填值）。
+  //    未绑定的 broken 项禁选；注记 = 异常标记 + 「查看详情」展开诊断原文
+  //    （需求 5.7.6：默认只显标记，原因经 viewDetails 展开、原文透传）。
   const brokenBox = checkboxOf(tree, 'rwkv-selfbuilt');
   assert.equal(brokenBox.props.disabled, true, 'broken（诊断字符串）且未绑定 ⇒ 禁选（不给勾一个装不上的预设）');
-  const brokenNote = textOf(noteOf(tree, 'rwkv-selfbuilt')).join('');
-  assert.ok(brokenNote.includes('preset.brokenReason|preset row missing required service: workflowEngine'),
-    '诊断字符串原样透传到注记（preset.brokenReason 的 {reason} 被实现填值，不再是仅认布尔 true 的静默放行）');
+  const brokenNoteText = textOf(noteOf(tree, 'rwkv-selfbuilt')).join('');
+  assert.ok(brokenNoteText.includes('preset.broken|'),
+    'broken 注记默认只显异常标记（preset.broken）');
+  assert.ok(!brokenNoteText.includes('workflowEngine'),
+    '诊断原文不随标记直接展开（要经「查看详情」）');
+  const detailsButton = findNode(noteOf(tree, 'rwkv-selfbuilt'), (node) =>
+    node.type === 'button' && textOf(node).join('') === 'preset.viewDetails|');
+  assert.ok(detailsButton !== undefined, '字符串诊断 ⇒「查看详情」按钮在场（aria-expanded 收起）');
+  assert.equal(detailsButton.props['aria-expanded'], false, '详情默认收起');
+  detailsButton.props.onClick();
+  tree = renderCard();
+  const brokenNoteOpen = textOf(noteOf(tree, 'rwkv-selfbuilt')).join('');
+  assert.ok(brokenNoteOpen.includes('preset.reason|preset row missing required service: workflowEngine'),
+    '展开后「原因：」行原样透传宿主诊断（preset.reason 的 {原因} 被实现填值）');
   // ── P18·缺席：生效名单里、目录外 ⇒ 保留条目 + 注记 + 可取消。
   const ghostBox = checkboxOf(tree, 'ghost-absent');
   assert.ok(ghostBox !== undefined && ghostBox.props.checked === true, '缺席 ID 保留条目且维持勾选');
   assert.ok(textOf(noteOf(tree, 'ghost-absent')).join('').includes('preset.absent|'),
     '缺席条目带 preset.absent 注记');
   assert.notEqual(ghostBox.props.disabled, true, '缺席条目可取消（目录只发现，不锁死绑定）');
+  // P18b（SETTINGS-PRESET-STATE-01）：草稿取消缺席条目（未保存）→ 条目仍从
+  // 已保存侧在场（可再勾回）——ready 态行集合＝目录 ∪ 已保存目录外 ∪ 草稿。
+  ghostBox.props.onChange({ target: { checked: false } });
+  tree = renderCard();
+  const ghostBack = checkboxOf(tree, 'ghost-absent');
+  assert.ok(ghostBack !== undefined,
+    '草稿取消后缺席条目仍在场（已保存侧并集——旧形态只看草稿会当场消失）');
+  assert.equal(ghostBack.props.checked, false, '取消后如实显示未勾（不冒充已保存）');
+  ghostBack.props.onChange({ target: { checked: true } });
+  tree = renderCard();
+  assert.equal(checkboxOf(tree, 'ghost-absent').props.checked, true, '缺席条目可再勾回（草稿复原）');
 
   // ── P19·刷新零副作用：点击只重读目录——mutate 零调用、勾选集合不变。
   const checkedBefore = checkboxes.filter((node) => node.props.checked).map((node) => node.props.id).sort();
@@ -1942,13 +2249,14 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   assert.deepEqual(checkedAfter, checkedBefore, '刷新前后草稿勾选集合不变（刷新不碰草稿）');
   assert.equal(mutateCalls.length, 0, '刷新绝不能触发写（mutate 零调用）');
   // RA-BIND-BROKEN 第二形状：布尔 broken ⇒ 同样禁选；注记走 preset.broken
-  //（无原因可附，不得出现 brokenReason 键或 {reason} 残留）。
+  //（无诊断可附 ⇒ 不给「查看详情」按钮，也不出现原因行）。
   assert.equal(checkboxOf(tree, 'rwkv-selfbuilt').props.disabled, true, '布尔 broken 未绑定 ⇒ 同样禁选');
-  const brokenBoolNote = textOf(noteOf(tree, 'rwkv-selfbuilt')).join('');
+  const brokenBoolRow = noteOf(tree, 'rwkv-selfbuilt');
+  const brokenBoolNote = textOf(brokenBoolRow).join('');
   assert.ok(brokenBoolNote.includes('preset.broken|'),
     '布尔 broken ⇒ preset.broken 注记（异常标记仍在）');
-  assert.ok(!brokenBoolNote.includes('preset.brokenReason|') && !brokenBoolNote.includes('{reason}'),
-    '布尔 broken 无诊断可附 ⇒ 不出现 brokenReason 键或未替换的占位');
+  assert.ok(!brokenBoolNote.includes('preset.viewDetails|') && !brokenBoolNote.includes('preset.reason|'),
+    '布尔 broken 无诊断可附 ⇒ 不出现查看详情按钮或原因行');
 
   // ── P20·保存 ops：数组整组写入；空数组合法；恢复默认＝unset。
   // ① 取消缺席项 + 勾选 third-ok ⇒ 保存发整组 set（草稿序：过滤＋追加）。
@@ -1973,16 +2281,43 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   assert.deepEqual(mutateCalls[1].ops,
     [{ op: 'set', path: ['settings', 'boundPresets'], value: [] }],
     '显式空数组是合法保存（= 解除全部绑定，不是 unset）');
+  // ②b（SETTINGS-PRESET-STATE-01 修正·D3）：已保存的显式空名单是合法用户覆盖
+  //（与恢复默认区分）——不常驻「保存后将移除自定义值」标记，照显「已自定义」
+  // 徽标与清除按钮；修前形态＝draft 空即标移除、隐藏徽标与按钮。
+  replace(snapshot(9, { boundPresets: [] }, { boundPresets: [] }));
+  tree = renderCard();
+  assert.ok(!textOf(tree).join('').includes('pendingRemoval|'),
+    '已保存空名单覆盖 ⇒ 不标移除（空名单 ≠ 恢复默认，保存后不常驻标记）');
+  // 组级标记也走宿主 P.Tag（S1）——按「不在组头按钮内」把字段级覆盖徽标与组级
+  // 「有未保存修改」标记分开计数（组头标记在组头按钮的子树里）。
+  const fieldNeutralTags = (aTree) => {
+    const headButtons = collectByType(aTree, 'button').filter((node) =>
+      typeof node.props.className === 'string'
+      && node.props.className.split(' ').includes('ats-group-head'));
+    return collectByType(aTree, 'span').filter((node) => node.props['data-tone'] === 'neutral'
+      && !headButtons.some((head) => findNode(head, (inner) => inner === node)));
+  };
+  const emptySavedBadges = fieldNeutralTags(tree);
+  assert.deepEqual(badges(emptySavedBadges), ['overridden|'],
+    '已保存空名单覆盖 ⇒ 「已自定义」徽标在场');
+  assert.ok(buttonByLabel(tree, 'reset|') !== undefined,
+    '已保存空名单覆盖 ⇒ 清除自定义值按钮在场（不为移除标记让位）');
   replace(snapshot(9, { boundPresets: ['rwkv-selfbuilt'] }, { boundPresets: ['rwkv-selfbuilt'] }));
   tree = renderCard();
   // ③ 覆盖徽标 + 恢复默认 ⇒ unset（回 schema 默认两预设）；broken 已绑定项可取消。
-  const bindBadges = collectByType(tree, 'span').filter((node) => node.props['data-tone'] === 'neutral');
+  const bindBadges = fieldNeutralTags(tree);
   assert.deepEqual(badges(bindBadges), ['overridden|'], 'user 层覆盖 ⇒ 绑定块显示官方 Tag 徽标');
   const rwkvBound = checkboxOf(tree, 'rwkv-selfbuilt');
   assert.equal(rwkvBound.props.checked, true, 'broken 已绑定 ⇒ 勾选显示');
   assert.notEqual(rwkvBound.props.disabled, true, 'broken 已绑定 ⇒ 可取消（P17 正面）');
   buttonByLabel(tree, 'reset|').props.onClick();
   tree = renderCard();
+  // ③b（D3 真清除档）：resetField 暂存 clear（文本回基线形态、overridden 离开
+  // true）⇒「保存后将移除自定义值」标记在场，「已自定义」徽标与清除按钮退场。
+  assert.ok(textOf(tree).join('').includes('pendingRemoval|'),
+    '真清除暂存 ⇒ 「保存后将移除自定义值」标记在场');
+  const clearingBadges = fieldNeutralTags(tree);
+  assert.deepEqual(badges(clearingBadges), [], '真清除暂存 ⇒ 「已自定义」徽标退场');
   await buttonByLabel(tree, 'save|').props.onClick();
   assert.deepEqual(mutateCalls[2].ops,
     [{ op: 'unset', path: ['settings', 'boundPresets'] }],
@@ -2026,7 +2361,7 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   pendingLists.shift()({ ok: false, error: { code: 'registry/broken', message: 'boom' } });
   await settle();
   tree = renderCard();
-  assert.ok(textOf(tree).join('').includes('preset.failed|boom'), '失败文案带原因（{reason} 填值）');
+  assert.ok(textOf(tree).join('').includes('preset.failed|'), '失败态基础文案在场（本轮起原因不拼进失败行）');
   assert.ok(buttonByLabel(tree, 'preset.retry|') !== undefined, '失败态提供重试按钮');
   const errorBoxes = collectByType(tree, 'input').filter((node) => node.props.type === 'checkbox');
   assert.equal(errorBoxes.length, 3, '失败态条目区退回已保存绑定（value 层），不是空列表');
@@ -2082,8 +2417,8 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   pendingLists.shift()({ ok: false, error: { code: 'registry/broken', message: 'boom' } });
   await settle();
   tree = renderCard();
-  assert.ok(textOf(tree).join('').includes('preset.failed|boom'),
-    '失败状态行在场（读取状态标注）');
+  assert.ok(textOf(tree).join('').includes('preset.failed|'),
+    '失败状态行在场（读取状态标注；原因行改走预设详情，不拼进失败行）');
   const errorThird = checkboxOf(tree, 'third-ok');
   assert.ok(errorThird !== undefined,
     '读取失败：未保存的草稿勾选条目仍可见（修前红＝条目消失）');
@@ -2102,16 +2437,18 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
     '失败态保存照常按草稿整组写入（草稿序：过滤＋追加）');
 
   // 通知接线在场（宿主无专门预设事件——文档更新/连接重置两通知，设计 §5.5）。
-  // connection/reset 现有两份订阅＝两个职责：预设目录重读（§5.5）＋ask 座位
-  // 依赖撤下的承接探测（§4.3，askTakeover 启用时）——判据按「事件集合＋每事件
-  // 订阅数」钉住（漏接任一职责＝该事件计数缺一角，必红）。
+  // connection/reset 现有四份订阅＝四个职责：预设目录重读（§5.5）＋ask 座位
+  // 依赖撤下的承接探测（§4.3，askTakeover 启用时）＋目标继续授权状态重读
+  //（§3.7.2）＋Token 停用目录状态重读（§3.6.2，TOKEN-STOP-01——保存后重读
+  // 应用确认状态）——判据按「事件集合＋每事件订阅数」钉住（漏接任一职责＝
+  // 该事件计数缺一角，必红）。
   const noticeEvents = noticeSubs.map((entry) => entry.event).sort();
   assert.deepEqual([...new Set(noticeEvents)].sort(), ['connection/reset', 'settings/document-updated'],
     '刷新通知 = settings/document-updated + connection/reset（两事件都在册）');
-  assert.equal(noticeEvents.filter((event) => event === 'connection/reset').length, 2,
-    'connection/reset 恰两份订阅（目录重读＋ask 依赖撤下承接——§4.3 新增职责）');
-  assert.equal(noticeEvents.filter((event) => event === 'settings/document-updated').length, 1,
-    'settings/document-updated 恰一份订阅（目录重读）');
+  assert.equal(noticeEvents.filter((event) => event === 'connection/reset').length, 4,
+    'connection/reset 恰四份订阅（目录重读＋ask 依赖撤下承接＋目标继续授权重读＋Token 停用目录重读）');
+  assert.equal(noticeEvents.filter((event) => event === 'settings/document-updated').length, 3,
+    'settings/document-updated 恰三份订阅（目录重读＋目标继续授权重读＋Token 停用目录重读）');
   unmount();
 });
 
@@ -2215,9 +2552,9 @@ test('T24（VIS-INPUT-01/VIS-BADGE-01/VIS-ACTION-TIER-01，设计 §8.2.5）：�
   assert.equal(extra.length, 0,
     `除基础档与降档两处外不得再有待答输入的 font-size 声明（发现：${extra.map((r) => `${r.selector}@${r.media ?? '无媒体块'}`).join('；')}）`);
 
-  // ② 24px 辅助档（不同排、不同档的辅助按钮维持 24；徽标与「不答」分别归
-  //    ④/③ 专属档，不在本组）。
-  for (const selector of ['.ats-ask-opt', '.ats-ask-optctl', '.ats-ask-extend', '.ats-ask-jump',
+  // ② 24px 辅助档（不同排、不同档的辅助按钮维持 24；「不答」归
+  //    ③ 专属档，不在本组；标题行折叠按钮与加时同档）。
+  for (const selector of ['.ats-ask-opt', '.ats-ask-optctl', '.ats-ask-extend', '.ats-ask-title',
     '.ats-ask-dismiss']) {
     const box = rule(selector);
     assert.ok(Number.isFinite(px(box['min-height'])) && px(box['min-height']) >= 24,
@@ -2235,24 +2572,14 @@ test('T24（VIS-INPUT-01/VIS-BADGE-01/VIS-ACTION-TIER-01，设计 §8.2.5）：�
   assert.equal(skip['box-sizing'], 'border-box', '不答 44px 量的是外框高度（border-box）');
   assert.equal(submit['min-height'], skip['min-height'], '提交与不答必须同档同高（min-height 数值相等）');
 
-  // ④ 徽标（VIS-BADGE-01 宿主化形态）：固定 50px 盒（≤52px 窄列）、28px 与
-  //    底栏同排等高、无边框、内联组居中；计数泡内联含于盒内（无绝对定位）。
-  const badge = rule('.ats-ask-badge');
-  assert.ok(badge.width !== undefined && px(badge.width) <= 52,
-    `徽标盒宽必须为固定值 ≤52px（当前 ${String(badge.width)}）——超出即窄列内裁切`);
-  assert.ok(px(badge['min-height']) >= 28, '徽标同排等高 min-height ≥28px（含计数泡在内的整钮即点击区）');
-  assert.equal(badge.border, 'none', '徽标无外框（宿主底栏控件视觉语言）');
-  assert.equal(badge['justify-content'], 'center', '内联组在固定盒内居中（防图标偏左回归——该形态可过其余断言与真机判据 A）');
-  assert.equal(badge.padding, '0', '徽标盒内边距为 0（固定盒宽度语义）');
-  assert.ok(Number.isFinite(px(badge.gap)) && px(badge.gap) === 3, '图标与计数泡间距 3px（999 组宽 ≤50 的验算前提）');
-  const count = rule('.ats-ask-count');
-  for (const absent of ['position', 'top', 'right', 'left', 'bottom']) {
-    assert.equal(count[absent], undefined, `计数泡不得再有 ${absent} 声明（内联形态，防绝对定位回归）`);
-  }
-  assert.equal(count['font-size'], '12px', '计数数字 12px（与侧栏文字同级可辨）');
-  assert.ok(px(count['min-width']) >= 18, '计数泡 min-width ≥18px');
-  assert.equal(count.padding, '0 3px', '计数泡内边距 0 3px（999 组宽 ≤50 的验算前提）');
-  assert.equal(rule('.ats-ask-badge svg').width, '16px', '徽标图标 16px');
+  // ④ 座位退役（设计 §4.3，本轮）：徽标/计数泡/侧栏让位类与固定浮窗定位全部
+  //    随 askUiSeat 退役——面板随会话渲染在对话流内，样式表不得残留旧座位形态。
+  assert.ok(rule('.ats-ask-badge').width === undefined,
+    '徽标盒样式必须随座位退役删除（不得残留 .ats-ask-badge）');
+  assert.ok(rule('.ats-ask-count').width === undefined,
+    '计数泡样式必须随座位退役删除（不得残留 .ats-ask-count）');
+  assert.ok(rule('.ats-ask-panel--sidebar').width === undefined,
+    'sidebar 座位变体样式必须删除（不得残留 .ats-ask-panel--sidebar）');
 
   // ④′ 三行可见锚（VIS-INPUT-01）：自定义输入 min-height 以 em 计且 ≥5.5em
   //    （实现 6em：13px 档 78−13=65 ≥ 3×19.5=58.5、16px 档 96−13=83 ≥ 72）。
@@ -2261,20 +2588,18 @@ test('T24（VIS-INPUT-01/VIS-BADGE-01/VIS-ACTION-TIER-01，设计 §8.2.5）：�
   assert.ok(emMatch !== null && Number.parseFloat(emMatch[1]) >= 5.5,
     `自定义输入 min-height 须为 em 单位且 ≥5.5em（当前 ${String(customInput['min-height'])}）`);
 
-  // ⑤ 窄视口（约 360px 宽）面板避让：sidebar 座位宽度公式 min(340px, 100vw − 76px)
-  //    + 右锚 16px ⇒ 面板左缘恒 ≥60px，躲开实测约 56px 的侧栏收起列（+4px 净空）。
-  //    公式常数与避让边界都断言——改坏公式（如回到固定 340px）这里必红。
+  // ⑤ 面板容器（设计 §4.3，本轮）：随会话渲染在对话流内——不是 fixed 浮窗
+  //    （无 position/right/bottom 声明）；宽度随链容器（100%）、长题行可读宽
+  //    度钳制（max-width 680px）、条目多时内部滚动（max-height 60vh）。
   const panel = rule('.ats-ask-panel');
-  const sidebar = rule('.ats-ask-panel--sidebar');
-  const widthMatch = sidebar.width.match(/^min\(340px,calc\(100vw - (\d+)px\)\)$/);
-  assert.ok(widthMatch !== null, `sidebar 座位宽度公式必须是 min(340px, calc(100vw - Npx))（当前：${String(sidebar.width)}）`);
-  const reserve = Number(widthMatch[1]);
-  assert.equal(px(panel.right), 16, '面板右锚 16px（宽度公式避让的前提）');
-  const viewport = 360;
-  const panelWidth = Math.min(340, viewport - reserve);
-  const leftEdge = viewport - px(panel.right) - panelWidth;
-  assert.ok(leftEdge >= 56 + 4,
-    `360px 视口下面板左缘必须 ≥60px（当前 ${String(leftEdge)}px）——不得滑进侧栏收起列`);
+  assert.equal(panel.position, undefined, '面板不得再 fixed 定位（随会话渲染，旧浮窗形态退役）');
+  for (const absent of ['right', 'bottom', 'left', 'top', 'z-index']) {
+    assert.equal(panel[absent], undefined, `面板不得残留浮窗定位声明 ${absent}`);
+  }
+  assert.equal(panel.width, '100%', '面板宽度随链容器（100%，不再是固定 340px 浮窗）');
+  assert.equal(panel['max-width'], '680px', '长题行可读宽度钳制 max-width 680px');
+  assert.equal(panel['max-height'], '60vh', '条目多时面板内部滚动（max-height 60vh）');
+  assert.equal(panel.overflow, 'auto', '面板内部滚动（overflow auto）');
 
   // ⑥ 不禁止页面缩放：禁缩放（maximum-scale / user-scalable）不是放大命中区
   //    的替代手段——代码零残留（注释里说明这两词不算，clientCode() 去注释）。
@@ -2286,7 +2611,7 @@ function badges(nodes) {
   return nodes.map((node) => textOf(node).join(''));
 }
 
-test('T18c（R24/R25·设计 §5.6）：设置文案对账——字段名/hint/help 三层夹具 + opt 组 + 负向锚 + 术语锚', async () => {
+test('T18c（R24/R25·设计 §5.6·需求 5.7.4–5.7.7）：设置文案对账——词典夹具逐行转录 + 退役键负向锚', async () => {
   const source = readFileSync(resolve(ROOT, 'client.js'), 'utf8');
   let loaded;
   new Function('window', source)({ __ModuleLoader__: { load: (spec) => { loaded = spec; } } });
@@ -2294,808 +2619,293 @@ test('T18c（R24/R25·设计 §5.6）：设置文案对账——字段名/hint/h
     createElement: () => undefined, useState: () => [undefined, () => {}], useEffect: () => {}
   }));
   const DICT = product.DICTIONARIES;
-  const { TEXT } = await import('../lib/text.js');
-
-  // ① 字段名锚 = 需求 §5.5 表中文字段名逐字（毫秒字段附（毫秒）后缀）。
-  const NAMES_ZH = {
-    defaultYieldMs: '默认首次等待时长', minYieldMs: '首次等待时长下限', maxYieldMs: '首次等待时长上限',
-    defaultWaitMs: '等待示例时长', minWaitMs: '单次等待时长下限', maxWaitMs: '单次等待时长上限',
-    pollIntervalMs: '子代理状态检查间隔', maxResultChars: '结果内容字符上限',
-    jobKind: '命令作业类型标识', subagentProvider: '子代理创建后端',
-    uiLang: '插件界面语言', agentLang: 'Agent 文案语言',
-    silentFailureGuard: '命令静默失败提示',
-    workflowProgressLog: '向 Agent 提供工作流进度日志',
-    fullCommandEcho: '向 Agent 回显完整命令与工作流脚本',
-    askTakeover: '在待答面板处理提问',
-    askTimeoutMs: '首次提问等待时长', askExtendMs: '每次增加的等待时长',
-    askUiSeat: '待答问题显示方式',
-    // PRESET-BIND-01 第 20 字段：绑定名单（不是毫秒字段，无后缀）。
-    boundPresets: '适用预设'
-  };
-  const MS_KEYS = new Set(['defaultYieldMs', 'minYieldMs', 'maxYieldMs', 'defaultWaitMs',
-    'minWaitMs', 'maxWaitMs', 'pollIntervalMs', 'askTimeoutMs', 'askExtendMs']);
-  for (const [key, name] of Object.entries(NAMES_ZH)) {
-    const expected = MS_KEYS.has(key) ? `${name}（毫秒）` : name;
-    assert.equal(DICT.zh[key], expected, `zh 字段名必须逐字对齐设置表（user-reference §2 / 需求 §5.5）：${key}`);
-  }
-
-  // ② hint 事实组断言（设计 §5.6）：每个 hint 字段按「必要事实」组织——语义
-  //    事实＝同义短语组（每组 ≥2 短语，任一命中即在场）；协议标识与稳定名称
-  //    （async_agent、wait_ms、徽标形态一类）＝单短语锚。三条判据：
-  //    a) 词典文本（两语言）全部命中——改写不红、删事实才红；
-  //    b) 等义改写样本（刻意用组内**非词典措辞**）全部命中——证明钉的是事实
-  //       而非措辞，等义精简不挂测试；
-  //    c) 按词典文本删除单一事实组的全部命中短语后，必须恰好缺该组——每组
-  //       都承载独立信号，不是全文夹具的摆设。
-  const HINT_FACTS_ZH = {
-    defaultYieldMs: [
-      ['未指定 yield_ms 时使用', '省略 yield_ms 的调用时', '省略 yield_ms 时取的默认'],
-      ['按本次请求与上下限取值', '请求值与上下限共同决定'],
-      ['返回作业编号', '返回 job id', '交回 job id'],
-      ['后台任务继续运行', '任务在后台继续', '在后台继续']
-    ],
-    minYieldMs: [
-      ['低于此值时按下限取值', '低于下限时按下限取值', '低于下限会被钳到下限'],
-      ['结束本次等待', '等待到时结束', '提前交回控制权'],
-      ['后台任务继续运行', '后台继续运行']
-    ],
-    maxYieldMs: [
-      ['高于此值时按上限取值', '高于上限时按上限取值', '超过上限被钳回上限'],
-      ['结束本次等待', '等待到时结束', '提前交回控制权'],
-      ['后台任务继续运行', '后台继续运行']
-    ],
-    defaultWaitMs: [
-      ['示例只作演示', '仅为演示', '只是演示'],
-      ['显式填写 wait_ms', 'wait_ms 必填', '必须显式给出 wait_ms'],
-      ['省略时报错', '缺省报错', '省略会报错']
-    ],
-    minWaitMs: [
-      // DOC-04：正等待限定 + 零等待例外（wait_ms=0 只做即时检查）。
-      ['适用于等待入口', '作用于等待入口', '等待入口的 wait_ms'],
-      ['正等待', 'wait_ms > 0'],
-      ['只做即时检查', '即时检查', 'wait_ms=0'],
-      ['不抬高到下限', '不抬到下限', '不会被抬高'],
-      ['低于此值时按下限取值', '低于下限时按下限取值', '低于下限会被钳到下限'],
-      ['结束本次等待', '等待到时结束', '提前交回控制权'],
-      ['后台任务继续运行', '后台继续运行']
-    ],
-    maxWaitMs: [
-      ['适用于等待入口', '作用于等待入口', '等待入口的 wait_ms'],
-      ['高于此值时按上限取值', '高于上限时按上限取值', '超过上限被钳回上限'],
-      ['结束本次等待', '等待到时结束', '提前交回控制权'],
-      ['后台任务继续运行', '后台继续运行']
-    ],
-    pollIntervalMs: [
-      ['async_wait'],
-      ['定期检查', '周期性检查', '按间隔检查'],
-      ['备用判断', '备用检查', '作为备用检查手段']
-    ],
-    maxResultChars: [
-      ['正整数', '必须是正整数'],
-      // DOC-U01 输入代口径：额度随每次模型输入重置，同一次输入内合计一份
-      //（不再按交付批次共享表述）。
-      ['共享', '共用', '共同占用'],
-      ['模型输入', '一次模型输入', '同一次模型输入'],
-      // WAIT-BUDGET-01 口径细化：重置点＝消息领取之后的宿主步骤事件
-      //（agent/pre-step——DOC-DELIVERY-COMMENTS：领取与重置之间有异步组稿，
-      // 期间到达的完成消息计入上一次输入）；已注入未领取的完成消息份额
-      // 跨输入继续占用额度。
-      ['宿主步骤事件', '步骤事件处重置'],
-      ['消息领取之后', '领取与重置之间'],
-      ['计入上一次输入', '算入上一次输入'],
-      ['跨输入继续占用额度', '继续占用额度'],
-      ['保留首尾', '保留开头与结尾', '首尾都保留'],
-      ['说明截断', '注明截断', '截断说明'],
-      ['另计', '不计入', '单独计量']
-    ],
-    jobKind: [
-      ['注册命令作业用的类型名称', '注册命令作业时使用的类型名称', '命令作业注册时用的类型名'],
-      ['作业列表'], ['日志']
-    ],
-    subagentProvider: [
-      ['async_agent'],
-      ['创建子代理使用的后端服务', '创建子代理的后端', '子代理创建的后端']
-    ],
-    uiLang: [
-      ['设置表单', '界面文案'],
-      ['跟随宿主语言', '自动跟随宿主', '宿主语言或显式选择'],
-      ['中文／英文', '中文/英文', '中文还是英文']
-    ],
-    agentLang: [
-      ['工具描述', '模型可见文案', '模型侧文案'],
-      ['执行纪律'], ['错误']
-    ],
-    silentFailureGuard: [
-      ['命令可能未执行', '可能没有执行', '命令没跑'],
-      ['诊断提醒', '诊断提示', '诊断说明'],
-      // PRESET-BIND-01：作用范围由绑定名单决定（不再写死两预设）。
-      ['适用预设', '预设名单', '名单决定'],
-      ['默认关', '默认关闭', '默认不开启']
-    ],
-    workflowProgressLog: [
-      ['编排结果', '编排作业', '编排'],
-      ['进度行', '进度日志'],
-      ['默认关', '默认关闭', '默认不开启'],
-      ['结果正文', '结果更长', '结果相应变长'],
-      // DOC-05 受众锚：开关作用面是 Agent 收到的内容（不是界面），且界面与
-      // 日志的原始记录不受影响（不能写成「关闭显示」——界面原始记录常驻）。
-      ['Agent 看到', 'Agent 看到的', '向 Agent', '给 Agent'],
-      ['原始记录不受影响', '原始记录不受本开关影响']
-    ],
-    // ECHO-WORKFLOW-01：事实组按新 hint 改写（脚本覆盖、交付时附上、同批合计
-    // 预算、裁剪形态两分、默认关、界面原始记录不受控）。
-    fullCommandEcho: [
-      ['命令或工作流脚本', '工作流脚本', '命令与工作流脚本'],
-      ['交付附上', '附上所执行的', '结果交付时附上'],
-      ['合计字符上限', '与同一批结果合计', '共用字符额度'],
-      ['保留首尾', '保留开头与结尾'],
-      ['标明省略量', '注明省略量'],
-      ['默认关', '默认关闭', '默认不开启'],
-      ['原始记录不受本开关影响', '原始记录不受影响', '原始记录不受']
-    ],
-    askTakeover: [
-      ['普通提问', '一般性提问'],
-      ['根 Agent', '根代理'],
-      // PRESET-BIND-01：范围锚 = 名单（不再写死两预设）。
-      ['适用预设', '预设名单', '名单内'],
-      ['宿主原生流程', '原生流程', '宿主默认流程'],
-      ['继续处理任务', 'Agent 继续工作', '继续执行任务'],
-      ['稍后作答', '之后再回答', '仍可再回答']
-    ],
-    askTimeoutMs: [
-      ['从接收一批提问起', '自收到一批提问', '接收一批问题时开始计时'],
-      ['共享期限', '共用一个期限', '共享截止'],
-      ['保留已答内容', '已答内容保留', '已作的回答保留'],
-      ['继续处理任务', 'Agent 继续工作', '继续执行任务'],
-      ['稍后作答', '之后再回答', '仍可再回答'],
-      ['新值用于后续批次', '改值只影响之后的批次', '新设置作用在后续批次']
-    ],
-    askExtendMs: [
-      ['增加等待时间'],
-      ['每点击一次', '每次点击', '每按一下'],
-      ['追加的时长', '各追加', '各加'],
-      ['仍在等待的批次', '未到期的批次', '等待中的批次']
-    ],
-    askUiSeat: [
-      ['徽标', '角标'],
-      ['未处理数', '待处理数量'],
-      ['浮窗'],
-      ['显示问题', '展示问题', '直接展示']
-    ],
-    // PRESET-BIND-01 新字段：范围锚 = 注入纪律 / 开关正交 / 按实际预设匹配。
-    boundPresets: [
-      ['异步执行纪律', '执行纪律'],
-      ['各自开关控制', '仍分别受各自开关控制', '分别受各自开关'],
-      ['当前实际预设', '按会话当前实际预设匹配']
-    ]
-  };
-  const HINT_FACTS_EN = {
-    defaultYieldMs: [
-      ['when yield_ms is not given', 'when yield_ms is omitted', 'calls that omit yield_ms'],
-      ['this request and the bounds decide', 'the request value and the bounds'],
-      ['returns the job id', 'return the job id', 'you get a job id back'],
-      ['the background task keeps running', 'keeps running in the background', 'keeps running']
-    ],
-    minYieldMs: [
-      ['use the lower bound', 'clamped to the lower bound', 'clamps to the lower bound'],
-      ['the wait ends', 'this wait ends', 'ends the wait'],
-      ['keeps running', 'the background task keeps running']
-    ],
-    maxYieldMs: [
-      ['use the upper bound', 'uses the upper bound', 'clamped to the upper bound'],
-      ['the wait ends', 'this wait ends', 'ends the wait'],
-      ['keeps running', 'the background task keeps running']
-    ],
-    defaultWaitMs: [
-      ['is a demo', 'for illustration only', 'demo only'],
-      ['must give wait_ms explicitly', 'wait_ms explicitly', 'must explicitly state wait_ms'],
-      ['omitting it errors', 'omission errors', 'leaving it out errors']
-    ],
-    minWaitMs: [
-      ['wait entry', 'the wait entry', 'on the wait entry'],
-      // DOC-04：positive-wait scope + zero-wait exception.
-      ['positive waits', 'wait_ms > 0'],
-      ['an immediate check', 'immediate check only', 'immediate check'],
-      ['is not raised', 'not raised to the bound'],
-      ['use the lower bound', 'clamped to the lower bound', 'clamps to the lower bound'],
-      ['the wait ends', 'this wait ends', 'ends the wait'],
-      ['keeps running', 'the background task keeps running']
-    ],
-    maxWaitMs: [
-      ['wait entry', 'the wait entry', 'on the wait entry'],
-      ['use the upper bound', 'uses the upper bound', 'clamped to the upper bound'],
-      ['the wait ends', 'this wait ends', 'ends the wait'],
-      ['keeps running', 'the background task keeps running']
-    ],
-    pollIntervalMs: [
-      ['async_wait'],
-      ['periodically check', 'periodic checks', 'how often'],
-      ['backup judgment', 'backup check', 'the backup']
-    ],
-    maxResultChars: [
-      ['a positive integer', 'positive integer'],
-      // DOC-U01 per-model-input quota.
-      ['draw on it', 'draw on the same quota', 'one shared quota'],
-      ['model input', 'one model input', 'within one input'],
-      // WAIT-BUDGET-01 phrasing: the reset lands at the host step event of
-      // each model input, after message claims (DOC-DELIVERY-COMMENTS);
-      // injected-but-unclaimed shares keep counting across inputs.
-      ['host step event', 'step event of each model input'],
-      ['after message claims', 'after the claim'],
-      ['count against the previous input', 'counted against the previous input'],
-      ['keep counting across inputs', 'keep counting against the quota across inputs'],
-      ['the head and tail are kept', 'head and tail kept', 'keeps its head and tail', 'keeps the head and tail'],
-      ['truncation note', 'a note about the truncation', 'states the truncation'],
-      ['counted separately', 'not counted toward the cap', 'separate from the cap']
-    ],
-    jobKind: [
-      ['used to register command jobs', 'used when registering command jobs', 'registering command jobs'],
-      ['job lists'], ['logs']
-    ],
-    subagentProvider: [
-      ['async_agent'],
-      // 组内短语不得内嵌其它组的命中词（这里若写 'service async_agent uses'，
-      // 删除腿删掉 async_agent 会连带消灭本组命中，恰缺断言红）。
-      ['uses to create subagents', 'spawns subagents with', 'backend used to create subagents']
-    ],
-    uiLang: [
-      ['settings form', 'interface copy', 'settings page'],
-      ['follows the host language', 'follow the host language', 'follows the host'],
-      ['Chinese/English', 'Chinese or English']
-    ],
-    agentLang: [
-      ['tool descriptions', 'model-visible copy'],
-      ['execution discipline'], ['errors']
-    ],
-    silentFailureGuard: [
-      ['may not have run', 'may not have executed', 'command did not run'],
-      ['diagnostic reminder', 'diagnostic reminders'],
-      // PRESET-BIND-01：范围锚 = 名单。
-      ['applicable-presets list', 'applicable presets list'],
-      ['off by default', 'disabled by default']
-    ],
-    workflowProgressLog: [
-      ['orchestration results', 'orchestration job'],
-      ['progress lines', 'progress logs'],
-      ['off by default', 'Off by default', 'disabled by default'],
-      ['are shorter', 'longer results', 'result bodies'],
-      // DOC-05 audience anchors.
-      ['the Agent sees', 'the Agent receives', 'the agent receives'],
-      ['unaffected', 'are unaffected']
-    ],
-    // ECHO-WORKFLOW-01（与 zh 组同事实）：scripts covered, attached at delivery,
-    // same per-batch budget, truncation form, off by default, raw records.
-    fullCommandEcho: [
-      ['workflow script', 'command or workflow script'],
-      ['attach the executed', 'deliveries of background results attach'],
-      ['character limit', 'per-batch character limit', 'shared character allowance'],
-      ['keeps head and tail', 'head and tail are kept'],
-      ['omitted size', 'omitted amount'],
-      ['off by default', 'Off by default', 'disabled by default'],
-      ['unaffected', 'are unaffected']
-    ],
-    askTakeover: [
-      ['plain questions', 'ordinary questions'],
-      ['root agents', 'root agent'],
-      // PRESET-BIND-01：范围锚 = 名单。
-      ['applicable-presets list', 'applicable presets list'],
-      ['native flow', "host's native flow", 'native process'],
-      ['continues the task', 'continues working', 'Agent continues'],
-      ['answer later', 'still answer', 'answered later']
-    ],
-    askTimeoutMs: [
-      ['counted from receiving a batch', 'timed from receiving a batch', 'from receiving a batch'],
-      ['share the deadline', 'shared deadline', 'share one deadline'],
-      ['answered content is kept', 'answers given so far are kept', 'kept answered content'],
-      ['continues the task', 'continues working', 'Agent continues'],
-      ['answer later', 'still answer', 'answered later'],
-      ['later batches', 'subsequent batches', 'a new value applies to later']
-    ],
-    askExtendMs: [
-      ['Extend wait'],
-      ['click'],
-      ['adds', 'adds this duration', 'adds the time'],
-      ['still waiting', 'not yet expired', 'batch of that session']
-    ],
-    askUiSeat: [
-      ['badge'],
-      ['shows the open count', 'open count'],
-      ['overlay'],
-      ['shows the questions', 'displays the questions']
-    ],
-    // PRESET-BIND-01 新字段（与 zh 组同事实）。
-    boundPresets: [
-      ['execution discipline', 'async execution discipline'],
-      ['their own switches', 'answer to their own switches'],
-      ['current effective preset', "session's current effective preset"]
-    ]
-  };
-  // 等义改写样本：与词典同事实、不同措辞（刻意使用组内非词典短语；稳定名称
-  // 锚保持原样）。改写自由度是断言的一部分——钉事实不钉措辞。
-  const REWRITE_ZH = {
-    defaultYieldMs: 'async_run、async_workflow 收到省略 yield_ms 的调用时，首次等待取这个默认时长；调用带值时由请求值与上下限共同决定。等待结束时若工作还没完，就交回 job id，任务在后台继续。',
-    minYieldMs: '本次 yield_ms 低于下限会被钳到下限。等待到时结束，后台继续运行。',
-    maxYieldMs: '本次 yield_ms 高于上限时按上限取值。等待到时结束，后台继续运行。',
-    defaultWaitMs: '返回提示中的示例时长仅为演示，与真实调用的生效等待不同。等待入口要 wait_ms 必填，缺省报错。',
-    minWaitMs: '作用于等待入口正等待（wait_ms > 0）的 wait_ms；请求低于下限时按下限取值。wait_ms=0 只做即时检查、不会被抬高到下限。等待到时结束，后台继续运行。',
-    maxWaitMs: '作用于等待入口的 wait_ms；高于上限时按上限取值。等待到时结束，后台继续运行。',
-    pollIntervalMs: 'async_wait 的子代理目标按这个间隔周期性检查目标是否还在跑，作为变化事件没到时的备用检查手段。',
-    maxResultChars: '同一次模型输入内共同到达的全部结果内容合计的字符上限（正整数）——首次返回、等待返回与完成消息里的多条结果共同占用；额度在每次模型输入的宿主步骤事件处重置（消息领取之后；领取与重置之间到达的完成消息计入上一次输入），已注入未领取的完成消息份额跨输入继续占用额度。单条超出时保留首尾并说明截断，状态与提示另计。',
-    jobKind: '命令作业注册时用的类型名，出现在作业列表和日志里方便辨认。',
-    subagentProvider: 'async_agent 创建子代理的后端。',
-    uiLang: '决定界面文案（设置表单、字段帮助、待答界面）显示中文还是英文；自动档跟随宿主语言。',
-    agentLang: '决定模型侧文案（含工具描述与执行纪律、错误与提示）的语言。',
-    silentFailureGuard: '所谓静默失败，就是命令可能没有执行却看不到报错。开启后这类情况会给出诊断提示和检查建议；生效范围由「适用预设」名单决定，默认关闭。',
-    workflowProgressLog: '编排作业默认关——各阶段进度行滤除、只留结论，Agent 看到的结果更短；打开后保留进度行，结果正文随之变长，界面与日志的原始记录不受影响。',
-    fullCommandEcho: '默认关闭时用作业编号、名称或简短描述识别任务；打开后，后台结果交付时附上所执行的命令与工作流脚本原文，原文与同批结果共用字符额度，超长时保留开头与结尾、注明省略量；界面与日志的原始记录不受影响。',
-    askTakeover: '开启后，预设名单内根代理的一般性提问在待答面板作答；关掉则走宿主默认流程。到期后 Agent 继续工作，用户仍可之后再回答。',
-    askTimeoutMs: '自收到一批提问时开始计时，同批多题共用一个期限。到期时已作的回答保留，Agent 继续工作，用户仍可之后再回答；改值只影响之后的批次。',
-    askExtendMs: '待答面板的「增加等待时间」按钮每按一下，就给该会话此刻等待中的批次各加这段时间。',
-    askUiSeat: '侧边栏底栏的角标显示待处理数量、点开列表；右下角的浮窗把问题直接展示出来。',
-    // PRESET-BIND-01：等义改写样本（组内非词典措辞——「把关」非「控制」）。
-    boundPresets: '勾选的预设向其会话注入本包执行纪律；静默失败提示与提问接管仍分别受各自开关把关，名单不越权。匹配看会话当前实际预设。'
-  };
-  const REWRITE_EN = {
-    defaultYieldMs: 'The default first-wait span async_run and async_workflow use for calls that omit yield_ms; a call with a value gets it from the request value and the bounds. When the wait ends with work unfinished, you get a job id back and the task keeps running in the background.',
-    minYieldMs: 'A yield_ms below the lower bound is clamped to the lower bound; the wait ends on schedule and the background task keeps running.',
-    maxYieldMs: 'A yield_ms above this ceiling uses the upper bound; the wait ends on schedule and the background task keeps running.',
-    defaultWaitMs: 'The span shown for the wait-call example in return notes is for illustration only, not the effective wait of a real call. Real calls of the wait entry must explicitly state wait_ms; leaving it out errors.',
-    minWaitMs: 'Governs wait_ms of positive waits (wait_ms > 0) on the wait entry; a request below the floor is clamped to the lower bound; wait_ms=0 is an immediate check only and is not raised to the bound; the wait ends on schedule and the background task keeps running.',
-    maxWaitMs: 'Governs wait_ms on the wait entry; a request above this ceiling uses the upper bound; the wait ends on schedule and the background task keeps running.',
-    pollIntervalMs: 'async_wait\'s subagent targets decide how often to run a backup check of the target\'s running state when the change event has not arrived.',
-    maxResultChars: 'Cap on the total result content arriving together within one model input (a positive integer) — first-wait direct returns, wait-return entries, and completion messages all draw on it; the quota resets at the host step event of each model input (after message claims; completion messages arriving between a claim and the reset count against the previous input), and shares of injected-but-unclaimed completion messages keep counting across inputs. A single entry past the cap keeps its head and tail with the truncation noted; status lines and notices are counted separately.',
-    jobKind: 'The type name used when registering command jobs so they can be told apart in job lists and logs.',
-    subagentProvider: 'The backend async_agent spawns subagents with.',
-    uiLang: 'Sets the language (Chinese or English) of the settings form, field help, and pending panel; the auto choice follows the host language.',
-    agentLang: 'Sets the language of model-visible copy: tool descriptions, parameter notes, notices, execution discipline, and errors.',
-    silentFailureGuard: '"Silent failure" is when a command may not have executed with no visible error. When on, such cases get a diagnostic reminder and checking advice; the applicable presets list decides where it applies, and it is disabled by default.',
-    workflowProgressLog: 'When this is off by default, orchestration results keep conclusions only and the result bodies the Agent receives are shorter; turning it on keeps the progress lines, producing longer results; raw records in the interface and logs are unaffected.',
-    fullCommandEcho: 'While off by default, jobs are told apart by id, name, or short description; when on, background result deliveries attach the executed command or workflow script, and the text draws on the same shared character allowance as the batch — over-long text keeps head and tail and the omitted size is marked; raw records in the interface and logs are unaffected.',
-    askTakeover: 'When on, the pending panel answers plain questions from the root agents under the applicable presets list; when off, the host\'s native flow handles them. After expiry the Agent continues working and the user can still answer later.',
-    askTimeoutMs: 'Timed from receiving a batch of questions; the batch\'s questions share one deadline. On expiry the answers given so far are kept, the Agent continues working, the user can still answer later; a new setting applies to subsequent batches.',
-    askExtendMs: 'Each "Extend wait" click in the pending panel adds this much time to every batch of that session not yet expired at that moment.',
-    askUiSeat: 'A sidebar footer badge shows the open count and opens the list on click; a bottom-right overlay displays the questions directly.',
-    // PRESET-BIND-01（与 zh 样本同事实）。
-    boundPresets: 'Checked presets get this package\'s execution discipline injected into their sessions; the silent-failure hint and question takeover still answer to their own switches — the list does not override them. Matching follows each session\'s current effective preset.'
-  };
-  const missingFactGroups = (text, groups) => groups.flatMap((group, index) => (group.some((phrase) => text.includes(phrase)) ? [] : [index]));
-  for (const key of Object.keys(HINT_FACTS_ZH)) {
-    // a) 词典文本两语言全部命中。
-    assert.deepEqual(missingFactGroups(DICT.zh[`hint.${key}`], HINT_FACTS_ZH[key]), [],
-      `zh 常驻说明事实组全部在场：${key}`);
-    assert.deepEqual(missingFactGroups(DICT.en[`hint.${key}`], HINT_FACTS_EN[key]), [],
-      `en 常驻说明事实组全部在场：${key}`);
-    // b) 等义改写样本必须通过（钉事实不钉措辞）。
-    assert.deepEqual(missingFactGroups(REWRITE_ZH[key], HINT_FACTS_ZH[key]), [],
-      `zh 等义改写样本必须通过事实组：${key}`);
-    assert.deepEqual(missingFactGroups(REWRITE_EN[key], HINT_FACTS_EN[key]), [],
-      `en 等义改写样本必须通过事实组：${key}`);
-    // c) 删单一事实组的全部命中短语后，必须**恰好**缺该组（独立信号：删 A 组
-    //    不得连带消灭 B 组的命中短语——组间短语若互为子串，这里会红，逼夹具
-    //    把短语组改成不互相包含的写法）。
-    for (const [dict, facts] of [[DICT.zh[`hint.${key}`], HINT_FACTS_ZH[key]], [DICT.en[`hint.${key}`], HINT_FACTS_EN[key]]]) {
-      for (let index = 0; index < facts.length; index += 1) {
-        const stripped = facts[index].reduce((acc, phrase) => acc.split(phrase).join('……'), dict);
-        assert.deepEqual(missingFactGroups(stripped, facts), [index],
-          `删除事实组 hint.${key}[${String(index)}] 的全部命中短语后必须恰好只缺该组`);
+  // 夹具来源：docs/requirements.md 5.7.4–5.7.7 的表格逐行转录（一行不落、
+  // 两语并列、一字不改）。分行表把「；」拆出的句子各配一个键（拼装回原行时
+  // 用「；」连接）；「—」行（共用组说明字段无字段级说明）不产生键、由组说
+  // 明键承载并在 ⑤ 反向断言缺席。英文单复数行（5.7.7 摘要/播报）拆成
+  // *One 变体键与复数键两个条目；zh 同值注册（键集相等由 T21 守）。
+  const ROWS = [
+    // ── 5.7.4 打开、编辑和保存设置 ──────────────────────────────────────────
+    { keys: ['title'], zh: '异步工具设置', en: 'Async tool settings' },
+    { keys: ['group.presets', 'group.ask', 'group.commands', 'group.agentContent', 'group.advanced', 'group.language'],
+      zh: '适用预设；待答问题；命令与等待；发送给 Agent 的内容；高级设置；语言',
+      en: 'Presets; Pending questions; Commands and waits; What the agent receives; Advanced settings; Language' },
+    { keys: ['group.askTimed'], zh: '等待与加时', en: 'Time limits and extensions' },
+    { keys: ['preset.chooseEntry'], zh: '选择预设', en: 'Choose presets' },
+    { keys: ['unavailable'], zh: '暂时无法读取设置。', en: 'Settings are temporarily unavailable.' },
+    { keys: ['unsynced'], zh: '设置尚未同步。插件暂时使用备用值。', en: 'Settings haven’t synced. The plugin is using fallback values for now.' },
+    { keys: ['readOnly'], zh: '此处只能查看设置。', en: 'Settings are read-only here.' },
+    { keys: ['factoryDefaults'], zh: '已保存的设置有误。插件暂时使用出厂默认值。请修正标出的设置后保存。',
+      en: 'Saved settings are invalid. The plugin is using factory defaults for now. Fix the marked settings and save.' },
+    { keys: ['degradedReadOnly'], zh: '部分设置无效，插件暂时使用默认值。此处只能查看设置。',
+      en: 'Some settings are invalid, so the plugin is using defaults for now. Settings are read-only here.' },
+    { keys: ['runtimeRejected'], zh: '新设置无效，插件仍在使用上次生效的值。',
+      en: 'The new settings are invalid. The plugin is still using the last valid values.' },
+    { keys: ['save', 'saving'], zh: '保存；正在保存…', en: 'Save; Saving…' },
+    { keys: ['saveFailed'], zh: '没有保存设置。修改仍保留在此页。', en: 'Settings weren’t saved. Your edits are still on this page.' },
+    { keys: ['saveUnconfirmed'], zh: '无法确认是否保存。修改仍在，请先查看生效值再决定是否重试。',
+      en: 'Couldn’t confirm the save. Your edits are still here. Check the current values before trying again.' },
+    { keys: ['saved'], zh: '设置已保存。', en: 'Settings saved.' },
+    { keys: ['overridden'], zh: '已自定义', en: 'Customized' },
+    { keys: ['reset'], zh: '清除自定义值', en: 'Clear custom value' },
+    { keys: ['pendingRemoval'], zh: '保存后将移除自定义值', en: 'Saving will remove the custom value' },
+    { keys: ['group.unsaved'], zh: '有未保存修改', en: 'Unsaved changes' },
+    { keys: ['saveArea.leaveDiscards'], zh: '离开此页会丢弃未保存的修改。', en: 'Leaving this page discards unsaved changes.' },
+    { keys: ['group.invalid'], zh: '有设置需要修正', en: 'Settings need attention' },
+    { keys: ['saveArea.fixFirst', 'saveArea.goToFirstError'], zh: '请先修正这些设置。；转到第一个错误',
+      en: 'Fix these settings before saving.; Go to first error' },
+    { keys: ['readout.effective'], zh: '生效：{值}', en: 'Current: {值}' },
+    { keys: ['readout.input'], zh: '待保存：{值}', en: 'Unsaved: {值}' },
+    { keys: ['readout.unknown'], zh: '未知', en: 'Unknown' },
+    { keys: ['readout.seconds', 'readout.subSecond'], zh: '{数值} 秒；小于 0.01 秒', en: '{数值} s; Less than 0.01 s' },
+    { keys: ['configKey'], zh: '配置键：{键}', en: 'Config key: {键}' },
+    { keys: ['help.a11yName'], zh: '{名称}的说明', en: 'Help for {名称}' },
+    { keys: ['invalidNumber'], zh: '请输入有效数字。', en: 'Enter a valid number.' },
+    { keys: ['invalidInteger'], zh: '请输入正整数。', en: 'Enter a positive whole number.' },
+    { keys: ['invalidBelow', 'invalidRange'], zh: '不能小于 {最小值}。；不能大于 {最大值}。',
+      en: 'Enter at least {最小值}.; Enter no more than {最大值}.' },
+    { keys: ['invalidPair.defaultYieldMs'], zh: '「{较小字段}」不能大于「{较大字段}」。',
+      en: '“{较小字段}” can’t be greater than “{较大字段}”.' },
+    { keys: ['invalidJobKindEmpty'], zh: '命令作业的类型标识不能为空。', en: 'A saved command job type can’t be empty.' },
+    { keys: ['uninstallRisk'], zh: '停用或卸载前，请先在 DSH 设置里更换默认预设，否则可能无法新建会话。',
+      en: 'Before disabling or uninstalling this plugin, change the default preset in DSH settings. Otherwise, new sessions may not open.' },
+    { keys: ['uninstallRiskUnconfirmed'], zh: '如果 DSH 默认预设来自此插件，请先在 DSH 设置里更换默认预设，再停用或卸载。',
+      en: 'If your DSH default preset comes from this plugin, change it in DSH settings before disabling or uninstalling.' },
+    // 5.7.4 末行（卸载后恢复指引）放在用户参考文档，不进设置页词典——⑥ 负向锚钉住缺席。
+    // ── 5.7.5 字段标签与就近说明（含组说明与展开帮助行）─────────────────────
+    { keys: ['boundPresets'], zh: '适用预设', en: 'Presets' },
+    { keys: ['hint.boundPresets'],
+      zh: '勾选后，使用该预设的会话会收到异步工具的使用指引。勾选不安装工具；异步提问和命令诊断各自有开关。',
+      en: 'Sessions using a selected preset get guidance on using async tools. Selecting a preset doesn’t install tools. Async questions and command diagnostics have separate switches.' },
+    { keys: ['askTakeover'], zh: '启用异步提问', en: 'Enable async questions' },
+    { keys: ['hint.askTakeover'],
+      zh: '开启后，在问题所属会话的输入栏上方回答普通提问。需要审批时，请先关闭此总开关，或用未加入「适用预设」的预设。审批仍用 DSH 原有入口。',
+      en: 'When on, answer ordinary questions above the message box in the session that asked. For work that needs approvals, turn off this plugin-wide switch first or use a preset not selected under Presets. Approvals still use DSH’s built-in controls.' },
+    { keys: ['askTimeoutMs'], zh: 'Agent 等待回答的时长（毫秒）', en: 'Time to answer before the agent continues (ms)' },
+    { keys: ['hint.askTimeoutMs'],
+      zh: '同批问题共享时限。到期后 Agent 可以继续，留在面板里的问题仍可作答。新时限用于后续提问。',
+      en: 'Questions asked together share a deadline. When time is up, the agent can continue, and questions still in the panel can be answered later. Changes apply to new questions.' },
+    { keys: ['askExtendMs'], zh: '每次加时（毫秒）', en: 'Time added per extension (ms)' },
+    { keys: ['hint.askExtendMs'],
+      zh: '点击「增加等待时间」时，给该会话中尚未到期的问题加时。',
+      en: '“Extend wait” adds this much time to questions in that session whose deadlines haven’t passed.' },
+    { keys: ['defaultYieldMs'], zh: '默认首次等待（毫秒）', en: 'Default first wait (ms)' },
+    { keys: ['hint.defaultYieldMs'],
+      zh: '命令和工作流默认先等多久。到时没完成，就返回作业编号，任务在后台继续。',
+      en: 'How long to wait when a command or workflow first starts. If it hasn’t finished when time is up, it keeps running in the background and the agent gets a job ID.' },
+    { keys: ['minYieldMs'], zh: '首次等待下限（毫秒）', en: 'Minimum first wait (ms)' },
+    { keys: ['maxYieldMs'], zh: '首次等待上限（毫秒）', en: 'Maximum first wait (ms)' },
+    { keys: ['defaultWaitMs'], zh: '等待示例中的时长（毫秒）', en: 'Duration shown in wait examples (ms)' },
+    { keys: ['hint.defaultWaitMs'], zh: '只改示例。每次调用 async_wait 仍须填写 wait_ms。',
+      en: 'Changes the examples only. Each async_wait call still needs a wait_ms value.' },
+    { keys: ['minWaitMs'], zh: '单次等待下限（毫秒）', en: 'Minimum wait per call (ms)' },
+    { keys: ['maxWaitMs'], zh: '单次等待上限（毫秒）', en: 'Maximum wait per call (ms)' },
+    { keys: ['pollIntervalMs'], zh: '子代理状态检查间隔（毫秒）', en: 'Subagent status check interval (ms)' },
+    { keys: ['hint.pollIntervalMs'], zh: '收不到子代理的状态更新时，按这个间隔再次检查。',
+      en: 'If no status update arrives from a subagent, check again at this interval.' },
+    { keys: ['maxResultChars'], zh: '结果字符上限', en: 'Result character limit' },
+    { keys: ['hint.maxResultChars'],
+      zh: '限制同一次送给 Agent 的结果内容总量。多项结果共用上限；太长时会标明哪些内容被省略。',
+      en: 'Limits how much result text is sent to the agent at once. Results delivered together share the limit, and shortened results show what was omitted.' },
+    { keys: ['workflowProgressLog'], zh: '向 Agent 发送工作流进度', en: 'Send workflow progress to the agent' },
+    { keys: ['hint.workflowProgressLog'], zh: '开启后，后台工作流可把阶段进度和结果一起发给 Agent。首次等待内完成的工作流不附进度。界面仍能看原记录。',
+      en: 'When on, background workflows can send progress along with their results. A workflow that finishes within the initial wait doesn’t attach progress. You can still see the original records in the interface.' },
+    { keys: ['fullCommandEcho'], zh: '向 Agent 附上命令和脚本原文', en: 'Attach the original command or script for the agent' },
+    { keys: ['hint.fullCommandEcho'], zh: '开启后，交付后台结果时可附上命令或脚本原文；原文和结果共用字符上限。',
+      en: 'Include the original command or script with background results. It shares the same character limit as the result text.' },
+    { keys: ['subagentProvider'], zh: '子代理创建后端', en: 'Subagent backend' },
+    { keys: ['hint.subagentProvider'], zh: '选择由哪项服务创建子代理。此处不选模型。',
+      en: 'Choose the service that starts subagents. This does not select a model.' },
+    { keys: ['jobKind'], zh: '命令作业类型标识', en: 'Command job type' },
+    { keys: ['hint.jobKind'], zh: '用于在作业列表和日志中识别命令作业。',
+      en: 'Identifies command jobs in job lists and logs.' },
+    { keys: ['silentFailureGuard'], zh: '提醒检查没有输出的命令', en: 'Warn when a command may not have run' },
+    { keys: ['hint.silentFailureGuard'], zh: '在已选预设中，如果命令没有输出且有迹象表明它可能没运行，会提示 Agent 先检查。',
+      en: 'For selected presets, tell the agent to check when a command has no output and may not have run.' },
+    { keys: ['uiLang'], zh: '插件界面语言', en: 'Plugin interface language' },
+    { keys: ['hint.uiLang'], zh: '用于本插件的设置、待答面板和其他由插件控制的界面文字。',
+      en: 'Used for settings, the questions panel, and other text this plugin controls in the interface.' },
+    { keys: ['agentLang'], zh: '发给 Agent 的提示语言', en: 'Language for agent instructions' },
+    { keys: ['hint.agentLang'], zh: '用于发给 Agent 的工具说明、参数说明、错误和提示。',
+      en: 'Used for tool descriptions, parameter help, errors, and guidance sent to the agent.' },
+    { keys: ['opt.uiLang.auto', 'opt.uiLang.zh', 'opt.uiLang.en'],
+      zh: '跟随 DSH；中文；English', en: 'Follow DSH; 中文; English' },
+    { keys: ['opt.agentLang.en', 'opt.agentLang.zh'], zh: 'English（默认）；中文', en: 'English (default); 中文' },
+    { keys: ['groupNote.yieldRange'],
+      zh: '启动后先等多久。单次请求短于下限或长于上限时，按相应边界取值。任务先完成就直接返回。',
+      en: 'How long to wait after starting. If a request falls outside the range, the nearer limit applies. If the work finishes sooner, the result returns right away.' },
+    { keys: ['groupNote.waitRange'],
+      zh: '任务启动后，每次最多等多久。上下限约束正时长请求；填 0 只检查当前状态和可用结果。',
+      en: 'How long to wait on work that has already started. The range applies to positive durations. Use 0 to check the current status and available results without waiting.' },
+    { keys: ['help.groupRanges'],
+      zh: '默认首次等待或示例时长须在各自的上下限内；子代理状态检查间隔不能超过单次等待上限。',
+      en: 'Keep the default first wait and the example duration within their own ranges. The subagent check interval can’t exceed the maximum wait per call.' },
+    // 展开帮助（本轮定稿）：第一段为要看的话，第二段为原配置键；022 的
+    // boundPresets 另保留组末「取消全部…」核准段——整值逐字核对（不再按尾段
+    // 后缀校验）。
+    { keys: ['help.defaultYieldMs'],
+      zh: '例如，首次等待设为 20 秒。命令在 20 秒内完成，就直接拿到结果；没完成就先拿到作业编号，结果随后送达。插话或取消等待也可提前结束等待，后台任务继续运行。\n\n配置键：defaultYieldMs（数值，毫秒）。',
+      en: 'For example, with a 20-second first wait, a command that finishes in time returns its result right away. Otherwise, the job ID comes first and the result follows later. If you interrupt the conversation or cancel the wait, the job keeps running.\n\nConfig key: defaultYieldMs (number, ms).' },
+    { keys: ['help.maxResultChars'],
+      zh: '例如，两份结果同时到达会共用上限。如果某份被截短，先按结果提示续取，不必改设置。请填正整数；这里数的是字符，不是 token。\n\n配置键：maxResultChars（数值，字符）。',
+      en: 'For example, two results delivered together share the limit. If one is shortened, follow the result’s instructions to read more without changing the setting. Enter a positive whole number. The limit counts characters, not tokens.\n\nConfig key: maxResultChars (number, characters).' },
+    { keys: ['help.workflowProgressLog'],
+      zh: '阶段进度也占用结果字符数。想让 Agent 少读一些，但仍能查看界面里的进度，可保持关闭。\n\n配置键：workflowProgressLog（布尔）。',
+      en: 'Progress updates count toward the result character limit. Leave this off to send less text to the agent while keeping progress visible in the interface.\n\nConfig key: workflowProgressLog (boolean).' },
+    { keys: ['help.fullCommandEcho'],
+      zh: '结果先占用字符数；有余量时才附上命令或脚本。要查看没附上或被截短的原文，请打开界面的调用记录。\n\n配置键：fullCommandEcho（布尔）。',
+      en: 'The result uses the allowance first. The command or script is attached only if there’s room. For missing or shortened original text, open the tool call record in the interface.\n\nConfig key: fullCommandEcho (boolean).' },
+    { keys: ['help.subagentProvider'],
+      zh: '留空使用默认后端。自选服务必须已安装，并支持之后向同一子代理发消息。若服务不支持本次所需的模型选项，创建时会说明原因。\n\n配置键：subagentProvider（文本）。',
+      en: 'Leave this blank to use the default. A custom service must be installed and let you send a follow-up to the same subagent. If it doesn’t support the model options you request, the creation attempt explains why.\n\nConfig key: subagentProvider (text).' },
+    { keys: ['help.boundPresets'],
+      zh: '默认选中本插件的两个预设。已选的预设暂时找不到时，也能取消勾选。「刷新」只重新读取名单，不保存修改。\n\n配置键：boundPresets（预设 ID 数组）。\n\n取消全部勾选并保存后，这些功能将不再应用于任何预设。已启动的任务和已经出现在面板里的问题不受影响。',
+      en: 'The two bundled presets are selected by default. You can uncheck a saved preset even if it no longer appears in the list. Refresh reloads the list without saving edits.\n\nConfig key: boundPresets (an array of preset ids).\n\nClear all selections and save to apply these features to no presets. Running jobs and questions already in the panel are not affected.' },
+    { keys: ['help.askTakeover'],
+      zh: '打开问题所属的会话，在输入栏上方作答。如果列表里没看到「待回答」，也可以直接打开原会话检查。没看到提交确认时，先核对原会话，再决定是否重试。\n\n配置键：askTakeover（布尔）。',
+      en: 'Open the session that asked and answer above the message box. If the session list shows no waiting indicator, check the session directly. If submission isn’t confirmed, check the original session before trying again.\n\nConfig key: askTakeover (boolean).' },
+    // ── 5.7.6 选择适用预设时的状态 ──────────────────────────────────────────
+    { keys: ['preset.effectiveList'], zh: '当前适用：{预设列表}', en: 'Applies to: {预设列表}' },
+    { keys: ['preset.noneBound'], zh: '当前不应用于任何预设', en: 'No presets selected' },
+    { keys: ['presets.appliesTo'], zh: '保存后适用：{预设列表}', en: 'After saving: {预设列表}' },
+    { keys: ['presets.appliesToNone'], zh: '保存后不应用于任何预设', en: 'After saving: no presets' },
+    { keys: ['preset.loading'], zh: '正在读取预设…', en: 'Loading presets…' },
+    { keys: ['preset.empty'], zh: '没有可供选择的预设。', en: 'There are no presets to choose from.' },
+    { keys: ['preset.failed'], zh: '无法读取预设列表。', en: 'Couldn’t load the preset list.' },
+    { keys: ['preset.partial'], zh: '当前只显示已有选择和未保存的修改。', en: 'Only saved selections and unsaved changes are shown.' },
+    { keys: ['preset.unavailable'], zh: '预设列表服务暂不可用。', en: 'The preset list service is unavailable.' },
+    { keys: ['preset.refresh', 'preset.retry'], zh: '刷新；重试', en: 'Refresh; Retry' },
+    { keys: ['preset.broken'], zh: '此预设未能加载。', en: 'This preset couldn’t load.' },
+    { keys: ['preset.absent'], zh: '当前列表中没有此预设。', en: 'This preset isn’t in the current list.' },
+    { keys: ['preset.viewDetails', 'preset.reason'], zh: '查看详情；原因：{原因}', en: 'View details; Reason: {原因}' },
+    // ── 5.7.7 查看问题、作答和加时 ──────────────────────────────────────────
+    { keys: ['ask.title'], zh: '提问', en: 'Questions' },
+    { keys: ['ask.toggle.expand', 'ask.toggle.collapse'], zh: '展开提问面板；收起提问面板',
+      en: 'Expand question panel; Collapse question panel' },
+    { keys: ['ask.summary.waitingOne', 'ask.summary.waiting'], zh: '1 题待回答；{题数} 题待回答',
+      en: '1 question waiting for an answer; {题数} questions waiting for answers' },
+    { keys: ['ask.summary.lateOne', 'ask.summary.late'], zh: '1 题可补答；{题数} 题可补答',
+      en: '1 question can still be answered; {题数} questions can still be answered' },
+    { keys: ['ask.empty'], zh: '没有待答问题', en: 'No pending questions' },
+    { keys: ['ask.loading', 'ask.countUnknown'], zh: '正在读取问题…；待答题数未知',
+      en: 'Loading questions…; Pending question count unknown' },
+    { keys: ['ask.stateFailed', 'ask.stateRetrying'], zh: '暂时无法刷新待答问题。；正在自动重试。',
+      en: 'Couldn’t refresh pending questions.; Retrying automatically.' },
+    { keys: ['ask.countStale'], zh: '正在显示上次读取的问题。', en: 'Showing questions from the last successful refresh.' },
+    { keys: ['ask.submitBlocked'], zh: '暂时无法提交回答。', en: 'Answers can’t be submitted right now.' },
+    { keys: ['ask.announceOne', 'ask.announce'], zh: '新增 1 个待答问题；新增 {题数} 个待答问题',
+      en: '1 new question; {题数} new questions' },
+    { keys: ['ask.deadline', 'ask.deadlineAt'], zh: '还剩 {时间}；截止时间：{截止时间}',
+      en: '{时间} remaining; Deadline: {截止时间}' },
+    { keys: ['ask.unavailable', 'ask.unavailableNative'], zh: '异步提问暂不可用。；请在本会话使用 DSH 的原生提问入口。',
+      en: 'Async questions are unavailable.; Use the standard DSH question panel in this session.' },
+    { keys: ['ask.deadline.last', 'ask.deadline.unknown'], zh: '上次确认的截止时间：{截止时间}；截止时间未确认',
+      en: 'Last confirmed deadline: {截止时间}; Deadline not confirmed' },
+    { keys: ['ask.item.late', 'ask.item.lateNote'], zh: '可补答；等待已结束，仍可作答。',
+      en: 'Can still answer; The wait has ended. You can still answer.' },
+    { keys: ['ask.extend'], zh: '增加等待时间', en: 'Extend wait' },
+    { keys: ['ask.customAnswer', 'ask.customPlaceholder'], zh: '自定义回答；输入回答', en: 'Custom answer; Enter your answer' },
+    { keys: ['ask.choiceSingle', 'ask.choiceMulti'], zh: '单选；多选', en: 'Choose one; Choose one or more' },
+    { keys: ['ask.answer', 'ask.ignore', 'ask.submitting', 'ask.skipping'],
+      zh: '提交；不答；正在提交…；正在标记为不答…', en: 'Submit; Skip; Submitting…; Skipping…' },
+    { keys: ['ask.needAnswer', 'ask.needAnswerMulti'],
+      zh: '请选择一个选项，或填写自定义回答。；请选择一个或多个选项，或填写自定义回答。',
+      en: 'Choose one option or enter a custom answer.; Choose one or more options or enter a custom answer.' },
+    { keys: ['ask.needCustom'], zh: '请填写自定义回答，或取消选择这一项。', en: 'Enter a custom answer or deselect it.' },
+    { keys: ['ask.composing'], zh: '请先确认输入法候选文字，再提交。', en: 'Finish composing your text before submitting.' },
+    { keys: ['ask.answerRejected', 'ask.ignoreRejected'], zh: '回答未提交。；没有标记为不答。',
+      en: 'Answer wasn’t submitted.; Question wasn’t skipped.' },
+    { keys: ['ask.rejectUnknownOption', 'ask.rejectSingleMultiple', 'ask.rejectBlankCustom', 'ask.rejectNothing'],
+      zh: '所选项不在题目中，请重新选择。；单选题只能选择一项。；请填写自定义回答，或取消选择这一项。；请选择选项，或填写自定义回答。',
+      en: 'The selected option isn’t available. Choose again.; Choose only one answer for this question.; Enter a custom answer or deselect it.; Choose an option or enter a custom answer.' },
+    { keys: ['ask.callFailed', 'ask.ignoreFailed', 'ask.callFailedRefresh'],
+      zh: '无法确认回答是否送达。；无法确认是否已标记为不答。；请先等面板刷新，再决定是否重试。',
+      en: 'Couldn’t confirm whether the answer was delivered.; Couldn’t confirm whether the question was skipped.; Wait for the panel to refresh before trying again.' },
+    { keys: ['ask.lostAnswer', 'ask.lostIgnore', 'ask.lostRetryPanel', 'ask.lostReplySession', 'ask.lostReplySkip'],
+      zh: '回答未送达。；「不答」未送达。；可以在面板中重试。；也可以在原会话直接回复。；也可以在原会话说明不作答。',
+      en: 'The answer wasn’t delivered.; The skip wasn’t delivered.; You can try again in the panel.; You can also reply in the original session.; You can also tell the agent in the original session.' },
+    { keys: ['ask.undelivered', 'ask.undeliveredIgnore'],
+      zh: '回答未送达，无法在面板里重试。；「不答」未送达，无法在面板里重试。',
+      en: 'The answer wasn’t delivered and can’t be retried from the panel.; The skip wasn’t delivered and can’t be retried from the panel.' },
+    { keys: ['ask.gone', 'ask.goneReply'], zh: '这道题已无法在面板里处理。；如仍需回答，请在原会话回复。',
+      en: 'This question is no longer available in the panel.; If you still need to answer, reply in the original session.' },
+    { keys: ['ask.pendingUnconfirmed', 'ask.pendingCheckSession'], zh: '尚无法确认这次操作已送达。；请先到原会话查看。',
+      en: 'Delivery hasn’t been confirmed.; Check the original session first.' },
+    { keys: ['ask.extendRejected', 'ask.extendRejectedRefresh'], zh: '未能增加等待时间。；请查看刷新后的剩余时间。',
+      en: 'No time was added.; Check the remaining time after the panel refreshes.' },
+    { keys: ['ask.extendFailed', 'ask.extendFailedRefresh'], zh: '无法确认是否已加时。；请先等剩余时间刷新，避免重复加时。',
+      en: 'Couldn’t confirm the extension.; Wait for the remaining time to refresh before extending again.' },
+    { keys: ['ask.extendNoWaiting', 'ask.extendLateOnly'], zh: '本会话没有还在等待回答的问题。；仍可回答面板中已超时的问题。',
+      en: 'This session has no questions still waiting for an answer.; You can still answer timed-out questions shown in the panel.' },
+    { keys: ['ask.dismissLost'], zh: '知道了', en: 'Dismiss' }
+  ];
+  let checked = 0;
+  for (const row of ROWS) {
+    // 行内句子分配规则：`split`（默认多键行）＝按「；」/「; 」拆句后逐键分发
+    //（需求原行就是多句多键）；单键行＝整串即该键的值（正文自身的分号是语义，
+    // 不参与拆分——hint.boundPresets、展开帮助等）；`suffix: true`＝整串以
+    // endsWith 校验（帮助正文 = 既有机制段 + 需求原句收尾，两个键共享同段时
+    // 各自 endsWith 整串）。
+    const whole = row.suffix === true || row.keys.length === 1;
+    const zhParts = whole ? [row.zh] : row.zh.split('；');
+    const enParts = whole ? [row.en] : row.en.split('; ');
+    if (row.suffix !== true) {
+      assert.equal(row.keys.length, zhParts.length,
+        `夹具行键数必须与中文分号拆分一致（${row.keys.join(',')}）`);
+      assert.equal(row.keys.length, enParts.length,
+        `夹具行键数必须与英文分号拆分一致（${row.keys.join(',')}）`);
+    }
+    row.keys.forEach((key, i) => {
+      checked += 1;
+      const zhExpect = whole ? zhParts[0] : zhParts[i];
+      const enExpect = whole ? enParts[0] : enParts[i];
+      if (row.suffix === true) {
+        // 展开帮助追加段：正文含既有机制段＋需求行原句（原句结尾核对，允许前面
+        // 的配置键/机制段共存——设计 §5.6「首段技术标识行＋既有机制段落」；
+        // 多键共享同一段时各自以整段核对）。
+        assert.ok(String(DICT.zh[key] ?? '').endsWith(zhExpect),
+          `zh ${key} 必须逐字包含需求 5.7.5 展开行（实得：${String(DICT.zh[key])}）`);
+        assert.ok(String(DICT.en[key] ?? '').endsWith(enExpect),
+          `en ${key} 必须逐字包含需求 5.7.5 展开行`);
+      } else {
+        assert.equal(DICT.zh[key], zhExpect, `zh ${key} 必须与需求表逐字一致`);
+        assert.equal(DICT.en[key], enExpect, `en ${key} 必须与需求表逐字一致`);
       }
-    }
+    });
   }
+  // 全行覆盖的下限（本轮完整转录 = 173 键·两语各一次核对；少行先红在这里，
+  // 具体缺哪行由上面的逐键断言指认）。
+  assert.ok(checked >= 170, `夹具必须覆盖全部行（当前 ${String(checked)} 键，完整转录应 ≥170）`);
 
-  // ④ help 展开区改为内容审查式（DOC-HELP-FIXTURE）：旧版冻结普通动词短语，
-  //    必要事实不变的等义改写也会红。改为与 ② 同一套事实组机制——必要事实 =
-  //    动作对象、后果、条件（协议标识与稳定名称仍可单短语组）；判据同 ② 的
-  //    a/b/c：词典两语言全部命中、等义改写样本通过、删单一事实组恰好缺该组。
-  //    文案改写（DOC-HELP-LANGUAGE/E4：界面动作表述）后与本夹具同步维护。
-  const HELP_FACTS_ZH = {
-    defaultYieldMs: [
-      // 动作对象（交回什么）/ 后果（后台继续）/ 条件（消息与取消）/ 配对公式 / 交付位置。
-      ['返回作业编号', '交回 job id'],
-      ['后台任务继续运行', '任务在后台继续'],
-      ['提前结束等待', '提前结束本次等待'],
-      ['minYieldMs ≤ defaultYieldMs ≤ maxYieldMs'],
-      ['附在等待返回或完成消息里', '随等待返回或完成消息']
-    ],
-    minYieldMs: [
-      ['按下限取值', '钳到下限'],
-      ['消息和取消', '消息或取消'],
-      ['首次等待时长的上下限', '首次等待上下限']
-    ],
-    maxYieldMs: [
-      ['按上限取值', '钳到上限'],
-      ['消息和取消', '消息或取消'],
-      ['首次等待时长的上下限', '首次等待上下限']
-    ],
-    defaultWaitMs: [
-      ['必填参数', '必填'],
-      ['缺省报错', '漏给会报错'],
-      ['仅为示例', '只是演示'],
-      ['区间配对', '与 minWaitMs、maxWaitMs 配对']
-    ],
-    minWaitMs: [
-      ['正等待', 'wait_ms > 0'],
-      ['零等待例外', 'wait_ms=0'],
-      ['不抬高到下限', '不会被抬高'],
-      ['交回控制权', '还回控制权'],
-      ['作业句柄仍有效', '句柄仍有效']
-    ],
-    maxWaitMs: [
-      ['按上限取值', '取上限'],
-      ['正等待的取值区间', 'wait_ms > 0 的取值区间'],
-      ['零等待不受区间抬高', '零等待不被抬高'],
-      ['交回控制权', '还回控制权'],
-      ['作业句柄仍有效', '句柄仍有效']
-    ],
-    pollIntervalMs: [
-      ['子代理目标', '子代理'],
-      ['变化事件为主、轮询为备用', '轮询作为备用通道'],
-      ['pollIntervalMs ≤ maxWaitMs', '配对约束']
-    ],
-    maxResultChars: [
-      ['正整数', 'String.length'],
-      // DOC-U01：额度随每次模型输入重置、同一次输入内合计一份（022 现行文案
-      // 表述为「在每次模型输入的宿主步骤事件（agent/pre-step）处重置」；短语
-      // 只取「每次模型输入」——不内嵌组 3 的「宿主步骤事件」命中词）。
-      ['每次模型输入'],
-      // WAIT-BUDGET-01 口径细化：重置点＝消息领取之后的宿主步骤事件
-      //（agent/pre-step）；跨输入继续占用额度。
-      ['宿主步骤事件', '步骤事件'],
-      ['消息领取发生在该事件之前', '领取发生在该事件之前'],
-      ['计入上一次输入的额度', '算入上一次输入的额度'],
-      ['跨输入继续占用额度', '继续占用额度'],
-      ['先到先分配', '先到先得'],
-      ['保首尾并说明省略量与截断', '保首尾', '保留首尾、注明省略与截断'],
-      ['另计', '单独计量']
-    ],
-    jobKind: [
-      ['注册命令作业时使用的类型名称', '命令作业注册用的类型名'],
-      ['作业列表', '作业清单'],
-      ['日志'],
-      ['输入空串会被拒绝', '空串', '留空会被拒绝']
-    ],
-    // DOC-HELP-LANGUAGE/E4：动作表述（默认值生效/创建时拒绝并显示原因）。
-    subagentProvider: [
-      ['async_agent', '创建子代理使用的后端服务', '创建子代理的后端'],
-      ['默认 spawn', '缺省用 spawn'],
-      ['按默认值生效', '回落到默认值'],
-      ['创建子代理的请求会被拒绝并显示原因', '拒绝并显示原因', '创建时拒绝并说明原因'],
-      ['provider 与 model', 'provider、model 两参数']
-    ],
-    uiLang: [
-      ['两个独立开关', '互不联动的两个开关'],
-      ['只影响界面文案', '只管界面文案'],
-      ['由 agentLang 设置', 'agentLang 决定'],
-      ['auto 档跟随宿主语言', 'auto 跟宿主语言走']
-    ],
-    agentLang: [
-      ['模型可见文案', '模型侧文案'],
-      ['工具描述', '工具的说明文字'],
-      ['由 uiLang 单独设置', 'uiLang 管'],
-      ['互不影响', '互相独立']
-    ],
-    silentFailureGuard: [
-      ['命令可能未执行', '命令也许没执行'],
-      ['诊断提醒和检查建议', '诊断提示与检查建议'],
-      ['返回提示、命令描述与执行纪律', '三个位置：返回提示、命令描述、执行纪律']
-    ],
-    workflowProgressLog: [
-      ['默认关', '默认关闭'],
-      ['滤除各阶段进度行', '进度行', '把各阶段的进度记录滤掉'],
-      ['内容预算', '内容额度'],
-      ['Agent 收到的结果正文', 'Agent 拿到的结果'],
-      ['可能更早触发截断', '更容易碰到截断'],
-      ['原始记录不受本开关影响', '原始记录不受影响']
-    ],
-    fullCommandEcho: [
-      ['默认关', '默认关闭'],
-      ['结果交付时附上原文', '附上原文', '交付时带上原文'],
-      ['同一份原文在同一次交付中不重复附上', '不重复附上', '同一次交付不重复带'],
-      ['保留首尾并标明省略量', '保首尾、注明省略量'],
-      ['原始记录不受本开关控制', '原始记录不受这个开关管']
-    ],
-    askTakeover: [
-      ['迟到作答经通知送达', '迟到的回答会以通知送到'],
-      ['24 小时', '清扫阈值', '二十四小时只是清扫的门槛'],
-      ['仍可补答', '可保留更久', '还能再回答'],
-      ['不会送达', '送不到'],
-      ['所属会话直接回复', '去题目所在的会话里回']
-    ],
-    askTimeoutMs: [
-      ['同批多题共享期限', '一批多题共用一个期限'],
-      ['按超时处理', '算作超时'],
-      ['仍接受作答', '到期后仍接受', '过期后还能作答'],
-      ['直接开启新回合送达', '新回合', '开新回合直接送达'],
-      ['并入下一次消息领取', '下一次消息领取', '跟下一次消息一起领']
-    ],
-    askExtendMs: [
-      ['增加等待时间'],
-      ['每点击一次', '每点一下'],
-      ['未到期的批次', '当时未到期', '还没到期的批次'],
-      ['在原截止点上叠加', '原截止点', '叠加在原截止时点上'],
-      ['初始期限']
-    ],
-    askUiSeat: [
-      ['复用同一套题目交互', '同一套题目交互', '共用同一套答题交互'],
-      ['不改提问、计时或答案交付', '提问、计时、答案交付都不变'],
-      ['徽标计数在全部处理后消隐', '全部处理完徽标就隐去']
-    ],
-    // DOC-HELP-LANGUAGE：界面动作表述（勾选＝添加操作要求 / 全部取消勾选并保存）。
-    boundPresets: [
-      ['给所选预设的 Agent 添加操作要求', '添加操作要求', '为选中的预设补上操作要求'],
-      ['不代替开关', '仍分别受各自开关控制', '各开关照旧各管各的'],
-      ['按会话当前实际预设匹配', '当前实际预设', '按会话当下实际生效的预设算'],
-      ['全部取消勾选并保存', '取消勾选并保存', '把预设全部清空再保存'],
-      ['「刷新」重读', '点「刷新」重新读取']
-    ]
-  };
-  const HELP_FACTS_EN = {
-    defaultYieldMs: [
-      ['returns the job id', 'you get a job id back'],
-      ['the background task keeps running', 'keeps running in the background'],
-      ['end the wait early', 'end the wait sooner'],
-      ['minYieldMs ≤ defaultYieldMs ≤ maxYieldMs'],
-      ['with a wait return or a completion message', 'delivered alongside a wait return or completion message']
-    ],
-    minYieldMs: [
-      ['is clamped to it', 'clamped', 'clamps to the lower bound'],
-      ['messages and cancellation', 'a message or cancellation'],
-      ['first-wait bounds', 'the bounds of the first wait']
-    ],
-    maxYieldMs: [
-      ['is clamped to it', 'clamped', 'clamps to the upper bound'],
-      ['messages and cancellation', 'a message or cancellation'],
-      ['first-wait bounds', 'the bounds of the first wait']
-    ],
-    defaultWaitMs: [
-      ['is required', 'wait_ms is required', 'must be provided'],
-      ['omitting it errors', 'leaving it out errors'],
-      ['only an example', 'for illustration only'],
-      ['pairs with the minWaitMs/maxWaitMs range', 'matched against the minWaitMs/maxWaitMs range']
-    ],
-    minWaitMs: [
-      ['positive waits', 'wait_ms > 0', 'waits with wait_ms > 0'],
-      ['zero-wait exception', 'wait_ms=0'],
-      ['not raised to the bound', 'not lifted'],
-      ['control returns', 'hands control back'],
-      ['job handle still valid', 'the handle stays valid']
-    ],
-    maxWaitMs: [
-      ['is clamped to it', 'clamps to the upper bound'],
-      ['positive waits', 'waits with wait_ms > 0'],
-      ['not raised by the range', 'the zero wait', 'zero waits are not lifted'],
-      ['control returns', 'hands control back'],
-      ['job handle still valid', 'the handle stays valid']
-    ],
-    pollIntervalMs: [
-      ['subagent targets', 'subagent'],
-      ['polling as the backup', 'change events first', 'polling as the fallback channel'],
-      ['pollIntervalMs ≤ maxWaitMs', 'pairing']
-    ],
-    maxResultChars: [
-      ['positive integer', 'String.length'],
-      // DOC-U01: quota resets with each model input (current wording: "The
-      // quota resets at the host step event of each model input"; the phrase
-      // picks just "each model input" so it does not embed the next group's
-      // "host step event" hit).
-      ['each model input'],
-      // WAIT-BUDGET-01 phrasing: the reset lands at the host step event
-      // (agent/pre-step), after message claims; cross-input occupation.
-      ['host step event', 'step event of each model input'],
-      ['message claims happen before', 'claims happen before that event'],
-      ['count against the previous input', 'counted against the previous input'],
-      ['keep counting against the quota across inputs', 'keep counting across inputs'],
-      ['first come first served', 'first arrivals take the quota first'],
-      ['head and tail kept', 'omission and truncation stated', 'keeping the head and tail'],
-      ['counted separately', 'not counted toward the cap']
-    ],
-    jobKind: [
-      ['registering command jobs', 'Type name', 'the type label given to command jobs'],
-      ['job lists', 'job listings'],
-      ['logs', 'log entries'],
-      ['an empty value is invalid', 'empty value', 'leaving it blank is rejected']
-    ],
-    // DOC-HELP-LANGUAGE/E4 (en side): falls back / rejected with a readable reason
-    // when a subagent is created.
-    subagentProvider: [
-      ['uses to create subagents', 'Backend service', 'backend that spawns subagents'],
-      ['spawn by default', 'defaulting to spawn'],
-      ['falls back to the default', 'reverts to the default'],
-      ['rejected with a readable reason', 'readable reason', 'refused with an understandable reason'],
-      ['provider and model', 'specify provider plus model']
-    ],
-    uiLang: [
-      ['independent switches', 'separate switches'],
-      ['only affects interface copy', 'interface copy', 'governs just the interface text'],
-      ['agentLang'],
-      ['follows the host language', 'the auto mode', 'auto tracks the host language']
-    ],
-    agentLang: [
-      ['model-visible copy', 'model-side copy'],
-      ['tool descriptions', 'tool wording'],
-      ['uiLang', 'uiLang handles'],
-      ['do not affect each other', 'are independent']
-    ],
-    silentFailureGuard: [
-      ['may not have run', 'might not have executed'],
-      ['diagnostic reminders', 'diagnostic nudges'],
-      ['return notes, command descriptions, and execution discipline', 'three places',
-        'at return notes, command descriptions, and execution discipline']
-    ],
-    workflowProgressLog: [
-      ['Off by default', 'off by default', 'Disabled by default'],
-      ['per-phase progress lines', 'progress lines', 'phase-by-phase progress entries'],
-      ['content budget', 'content allowance'],
-      ['result bodies', 'the Agent sees', 'the results the Agent receives'],
-      ['may hit truncation earlier', 'run into truncation sooner'],
-      ['unaffected by this switch', 'untouched by the switch']
-    ],
-    fullCommandEcho: [
-      ['Off by default', 'off by default', 'Disabled by default'],
-      ['attach the original text', 'carry the original text'],
-      ['not attached twice', 'attached only once per delivery'],
-      ['keeps head and tail', 'omitted size', 'preserves the head and tail'],
-      ['not controlled by this switch', "outside this switch's control"]
-    ],
-    askTakeover: [
-      ['Late answers are delivered', 'delivered as notices', 'Answers that come in late'],
-      ['lazy sweep threshold', '24 hours', 'the 24-hour mark'],
-      ['can still be answered', 'live longer', 'remain answerable'],
-      ['will not arrive', 'never arrive'],
-      ['reply directly in the session', 'directly in the session', 'answer inside the owning session']
-    ],
-    askTimeoutMs: [
-      ['share the deadline', 'share a single deadline'],
-      ['treated as timed out', 'count as timed out'],
-      ['keeps accepting answers', 'after expiry', 'still takes answers past the deadline'],
-      ['opens a new turn', 'new turn', 'starts a fresh turn'],
-      ['joins the next message claim', 'next message claim', 'waits for the next claim']
-    ],
-    askExtendMs: [
-      ['Extend wait'],
-      ['click', 'press'],
-      ['not yet expired', 'each batch', 'still inside their window'],
-      ['stacked on the original deadline', 'original deadline', 'piled onto the original deadline'],
-      ['own initial deadlines', 'initial deadlines', 'their own starting deadlines']
-    ],
-    askUiSeat: [
-      ['share the same question interaction', 'same question interaction', 'use one shared interaction'],
-      ['does not change questioning, timing, or answer delivery', 'questioning, timing, or answer delivery',
-        'questioning, timing, and delivery all stay the same'],
-      ['the badge hides once everything is handled', 'hides once', 'the badge disappears when all are handled']
-    ],
-    // DOC-HELP-LANGUAGE (en side): operating requirements / unchecking every preset.
-    boundPresets: [
-      ['operating requirements added for Agents', 'operating requirements',
-        'adds operating requirements for Agents'],
-      ['it does not replace the switches', 'their own switches', 'the switches still govern on their own'],
-      ["session's current effective preset", 'current effective preset',
-        'the preset actually in effect for the session'],
-      ['unchecking every preset and saving', 'unchecking every preset', 'clear every checkbox and save'],
-      ['reloads via "Refresh"', 'the Refresh button reloads']
-    ]
-  };
-  // 等义改写样本（同 ② 的自由度声明）：与词典同事实、不同措辞——刻意使用组内
-  // 非词典短语；稳定名称与协议标识（公式、按钮名、配置键）保持原样。
-  const HELP_REWRITE_ZH = {
-    defaultYieldMs: 'async_run、async_workflow 的首次等待限制单次调用的占用；时间到了还没完成就交回 job id，任务在后台继续，消息或取消也能提前结束本次等待。结算后的正文随等待返回或完成消息直接交付。默认值必须落在 minYieldMs ≤ defaultYieldMs ≤ maxYieldMs 里。',
-    minYieldMs: '本次 yield_ms 低于这个下限会被钳到下限；消息或取消同样能提前结束首次等待。它与 defaultYieldMs、maxYieldMs 一起定出首次等待上下限。',
-    maxYieldMs: '本次 yield_ms 高于这个上限会被钳到上限；消息或取消同样能提前结束首次等待。它与 minYieldMs、defaultYieldMs 一起定出首次等待上下限。',
-    defaultWaitMs: 'wait_ms 必填：等待入口每次调用都得显式给出，漏给会报错。返回提示里的取值只是演示，并与 minWaitMs、maxWaitMs 配对成区间。',
-    minWaitMs: '作用于正值等待（wait_ms > 0）的下限：低于它就取下限；wait_ms=0 只做即时检查、不会被抬高。到时还回控制权、句柄仍有效；消息来了可以提前结束本次等待。',
-    maxWaitMs: 'wait_ms 的上界：高于它就取上限。与 minWaitMs 构成 wait_ms > 0 的取值区间；零等待不被抬高。到时还回控制权、句柄仍有效；消息来了可以提前结束本次等待。',
-    pollIntervalMs: 'async_wait 的子代理按这个间隔定期查目标还在不在跑——变化事件优先、轮询作为备用通道；间隔受 pollIntervalMs ≤ maxWaitMs 约束。',
-    maxResultChars: '配置键：maxResultChars（数值，字符）。\n\n按 String.length 计量，必须是正整数，小数草稿在保存时被拒。额度在每次模型输入的宿主步骤事件（agent/pre-step）处重置——消息领取发生在该事件之前，领取与重置之间到达的完成消息计入上一次输入的额度；同一次输入内共同到达的多条结果合计一份：首次等待直接返回、等待返回的批次条目、完成消息——这些内容在同一份上限内先到先分配，额度用尽后到达的内容延后或裁剪（保首尾并说明省略量与截断），延后内容在下一次模型输入内按剩余额度交付；已注入未领取的完成消息继续占用额度，可能再顺延一次；状态行与提示另计。例如两个并行命令都在首次等待内完成时，两条直接返回合计不超过一份上限；同一次输入内未能全部送达的剩余部分，经 async_wait 领取。',
-    jobKind: '给命令作业注册用的类型名，方便在作业清单与日志里认出来；留空会被拒绝。',
-    subagentProvider: 'async_agent 创建子代理的后端，缺省用 spawn；输入去空白后为空就回落到默认值；写了不存在的后端，创建时拒绝并说明原因。要指定模型，就用调用的 provider、model 两参数。',
-    uiLang: '界面文字与 Agent 文案是互不联动的两个开关：本开关只管界面文案，Agent 文案语言 agentLang 决定；auto 跟宿主语言走。',
-    agentLang: '管模型侧文案（含工具的说明文字、参数说明、提示、错误与执行纪律）；界面文案 uiLang 管，两者互相独立。',
-    silentFailureGuard: '开启后，在命令也许没执行又看不到报错的情形下，诊断提示与检查建议出现在三个位置：返回提示、命令描述、执行纪律。',
-    workflowProgressLog: '默认关闭：编排作业的结果正文先把各阶段的进度记录滤掉再进内容额度，Agent 拿到的结果更短；打开后进度记录留在结果里，长编排更容易碰到截断。界面与日志的原始记录不受影响。',
-    fullCommandEcho: '默认关闭时 Agent 靠编号、名称或简短描述认任务；打开后，后台完成的作业在交付时带上原文，方便把结果对回所执行的命令或脚本；同一次交付不重复带，超长时保首尾、注明省略量。界面与日志的原始记录不受这个开关管。',
-    askTakeover: '迟到的回答会以通知送到；二十四小时只是清扫的门槛——下一个批次被接管时才清一次，没有新批时记录还能再回答；被清掉、Agent 收不了或投递失败的那些送不到。没送达时，直接办法是去题目所在的会话里回。',
-    askTimeoutMs: '从收到一批提问开始计时，一批多题共用一个期限；到期没答的算作超时，Agent 继续处理任务。面板过期后还能作答；迟到作答送回所属会话：会话空闲且无未领取的本插件通知，就开新回合直接送达；会话在忙或已有未领取通知，就跟下一次消息一起领，不马上开回合。',
-    askExtendMs: '待答面板的「增加等待时间」每点一下，就给该会话此刻还没到期的批次各加这段时间，叠加在原截止时点上；新批次按自己的初始期限计时。',
-    askUiSeat: '两种位置共用同一套答题交互，切换后提问、计时、答案交付都不变；全部处理完徽标就隐去。',
-    boundPresets: '勾选后，使用该预设的会话得到本包的执行纪律段——为选中的预设补上操作要求；静默失败提示与提问接管各开关照旧各管各的，名单不越权。匹配按会话当下实际生效的预设算。默认是本包两份预设；把预设全部清空再保存＝全部解除；目录里没有的已绑定项保留、可取消。点「刷新」重新读取；读失败时显示已保存绑定，可取消。'
-  };
-  const HELP_REWRITE_EN = {
-    defaultYieldMs: "async_run and async_workflow bound each call's occupancy with the first wait — past it with work unfinished, you get a job id back and the task keeps running in the background; messages or cancellation end the wait sooner. Settled bodies are delivered alongside a wait return or completion message. The default must sit inside minYieldMs ≤ defaultYieldMs ≤ maxYieldMs.",
-    minYieldMs: 'A yield_ms under this floor clamps to the lower bound; a message or cancellation can still end the first wait early. It forms the bounds of the first wait with defaultYieldMs and maxYieldMs.',
-    maxYieldMs: 'A yield_ms over this ceiling clamps to the upper bound; a message or cancellation can still end the first wait early. It forms the bounds of the first wait with minYieldMs and defaultYieldMs.',
-    defaultWaitMs: 'wait_ms must be provided: every call of the wait entry states it explicitly, and leaving it out errors. The value shown in return notes is for illustration only and is matched against the minWaitMs/maxWaitMs range.',
-    minWaitMs: 'Floor for waits with wait_ms > 0: below it the request clamps to the bound; wait_ms=0 is the exception — an immediate check only, not lifted. When the budget ends, hands control back; the handle stays valid; an arriving message can end the wait early.',
-    maxWaitMs: 'Ceiling for wait_ms: above it the request clamps to the upper bound. With minWaitMs it forms the range for waits with wait_ms > 0; zero waits are not lifted. When the budget ends, hands control back; the handle stays valid; an arriving message can end the wait early.',
-    pollIntervalMs: "async_wait's subagent side checks on two channels whether the target still runs — change events first, with polling as the fallback channel; the interval is bound by the pollIntervalMs ≤ maxWaitMs rule.",
-    maxResultChars: 'Config key: maxResultChars (number, characters).\n\nMeasured by String.length; it must be a positive integer, and non-integer drafts are rejected at save. The quota resets at the host step event of each model input (agent/pre-step) — message claims happen before that event, and completion messages arriving between a claim and the reset count against the previous input; the multiple results arriving within one input share a single cap: first-wait direct returns, wait-return batch entries, and completion messages draw on it first come first served; content arriving after the quota is exhausted is deferred or truncated (head and tail kept, omission and truncation stated), and deferred leftovers are delivered in the next model input as the remaining quota allows; completion messages already injected but not yet claimed keep counting against the quota across inputs and may slip once more; status lines and notices are counted separately. For example, when two parallel commands both finish inside their first waits, the two direct returns together stay within one cap.',
-    jobKind: 'Registry entries carry the type label given to command jobs when they are registered, so they can be told apart in job listings and log entries; leaving it blank is rejected.',
-    subagentProvider: 'The backend that spawns subagents for async_agent, defaulting to spawn; an empty trimmed value reverts to the default; an unknown backend is refused with an understandable reason at subagent creation. To pick a model, specify provider plus model on the call.',
-    uiLang: 'Interface text and Agent-facing copy are two separate switches: this one governs just the interface text, and agentLang decides the Agent-facing language; auto tracks the host language.',
-    agentLang: 'Governs model-side copy (tool wording, parameter notes, notices, errors, and execution discipline); the interface side is what uiLang handles, and the two are independent.',
-    silentFailureGuard: 'When on, where a command might not have executed with no visible error, the diagnostic nudges and checking advice show up at return notes, command descriptions, and execution discipline.',
-    workflowProgressLog: 'Disabled by default: orchestration results strip the phase-by-phase progress entries before entering the content allowance, so the results the Agent receives are shorter; switched on, the entries stay, long orchestrations run into truncation sooner. Raw records in the interface and logs are untouched by the switch.',
-    fullCommandEcho: "Disabled by default, jobs are recognized by id, name, or short description; when on, finished background jobs carry the original text at delivery so results can be matched back to the command or script; the text is attached only once per delivery, and over-long text preserves the head and tail and marks how much was left out. Raw records sit outside this switch's control.",
-    askTakeover: 'Answers that come in late arrive as notices; the 24-hour mark is merely a sweep threshold — the queue is swept once when the next batch is taken over, and with no new batch records remain answerable; swept records, agents that can no longer receive them, and failed deliveries never arrive. When one will not arrive, the direct way out is to answer inside the owning session.',
-    askTimeoutMs: 'Timed from receiving a batch of questions; all questions in the batch share a single deadline; unanswered ones count as timed out and the Agent continues the task. The panel still takes answers past the deadline; a late answer reaches the owning session: if the session is idle with no unclaimed notices from this plugin, it starts a fresh turn and is delivered directly; if it is busy or already has unclaimed notices, it waits for the next claim instead of opening a turn at once.',
-    askExtendMs: 'Each press of "Extend wait" in the pending panel adds this much time to the batches of that session still inside their window, piled onto the original deadline; new batches run on their own starting deadlines.',
-    askUiSeat: 'Both placements use one shared interaction for questions — questioning, timing, and delivery all stay the same; the badge disappears when all are handled.',
-    boundPresets: "Checking a preset gives its sessions this package's execution-discipline section — it adds operating requirements for Agents on that preset; the silent-failure hint and question takeover keep answering to their own switches — the list only marks the scope. Matching goes by the preset actually in effect for the session. The default is this package's two presets; clear every checkbox and save to unbind them all; bound ids missing from the list stay and can be unchecked. Clicking the Refresh button reloads it; on a read failure saved bindings are shown and can be unchecked."
-  };
-  for (const key of Object.keys(HELP_FACTS_ZH)) {
-    // a) 词典两语言全部命中——改写不红、删事实才红。
-    assert.deepEqual(missingFactGroups(DICT.zh[`help.${key}`], HELP_FACTS_ZH[key]), [],
-      `zh 展开区事实组全部在场：${key}`);
-    assert.deepEqual(missingFactGroups(DICT.en[`help.${key}`], HELP_FACTS_EN[key]), [],
-      `en 展开区事实组全部在场：${key}`);
-    // b) 等义改写样本必须通过（钉事实不钉措辞——DOC-HELP-FIXTURE 的完成判据）。
-    assert.deepEqual(missingFactGroups(HELP_REWRITE_ZH[key], HELP_FACTS_ZH[key]), [],
-      `zh 展开区等义改写样本必须通过事实组：${key}`);
-    assert.deepEqual(missingFactGroups(HELP_REWRITE_EN[key], HELP_FACTS_EN[key]), [],
-      `en 展开区等义改写样本必须通过事实组：${key}`);
-    // c) 删单一事实组的全部命中短语后必须恰好缺该组（同 ②c 的独立信号判据）。
-    for (const [dict, facts] of [[DICT.zh[`help.${key}`], HELP_FACTS_ZH[key]],
-      [DICT.en[`help.${key}`], HELP_FACTS_EN[key]]]) {
-      for (let index = 0; index < facts.length; index += 1) {
-        const stripped = facts[index].reduce((acc, phrase) => acc.split(phrase).join('……'), dict);
-        assert.deepEqual(missingFactGroups(stripped, facts), [index],
-          `删除事实组 help.${key}[${String(index)}] 的全部命中短语后必须恰好只缺该组`);
-      }
-    }
+  // ⑤ 退役与「—」反向锚：退役键族两语都不得残留（残留即红）。
+  const RETIRED = [
+    'askUiSeat', 'hint.askUiSeat', 'help.askUiSeat',
+    'opt.askUiSeat.sidebar', 'opt.askUiSeat.overlay',
+    'hint.minYieldMs', 'hint.maxYieldMs', 'hint.minWaitMs', 'hint.maxWaitMs',
+    'help.minYieldMs', 'help.maxYieldMs', 'help.minWaitMs', 'help.maxWaitMs',
+    'ask.count', 'ask.expired', 'ask.windowLeft', 'ask.announceNew', 'ask.badge',
+    'ask.jump', 'ask.jumpLabeled',
+    'preset.brokenReason',
+    // D4：停用侧缺口行的两句原因说明撤下（需求 5.7.13 表无此二键，违 5.7.1
+    // 开发不自行补句）——两语不得残留、代码零引用；原因两语待需求核准。
+    'token.stopReason.versionRelease', 'token.stopReason.singleTool'
+  ];
+  for (const key of RETIRED) {
+    assert.ok(!(key in DICT.zh), `zh 不得残留退役键 ${key}（残留即红）`);
+    assert.ok(!(key in DICT.en), `en 不得残留退役键 ${key}（残留即红）`);
   }
-
-  // ⑤ opt 组对账：askUiSeat 选项命名与需求 §5.5 逐字一致且默认标记位在 sidebar；
-  //    agentLang.en 带（默认）标记位；uiLang 三选项在场。
-  assert.equal(DICT.zh['opt.askUiSeat.sidebar'], '侧边栏底栏徽标（默认）', '默认标记位在 sidebar（需求 §5.2）');
-  assert.equal(DICT.zh['opt.askUiSeat.overlay'], '右下角浮窗', 'overlay 选项名与需求 §5.5 逐字一致、无默认标记');
-  assert.equal(DICT.en['opt.askUiSeat.sidebar'], 'Sidebar footer badge (default)');
-  assert.equal(DICT.en['opt.askUiSeat.overlay'], 'Bottom-right overlay');
-  assert.ok(DICT.zh['opt.agentLang.en'].includes('（默认）'), 'opt.agentLang.en 必须带（默认）标记位');
-  assert.ok(DICT.en['opt.agentLang.en'].includes('(default)'), 'en 档同标记位');
-  assert.deepEqual([DICT.zh['opt.uiLang.auto'], DICT.zh['opt.uiLang.zh'], DICT.zh['opt.uiLang.en']],
-    ['跟随界面语言', '中文', 'English'], 'uiLang 三选项齐备');
-
-  // ⑥ 负向锚（两档各查）：defaultWaitMs 相关键不得出现「备用值」/「fallback」——
-  //    该事实以「仅为示例／必填、缺省报错」正面表达；「示例≠生效等待」由 ②④
-  //    的事实组锁定。askTimeoutMs 的到期语义（仍可作答、后续批次）由 ④ 锁定，
-  //    排除式短语不得回潮。
-  for (const lang of ['zh', 'en']) {
-    for (const key of ['defaultWaitMs', 'hint.defaultWaitMs', 'help.defaultWaitMs']) {
-      const text = String(DICT[lang][key]);
-      const marker = lang === 'zh' ? '备用值' : 'fallback';
-      assert.ok(!text.includes(marker),
-        `${lang} 档 ${key} 不得出现「${marker}」（审定文案以「仅为示例」正面表达，任何出现都是退化）`);
-    }
+  // 客户端源码零引用（词典删除 + 代码引用双断言——两语键集相等之外，
+  // 引用残留会在缺键回退下渲染裸键名）。
+  const bare = stripComments(clientCode());
+  for (const key of ['askUiSeat', 'ask.windowLeft', 'ask.announceNew', 'preset.brokenReason',
+    'ask.jump', 'ask.jumpLabeled', 'token.stopReason.versionRelease', 'token.stopReason.singleTool']) {
+    assert.ok(!bare.includes(`"${key}"`) && !bare.includes(`'${key}'`),
+      `client.js 不得再引用退役键 ${key}`);
   }
-
-  // ⑦ 在场断言扩展（T18c 内循环）：20 字段的字段名键、hint.<键>、help.<键> 两档
-  //    全必须在场（删任一键即红——本循环逐键断言；含 PRESET-BIND-01 的
-  //    boundPresets）。两语键集一致性由本文件 T21 的键集循环守
-  //   （DICTIONARIES.zh/en 逐键 deepEqual；tools/check-model-text.mjs 只覆盖
-  //    模型侧词典 TEXT，不含 client 词典）。
-  for (const key of Object.keys(NAMES_ZH)) {
-    for (const lang of ['zh', 'en']) {
-      for (const prefix of ['', 'hint.', 'help.']) {
-        const full = `${prefix}${key}`;
-        const value = DICT[lang][full];
-        assert.ok(typeof value === 'string' && value.length > 0 && value !== full,
-          `${lang} 档词典键 ${full} 必须在场且非裸键名（设计 §5.5 在场判据）`);
-      }
-    }
-  }
-
-  // ⑧ 设置与模型文案统一术语锚（设计 §5.6 术语表·§8.2 语言与防护行）：
-  //    zh 档「作业编号」「首次等待」在场；「让出预算」「job_id 句柄」在词典与
-  //    lib/text.js 零残留。
-  const zhModel = Object.values(TEXT.zh).join('\n');
-  assert.ok(zhModel.includes('作业编号'), '模型文案 zh 档必须出现统一术语「作业编号」');
-  assert.ok(zhModel.includes('首次等待'), '模型文案 zh 档必须出现统一术语「首次等待」');
-  for (const [label, corpus] of [['词典 zh', Object.values(DICT.zh).join('\n')],
-    ['词典 en', Object.values(DICT.en).join('\n')], ['text.js zh', zhModel]]) {
-    assert.ok(!corpus.includes('让出预算'), `${label} 不得残留旧术语「让出预算」`);
-    assert.ok(!corpus.includes('job_id 句柄'), `${label} 不得残留旧术语「job_id 句柄」`);
-  }
-  const enModel = Object.values(TEXT.en).join('\n');
-  assert.ok(enModel.includes('first wait'), '模型文案 en 档必须出现 first wait');
-  assert.ok(enModel.includes('keeps running in the background'), 'en 档统一句式在场');
+  // 卸载后恢复指引（5.7.4 末行）属用户参考文档，不进设置页词典。
+  assert.ok(!('uninstallRecovery' in DICT.zh), '卸载后恢复指引不进设置页词典（放用户参考）');
+  assert.ok(!String(JSON.stringify(DICT.zh)).includes('卸载后无法新建会话'),
+    '5.7.4 末行（卸载后恢复指引）不得出现在设置页词典');
 });
 
 test('T22（R25）：改语言后刷新必须整段换文案——正文、尾部摘要与每个参数说明一起换', async (t) => {
@@ -3153,14 +2963,25 @@ test('T19（R21/R24/R25）：字段表单一来源——client.js 的 FIELDS 与
   // 两条钉的是"字段集合"的**单一来源**：界面判据拿 `BUDGET_FIELD_KEYS` + `LANG_FIELD_KEYS` 去核对页面
   // （`judgeConfigForm` 的字段身份那一条），而页面渲染哪些字段、哪几个带读数由 `client.js` 的
   // `FIELDS` 决定。两侧漂移时，"字段缺项 / 读数挂错字段"永远抓不到——判据会与被测实现一起错。
-  const { MS_FIELD_KEYS, BUDGET_FIELD_KEYS, LANG_FIELD_KEYS, FLAG_FIELD_KEYS, DISPLAY_FIELD_KEYS, ASK_FIELD_KEYS, PRESET_FIELD_KEYS } = await import('../lib/config.js');
+  const { MS_FIELD_KEYS, BUDGET_FIELD_KEYS, LANG_FIELD_KEYS, FLAG_FIELD_KEYS, DISPLAY_FIELD_KEYS, ASK_FIELD_KEYS, PRESET_FIELD_KEYS, TOKEN_FIELD_KEYS, GOAL_FIELD_KEYS } = await import('../lib/config.js');
   let loaded;
   new Function('window', clientCode())({ __ModuleLoader__: { load: (spec) => { loaded = spec; } } });
   const product = loaded.factory(() => ({ createElement: () => undefined, useState: () => [undefined, () => {}], useEffect: () => {} }));
 
-  assert.deepEqual(product.FIELDS.map((field) => field.key),
-    [...BUDGET_FIELD_KEYS, ...LANG_FIELD_KEYS, ...FLAG_FIELD_KEYS, ...DISPLAY_FIELD_KEYS, ...ASK_FIELD_KEYS, ...PRESET_FIELD_KEYS],
-    'client.js 的字段顺序必须是 预算字段 + 语言字段 + 开关字段 + 展示开关字段 + 提问字段 + 预设绑定字段（PRESET-BIND-01 后共 20 项）');
+  // askUiSeat 退役（需求 §5.1/设计 §4.3）：lib/config.js 的 ASK_FIELD_KEYS 仍含
+  // 该键（宿主 schema 校验保留、旧值合法不清洗），client.js 的 FIELDS 已删行
+  // （22→21）——对账改为**键集**相等：两侧字段集合必须一致，唯一允许的差集
+  // 是 {askUiSeat}；除它之外任何多键/少键都红（顺序仍由 ⑤ 的 ms 标记断言核对）。
+  // Token 优化组（需求 §3.6/§5.4.2）与目标继续组（需求 §3.5，设计 §3.7）加入
+  // 两侧：tokenOptimization、tokenPresetChoices、agentManageGoal 都是可编辑
+  // 字段，两侧同步增减。
+  const libKeys = [...BUDGET_FIELD_KEYS, ...LANG_FIELD_KEYS, ...FLAG_FIELD_KEYS,
+    ...DISPLAY_FIELD_KEYS, ...ASK_FIELD_KEYS, ...PRESET_FIELD_KEYS, ...TOKEN_FIELD_KEYS,
+    ...GOAL_FIELD_KEYS];
+  const clientKeys = product.FIELDS.map((field) => field.key);
+  assert.deepEqual([...new Set(clientKeys)].sort(), [...new Set(libKeys.filter((k) => k !== 'askUiSeat'))].sort(),
+    'client.js 的字段集合必须与 lib/config.js 键集一致（唯一豁免 = 退役键 askUiSeat——FIELDS 删行、schema 保留）');
+  assert.ok(!clientKeys.includes('askUiSeat'), 'askUiSeat 已退役：FIELDS 不得再有该字段行');
   assert.deepEqual(product.LANG_KEYS, [...LANG_FIELD_KEYS], 'client.js 的语言键表必须与 LANG_FIELD_KEYS 一致');
 
   const declared = [...clientCode().matchAll(/key: "([A-Za-z]+)", label: "[A-Za-z]+", ms: true/g)]
@@ -3245,11 +3066,23 @@ test('T17（R10·复审 Z4）：预算默认值本身也要钉住——改错一
     askUiSeat: 'sidebar',
     // 预设绑定名单出厂默认 = 两内置预设（需求 9.4.3：默认即维持现行为——
     // 两内置预设天然在名单内，升级不改行为）。名单是冻结数组，逐项对。
-    boundPresets: ['dsh-async', 'dsh-async-create']
+    boundPresets: ['dsh-async', 'dsh-async-create'],
+    // Token 优化两件出厂默认（需求 §3.6/§5.4.2）：总开关**默认关**——默认值翻成
+    // true 等于未经用户同意就向后续请求注入可选纪律；选择对象默认空 {}（无任何
+    // 预设选择——组稿侧恒不注入，等价于关，但保存语义上 unset 与显式 {} 区分）。
+    tokenOptimization: false,
+    tokenPresetChoices: {},
+    // 目标继续出厂**默认关**（需求 §3.5）：默认值翻成 true 等于未经用户同意
+    // 就向会话提供继续已停止目标的写入入口。
+    agentManageGoal: false
   };
   for (const [key, want] of Object.entries(EXPECTED_DEFAULTS)) {
     if (key === 'boundPresets') {
       assert.deepEqual(resolved[key], want, '`boundPresets` 的默认值必须是两内置预设名单');
+      continue;
+    }
+    if (key === 'tokenPresetChoices') {
+      assert.deepEqual(resolved[key], want, '`tokenPresetChoices` 的默认值必须是空对象（无任何预设选择）');
       continue;
     }
     assert.equal(resolved[key], want,
@@ -3399,9 +3232,10 @@ test('T23d（正整数体系）：maxResultChars 非整数草稿 parse 拒绝＋
   //    （各自仍走上下界校验；300.5 在 250..600000 内侧 → set）。
   assert.deepEqual(spec.maxWaitMs.parse('300.5'), { kind: 'set', value: 300.5 }, '毫秒字段无整数约束（需求只对 maxResultChars 要求正整数）');
 
-  // ③ 显示层分档：非整数档优先于越界档，文案键 invalidInteger。
+  // ③ 显示层分档：非整数档优先于越界档，文案键 invalidInteger（reasonOf 的
+  //    分档函数——五档集中在一处，不再散在壳层）。
   const code = clientCode();
-  assert.match(code, /notInteger\s*\? t\("invalidInteger"\)/, '非整数草稿必须给出 invalidInteger 档的原因文案');
+  assert.match(code, /if \(notInteger\) return t\("invalidInteger"\);/, '非整数草稿必须给出 invalidInteger 档的原因文案');
   assert.match(code, /INTEGER_FIELDS = \{ maxResultChars: true \}/, '整数字段表只登记 maxResultChars');
 
   // ④ 词典两档都带 invalidInteger 键（zh/en 键集一致由本文件 T21 的键集循环守，
@@ -3446,26 +3280,25 @@ test('T23b（R29-d·判据 14）：卡片层跨字段配对——pollIntervalMs 
   assert.match(code, /state: \{ \.\.\.state\.shell, invalid: state\.shell\.invalid === true \|\| pairViolated\(state\) \}/,
     'makeBundleCard 必须把配对违例叠加进 SettingsForm 的 state.invalid');
   // 字段显示层：pollIntervalMs 的非法原因文案（invalidRange/invalidPair 分档）。
-  // `pairHit !== null` 必须显式归布尔：chainHitOf 命中时返回的是**字符串**（参照
-  // 字段键），而 FieldShell 全部消费点（非法原因行渲染、aria-invalid、
-  // described 顺序）都是
-  // 严格 `=== true` 门——旧形 `=== true || pairHit` 会把字符串原样传下去，违例
-  // 时红框与原因文案全灭、只剩保存按钮变灰（需求 §5.4 字段原因不可达的失效形态）。
-  assert.match(code, /invalid: fieldState\.invalid === true \|\| pairHit !== null/,
-    'pollIntervalMs 字节必须叠加 pairHit 显示，且归一为布尔（字符串 pairHit 过不了 FieldShell 的严格 === true 门）');
-  assert.match(code, /t\("invalidRange"\)/, '越上界要有带 {max} 的原因文案');
-  // 配对违例文案按字段键动态拼（五对链式共用一条分档路径），{ref} 显示层经词典
-  // 换参照字段的中文名称（设计 §5.6 统一术语——键名不进界面）。
-  // （源码里 { 与 } 都被转义——`/\{ref\}/g`——钉子按真实文本转义。）
-  assert.match(code, /t\("invalidPair\." \+ field\.key\)\.replace\(\/\\{ref\\}\/g, t\(pairHit\)\)/,
-    '配对违例要有专用文案（按字段键拼 invalidPair.<键> 并把 {ref} 换成参照字段名）');
+  // `chainHitOf(...) !== null` 必须显式归布尔：chainHitOf 命中时返回的是**字符串**
+  //（参照字段键），而 FieldShell 全部消费点（非法原因行渲染、aria-invalid、
+  // described 顺序）都是严格 `=== true` 门——旧形 `=== true || pairHit` 会把
+  // 字符串原样传下去，违例时红框与原因文案全灭、只剩保存按钮变灰（需求 §5.4
+  // 字段原因不可达的失效形态）。
+  assert.match(code, /invalid: fieldState\.invalid === true \|\| chainHitOf\(state, field\.key\) !== null/,
+    'pollIntervalMs 字节必须叠加链式违例显示，且归一为布尔（字符串命中过不了 FieldShell 的严格 === true 检查）');
+  assert.match(code, /t\("invalidRange"\)/, '越上界要有带 {最大值} 的原因文案');
+  // 配对违例文案按字段键动态拼（五对链式共用一条分档路径），{较小字段}/
+  // {较大字段} 显示层经词典换成当前语言字段名（5.7.4 原行占位——键名不进界面）。
+  assert.match(code, /t\("invalidPair\." \+ field\.key\)\s*\n\s*\.replace\("\{较小字段\}", t\(field\.label\)\)\s*\n\s*\.replace\("\{较大字段\}", t\(pairHit\)\)/,
+    '配对违例要有专用文案（按字段键拼 invalidPair.<键> 并把两个占位换成当前语言字段名）');
 
   // 词典两语言键集成对（词典纪律：zh/en 键集一致由本文件 T21 的键集循环守，
   // 这里守新增键的内容）。
   assert.ok(product.DICTIONARIES.zh['invalidPair.pollIntervalMs'].length > 0, 'zh 配对文案在场');
   assert.ok(product.DICTIONARIES.en['invalidPair.pollIntervalMs'].length > 0, 'en 配对文案在场');
-  assert.match(product.DICTIONARIES.zh.invalidRange, /\{max\}/, 'zh invalidRange 必须带 {max} 插位');
-  assert.match(product.DICTIONARIES.en.invalidRange, /\{max\}/, 'en invalidRange 必须带 {max} 插位');
+  assert.match(product.DICTIONARIES.zh.invalidRange, /\{最大值\}/, 'zh invalidRange 必须带 {最大值} 插位');
+  assert.match(product.DICTIONARIES.en.invalidRange, /\{最大值\}/, 'en invalidRange 必须带 {最大值} 插位（占位符两语同名，5.7.4）');
 });
 
 test('T23c（R29-d）：client 内联上界与 lib/budget-limits.js 逐条比对——只改一处必红', async () => {
@@ -3706,7 +3539,7 @@ function makeGatedService() {
  * 每一跳都要等微任务队列排空（setTimeout(0) 在全部微任务之后）。 */
 const settle = () => new Promise((resolveFn) => { setTimeout(resolveFn, 0); });
 
-test('PCAT-A：在途通知合并为恰一次补读——回执落地后按新读取取新快照（修前红）', async (t) => {
+test('PCAT-A：在途通知合并为恰一次补读——回执到达后按新读取取新快照（修前红）', async (t) => {
   const product = await loadClientProduct();
   if (product === undefined) { t.skip(HOST_SKIP_REASON); return; }
   const catalog = product.createPresetCatalog();
@@ -3726,9 +3559,9 @@ test('PCAT-A：在途通知合并为恰一次补读——回执落地后按新�
   assert.equal(service.calls, 2, '多次通知合并为恰一次补读（修前：通知丢弃＝1，逐条补读＝4）');
   service.gates[1]({ ok: true, value: { presets: [{ id: 'p-new', isDefault: false }] } });
   await settle();
-  assert.equal(service.calls, 2, '补读落地后不再连环补读（pendingReload 只消费一次）');
+  assert.equal(service.calls, 2, '补读回执到达后不再连环补读（pendingReload 只消费一次）');
   const snap = catalog.store.getSnapshot();
-  assert.equal(snap.status, 'ready', '补读回执落地 → ready');
+  assert.equal(snap.status, 'ready', '补读回执到达 → ready');
   assert.deepEqual(snap.items.map((item) => item.id), ['p-new'], '快照＝补读的新目录（不是旧回执）');
   catalog.detach();
 });
@@ -3754,7 +3587,7 @@ test('PCAT-B：attach 重入隔离旧代理在途回执；detach 后旧凭据零
     '旧代理回执零写入：仍是 loading（修前：旧空快照覆盖目录＝红）');
   serviceB.gates[0]({ ok: true, value: { presets: [{ id: 'fresh-b', isDefault: false }] } });
   await settle();
-  assert.equal(catalog.store.getSnapshot().status, 'ready', 'B 回执落地 → ready');
+  assert.equal(catalog.store.getSnapshot().status, 'ready', 'B 回执到达 → ready');
   // detach：在途回执失效、展示态转服务缺席；items 内部保留（不清空）。
   const readyItems = catalog.store.getSnapshot().items;
   catalog.detach();
@@ -3792,7 +3625,7 @@ test('PCAT-C：补读与重读只换目录快照——不触碰草稿与已存�
   const after = catalog.store.getSnapshot();
   assert.deepEqual(Object.keys(after).sort(), ['error', 'items', 'status'],
     '快照形状只有 status/items/error（不含草稿或绑定键——持有即越权）');
-  assert.deepEqual(after.items.map((item) => item.id), ['p1'], '重读落地只更新目录快照');
+  assert.deepEqual(after.items.map((item) => item.id), ['p1'], '重读回执到达只更新目录快照');
   catalog.detach();
 });
 
@@ -3883,4 +3716,503 @@ test('CHN：链式比较三方取值——合法草稿、清空草稿按官方�
   assert.equal(st5.base.minWaitMs, 10000, '⑤ base 层经 settings 子树展平入 state.base');
   assert.equal(st5.base.defaultWaitMs, 15000, '⑤ base 的 ms 字段逐键投影');
   assert.equal(st5.userHas.minWaitMs, true, '⑤ user 层键集同判（复钉：清除意图按原始用户层存在性识别）');
+});
+
+test('T25（R-022 设置卡红转）：视图载荷面——行 Config 序列化（宿主 describe/plainSchema 同源 toJSON）必须声明 agentManageGoal 且属 volatile 就地编辑子树', async () => {
+  // 背景（022 线浏览器侧「目标继续组空」假红反例）：既有锁只数了
+  // lib/config.js 的 FLAG_FIELDS 键（T19 键集）与 shim 渲染面的开关（T18 ①），
+  // 没锁「宿主下发给设置卡的 schema 载荷」这一面——卡如果真拿不到键，两锁都
+  // 仍绿。本锚补第三面：schemastery 的 toJSON 产物（dsh-settings plainSchema
+  // 与 settings/describe 消费同一形状）里，settings 子树必须 volatile、其
+  // transform inner 的对象 dict 必须声明 agentManageGoal（对照开关同锁）。
+  // 形状注：toJSON 是引用打包图 {uid, refs}——dict/inner 的值是 uid 引用，
+  // 逐跳解引用后断言；与宿主 new z(schema.toJSON()) 重建走同一数据。
+  const { Config } = await import('../lib/config.js');
+  const packed = Config.toJSON();
+  assert.equal(typeof packed, 'object', 'Config.toJSON 必须产出可重建的打包图');
+  assert.ok(packed?.refs !== undefined && packed?.uid !== undefined, '打包图带 {uid, refs}');
+  const deref = (value) => (value !== null && typeof value === 'object' && value !== undefined ? value : packed.refs[value]);
+  const root = deref(packed.uid);
+  assert.ok(root?.dict?.settings !== undefined, '根对象必须声明 settings 子树');
+  // ① settings 节点（transform）meta.volatile＝true：设置卡就地编辑面的前提。
+  const settingsNode = deref(root.dict.settings);
+  assert.equal(settingsNode?.meta?.volatile, true, 'settings 子树必须 volatile（不重启可编辑）');
+  // ② 沿 inner 链下到带 dict 的对象节点（transform 包 object 的打包形态）。
+  let fieldsNode = settingsNode;
+  while (fieldsNode !== undefined && fieldsNode?.dict === undefined && fieldsNode?.inner !== undefined) {
+    fieldsNode = deref(fieldsNode.inner);
+  }
+  assert.ok(fieldsNode?.dict !== undefined, 'settings transform 内必须包着字段对象节点');
+  const declared = new Set(Object.keys(fieldsNode.dict));
+  // ③ 目标继续开关与既有开关同在声明面（少一个＝设置卡缺字段的真实回归）。
+  for (const key of ['agentManageGoal', 'silentFailureGuard', 'askTakeover', 'workflowProgressLog', 'fullCommandEcho', 'tokenOptimization']) {
+    assert.ok(declared.has(key), `视图载荷（schema 面）必须声明 ${key}（settings dict 实际键数 ${String(declared.size)}）`);
+  }
+  // ④ agentManageGoal 默认关（需求 §3.5 开关默认关闭）：字段节点的 meta.default。
+  const agentNode = deref(fieldsNode.dict.agentManageGoal);
+  assert.equal(agentNode?.meta?.default, false, 'agentManageGoal 的 schema 默认必须是 false');
+});
+
+// ── 装置二：挂载感知远端替身（NS-MOUNT）────────────────────────────────────
+//
+// 客户端的 `remote.<ns>` 服务只由 `ctx.remote.$mount(贡献)` 创建（api-gateway
+// `mountContribution`），typert-registry 又按包名只接受一份贡献。候选只挂了 ask
+// 一份贡献，goal／token-stop 的注入在真机上永不触发、模型停在 error。既有装置的
+// `$mount` 替身是 `Promise.resolve(() => {})`、不建命名空间，`inject` 替身见列表
+// 就回调，这条缺陷在测试里不可见。本装置镜像宿主（0.2.2-rc.5 源码取证：
+// dsh-api-gateway `validateContribution`／`mountContribution`，dsh-typert-registry
+// `RemoteStore.register`／`DescriptorStore.validate`／`validateInvocation`）：
+// - `$mount(contribution)` 返回 Promise，落定时校验：每个参数有 strict codec、贡献内
+//   同命名空间同方法不重复、不与已装命名空间冲突；包名唯一——同包第二次以宿主原文
+//   `typert: Remote package "<name>" is already registered` 拒绝；逐条校验描述符；
+//   端点与 id 唯一。任一步失败即拒绝、不留半套；
+// - 通过后每个命名空间建一个方法对象：调用先核实参个数（与宿主 `client api:
+//   <端点> expected N argument(s), got M` 同判），再交 `responders['<ns>/<method>']`
+//   取回 `{ok:true,value}`／`{ok:false,error}` 封套并记入 `invocations`。命名空间只在
+//   落定**之后**可见；落定在微任务后自动发生，或由用例 `resolveMount()` 触发；
+// - `inject(list, cb)`：列表里的 `remote.<ns>` 全部已挂载才同步回调，否则挂起、落定
+//   时再跑；返回 `{ dispose() }`，回调跑过后 dispose 执行回调返回的清理。
+/**
+ * @param {Record<string, Function>} responders - 按端点 `<ns>/<method>` 取应答器；应答器
+ *   返回网关封套 `{ok:true,value}` 或 `{ok:false,error}`。
+ * @param {{manual?: boolean}} [options] - `manual` 为真时挂载只由 `resolveMount()` 落定。
+ * @returns {{remote: object, inject: Function, invocations: Array, mountCalls: Array,
+ *   subscribers: Array, namespacesOf: Function, resolveMount: Function}} 远端替身与观测面。
+ */
+function makeMountAwareRemote(responders, { manual = false } = {}) {
+  const packages = new Set();
+  const endpoints = new Set();
+  const ids = new Set();
+  const namespaces = new Map(); // 命名空间 → 方法对象
+  const invocations = [];
+  const mountCalls = [];
+  const parked = [];       // 等待命名空间的注入回调
+  const resolvers = [];    // 手动落定的待决挂载
+  const subscribers = [];  // `$on` 监听（用例按事件触发重读）
+  const WIRE = /^[A-Za-z0-9_$.-]+$/;
+  const endpointOf = (descriptor) => `${descriptor.namespace}/${descriptor.method}`;
+  const reject = (message) => { throw new Error(message); };
+  const validateSegment = (subject, value) => {
+    if (typeof value !== 'string' || value.length === 0 || value.includes('#')) {
+      reject(`typert: invalid ${subject} "${String(value)}" — must be nonempty and must not contain "#"`);
+    }
+  };
+  const validateWireName = (subject, value) => {
+    if (typeof value !== 'string' || value === '.' || value === '..' || !WIRE.test(value)) {
+      reject(`typert: invalid ${subject} "${String(value)}" — must contain only RPC endpoint segment characters`);
+    }
+  };
+  const validateCodec = (codec, subject) => {
+    if (codec === null || typeof codec !== 'object') reject(`typert: ${subject} strict codec has no create() factory`);
+    if (codec.mode === 'src-json') return;
+    if (typeof codec.typeSymbol !== 'string' || codec.typeSymbol.length === 0) {
+      reject(`typert: invalid ${subject} type symbol — must be nonempty`);
+    }
+    if (typeof codec.create !== 'function') reject(`typert: ${subject} strict codec has no create() factory`);
+  };
+  function validateInvocation(descriptor) {
+    if (typeof descriptor.id !== 'string' || descriptor.id.length === 0) {
+      reject('typert: invalid invocation id — must be nonempty');
+    }
+    validateSegment('invocation service key', descriptor.service);
+    validateWireName('invocation namespace', descriptor.namespace);
+    validateWireName('invocation method', descriptor.method);
+    validateCodec(descriptor.result, `${descriptor.id} result`);
+    const wires = new Set();
+    for (const parameter of descriptor.parameters) {
+      validateWireName('parameter name', parameter.name);
+      validateWireName('parameter wire field', parameter.wire);
+      if (wires.has(parameter.wire)) {
+        reject(`typert: invocation "${descriptor.id}" repeats wire field "${parameter.wire}"`);
+      }
+      wires.add(parameter.wire);
+      if (parameter.source !== 'lookup' && parameter.lookup !== undefined) {
+        reject(`typert: invocation "${descriptor.id}" JSON parameter "${parameter.name}" declares a lookup key`);
+      }
+      validateCodec(parameter.codec, `${descriptor.id} parameter ${parameter.name}`);
+    }
+    if (descriptor.cancellation !== undefined && descriptor.cancellation.parameter !== 'signal') {
+      reject(`typert: invocation "${descriptor.id}" cancellation parameter must be "signal"`);
+    }
+    if (descriptor.mode !== undefined && descriptor.mode !== 'stream') {
+      reject(`typert: invocation "${descriptor.id}" mode must be "stream"`);
+    }
+  }
+  function makeMethod(descriptor) {
+    const endpoint = endpointOf(descriptor);
+    return async (...values) => {
+      if (values.length !== descriptor.parameters.length) {
+        reject(`client api: ${endpoint} expected ${descriptor.parameters.length} argument(s), got ${values.length}`);
+      }
+      const responder = responders[endpoint];
+      if (typeof responder !== 'function') reject(`装置二：端点 ${endpoint} 没有应答器`);
+      invocations.push({ endpoint, args: values });
+      return responder(...values);
+    };
+  }
+  const ready = (name) => name === 'remote.agentPresets'
+    || (name.startsWith('remote.') && namespaces.has(name.slice('remote.'.length)));
+  function settle(contribution) {
+    // validateContribution：参数 strict codec、贡献内同命名空间同方法不重复、不与已装方法冲突。
+    const seen = new Map();
+    for (const descriptor of contribution.descriptors) {
+      if (descriptor.invocation?.kind !== 'direct') reject('装置二只镜像 direct 调用');
+      for (const parameter of descriptor.parameters) {
+        validateCodec(parameter.codec, `${descriptor.id} parameter ${parameter.name}`);
+      }
+    }
+    for (const descriptor of contribution.descriptors) {
+      const methods = seen.get(descriptor.namespace) ?? new Set();
+      if (methods.has(descriptor.method)) {
+        reject(`client api: contribution repeats direct method ${endpointOf(descriptor)}`);
+      }
+      methods.add(descriptor.method);
+      seen.set(descriptor.namespace, methods);
+      if (Object.hasOwn(namespaces.get(descriptor.namespace) ?? {}, descriptor.method)) {
+        reject(`client api: direct method ${endpointOf(descriptor)} is already mounted`);
+      }
+    }
+    // remotes.register：包名唯一 → 逐条校验 → 端点／id 唯一 → 提交。
+    validateSegment('Remote package name', contribution.package);
+    if (packages.has(contribution.package)) {
+      reject(`typert: Remote package "${contribution.package}" is already registered`);
+    }
+    const endpointsHere = new Set();
+    const idsHere = new Set();
+    for (const descriptor of contribution.descriptors) {
+      validateInvocation(descriptor);
+      const endpoint = endpointOf(descriptor);
+      if (endpointsHere.has(endpoint) || endpoints.has(endpoint)) {
+        reject(`typert: Remote endpoint "${endpoint}" is already registered`);
+      }
+      if (idsHere.has(descriptor.id) || ids.has(descriptor.id)) {
+        reject(`typert: Remote invocation id "${descriptor.id}" is already registered`);
+      }
+      endpointsHere.add(endpoint);
+      idsHere.add(descriptor.id);
+    }
+    packages.add(contribution.package);
+    const mounted = [...contribution.descriptors];
+    for (const descriptor of mounted) {
+      endpoints.add(endpointOf(descriptor));
+      ids.add(descriptor.id);
+      if (!namespaces.has(descriptor.namespace)) namespaces.set(descriptor.namespace, {});
+      namespaces.get(descriptor.namespace)[descriptor.method] = makeMethod(descriptor);
+    }
+    // 落定：整组方法装好后才放行等待这些命名空间的注入回调。
+    for (const waiter of [...parked]) {
+      if (waiter.list.every(ready)) {
+        parked.splice(parked.indexOf(waiter), 1);
+        waiter.run();
+      }
+    }
+    return async () => {
+      for (const descriptor of mounted) {
+        endpoints.delete(endpointOf(descriptor));
+        ids.delete(descriptor.id);
+      }
+      packages.delete(contribution.package);
+      for (const namespace of new Set(mounted.map((descriptor) => descriptor.namespace))) {
+        namespaces.delete(namespace);
+      }
+    };
+  }
+  const remote = {
+    $mount(contribution) {
+      mountCalls.push(contribution);
+      if (manual) {
+        return new Promise((resolve, reject_) => { resolvers.push({ contribution, resolve, reject: reject_ }); });
+      }
+      return Promise.resolve().then(() => settle(contribution));
+    },
+    $on: (event, listener) => { subscribers.push({ event, listener }); return () => {}; }
+  };
+  function inject(list, callback) {
+    const handle = {
+      cleanup: null,
+      dispose() {
+        if (handle.cleanup !== null) { const run = handle.cleanup; handle.cleanup = null; run(); }
+      }
+    };
+    const run = () => {
+      const cleanup = callback({ remote: { agentPresets: { list: () => Promise.resolve({ ok: true, value: { presets: [] } }) },
+        ...Object.fromEntries(namespaces) } });
+      if (typeof cleanup === 'function') handle.cleanup = cleanup;
+    };
+    if (list.every(ready)) run(); else parked.push({ list, run });
+    return handle;
+  }
+  return {
+    remote,
+    inject,
+    invocations,
+    mountCalls,
+    subscribers,
+    namespacesOf: () => [...namespaces.keys()],
+    resolveMount() {
+      const next = resolvers.shift();
+      if (next === undefined) throw new Error('装置二：没有待落定的挂载');
+      try { next.resolve(settle(next.contribution)); } catch (error) { next.reject(error); }
+    }
+  };
+}
+
+/** 装载 client.js 产物（与 T18 同形），windowExtras 并进引导对象（console 捕获从这里进去）。 */
+async function loadProductWithWindow(react, windowExtras) {
+  const { makePrimitivesDouble } = await import('./_primitives-double.mjs');
+  const double = makePrimitivesDouble(react);
+  const source = readFileSync(resolve(ROOT, 'client.js'), 'utf8');
+  let loaded;
+  new Function('window', source)({ __ModuleLoader__: { load: (spec) => { loaded = spec; } }, ...windowExtras });
+  return loaded.factory((name) => (name === 'react' ? react : double));
+}
+
+/**
+ * NS-MOUNT 的 apply 台：装置二作 `ctx.remote`／`ctx.inject`；`whileServed` **同步**调用
+ * 装载回调（宿主 config-form.ts 在设置镜像已装载时的同步路径——设置卡登记在挂载
+ * 落定之前发生）；槽登记只记录不校验；effect 与 whileServed 的退出清理记入
+ * `cleanups`，用例收尾时逆序执行。
+ */
+function makeMountRig(responders, { manual = false } = {}) {
+  const errors = []; // window.console.error 捕获（每项为实参数组）
+  const device = makeMountAwareRemote(responders, { manual });
+  const registrations = [];
+  const cleanups = [];
+  const listeners = [];
+  const snapshot = {
+    status: 'ready',
+    value: { settings: {
+      defaultYieldMs: 20000, minYieldMs: 20000, maxYieldMs: 600000,
+      defaultWaitMs: 30000, minWaitMs: 20000, maxWaitMs: 600000,
+      pollIntervalMs: 500, maxResultChars: 12000,
+      jobKind: 'async-command', subagentProvider: '', uiLang: 'zh', agentLang: 'en',
+      silentFailureGuard: false,
+      askTakeover: false, askTimeoutMs: 60000, askExtendMs: 60000,
+      boundPresets: ['dsh-async', 'dsh-async-create'],
+      tokenOptimization: false, tokenPresetChoices: {}
+    } },
+    base: {},
+    user: { settings: {} },
+    revision: 1,
+    writable: true,
+    mode: 'host'
+  };
+  const controller = {
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => { listeners.push(listener); return () => {}; },
+    mutate: async () => true
+  };
+  const ctx = {
+    locale: { register: () => () => {} },
+    configForms: {
+      whileServed: (ids, load) => { const off = load(); cleanups.push(() => off?.()); return off; },
+      get: () => controller
+    },
+    remote: device.remote,
+    on: () => () => {},
+    uiSession: { registerPendingInteraction: () => () => () => {} },
+    inject: device.inject,
+    slots: {
+      inject: (slotName, load) => load(),
+      register: (options, Component) => { registrations.push({ options, Component }); return () => {}; }
+    },
+    effect: (fn) => { const off = fn(); cleanups.push(() => off?.()); return off; }
+  };
+  return {
+    ctx, device, registrations, errors,
+    card: () => registrations.find((one) => one.options.name === 'plugins.bundle.config')?.Component,
+    dispose: () => { for (const cleanup of cleanups.reverse()) cleanup(); }
+  };
+}
+
+/** 冲若干轮微任务再让出一个宏任务：挂载落定、注入、首读回执都要经过微任务链。 */
+async function drainMicrotasks(rounds = 12) {
+  for (let i = 0; i < rounds; i += 1) await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * 全树展开到表单层（T18 同款），但停在 `stops` 里的组件——把它们原样记入 `seen`。
+ * NS-MOUNT 的观察点是 TokenChoicesBlock 的 `props.tokenStop`（卡片拿到的停用目录
+ * 模型），所以不展开它；授权提示行是 GroupShell 的直接子节点，展开后按类型与类名找。
+ */
+function makeTreeExpander({ begin, flush }) {
+  return function expand(node, stops, seen) {
+    if (node === null || node === undefined || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map((child) => expand(child, stops, seen));
+    if (typeof node.type === 'function') {
+      if (stops.has(node.type)) { seen.push(node); return node; }
+      begin(node.type, node.props?.key);
+      const rendered = node.type(node.props ?? {});
+      flush();
+      return expand(rendered, stops, seen);
+    }
+    const children = node.props?.children;
+    if (children !== undefined) {
+      const expanded = expand(children, stops, seen);
+      if (expanded !== children) return { ...node, props: { ...node.props, children: expanded } };
+    }
+    return node;
+  };
+}
+
+/** 授权提示行节点（`p.ats-group-note[role="status"]`，client.js makeGoalAuthNoteNode）。 */
+function goalNoteOf(tree) {
+  return findNode(tree, (node) => node.type === 'p'
+    && node.props.className === 'ats-group-note' && node.props.role === 'status');
+}
+
+test('NS-MOUNT-a：贡献含三命名空间，goal／token-stop 描述符镜像宿主服务（修前红：两条描述符缺席）', async () => {
+  const { react } = makeReactShim();
+  const product = await loadProductWithWindow(react, {});
+  const descriptors = product.ASK_REMOTE.descriptors;
+  assert.equal(product.ASK_REMOTE.package, product.PACKAGE_NAME, '贡献包名＝本包');
+  assert.deepEqual([...new Set(descriptors.map((descriptor) => descriptor.namespace))],
+    ['async-tools-ask', 'async-tools-goal', 'async-tools-token-stop'],
+    '一份贡献承载三个命名空间（typert-registry 按包名只收一份）');
+  assert.equal(descriptors.length, 6, 'ask 四条＋goal／token-stop 各一条');
+  // 宿主服务键与命名空间：从 lib 源码的 super(ctx, 服务键, { namespace }) 取（对账锚）。
+  const hostAnchor = /super\(ctx, '([^']+)', \{ namespace: '([^']+)' \}\);/;
+  const goalSource = read('lib/goal.js');
+  const stopSource = read('lib/host.js');
+  const goalHost = hostAnchor.exec(goalSource);
+  const stopHost = hostAnchor.exec(stopSource);
+  assert.ok(goalHost !== null && stopHost !== null, 'lib/goal.js 与 lib/host.js 各有一处 super(ctx, 服务键, { namespace })');
+  const mirrors = [
+    { file: 'lib/goal.js', namespace: 'async-tools-goal', service: goalHost[1], hostNamespace: goalHost[2], source: goalSource },
+    { file: 'lib/host.js', namespace: 'async-tools-token-stop', service: stopHost[1], hostNamespace: stopHost[2], source: stopSource }
+  ];
+  for (const mirror of mirrors) {
+    const descriptor = descriptors.find((one) => one.namespace === mirror.namespace);
+    assert.ok(descriptor !== undefined, `${mirror.namespace} 描述符在贡献里（修前：缺席＝红）`);
+    assert.equal(mirror.hostNamespace, mirror.namespace, `${mirror.file} 的 namespace 字面量＝${mirror.namespace}`);
+    assert.equal(descriptor.service, mirror.service, `${mirror.namespace} 服务键与 ${mirror.file} 同串`);
+    assert.equal(descriptor.method, 'state', `${mirror.namespace} 只挂 state`);
+    assert.ok(/async state\(\)\s*\{/.test(mirror.source), `${mirror.file} 的 state() 零参`);
+    assert.equal(descriptor.parameters.length, 0, `${mirror.namespace} state 零参（实参个数须相等）`);
+    assert.equal(descriptor.invocation.kind, 'direct', `${mirror.namespace} 直调`);
+    assert.equal(descriptor.result.mode, 'strict', `${mirror.namespace} 结果 codec strict`);
+    assert.equal(typeof descriptor.result.create, 'function', `${mirror.namespace} 结果 codec 的 create 是函数工厂`);
+    assert.equal(descriptor.id, `dsh-async-tools#${mirror.namespace}/state`, `${mirror.namespace} id 与 ask 四条同一命名格式`);
+  }
+  assert.equal(new Set(descriptors.map((descriptor) => descriptor.id)).size, descriptors.length, 'id 全局唯一');
+  assert.equal(new Set(descriptors.map((descriptor) => `${descriptor.namespace}/${descriptor.method}`)).size,
+    descriptors.length, '端点在贡献内唯一');
+  assert.equal(descriptors.filter((descriptor) => descriptor.method === 'trial').length, 0, '不挂 trial（客户端不调用）');
+});
+
+test('NS-MOUNT-b：挂载落定后 inject 才触发，两个模型经服务到 ready；goal unknown 出提示行、off 退场（修前红：注入从未触发）', async () => {
+  const { react, begin, flush } = makeReactShim();
+  let goalState = 'unknown'; // 第二轮改回 off（经设置通知触发重读）
+  const rig = makeMountRig({
+    'async-tools-ask/state': () => ({ ok: true, value: { serverNow: 0, items: [] } }),
+    'async-tools-goal/state': () => ({ ok: true, value: { state: goalState, generation: 1, revision: 0 } }),
+    'async-tools-token-stop/state': () => ({ ok: true, value: { presets: {
+      'dsh-async': { application: { status: 'confirmed' }, items: [] } } } })
+  }, { manual: true });
+  const product = await loadProductWithWindow(react, {
+    console: { error: (...args) => { rig.errors.push(args); } }
+  });
+  const expand = makeTreeExpander({ begin, flush });
+  const renderCard = () => {
+    const blocks = [];
+    const tree = expand({ type: rig.card(), props: { view: 'page', t: (key) => `${key}|` } },
+      new Set([product.TokenChoicesBlock]), blocks);
+    return { tree, blocks };
+  };
+  try {
+    product.apply(rig.ctx);
+    // 落定前：命名空间不可见——零调用，卡片已登记（同步 whileServed）但模型仍 idle。
+    let rendered = renderCard();
+    assert.equal(rig.device.invocations.length, 0, '落定前：零远端调用');
+    assert.equal(goalNoteOf(rendered.tree), undefined, '落定前：无授权提示节点');
+    assert.equal(rendered.blocks.length, 1, 'Token 块在场');
+    assert.equal(rendered.blocks[0].props.tokenStop.store.getSnapshot().status, 'idle', '落定前：停用目录 idle（注入未触发）');
+    // 落定：等待中的注入放行，两个模型经各自服务到 ready。
+    rig.device.resolveMount();
+    await drainMicrotasks();
+    const endpoints = new Set(rig.device.invocations.map((one) => one.endpoint));
+    assert.ok(endpoints.has('async-tools-goal/state'), '落定后发出 async-tools-goal/state');
+    assert.ok(endpoints.has('async-tools-token-stop/state'), '落定后发出 async-tools-token-stop/state');
+    rendered = renderCard();
+    assert.equal(rendered.blocks.length, 1, 'Token 块在场');
+    const tokenStop = rendered.blocks[0].props.tokenStop;
+    assert.equal(tokenStop.store.getSnapshot().status, 'ready', '停用目录 ready');
+    assert.ok(tokenStop.store.getSnapshot().presets['dsh-async'] !== undefined, 'presets[dsh-async] 在场');
+    const note = goalNoteOf(rendered.tree);
+    assert.ok(note !== undefined, 'goal unknown：授权提示行在场');
+    assert.equal(textOf(note).join(''), product.DICTIONARIES.zh['goal.authUnknown'],
+      '提示行文本＝goal.authUnknown 译文（uiLang zh）');
+    // 第二轮回 off：经设置通知重读，提示行退场，goal 调用仍在账。
+    goalState = 'off';
+    for (const { event, listener } of rig.device.subscribers) {
+      if (event === 'settings/document-updated') listener('async-tools-host');
+    }
+    await drainMicrotasks();
+    rendered = renderCard();
+    assert.equal(goalNoteOf(rendered.tree), undefined, 'goal off：授权提示行退场');
+    assert.ok(rig.device.invocations.some((one) => one.endpoint === 'async-tools-goal/state'),
+      'async-tools-goal/state 调用仍在账');
+    assert.equal(rendered.blocks[0].props.tokenStop.store.getSnapshot().status, 'ready', '停用目录仍 ready');
+    assert.deepEqual(rig.errors, [], 'console.error 捕获为空');
+  } finally {
+    rig.dispose();
+  }
+});
+
+test('NS-MOUNT-c：同步 whileServed 路径卡片拿到真实模型（修前红：描述符缺席且创建未前移；只补描述符仍红）', async () => {
+  const { react, begin, flush } = makeReactShim();
+  const rig = makeMountRig({
+    'async-tools-goal/state': () => ({ ok: true, value: { state: 'unknown', generation: 1, revision: 0 } }),
+    'async-tools-token-stop/state': () => ({ ok: true, value: { presets: {
+      'dsh-async': { application: { status: 'confirmed' }, items: [] } } } })
+  });
+  const product = await loadProductWithWindow(react, {
+    console: { error: (...args) => { rig.errors.push(args); } }
+  });
+  try {
+    product.apply(rig.ctx); // whileServed 同步：卡片在挂载落定前登记
+    await drainMicrotasks(); // 微任务后自动落定 → 注入放行 → 首读回执
+    const blocks = [];
+    const tree = makeTreeExpander({ begin, flush })(
+      { type: rig.card(), props: { view: 'page', t: (key) => `${key}|` } },
+      new Set([product.TokenChoicesBlock]), blocks);
+    assert.equal(blocks.length, 1, 'Token 块在场');
+    const tokenStop = blocks[0].props.tokenStop;
+    assert.equal(typeof tokenStop.attach, 'function', '卡片拿到真实模型（中性 store 没有 attach）');
+    assert.equal(tokenStop.store.getSnapshot().status, 'ready', '停用目录 ready');
+    assert.ok(tokenStop.store.getSnapshot().presets['dsh-async'] !== undefined, 'presets[dsh-async] 在场');
+    assert.ok(goalNoteOf(tree) !== undefined, 'goal unknown：授权提示行在场（中性 goal store 恒 idle、不出节点）');
+    assert.deepEqual(rig.errors, [], 'console.error 捕获为空');
+  } finally {
+    rig.dispose();
+  }
+});
+
+test('NS-MOUNT-d：只挂载一次——apply 恰一次 $mount；装置自检：同包第二次 $mount 被拒并带宿主原文（修前亦绿）', async () => {
+  const { react } = makeReactShim();
+  const rig = makeMountRig({});
+  const product = await loadProductWithWindow(react, {});
+  try {
+    product.apply(rig.ctx);
+    await drainMicrotasks();
+    assert.equal(rig.device.mountCalls.length, 1, 'apply 恰一次 $mount');
+    assert.equal(rig.device.mountCalls[0].package, product.PACKAGE_NAME, '贡献包名＝本包');
+    // 装置自检（宿主顺序：validateContribution 先于包名登记）：与首次完全相同的贡献
+    // 先在「方法已挂载」处被拒；要走到包名唯一这一步，第二份贡献须带同包名与互不
+    // 重叠的方法——0.2.1 线 goal／ask 分两次 $mount 的形态正是如此。
+    await assert.rejects(() => rig.device.remote.$mount(product.ASK_REMOTE),
+      (error) => error.message === 'client api: direct method async-tools-ask/state is already mounted',
+      '同一份贡献再次 $mount：方法已挂载，先被拒');
+    const probe = { package: product.PACKAGE_NAME, descriptors: [{
+      id: 'dsh-async-tools#async-tools-probe/ping', service: 'asyncToolsProbe',
+      namespace: 'async-tools-probe', method: 'ping', invocation: { kind: 'direct' },
+      parameters: [], result: product.passthroughCodec('dsh-async-tools#async-tools-probe/ping:result')
+    }] };
+    await assert.rejects(() => rig.device.remote.$mount(probe),
+      (error) => error.message === 'typert: Remote package "dsh-async-tools" is already registered',
+      '同包第二次 $mount 被拒（宿主原文），被拒的贡献不留半套');
+  } finally {
+    rig.dispose();
+  }
 });

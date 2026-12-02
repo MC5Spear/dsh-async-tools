@@ -13,8 +13,8 @@
  * 时锚点策略需重议，实际装载决议由 `verify/probe-runtime-peers.mjs` 另行观测。
  *
  * 0.2.2 适配线：本包的九个 `@deepseek-ai/dsh*` peer 共用同一支持集合
- * （当前为单值 `0.2.2-rc.1`，以包清单原文为准），
- * `@deepseek-ai/schemastery` 需要 `~3.19.0` 的 `.volatile()`——把
+ * （当前为五成员 OR `0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5`，
+ * 以包清单原文为准），`@deepseek-ai/schemastery` 需要 `~3.19.0` 的 `.volatile()`——把
  * `DSAT_HOST_MODULES` 指向集合内宿主安装树的 node_modules 即可。
  * 落到旧版本运行树时 `.volatile is not a function` 就是「锚点错了」的
  * 诚实信号，而不是静默用错版本。

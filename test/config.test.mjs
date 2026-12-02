@@ -74,7 +74,7 @@ test('resolveConfig：默认值符合需求 §5 的约定', () => {
   assert.ok(Object.isFrozen(c), '生效配置应被冻结');
 });
 
-test('根形态：settings 子树是唯一的 volatile 节点，20 字段默认齐（设计 §5.1）', () => {
+test('根形态：settings 子树是唯一的 volatile 节点，22 字段默认齐（设计 §5.1）', () => {
   setConfigValidationArmed(false);
   const empty = Config({});
   assert.equal(typeof empty?.settings?.get, 'function',
@@ -87,9 +87,11 @@ test('根形态：settings 子树是唯一的 volatile 节点，20 字段默认�
     uiLang: 'auto', agentLang: 'en', silentFailureGuard: false,
     workflowProgressLog: false, fullCommandEcho: false,
     askTakeover: false, askTimeoutMs: 60000, askExtendMs: 60000, askUiSeat: 'sidebar',
-    boundPresets: ['dsh-async', 'dsh-async-create']
+    boundPresets: ['dsh-async', 'dsh-async-create'],
+    tokenOptimization: false, tokenPresetChoices: {},
+    agentManageGoal: false
   };
-  assert.deepEqual({ ...settings }, expected, '20 字段默认值一项不差');
+  assert.deepEqual({ ...settings }, expected, '23 字段默认值一项不差（21 可编辑 + 退役 askUiSeat + Token 优化两键 + 目标继续一键）');
 });
 
 test('双向输入形态：活根（settings 为 Ref）与平铺输入等价（设计 §5.1）', () => {
@@ -1054,14 +1056,15 @@ test('进程内（真实链）：投影形态、写入拒绝与行身份字段�
     const view = settings.describe().find((row) => row.ns === ns);
     assert.ok(view !== undefined, 'describe 必须含本 ns（宿主行卡片在场）');
 
-    // ② form 投影：根 object 只有 settings 键；settings 为 transform、内层 20 键、无 volatile 残留。
+    // ② form 投影：根 object 只有 settings 键；settings 为 transform、内层 23 键、无 volatile 残留。
     const { default: z } = await import('@deepseek-ai/schemastery');
     const rehydrated = z(view.schema);
     const settingsNode = rehydrated.dict?.settings;
     const innerKeys = Object.keys(settingsNode?.inner?.dict ?? {}).sort();
     assert.equal(rehydrated.type, 'object', 'form 根为普通对象');
     assert.equal(settingsNode?.type, 'transform', 'settings 子树是 transform 节点');
-    assert.equal(innerKeys.length, 20, '内层 20 字段键齐');
+    assert.equal(innerKeys.length, 23, '内层 23 字段键齐（21 可编辑 + 退役 askUiSeat + Token 优化两键 + 目标继续一键）');
+    assert.ok(innerKeys.includes('agentManageGoal'), '目标继续一键进 form 投影');
     assert.equal(Object.keys(rehydrated.dict ?? {}).join(','), 'settings', '根只挂 settings（身份字段不进表单）');
     const volatileResidue = [];
     const walkNode = (node, path) => {
@@ -1073,10 +1076,10 @@ test('进程内（真实链）：投影形态、写入拒绝与行身份字段�
     walkNode(rehydrated, '$');
     assert.deepEqual(volatileResidue, [], 'form 无 volatile 残留');
 
-    // ③ 值投影：settings 键下 20 字段、无身份键；客户端 decode 近似可校验。
+    // ③ 值投影：settings 键下 23 字段、无身份键；客户端 decode 近似可校验。
     const valueKeys = Object.keys(view.value ?? {});
     assert.deepEqual(valueKeys, ['settings'], '值投影只有 settings 一键');
-    assert.equal(Object.keys(view.value?.settings ?? {}).length, 20, 'settings 下 20 字段齐');
+    assert.equal(Object.keys(view.value?.settings ?? {}).length, 23, 'settings 下 23 字段齐');
     assert.equal('toolName' in (view.value ?? {}), false, '值投影不带身份键');
     const decode = await clientValidate(view.schema, view.value);
     assert.equal(decode.ok, true, `客户端 decode 近似必须通过：${decode.message ?? ''}`);

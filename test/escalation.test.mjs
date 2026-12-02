@@ -305,7 +305,7 @@ hostTest('R11：有约束但选不出更宽目标时，未声明的键仍被挡�
   await assert.rejects(
     tool.execute({
       command: 'x', description: 'x',
-      sandbox_permissions: 'danger-full-access', justification: '绕过参数表硬塞进来'
+      sandbox_permissions: 'danger-full-access', justification: '绕过参数表强行塞入'
     }, exec),
     /not available in this composition/,
   );

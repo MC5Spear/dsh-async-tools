@@ -98,7 +98,10 @@ export async function replaceNs(fields) {
  * @param {number} [expectedRevision] - 期望的当前修订号（省略不校验）。
  */
 export async function mutateNs(ops, expectedRevision) {
-  await rpc('settings/mutate', {
+  // 七轮补④（6ff825a6）：返回 mutate 的 RPC 回执——调用方以响应里的 revision
+  // 记「最后成功写入」的修订（探针 casWrite 的 lastWriteRevision 依赖它；
+  // 丢弃响应会让该记录永不落，恢复写失去 CAS 前提）。
+  return rpc('settings/mutate', {
     ns: NS,
     ops,
     ...(expectedRevision === undefined ? {} : { expectedRevision })

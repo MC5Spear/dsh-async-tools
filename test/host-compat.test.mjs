@@ -5,9 +5,9 @@
  *
  * 1. **真实宿主树基线**：经宿主锚（`DSAT_HOST_MODULES` / `DSH_HOME/profiles` / npm 全局树，
  *    唯一来源为 `tools/_host-resolve.mjs`）找到一棵宿主树，跑 `checkHostCompat`——官方
- *   准入判定、集合外拒载、九个 dsh peer 同树同 rc、四项叶子依赖同树都须通过。
+ *   准入判定、集合外拒载、全部 dsh peer 同树同 rc、四项叶子依赖同树都须通过。
  *    锚缺席时按 `_host-gate.mjs` 的统一理由跳过，不整片崩。
- * 2. **清单与版本反例**：用合成清单与显式假版本证明判据会红——九条 peer 不一致、
+ * 2. **清单与版本反例**：用合成清单与显式假版本证明判据会红——peer 不同串、
  *    声明 `engines.dsh`、少了 peer、宿主树版本与显式要求不符、版本不在集合内、
  *    宿主根缺席各自对应一条能失败的输入。反例在内存里构造，不写磁盘。
  *
@@ -33,13 +33,13 @@ const hostModules = candidateModules(process.env.DSH_HOME ?? join(homedir(), '.d
 const hostRoot = hostModules === undefined ? undefined : dirname(hostModules);
 const hostTest = await hostTestByProbe(hostRoot === undefined);
 
-test('支持集合：九条 dsh peer 同串，集合外宿主不在集合内', () => {
+test('支持集合：十条 dsh peer 同串，集合外宿主不在集合内', () => {
   assert.deepEqual(support.problems, []);
-  assert.equal(support.dshPeers.length, 9);
+  assert.equal(support.dshPeers.length, 10);
   assert.ok(support.members.length > 0);
   for (const member of support.members) assert.match(member, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
-  for (const outside of ['0.2.2', '0.2.1', '0.2.1-rc.5', '0.2.2-alpha.2', '0.2.2-alpha.3', '0.2.3']) assert.ok(!support.members.includes(outside), `${outside} 不在支持集合内`);
-  assert.equal(manifest.engines?.dsh, undefined, '包清单不得声明 engines.dsh——它会顶替九条 peer 单独决定');
+  for (const outside of ['0.2.2', '0.2.1', '0.2.1-rc.5', '0.2.2-alpha.2', '0.2.2-alpha.3', '0.2.2-rc.6', '0.2.3']) assert.ok(!support.members.includes(outside), `${outside} 不在支持集合内`);
+  assert.equal(manifest.engines?.dsh, undefined, '包清单不得声明 engines.dsh——它会顶替十条 peer 单独决定');
 });
 
 test('清单反例：单条 peer 不同串、声明 engines.dsh、peer 条数不足、范围写法、重复成员、optional 标记缺失/多键/非严格形态都要报问题', () => {
@@ -48,7 +48,7 @@ test('清单反例：单条 peer 不同串、声明 engines.dsh、peer 条数不
     fn(copy);
     return readSupportSet(copy).problems;
   };
-  /** 九条 dsh peer 全部改成同一串（绕过“逐字符相同”这关，专测串本身的判据）。 */
+  /** 全部 dsh peer 改成同一串（绕过“逐字符相同”这关，专测串本身的判据）。 */
   const setAll = (copy, range) => {
     for (const name of Object.keys(copy.peerDependencies)) {
       if (name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-')) copy.peerDependencies[name] = range;
@@ -56,7 +56,14 @@ test('清单反例：单条 peer 不同串、声明 engines.dsh、peer 条数不
   };
   assert.notDeepEqual(mutate((copy) => { copy.peerDependencies['@deepseek-ai/dsh-tools'] = '0.2.2-rc.2'; }), []);
   assert.notDeepEqual(mutate((copy) => { copy.engines = { ...copy.engines, dsh: '0.2.2-rc.2' }; }), []);
-  assert.notDeepEqual(mutate((copy) => { delete copy.peerDependencies['@deepseek-ai/dsh-shell-env']; }), []);
+  // 条数基线锚在本测试上一条的 length===10（脚本不再另存条数——按实际清单
+  // 长度）；清单内部自洽只守「至少一条」：全部 dsh peer 删除
+  // 必须报问题。
+  assert.notDeepEqual(mutate((copy) => {
+    for (const name of Object.keys(copy.peerDependencies)) {
+      if (name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-')) delete copy.peerDependencies[name];
+    }
+  }), []);
   // 范围写法不是精确项：`*` 会让集合外版本也被放行。
   assert.notDeepEqual(mutate((copy) => { setAll(copy, '0.2.2-rc.1 || *'); }), []);
   assert.notDeepEqual(mutate((copy) => { setAll(copy, '^0.2.2-rc.1'); }), []);
@@ -72,15 +79,15 @@ test('清单反例：单条 peer 不同串、声明 engines.dsh、peer 条数不
   assert.deepEqual(mutate(() => {}), []);
 });
 
-hostTest('真实宿主树：官方准入、集合外拒载、九个 peer 同树同 rc、叶子依赖同树', async () => {
+hostTest('真实宿主树：官方准入、集合外拒载、全部 peer 同树同 rc、叶子依赖同树', async () => {
   const result = await checkHostCompat({ root: ROOT, hostRoot, quiet: true });
   assert.equal(result.code, 0, result.out);
   assert.match(result.out, /兼容检查通过/);
 });
 
 hostTest('宿主树版本与显式要求不符即失败（防止作业装了另一棵树的宿主）', async () => {
-  // 0.2.2 适配线当前集合单值——反例用同线另一 rc：判据红在「树内版本 ≠ 显式
-  // 要求」上，不依赖集合内多成员。
+  // 0.2.2 适配线当前集合为五成员 OR——反例用同线更晚 rc（集合外）：判据红在
+  // 「树内版本 ≠ 显式要求」上，不依赖集合内多成员。
   const result = await checkHostCompat({ root: ROOT, hostRoot, hostVersion: '0.2.2-rc.9', quiet: true });
   assert.equal(result.code, 1, result.out);
   assert.match(result.out, /不一致/);

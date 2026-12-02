@@ -472,7 +472,7 @@ agentHostTest('HC-4 name：扁平参数面暴露、spec 传递、回执地址行
       agentConditionalKeys(envKeys.ctx, resolveConfig({})).declaredArguments.includes('name'),
       'declaredArguments（未知键校验集合）同重算含 name'
     );
-    // 合法 name → spec 顶层携带（经 execute 全链路）；回执地址行取宿主确认名
+    // 合法 name → spec 顶层携带（经 execute 全调用链）；回执地址行取宿主确认名
     //（宿主回执带 name＝名称链确认）。
     const env = contractEnv({ activationName: 'worker-a' });
     const tool = env.tool();
@@ -580,7 +580,7 @@ agentHostTest('HC-5 成对（校验层）：扁平单独 effort 拒绝 error.eff
     await assert.rejects(
       envRow.tool().execute({ description: 'd', prompt: 'p', reasoning_effort: 'high' }, EXEC),
       (error) => String(error?.message ?? error).includes(t('en', 'error.effortRequiresRoute')),
-      '行配置携带的路由不 rescue 显式强度（supply both or omit all three）'
+      '行配置携带的路由不 rescue 显式强度（Specify both the provider and the model…）'
     );
     assert.deepEqual(envRow.startCalls, [], '零派生保持');
   });

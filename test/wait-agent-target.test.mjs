@@ -5,7 +5,7 @@
  * `clearBaseline`／`baseline`）此前只经 wait-delivery 的形状用例间接覆盖——
  * 本文件直接钉住四类分支：停止态首次确认／未报告翻转、已报告静止不重复、
  * 恢复运行报告一次、unknown 进等待。模块纯本地（无宿主链依赖），不需要
- * host gate。
+ * 宿主准入检查（`_host-gate.mjs`）。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

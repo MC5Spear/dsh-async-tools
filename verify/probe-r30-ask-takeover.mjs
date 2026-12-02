@@ -13,8 +13,9 @@
  *   → 生效值 sidebar；接管开时提问 → **徽标**在场（.ats-ask-badge ≥ 1）、浮框缺席。
  *   随后显式 overlay（同条件）→ 浮框在场（②接手）——默认档与显式档两步对照；
  *   实例若不支持 null 清层则本步降级为留痕跳过（不算通过也不算失败）。
- * - ① `dsh-async` 会话让 Agent 提问 → 10 s 窗口耗尽 → 转录含合成超时答案
- *   （en 档 `ask.timeoutCustom` 锚句）且模型继续工作（turn/end + 后续 assistant 文本）。
+ * - ① `dsh-async` 会话让 Agent 提问 → 10 s 窗口耗尽 → 转录含独立结算状态通知
+ *   （`ask.statusTimeout` 锚句；工具结果 `answers` 只含真实作答——整批未答＝空，
+ *   ASK-TRANSCRIPT-STATUS-01）且模型继续工作（turn/end + 后续 assistant 文本）。
  * - ② overlay 出现（`.ats-ask-panel`）且计数正确；等超时徽标出现后对选项 chip 真实
  *   点击 + 提交 → 转录出现**通知形触发行**（迟到正文锚 + 转录源对象带
  *   `kind=async-tools-late-answer`/`form=notice`/summary——非用户消息气泡，
@@ -53,6 +54,11 @@ import { rpc, transcriptOf, localConfig } from './_rpc.mjs';
 import { newSession, prompt, waitTurnEnd, lastAssistantText, readNs, patchNs, PRESET } from './_r28-helpers.mjs';
 import { WAIT_INTERRUPTED, LATE_ANSWER_ARRIVED, LATE_ANSWER_SUMMARY } from './message-markers.mjs';
 import { findBrowser, launch, openPage, evaluate, waitFor, screenshot } from './_visual/cdp.mjs';
+// R30 判读结构化（返修 P2·71e656ec）：共享标识与判读本体只从零依赖常量模块取——
+// 不从 lib/ask-takeover.js 取（那条 import 连带 @deepseek-ai 宿主包，裸 node 运行
+// ERR_MODULE_NOT_FOUND）。探针不裸搜转录锚句：①/③/⑤ 走 askTimeoutNoticeOf 的
+// 结构化判据（唯一调用＋题集锁定＋配对结算＋独立状态通知＋noticePresent）。
+import { ASK_STATUS_SOURCE, ASK_TOOL_NAME, askTimeoutNoticeOf, askTargetOfItems } from '../lib/ask-constants.mjs';
 
 const LOGS = join(localConfig.evidenceDir, 'logs');
 const SHOTS = join(localConfig.evidenceDir, 'shots');
@@ -80,14 +86,14 @@ const NOTE_TIERS = anchorTiers(LATE_ANSWER_ARRIVED);
 const SUMMARY_TIERS = anchorTiers(LATE_ANSWER_SUMMARY);
 const ANCHORS = {
   en: {
-    timeout: 'The user has not answered within 10 s',
+    timeout: '[Question status] The pending window ended without an answer to this question.',
     late: '[Late answer]',
     note: NOTE_TIERS.en,
     summary: SUMMARY_TIERS.en,
     delay: 'Delay:'
   },
   zh: {
-    timeout: '用户暂未作答（等待 10 秒超时）',
+    timeout: '［提问状态］等待窗口已结束，本题未获作答。',
     late: '[迟到作答]',
     note: NOTE_TIERS.zh,
     summary: SUMMARY_TIERS.zh,
@@ -98,7 +104,7 @@ const ANCHORS = {
 let A = ANCHORS.en;
 // 迟到作答通知形（设计 §4.4）：迟到作答消息的自声明源（与 lib/interrupts.js LATE_ANSWER_SOURCE 同串）。
 const LATE_KIND = 'async-tools-late-answer';
-const ASK_TOOL = 'ask_user_question';
+const ASK_TOOL = ASK_TOOL_NAME;
 const WAIT_JOB_TOOL = 'async_wait';
 // ⑦ 语言四组合的期望标题（与 client.js 词典 zh/en 的 ask.title 逐字一致）。
 const TITLE_ZH = '待答问题';
@@ -129,10 +135,44 @@ function transcriptText(transcript) {
   return parts.join('\n');
 }
 
-/** 转录里是否出现了 ask_user_question 的 tool/call。 */
-function hasAskCall(transcript) {
-  return (transcript.records ?? []).some((r) => r.event?.type === 'tool/call'
-    && r.event.data?.name === ASK_TOOL);
+/**
+ * 目标通知绑定（返修 P2·71e656ec：判读本体在零依赖模块 `lib/ask-constants.mjs`
+ * 的 `askTimeoutNoticeOf`——单测直接反例覆盖并锁探针接线；这里是薄包装）。
+ * 判据四步：唯一调用锁定（题面多重集精确比对）→ 配对裸答案结算（两层 error
+ * 均缺席）→ 独立同批/同题状态通知（结构计数先行、锚句核验独立；source.kind
+ * ＝ASK_STATUS_SOURCE＋批/题与目标题集相等）→ 转录取证（不作模型送达证明，
+ * V-T1 真机腿，设计 §9.4）。返回 `{called, settled, unresolved, noticeSeen,
+ * noticePresent}`：settled＝唯一调用（题集锁定）有配对裸答案且目标在场——正向
+ * 腿缺目标不通过；unresolved＝调用在场且无任何 tool/result（③ 的「未结」）；
+ * noticePresent＝任何结构化状态通知在场（③ 对照腿判「无独立状态通知」用它——
+ * noticeSeen=false 可能是重复不可证恰一条，不是无通知）。
+ */
+function askTimeoutNotice(transcript, anchor, target) {
+  return askTimeoutNoticeOf(transcript.records ?? [], anchor, target);
+}
+
+/**
+ * 从 state() 读目标会话的批/题配对（判读本体 `askTargetOfItems`——多批拒绝
+ * （模型重问）等反例由单测直接覆盖，这里是薄包装）。expired 批按设计留列
+ * （24 h TTL），超时后仍可读到。**专用新会话严格要求唯一批次**——跨多个
+ * batchId 即 null（正向腿缺目标不通过）。读不到（未接管/服务缺席）同样
+ * 返回 null——判据按无配对核（③ 对照会话即此形态）。
+ */
+/** 022 wire 契约（P2·71e656ec 复验实测反证）：rc.5 网关按 descriptor 精确过滤
+ * args 字段（assertExactArguments）——`async-tools-ask/*` 四方法唯一 wire 字段
+ * 是 `submission`（client.js ASK_REMOTE 与 J15 同源）。args 直放
+ * `{action,sessionId}` 会被网关拒（实测反证：`gateway/arguments-invalid …
+ * unexpected "action", "sessionId"`）；正确形是 args=
+ * `{submission:{action:'state',sessionId}}`（rpc 的第二参即网关 args——
+ * _rpc.mjs 发 `payload:{args:第二参}`）。R30-PROBE-WIRING 测试以真实网关
+ * prepareInvocation 按产品 descriptor 校验本形。 */
+async function askStateRpc(sessionId) {
+  const value = await rpc('async-tools-ask/state', { submission: { action: 'state', sessionId } });
+  return value.items ?? value;
+}
+
+async function askTargetOf(sessionId) {
+  return askTargetOfItems(await askStateRpc(sessionId), sessionId);
 }
 
 /** 让 Agent 提一道双色题（题目文本与选项钉死，探针才好点）。 */
@@ -262,10 +302,26 @@ async function mainPhase() {
     await prompt(s1, ASK_PROMPT);
     const t1 = await waitTurnEnd(s1, 120_000);
     const text1 = transcriptText(t1);
-    check('①-a ask_user_question 真的发了（tool/call 在场）', hasAskCall(t1),
+    const target1 = await askTargetOf(s1);
+    const notice1 = askTimeoutNotice(t1, A.timeout, target1);
+    check('①-a ask_user_question 真的发了（tool/call 在场）', notice1.called,
       `转录长度=${String((t1.records ?? []).length)}`);
-    check(`①-b 超时合成答案在场（${log.anchorLang} 锚句逐字）`, text1.includes(A.timeout),
-      `锚句命中=${String(text1.includes(A.timeout))}`);
+    // ①-b 两步判据（结构化绑定，返修 P2·71e656ec）：①**唯一** ask 调用（题面
+    // 多重集与目标精确相等锁定）有配对的正常裸答案结果——两层 error
+    // （event.data.error 与 message.error）均缺席、isError!==true（整批未答＝
+    // 空 answers 也是显式结算；悬置/错误形态不算，目标缺席不通过）；②独立
+    // 状态通知（user/message 事件、source.kind＝ASK_STATUS_SOURCE、批/题与
+    // 目标题集相等）含核准锚句——转录取证，不作模型送达证明（V-T1 真机腿，
+    // 设计 §9.4）。返修三（P2·71e656ec 复验第二项）：① 是**无任何提交**的
+    // 全超时腿——settled 只证 {answers:[…]} 形状，须另核 emptyAnswers（恰
+    // 空数组；非空含 custom 的合成载荷不通过——修前只扫旧字符串拦不住）。
+    check(`①-b 唯一调用已结算（恰空 answers）＋同批/同题独立状态通知在场（${log.anchorLang} 核准锚句逐字）`,
+      notice1.settled && notice1.noticeSeen && notice1.emptyAnswers,
+      `调用=${String(notice1.called)} 裸答案结算=${String(notice1.settled)} 空 answers=${String(notice1.emptyAnswers)} 通知锚句=${String(notice1.noticeSeen)} 配对=${JSON.stringify(target1)}`);
+    check('①-b2 超时工具结果不写合成 custom（旧 timeoutCustom 用户字段形态缺席＋非空合成 answers 反例）',
+      !text1.includes('The user has not answered within') && !text1.includes('用户暂未作答（等待 ')
+      && !text1.includes('"custom"'),
+      `旧锚句缺席=${String(!text1.includes('The user has not answered within') && !text1.includes('用户暂未作答（等待 '))} 合成 custom 字段缺席=${String(!text1.includes('"custom"'))}`);
     check('①-c 模型继续工作（turn/end 后仍有 assistant 文本）',
       lastAssistantText(t1).length > 0,
       `末条 assistant 文本=${JSON.stringify(lastAssistantText(t1).slice(0, 120))}`);
@@ -288,8 +344,8 @@ async function mainPhase() {
     await screenshot(page, join(SHOTS, 'r30-2-overlay-expired.png'));
     // 点的是组内**第一条**条目——按 state 的 questionId 记住它（模型可能在收到迟到
     // 作答前重问同题，生成新的 expired 条目；②-f 只认被答的那条出列，真机读数）。
-    const stateBeforeClick = await rpc('async-tools-ask/state', {});
-    const s2ItemsBefore = (stateBeforeClick.items ?? stateBeforeClick).filter((i) => i.sessionId === s2);
+    const stateBeforeClick = await askStateRpc(s2);
+    const s2ItemsBefore = stateBeforeClick.filter((i) => i.sessionId === s2);
     const answeredQid = s2ItemsBefore[0]?.questionId;
     await clickFirstOptionAndSubmit(page, s2);
     await sleep(1500);
@@ -326,8 +382,8 @@ async function mainPhase() {
     }
     check('②-e Agent 续答（迟到消息后的 assistant 文本）', reply2.length > 0,
       `末条=${JSON.stringify(reply2.slice(0, 120))}`);
-    const stateAfterLate = await rpc('async-tools-ask/state', {});
-    const s2ItemsAfter = (stateAfterLate.items ?? stateAfterLate).filter((i) => i.sessionId === s2);
+    const stateAfterLate = await askStateRpc(s2);
+    const s2ItemsAfter = stateAfterLate.filter((i) => i.sessionId === s2);
     check('②-f 被答的那条出列（按 questionId；模型重问的新条目不算失败）',
       !s2ItemsAfter.some((i) => i.questionId === answeredQid),
       `被答 qid=${String(answeredQid)} 组内余条=${String(s2ItemsAfter.length)}（重问会产生新条目）`);
@@ -564,18 +620,21 @@ async function mainPhase() {
     log.session3 = s3;
     await prompt(s3, ASK_PROMPT);
     await sleep(12_000); // 让 ask 发出且过了接管窗口（10 s）
-    const st3 = await rpc('async-tools-ask/state', {});
-    const taken3 = (st3.items ?? st3).filter((i) => i.sessionId === s3).length;
+    const st3 = await askStateRpc(s3);
+    const taken3 = st3.filter((i) => i.sessionId === s3).length;
     check('③-a 未被接管（takeover 注册表里 s3 零批——边界：标准预设不碰）',
       taken3 === 0, `s3 批数=${String(taken3)}`);
     const t3 = await transcriptOf(s3);
-    const recs3 = t3.records ?? [];
-    const askCalled3 = recs3.some((r) => r.event?.type === 'tool/call' && r.event.data?.name === 'ask_user_question');
-    const synth3 = recs3.some((r) => r.event?.type === 'tool/result'
-      && String(JSON.stringify(r.event.data ?? {})).includes(A.timeout));
-    check('③-b 原生 ask 发出且悬置（无合成结果——合成只发生在接管管线下）',
-      askCalled3 === true && synth3 === false,
-      `ask=${String(askCalled3)} 合成=${String(synth3)}`);
+    const notice3 = askTimeoutNotice(t3, A.timeout, null);
+    // ③-b 原生预设不接管（结构化判据，返修 P2·71e656ec）：无独立状态通知＝
+    // **任何结构化状态通知不在场**（noticePresent——结算系统通知只在接管管线
+    // 产生）且该 ask 调用**未结**——转录无任何配对 tool/result（错误/其他终局
+    // 形态同样不算结算，按未结消费；原生卡留给官方 UI 的超时/人工路径，会话
+    // 悬置安静）。不用 !noticeSeen：重复形态下它＝「恰一条不可证」而非「无
+    // 通知」（修前把两条同形通知误当无通知）。
+    check('③-b 原生 ask 未被接管（请求未结＋无独立状态通知——合成结算只在接管管线下）',
+      notice3.called && notice3.unresolved && !notice3.noticePresent,
+      `ask=${String(notice3.called)} 未结=${String(notice3.unresolved)} 状态通知在场=${String(notice3.noticePresent)}`);
     const oursGroup3 = await evaluate(page, groupPresent(s3));
     check('③-c 本包的浮框里没有 s3 的组', oursGroup3 === false, `组在场=${String(oursGroup3)}`);
     await screenshot(page, join(SHOTS, 'r30-3-standard-notake.png'));
@@ -637,10 +696,15 @@ async function afterRestartPhase() {
   log.session5 = s5;
   await prompt(s5, ASK_PROMPT);
   const t5 = await waitTurnEnd(s5, 120_000);
-  const text5 = transcriptText(t5);
-  check(`⑤-b 提问仍被接管（超时合成锚句在场，${log.anchorLang} 档 + 模型继续）`,
-    text5.includes(A.timeout) && lastAssistantText(t5).length > 0,
-    `锚句=${String(text5.includes(A.timeout))} 末条=${JSON.stringify(lastAssistantText(t5).slice(0, 80))}`);
+  const target5 = await askTargetOf(s5);
+  const notice5 = askTimeoutNotice(t5, A.timeout, target5);
+  // ⑤-b 两步判据与 ①-b 同款（结构化绑定，返修 P2·71e656ec：唯一调用＋题集
+  // 相等锁定＋两层 error 缺席的配对裸答案结算＋同批/同题独立状态通知）——
+  // 转录取证。返修三（复验第二项）：⑤ 同为无任何提交的全超时腿——加核
+  // emptyAnswers（恰空数组；非空含 custom 的合成载荷不通过）。
+  check(`⑤-b 提问仍被接管（唯一调用已结算（恰空 answers）＋同批/同题独立状态通知含核准锚句，${log.anchorLang} 档 + 模型继续）`,
+    notice5.settled && notice5.noticeSeen && notice5.emptyAnswers && lastAssistantText(t5).length > 0,
+    `裸答案结算=${String(notice5.settled)} 空 answers=${String(notice5.emptyAnswers)} 通知锚句=${String(notice5.noticeSeen)} 配对=${JSON.stringify(target5)} 末条=${JSON.stringify(lastAssistantText(t5).slice(0, 80))}`);
 
   // 复原到探针固定档（overlay；不动共享实例的座位选择）：探针自控的四字段回
   // 固定值（不回写起始快照——上跑遗留的 true 会被级联当起点，真机读数）；

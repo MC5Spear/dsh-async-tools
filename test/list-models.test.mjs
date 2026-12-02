@@ -589,7 +589,7 @@ hostTest('供应商内模型浏览与搜索：忽略大小写包含匹配 ID 与
   const none = await tool.execute({ provider: 'zai', query: 'nothing' }, env.exec);
   assert.deepEqual(none.entries, []);
   assert.match(tool.output.render({}, none)[0].text, /no matches for "nothing"/);
-  // MODEL-QUERY-ECHO 的 render 锚（实现盲审 m3）：供应商内搜索的**可见正文**回显
+  // MODEL-QUERY-ECHO 的 render 锚：供应商内搜索的**可见正文**回显
   // 供应商＋搜索条件——结构化 value 的 query 字段不能替代可见回显；无搜索词的
   // 浏览用浏览头，两档互斥。
   const echoText = tool.output.render({}, byName)[0].text;
@@ -601,7 +601,7 @@ hostTest('供应商内模型浏览与搜索：忽略大小写包含匹配 ID 与
 });
 
 hostTest('供应商内搜索的 zh 档回显头（MODEL-QUERY-ECHO）：render 必须取到 zh 词典键——误删后 t() 静默回退 en 的形态由本锚钉红', async () => {
-  // 实现盲审 m3 复审的低危备注：en 双向锚已钉档位选择，zh 档词典键单独钉——
+  // 低危备注：en 双向锚已钉档位选择，zh 档词典键单独钉——
   // text.js zh 表的 modelsQueryHeader 误删时，t() 按回退规则静默用 en 文案，
   // 行为不坏但两语等义破损；本用例让该形态必红。
   const env = listEnv({ agentLang: 'zh' });

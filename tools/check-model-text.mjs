@@ -125,6 +125,11 @@ const ALLOWLIST = {
     // 单枚即覆盖，但分列登记让任何一侧挪行后仍各自豁免。
     { needle: '无法运行', why: '签名 2 的 ZH 拒绝锚对之一（判定常量，匹配命令输出）' },
     { needle: '拒绝访问', why: '签名 2 的 ZH 拒绝锚对之二（判定常量，匹配命令输出）' }
+  ],
+  // 目标继续（需求 §3.5）：agent/created 注册降级的 logger.warn 通告——操作者
+  // 一侧；该分支模型侧无文案（注册失败＝工具不在场即不可见）。
+  'goal.js': [
+    { needle: 'async_goal 注册失败', why: 'logger.warn 通告（agent/created 注册降级），操作者一侧' }
   ]
 };
 
@@ -285,7 +290,10 @@ const PROSE_ALLOWLIST = {
     { needle: '[async-tools] cross-field violation', why: '跨字段校验错误的组装前缀（操作者一侧：武装/降级回调的 schema 拒绝与降级 stderr，与前缀拼 detail 的 must lie within 同类；detail 部分来自 error.message 变量，本就不过字面量层）' },
     { needle: '[async-tools] type violation', why: '布尔类型检查错误的组装前缀（操作者一侧：武装/降级回调的 schema 拒绝，与 cross-field violation 同一形态——自包含回调不能引用词典，序列化链约束见 makeSelfSustaining）' },
     { needle: 'must be a boolean, got', why: '同上（布尔类型检查的逐字段明细片段；字段名与候选值来自变量插值，本就不过字面量层）' },
-    { needle: 'const BASELINE', why: '降级回调的 Function 构造源码模板（一段 JS 源码片段，不是面向模型的文案——模板内嵌的拒绝前缀经上一条豁免，五查判据由两形同值对账测试与 armed 形锁定）' }
+    { needle: 'const BASELINE', why: '降级回调的 Function 构造源码模板（一段 JS 源码片段，不是面向模型的文案——模板内嵌的拒绝前缀经上一条豁免，五查判据由两形同值对账测试与 armed 形锁定）' },
+    { needle: 'tokenChoicesError(value)', why: 'tokenPresetChoices wire 判据的 Function 构造源码模板（同 const BASELINE 一类：一段 JS 源码片段、不是面向模型的文案；武装/降级回调与 resolveConfig 三侧共用同一段源码构造，判据与拒绝文案由 config 测试三侧对账锁定）' },
+    { needle: 'use strict"; return (', why: '模块侧判据函数的 Function 构造前缀（把上面同一段判据源码构造成 resolveConfig 消费的模块函数——同 const BASELINE 一类的源码模板，不是文案）' },
+    { needle: 'use strict";', why: '武装/降级回调的 Function 构造前缀（同 const BASELINE 一类的源码模板，不是文案）' }
   ],
   'settings.js': [
     { needle: 'recent commit failed self-check', why: '降级登记明细的组装前缀（markDegraded 前缀 + error.message 变量；与 config.js 校验错误同类：明细主体是操作者一侧的校验错误文本，同路径 seed/volatile 两条直接透传 error.message）' }
@@ -298,10 +306,24 @@ const PROSE_ALLOWLIST = {
   ],
   'host.js': [
     { needle: 'host snapshot source', why: '`ctx.effect` 的标签（诊断侧，进 Fiber 树与日志，不进模型上下文）' },
-    { needle: 'ask takeover wiring', why: '同上（提问接管接线的 effect 标签）' }
+    { needle: 'ask takeover wiring', why: '同上（提问接管接线的 effect 标签）' },
+    { needle: 'goal continuation wiring', why: '同上（目标继续接线的 effect 标签——与 ask takeover wiring 同一登记名形态）' }
+  ],
+  // 目标继续（需求 §3.5，设计 §3.7.2）的防御串：
+  // - 重复装载断言：不变量破坏时的 fail-loud（正常路径不可达），与 config-view
+  //   只读防御同类。
+  'goal.js': [
+    { needle: 'goal engine already attached', why: '不变量破坏时的 fail-loud 断言（宿主行重复装载防御，正常路径不可达；与 config-view 只读防御同类）' }
   ],
   'ask-takeover.js': [
     { needle: 'was aborted before the user answered', why: '契约串：与原生 ask() 的 ASK_ABORTED 形状逐字一致，改一字即失配（不是文案）' },
+    { needle: 'malformed submission for', why: 'wire 层 envelope 校验的协议诊断（RemoteError async-tools/bad-envelope 的 message 只进网关错误体供取证，客户端按错误码映射本地文案，不进模型上下文）' },
+    { needle: 'not an object', why: '同上（envelope 校验：载荷必须是对象——协议形状断言，非文案）' },
+    { needle: 'action must be', why: '同上（envelope 校验：action 与 RPC 方法名一致性——协议形状断言，非文案）' },
+    { needle: 'sessionId must be', why: '同上（envelope 校验字段类型断言）' },
+    { needle: 'operationId must be', why: '同上（envelope 校验可选字段类型断言）' },
+    { needle: 'operationId is required', why: '同上（写操作必带操作 ID 的协议要求断言）' },
+    { needle: 'generation must be', why: '同上（可选代字段类型断言）' },
     { needle: 'preset check failed', why: '操作者一侧 stderr 审计（audit 助手内部走 process.stderr）' },
     { needle: 'root re-check failed', why: '同上（判定④三态之一的审计行）' },
     { needle: 'failed for batch', why: '同上（迟到注入投递失败/可逆卸载交还失败的审计行——通道名 followup/inject 在模板里插值，故用稳定片段）' },

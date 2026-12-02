@@ -7,8 +7,8 @@
 #
 # 基线 = 随支持集合内宿主发布的 shipped 创造模式（cordis）预设补丁（需求 §7.3；
 # 基线位置由 tools/validate-preset.mjs 按需求读取）。当前受支持宿主为
-# 0.2.2-rc.1／rc.2／rc.3 三版同包（设计 §7.4.5）：rc.2 与 rc.3 基线逐字节相同，
-# 相对 rc.1 的基线漂移两处（persona 第二句、control 行 interrupt:false），按
+# 0.2.2-rc.1／rc.2／rc.3／rc.4／rc.5 五版同包（设计 §7.4）：rc.2 至 rc.5 基线
+# 逐字节相同，相对 rc.1 的基线漂移两处（persona 第二句、control 行 interrupt:false），按
 # 条件适配分歧 D2／D3 处理（见下方改动项 5 与 control 行注释）。0.2.2 基线自身
 # 相对旧线的四处漂移按基线逐字随迁、不算本包
 # 改动：tool-fs 行新增 config.applyPatch: false（补丁写路径默认关闭）；delegation
@@ -54,11 +54,13 @@
 # 创作功能及对应 skill 工具"）。
 - insert:
     - id: preset-dsh-async-create
-      name: '@deepseek-ai/dsh-agent-preset'
+      # 声明模块指本包私有装配入口（Token 停用，设计 §1.1/§1.5）：与宿主
+      # dsh-agent-preset 同构，差别只在注册内容经基线克隆＋停用覆盖合成。
+      name: dsh-async-tools/lib/preset-assembly
       config:
         id: dsh-async-create
         name: 异步创造模式
-        description: 在创造模式基础上改用异步命令执行与后台委托的插件/预设创作 Agent：async_run 的命令超出首次等待时转入后台并返回作业编号（job_id）；子代理经 async_agent 后台派生并支持按 dsh 模型选择设置指定路由，async_list_subagent_models 只读查询可用路由，用 async_wait 统一等待后台作业与子代理，作业结算时结果正文直接附在返回里；多代理编排经 async_workflow 写成脚本后台执行，进度与结算同样在 async_wait 统一等待之列。用户插话时等待立即结束，后台工作继续运行。
+        description: 适合开发 DSH 插件和预设，支持在后台运行任务。
         order: 6
         plugins:
           # ── Identity (change item 5: persona prefix and baseline identity sentence verbatim identical,

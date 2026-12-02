@@ -79,7 +79,7 @@
  * 三段清理结果，SKIP 位点并入先行落盘的 skipped 标记——L02）；参数阶段的
  * 退出（目录未建、无可清理）保持直接 `process.exit(2)`。
  *
- * ## RPC 纪律（DOC-07，对齐 verify/_rpc.mjs 只读重试口径）
+ * ## RPC 纪律（DOC-07，与 verify/_rpc.mjs 只读重试口径一致）
  *
  * API fetch 一律 `redirect:'manual'`；仅只读方法（session/list、session/page）
  * 在 fetch 拒绝时自动重试一次；写方法（session/create、session/prompt、
@@ -91,6 +91,14 @@ import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node
 import { join, resolve, basename } from 'node:path';
 import { authCookieFromFirstHop, assertApiNotRedirected } from './_auth.mjs';
 import { LOCAL_DIR } from '../tools/_local-config.mjs';
+// 证据纪律核心（VERIFY-LABEL-EVIDENCE-01）：标签独占锁／原子写／fault 记录按
+// 本次构造——与 --self-check 自检共用同一实现（verify/probe-evidence.mjs）。
+import {
+  acquireLabelLock as acquireLockCore,
+  releaseLabelLock as releaseLockCore,
+  writeEvidenceAtomic as writeEvidenceAtomicCore,
+  buildFaultRecord
+} from './probe-evidence.mjs';
 
 // ── 参数（机器坐标一律外部传入——判据 12：交付代码不内置开发机路径） ─────────
 const args = process.argv.slice(2);
@@ -107,6 +115,22 @@ const LABEL = opt('label') ?? 'run';
 if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(LABEL)) {
   console.error(`--label 只允许字母、数字与连字符且以字母数字开头（收到：${LABEL}）`);
   process.exit(2);
+}
+// ── 自检模式（VERIFY-LABEL-EVIDENCE-01，设计 §8.3「复跑对照」）────────────────
+// `--self-check --repo <临时树>`：不起宿主实例，在给定树内驱动与探针写出口
+// 同一实现的核心模块自证证据纪律——①种入带旧判据＋skipped 的同标签报告后走
+// fault 写出口，最终只保有本次记录（旧字段不复活；本进程 SKIP 标记按时刻戳
+// 归属并入）；②锁被他人持有时抢锁失败、在用报告字节不变、释放后复跑可取得
+// 锁；③原子写无 .tmp 残留。必须显式 --repo（自检只应在临时树内做——防止在
+// 真实证据目录里制造对照数据）。套件层另有进程内行为锚（J65）与写出口接线
+// 静态锚（J58 ⑧）。
+if (args.includes('--self-check')) {
+  if (opt('repo') === undefined) {
+    console.error('--self-check 需要显式 --repo <临时树>（自检只在给定树内制造对照数据，不碰真实证据目录）');
+    process.exit(2);
+  }
+  const { selfCheck } = await import('./probe-recovery-identity-self-check.mjs');
+  process.exit(selfCheck({ repo: REPO, label: LABEL }).code);
 }
 const R = opt('r');
 // 模型路由 patch（DOC-03）：显式参数/环境优先。自备有效 patch 时 --r 与 ZAI
@@ -284,24 +308,35 @@ const finalizeExit = (options = {}) => {
     // （有则并入）为底，补 fault 收条（退出码＋时间）与三段清理结果。落盘自身
     // 失败只告警，不掩盖原故障的退出码。
     try {
-      let prior = null;
-      try { prior = JSON.parse(readFileSync(EVIDENCE, 'utf8')); } catch { prior = null; }
-      writeFileSync(EVIDENCE, JSON.stringify({
-        ...(prior ?? {}),
+      // 记录按本次运行**全新构造**（VERIFY-LABEL-EVIDENCE-01，设计 §8.3）：
+      // 同标签旧 JSON 只被替换、不读取合并——旧判据／skipped 不随 fault 收条
+      // 复活冒充本次结果。唯一例外是 SKIP 位点**本进程**先行落盘的 skipped 标
+      // 记（以落盘时刻戳核对归属），与旧运行残留无关，照常并入（构造见
+      // verify/probe-evidence.mjs 的 buildFaultRecord）。
+      let skippedThisRun = null;
+      try {
+        const prior = JSON.parse(readFileSync(EVIDENCE, 'utf8'));
+        if (prior !== null && typeof prior === 'object' && prior.skipped === true
+          && prior.at === skippedMarkedAt) skippedThisRun = prior;
+      } catch { skippedThisRun = null; }
+      writeEvidenceAtomic(buildFaultRecord({
         label: LABEL,
         host: HOST_ROOT,
-        fault: { exitCode: options.faultCode, at: new Date().toISOString() },
-        cleanup: cleanupResult
-      }, null, 2));
+        faultCode: options.faultCode,
+        cleanup: cleanupResult,
+        skippedThisRun
+      }));
       console.error(`[launcher] fault evidence → ${EVIDENCE}`);
     } catch (writeError) {
       console.error(`[launcher] fault evidence 落盘失败（${String(writeError instanceof Error ? writeError.message : writeError)}）——当次清理结果以收尾行为准`);
     }
+    releaseLabelLock();
     process.exit(options.faultCode);
   }
   // 清理结果先取得再落证据（DOC-06-RESULT）：证据 JSON 附三段结构化清理状态，
   // 自动化读 cleanup.ok / .stage 即可判定资源结束是否核实——不再只有退出码。
-  writeFileSync(EVIDENCE, JSON.stringify({ ...evidence, verdicts, aborted, cleanup: cleanupResult }, null, 2));
+  writeEvidenceAtomic({ ...evidence, verdicts, aborted, cleanup: cleanupResult });
+  releaseLabelLock();
   console.log(`[launcher] evidence → ${EVIDENCE}`);
   const failed = verdicts.filter((v) => v.kind === 'FAIL' && CORE.has(v.name)).length;
   const passed = verdicts.filter((v) => v.kind === 'PASS').length;
@@ -322,6 +357,37 @@ process.on('unhandledRejection', (err) => { die(2, `FAULT：未处理的 Promise
 // 即异常形态（手工预建/外部占用）。
 mkdirSync(OUT_DIR, { recursive: true });
 mkdirSync(join(REPO, LOCAL_DIR, 'tmp'), { recursive: true });
+// ── 标签独占锁（VERIFY-LABEL-EVIDENCE-01，设计 §8.3）─────────────────────────
+// 同名 --label 的证据文件一次只归一个探针进程所有：任何写出口（SKIP／判级／
+// 一般故障）之前先原子抢锁（实现见 verify/probe-evidence.mjs——锁目录＝证据
+// 目录下 `probe-recovery-identity-<label>.lock`，内含 pid＋探针名双身份）。
+// 未取得者不得覆盖在用报告：按装置故障另行说明（stderr 指名在用 pid 与锁目
+// 录），本进程不写该证据文件、直接 exit 2；锁随证据原子写完成后释放（删除前
+// 再核 pid 归属，防误删他人锁）。上次异常退出的残留锁同样挡住重跑——按同款
+// 装置故障暴露，需要人工清锁后重试（不静默接管他人报告）。
+const LOCK_DIR = join(OUT_DIR, `probe-recovery-identity-${LABEL}.lock`);
+// var（非 let）：进程级承接在锁初始化前就可能调用 releaseLabelLock——var 提升
+// 后 undefined 判空即可安全短路，不触发 let 的暂时性死区。
+var lockHeld = false;
+const lockAcquired = acquireLockCore(LOCK_DIR, {
+  probe: 'probe-recovery-identity', label: LABEL, pid: process.pid, at: new Date().toISOString()
+});
+if (!lockAcquired.ok) {
+  console.error(`FAULT：--label ${LABEL} 的报告正被另一进程持有 ${lockAcquired.holder}——并发运行不得覆盖在用报告；本次按装置故障退出、不写该证据文件。锁目录：${LOCK_DIR}`);
+  process.exit(2);
+}
+lockHeld = true;
+/** 锁释放（证据写完之后调用）：核 pid＋探针名双身份后删除；归属不符只留不删。 */
+function releaseLabelLock() {
+  if (lockHeld !== true) return;
+  lockHeld = false;
+  releaseLockCore(LOCK_DIR, { probe: 'probe-recovery-identity', pid: process.pid });
+}
+/** 证据原子写（VERIFY-LABEL-EVIDENCE-01，实现见 verify/probe-evidence.mjs）：
+ * 先写同目录临时文件、成功后 renameSync 顶替——读者不会看到截断的中间态。 */
+function writeEvidenceAtomic(record) {
+  writeEvidenceAtomicCore(EVIDENCE, record);
+}
 try {
   mkdirSync(RUN_DIR);
 } catch (mkdirError) {
@@ -354,9 +420,14 @@ if (ZAI === '' && MODEL_PATCH === null) {
   // SKIP 只属**缺省 ZAI 形态**（§8.3）：自备补丁形态即使无 ZAI 凭据也不 SKIP
   // ——所用凭据由调用方经子进程环境提供，是否足够由会话阶段的实际失败形态
   // 按装置故障（2）如实暴露。
-  writeFileSync(EVIDENCE, JSON.stringify(
-    { label: LABEL, host: HOST_ROOT, skipped: true, reason: 'no ZAI_API_KEY (env and --r deployment .env)', at: new Date().toISOString() },
-    null, 2));
+  // skippedMarkedAt（VERIFY-LABEL-EVIDENCE-01）：落盘时刻戳——收尾出口以它
+  // 核对证据里的 skipped 标记确属**本进程**所写（旧运行残留的 skipped 不并入
+  // 本次 fault 记录）；原子写同款。
+  var skippedMarkedAt = new Date().toISOString();
+  writeEvidenceAtomic({
+    label: LABEL, host: HOST_ROOT, skipped: true,
+    reason: 'no ZAI_API_KEY (env and --r deployment .env)', at: skippedMarkedAt
+  });
   die(3, 'SKIP：环境与 --r 部署的 .env 均无 ZAI_API_KEY（实例判据只对开发机临时实例有意义）——退出码 3＝未执行');
 }
 const CHILD_ENV = { ...process.env, DSH_HOME: HOME, ZAI_API_KEY: ZAI };
@@ -444,7 +515,7 @@ async function rpc(endpoint, args) {
       // code）原样挂在包装错误上——下游档位判定按稳定 code 分类，不解析
       // message 词面。
       const wrapped = new Error(`${endpoint}：请求未获响应（${String(connError instanceof Error ? connError.message : connError)}）。`
-        + '响应丢失不等于未执行——本方法不是只读方法，不自动重发（对齐 verify/_rpc.mjs 口径）。');
+        + '响应丢失不等于未执行——本方法不是只读方法，不自动重发（与 verify/_rpc.mjs 口径一致）。');
       wrapped.cause = connError;
       throw wrapped;
     }
@@ -545,7 +616,7 @@ let aborted = false;
 /**
  * 会话段运行期失败的档位判定（DOC-03-N1／§8.3 装置契约·设计「补丁内容不可解析
  * 的退出码边界」）：按**阶段位点与稳定 code** 分类，不解析 message 词面猜原因
- *（对齐 dsh-llm HarnessError 契约——route on `code`, never by parsing `message`；
+ *（与 dsh-llm HarnessError 契约一致——route on `code`, never by parsing `message`；
  * 产品侧同原则见设计 §5 L669 段）。catch 位点即阶段证据：启动/补丁准备段在主
  * try 之外、恒按装置故障 die(2)（启动期可观察的解析失败＝装置前提未满足）；
  * 本函数只判**会话驱动段**（主 try 内 catch 到的一切）：
@@ -763,7 +834,7 @@ try {
     aborted = true;
     console.error(`FAULT：会话阶段装置前提未满足（${errText.slice(0, 400)}）——按装置故障以退出码 2 收束（稳定 code/HTTP 状态证实凭据/配额/连接/文件系统类失败）`);
   } else {
-    judge('会话阶段判级中断（核心判据链路被中断）', 'FAIL', errText.slice(0, 400), true);
+    judge('会话阶段判级中断（核心判据检查路径被中断）', 'FAIL', errText.slice(0, 400), true);
     console.error(`FAIL：会话阶段判级中断（${errText.slice(0, 400)}）——按核心判据 FAIL 以退出码 1 收束（无装置前提类稳定信号：身份未知的运行期失败如实报错，不升格装置、不按词面归因）`);
   }
 } finally {

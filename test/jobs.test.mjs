@@ -390,6 +390,28 @@ hostTest('async_run：输出超限时标记 truncated', async () => {
     .execute({ command: 'x', description: 'x' }, exec);
   assert.equal(result.truncated, true);
   assert.match(result.output, /output truncated/);
+  // D2/COPY-RESULT-LOCATION-01（需求 5.7.10）：直付结果被裁 ⇒ note 随裁剪事实
+  // 带当次上限（＝本次实际生效份额，配置 100）与设置定位原文（路径档三段与
+  // 设置页组名/字段标签逐字同源）；份额说明行不占正文预算、不进正文。
+  assert.ok(result.note.includes('Character limit for this result: 100'),
+    '当次上限行在场（en 档，值＝本次实际生效字符数）');
+  assert.ok(result.note.includes('Async tool settings → What the agent receives → Result character limit'),
+    '定位行在场（en 档路径档）');
+  assert.ok(!result.output.includes('Character limit'), '上限行不混入正文');
+
+  // zh 档两语齐：占位名按需求表 {上限} 存储、运行时字面替换。两腿各自视为
+  // 新输入代（同主体串行合计会把第二腿份额清零——装置约定见文件头说明）。
+  const subject = ledger.subjects.get(exec.agent.id);
+  subject.generation.spent = 0;
+  subject.generation.spentItems = 0;
+  subject.batch = null;
+  const fZh = fakeCtx();
+  const { proc: procZh } = fakeProc({ text: longText });
+  fZh.installShellExecute(() => Promise.resolve(procZh));
+  const zhResult = await createRunTool(fZh.ctx, resolveConfig({ toolName: 'async_run', maxResultChars: 100, agentLang: 'zh' }))
+    .execute({ command: 'x', description: 'x' }, exec);
+  assert.ok(zhResult.note.includes('本次结果字符上限：100'), 'zh 档当次上限行逐字（需求 5.7.10 原文）');
+  assert.ok(zhResult.note.includes('异步工具设置 → 发送给 Agent 的内容 → 结果字符上限'), 'zh 档定位行逐字');
 });
 
 // ---------------------------------------------------------------------------
@@ -1047,6 +1069,25 @@ hostTest('R29-e（判据 7·）：让出窗口内进程被信号终止且 done �
   const killedText = tool.output.render({ command: 'build' }, result).map((part) => part.text).join('\n');
   assert.match(killedText, /^signal: SIGTERM/, 'killed 的头条是致死信号');
   assert.match(killedText, /^partial output$/m, '部分输出本体也要在模型可见文本里');
+});
+
+hostTest('async_run：killed 且部分输出被份额裁剪 → detail 尾随当次上限行＋定位行（COPY-RESULT-LOCATION-01）', async () => {
+  // 直付 killed 支的裁剪事实与 completed 支同款随行（需求 5.7.10）；上限值＝
+  // 本次实际生效份额（100）。只锚前台直付调用点——后台结算的 jobOutcome 不附
+  //（其交付走 delivery.entryNoteLines，两侧不叠加——见 jobs.js 注释）。
+  const f = fakeCtx();
+  const { proc } = fakeProc({ text: 'y'.repeat(3000), exitCode: null, signal: 'SIGTERM', status: 'killed', autoResolve: true });
+  f.installShellExecute(() => Promise.resolve(proc));
+  const tool = createRunTool(f.ctx, resolveConfig({ toolName: 'async_run', maxResultChars: 100 }));
+
+  const result = await tool.execute({ command: 'x', description: 'x', yield_ms: 5 }, exec);
+  assert.equal(result.status, 'killed', '前置：killed 结局');
+  assert.equal(result.truncated, true, '前置：部分输出被份额裁剪');
+  assert.match(result.detail, /SIGTERM/, '前置：detail 含致死信号');
+  assert.ok(result.detail.endsWith('Character limit for this result: 100\nAsync tool settings → What the agent receives → Result character limit'),
+    'detail 尾随当次上限行＋定位行（en 档，值为份额 100）');
+  const killedTruncText = tool.output.render({ command: 'x' }, result).map((part) => part.text).join('\n');
+  assert.match(killedTruncText, /Character limit for this result: 100/, '模型可见文本带上限行');
 });
 
 hostTest('R29-e（判据 7b·无文形态）：killed 且无任何输出 → 不带 output 键，渲染只剩 detail', async () => {

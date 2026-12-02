@@ -58,9 +58,11 @@
  *
  * 十八条判据（③b、⑤b、⑤c、⑧b 各独立计一条；骨架两套共用、期望随套与档切
  * 换；⑫⑬⑭ 为 0.2.2 双档线新增）：
- * 1. 补丁恰一条 `insert`，行 `name` 是 `@deepseek-ai/dsh-agent-preset`，行 `id`
- *    与 `config.id` 等于期望集的 `rowId` / `configId`；未知 `config.id` 即红（不许
- *    "套不上就放行"）；
+ * 1. 补丁恰一条 `insert`，行 `name` 是 `dsh-async-tools/lib/preset-assembly`
+ *    （本包私有装配入口，TOKEN-STOP-01；模块内部保留宿主 `dsh-agent-preset`
+ *    的 group 解析语义与 `baseUrl` 声明语境，行为锚在 lib/preset-assembly.js），
+ *    行 `id` 与 `config.id` 等于期望集的 `rowId` / `configId`；未知 `config.id`
+ *    即红（不许"套不上就放行"）；
  * 2. 子清单里 `tool-bash` 行 `disabled === true` 且**不是**平台表达式（静态判据）；
  * 3. 顶层行 id 序列与嵌套行 id 序列同期望集**该档** `tiers.<档>.baselineTop` /
  *    `baselineNested` **逐项按序**比对——缺一即红、多一行也红、顺序错也红（"不得
@@ -800,7 +802,9 @@ export async function validatePatch(patchPath, { quiet = false, expectation, tie
   }
   const tierExp = exp.tiers[anchor.tier];
   if (row.id !== exp.rowId) fail(`行 id 应为 "${exp.rowId}"，实为 ${JSON.stringify(row.id)}`);
-  if (row.name !== '@deepseek-ai/dsh-agent-preset') fail(`行 name 应为 "@deepseek-ai/dsh-agent-preset"，实为 ${JSON.stringify(row.name)}`);
+  // 声明模块指本包私有装配入口（Token 停用，设计 §1.1/§1.5；与宿主
+  // dsh-agent-preset 同构）：锁新名，防回退宿主模块丢失停用装配。
+  if (row.name !== 'dsh-async-tools/lib/preset-assembly') fail(`行 name 应为 "dsh-async-tools/lib/preset-assembly"，实为 ${JSON.stringify(row.name)}`);
   emit(`OK    ① 一条 insert 一行：${String(row.id)} / ${String(row.name)} / config.id=${String(configId)}`);
 
   const plugins = Array.isArray(row.config?.plugins) ? row.config.plugins : [];

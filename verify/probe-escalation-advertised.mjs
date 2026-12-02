@@ -129,7 +129,7 @@ if (run !== undefined) {
       ('sandbox_permissions' in pwshProps) === ('sandbox_permissions' in props),
       `pwsh: ${Object.keys(pwshProps).join(', ')}`);
   } else {
-    console.log('  （内置 pwsh 不在工具表里——本预设没挂它，跳过对齐判据）');
+    console.log('  （内置 pwsh 不在工具表里——本预设没挂它，跳过一致性判据）');
   }
 }
 

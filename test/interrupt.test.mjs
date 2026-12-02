@@ -198,27 +198,41 @@ test('watchWakeSignal：dispose 后监听器被移除', () => {
   assert.equal(count('agent/inbox/inserted'), 0, 'disposer 必须真的摘掉监听器（R4 可逆性）');
 });
 
-test('watchSubagentActivity：结算通知只在文本含目标 id 时结算', async () => {
+test('watchSubagentActivity（WAIT-NOTICE-ID-01）：结算通知归属只认 senderSessionId——缺席时正文含目标 id 不构成结算证据', async () => {
   const { ctx, emit } = fakeCtx();
   const agent = fakeAgent();
   const watcher = watchSubagentActivity(ctx, agent, CHILD);
 
+  // 别的子代理（sender 明确他属）不结算——既有口径不变。
   emit('agent/inbox/inserted', inboxPayload({
-    agent, sourceKind: 'subagent-settled', form: 'notice', text: 'Background subagent other-child finished.'
+    agent, sourceKind: 'subagent-settled', form: 'notice',
+    summary: 'other settled', senderSessionId: 'other-child',
+    text: 'Background subagent other-child finished.'
   }));
-  const race = await Promise.race([
-    watcher.settled.then(() => 'settled'),
-    new Promise((resolve) => setTimeout(() => resolve('still-waiting'), 20))
-  ]);
-  assert.equal(race, 'still-waiting', '别的子代理的结算通知不得结束本次等待');
-
+  // senderSessionId 缺席、正文恰含目标编号（修前的正文匹配回退档）：不归属
+  // 任何目标——不得按正文匹配升格为结算证据（via 只剩 settlement-notice 一档）。
   emit('agent/inbox/inserted', inboxPayload({
     agent, sourceKind: 'subagent-settled', form: 'notice',
     text: `Background subagent ${CHILD} finished and will do no further work unless you send it more. Its closing message: done`
   }));
-  const outcome = await watcher.settled;
-  assert.equal(outcome.kind, 'settled');
+  const race = await Promise.race([
+    watcher.settled.then(() => 'settled'),
+    new Promise((resolve) => setTimeout(() => resolve('still-waiting'), 40))
+  ]);
+  assert.equal(race, 'still-waiting',
+    '缺 senderSessionId 的结算通知不按正文匹配结算（修前红＝via=settlement-text 升格）');
   watcher.dispose();
+
+  // 对照：senderSessionId 精确命中 → settlement-notice 档照常结算（唯一档）。
+  const watcher2 = watchSubagentActivity(ctx, agent, CHILD);
+  emit('agent/inbox/inserted', inboxPayload({
+    agent, sourceKind: 'subagent-settled', form: 'notice',
+    summary: 'child settled', senderSessionId: CHILD, target: 'next-step'
+  }));
+  const outcome = await watcher2.settled;
+  assert.equal(outcome.kind, 'settled');
+  assert.equal(outcome.via, 'settlement-notice', '可靠字段命中是唯一档（正文回退档已删除）');
+  watcher2.dispose();
 });
 
 test('watchSubagentActivity：agent-message 只作为唤醒信号，不作为结束信号', async () => {

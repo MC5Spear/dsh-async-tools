@@ -795,6 +795,11 @@ hostTest('async_agent：getProvider 抛错 → providerQueryFailed 承载原始�
   assert.ok(caught.message.includes('provider registry exploded'), '{reason} 承载原始错误文本');
   assert.ok(!caught.message.includes('is not registered'), '不改写成「未注册」的正常宿主口径');
   assert.ok(!/[\r\n\t]/.test(caught.message), '模型侧单行化');
+  // D2/COPY-RESULT-LOCATION-01（需求 5.7.11）：读取失败不冒充未注册——摘要取
+  // 「无法核实」态，定位行带实际后端 ID；先表定事实再附模型侧细节（单行）。
+  assert.ok(caught.message.startsWith('[async-tools] Couldn’t verify whether the subagent backend is available.'),
+    '查询失败 ⇒ 摘要为「暂时无法确认子代理后端是否可用」态（en）');
+  assert.ok(caught.message.includes('Backend for this request: spawn'), '定位行带实际后端 ID（en）');
   assert.deepEqual(env.activations, [], '零派生');
   const notice = captured.split('\n').find((line) => line.includes('subagent provider lookup failed'));
   assert.ok(notice !== undefined, '操作者日志有一行承接通告');
@@ -806,8 +811,11 @@ hostTest('async_agent：getProvider 抛错 → providerQueryFailed 承载原始�
   envZh.setConfig({ agentLang: 'zh' });
   await assert.rejects(
     createAgentTool(envZh.ctx, envZh.view).execute({ description: 'x', prompt: 'y' }, EXEC),
-    (error) => error.message.includes('查询子代理后端 "spawn" 失败：boom-zh'),
-    'zh 档承接文案'
+    (error) => error.message.includes('查询子代理后端 "spawn" 失败：boom-zh')
+      && error.message.startsWith('[async-tools] 暂时无法确认子代理后端是否可用。')
+      && error.message.includes('本次后端：spawn')
+      && !/[\r\n\t]/.test(error.message),
+    'zh 档承接文案（摘要＋定位行随档）'
   );
 });
 
@@ -1181,23 +1189,31 @@ hostTest('async_agent：三种基础错误态互相可区分，且一个子代�
   assert.deepEqual(envA.activations, [], '报错路径不得派生');
 
   // ② provider 未注册（设置里写了个不存在的名字）。
+  //    D2/COPY-RESULT-LOCATION-01：后端归因失败按 5.7.11 附用户可见摘要＋定位
+  //    （三态之一＋实际后端 ID），先表定事实再附模型侧细节、保持单行。
   const envB = agentEnv();
   const toolB = createAgentTool(envB.ctx, envB.view);
   envB.setConfig({ subagentProvider: 'nope' });
   await assert.rejects(
     toolB.execute({ description: 'x', prompt: 'y' }, EXEC),
-    /subagent provider "nope" is not registered.*'subagentProvider'/
+    (error) => error.message.includes('subagent provider "nope" is not registered')
+      && error.message.includes("'subagentProvider'")
+      && error.message.startsWith('[async-tools] The subagent backend is unavailable.')
+      && error.message.includes('Backend for this request: nope')
+      && !/[\r\n\t]/.test(error.message)
   );
   assert.deepEqual(envB.activations, []);
 
   // ③ provider 不支持 continuable 后台（缺 prepareContinuable——宿主以该方法
-  //    在场性选择本地执行，本包预检在派生前）。
+  //    在场性选择本地执行，本包预检在派生前）。不支持态摘要同在（D2）。
   const envC = agentEnv({ providers: { codex: { name: 'codex' } } });
   const toolC = createAgentTool(envC.ctx, envC.view);
   envC.setConfig({ subagentProvider: 'codex' });
   await assert.rejects(
     toolC.execute({ description: 'x', prompt: 'y' }, EXEC),
-    /"codex" does not support background delegation \(missing prepareContinuable\)/
+    (error) => error.message.includes('"codex" does not support background delegation (missing prepareContinuable)')
+      && error.message.startsWith('[async-tools] The subagent backend doesn’t support this request.')
+      && error.message.includes('Backend for this request: codex')
   );
   assert.deepEqual(envC.activations, []);
 });
@@ -1688,5 +1704,56 @@ realCordisTest('async_agent：宿主 subagent/provider-added／removed 事件后
       '行卸载后事件订阅已退订——描述不再随事件刷新（off() 生效）');
   } finally {
     await zhCtx.fiber.dispose();
+  }
+});
+
+hostTest('async_agent 参数说明（COPY-RC-EFFORT-01）：reasoning_effort 键按契约形态分档——嵌套可单独提供、扁平走正断言口径', () => {
+  // 修前红：单键 param.agent.reasoning_effort 不分形态，扁平形态（rc.2+）的参数
+  // 说明也含「可单独提供」（may be supplied alone）——对扁平宿主是错误承诺
+  //（单独提供在创建前被 effortRequiresRoute 拒绝）。修后：.nested／.flat 两键，
+  // 消费点（descriptions.js 参数表）按 subagentContract() 形态选键——与
+  // param.wait.targets.idFlat 同款分档用法；形态锚＝check-model-text 口径
+  //（en.flat 零 CJK 且不含 “may be supplied alone”，en.nested 含该句）。
+  // flat 的语义按需求 2.3.1（rc.2–rc.5 行）用正断言陈述：显式强度要求同调用
+  // 提供 provider＋model；只显式选择路由而省略强度时用所选模型默认值
+  //（不沿用父代理或配置中的强度）；三者全省略按配置默认与兼容继承处理——
+  // 不再以「三键齐备或全省略」的排他句表达（负向措辞把合法的只选路由
+  // 形态说成了非法变体）。
+  const CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+  assert.ok(!CJK.test(TEXT.en['param.agent.reasoning_effort.flat']), 'en.flat 零 CJK（check-model-text 口径）');
+  assert.ok(!TEXT.en['param.agent.reasoning_effort.flat'].includes('may be supplied alone'),
+    'en.flat 不得含「可单独提供」——修前红＝扁平形态说明含该句（大小写两态都算）');
+  assert.ok(!/may be supplied alone/i.test(TEXT.en['param.agent.reasoning_effort.flat']
+    .replace('May be supplied alone', '')), 'en.flat 任何大小写形态都不含「可单独提供」承诺');
+  assert.match(TEXT.en['param.agent.reasoning_effort.flat'],
+    /provider and model must be supplied in the same call/i,
+    'en.flat 正断言①：显式指定强度要求同一调用同时提供 provider 与 model');
+  assert.match(TEXT.en['param.agent.reasoning_effort.flat'],
+    /selected model's default effort/i,
+    'en.flat 正断言②：只显式选择路由而省略强度时使用所选模型默认值');
+  assert.match(TEXT.en['param.agent.reasoning_effort.flat'], /omitting all three/i,
+    'en.flat 正断言③：三者全省略的继承口径在场');
+  assert.match(TEXT.en['param.agent.reasoning_effort.nested'], /may be supplied alone/i,
+    'en.nested 保留「可单独提供」（rc.1 嵌套形态现行行为）');
+  assert.match(TEXT.zh['param.agent.reasoning_effort.flat'], /必须在同一调用里同时提供 provider 与 model/,
+    'zh.flat 正断言①：显式强度要求同调用提供 provider 与 model');
+  assert.match(TEXT.zh['param.agent.reasoning_effort.flat'], /使用所选模型的默认值/,
+    'zh.flat 正断言②：省略强度时用所选模型默认值（与需求 2.3.1 同句式）');
+  assert.ok(CJK.test(TEXT.zh['param.agent.reasoning_effort.flat']), 'zh.flat 在场且含中文');
+  assert.ok(CJK.test(TEXT.zh['param.agent.reasoning_effort.nested']), 'zh.nested 在场且含中文');
+  // 消费点选键：构造期按形态取描述（defineTool 固化为 JSON Schema 的参数表）。
+  const env = agentEnv();
+  try {
+    pinSubagentForm('nested');
+    const nestedTool = createAgentTool(env.ctx, env.view);
+    assert.equal(nestedTool.parameters.properties.reasoning_effort.description,
+      TEXT.en['param.agent.reasoning_effort.nested'], '嵌套形态选 nested 键');
+    pinSubagentForm('flat');
+    const flatTool = createAgentTool(env.ctx, env.view);
+    assert.equal(flatTool.parameters.properties.reasoning_effort.description,
+      TEXT.en['param.agent.reasoning_effort.flat'], '扁平形态选 flat 键');
+  } finally {
+    // 本文件形态基线＝嵌套（文件头注释）：复原，不串扰既有断言。
+    pinSubagentForm('nested');
   }
 });

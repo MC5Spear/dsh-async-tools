@@ -45,7 +45,7 @@ export function checkUserDocs(root = ROOT, { quiet = false, packageFiles } = {})
   const fail = message => problems.push(message);
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const { facts, tools, bounds } = settingFacts(root);
-  if (facts.size !== 20 || tools.length < 5) fail('源码设置或工具集合提取失败，须更新事实提取规则');
+  if (facts.size !== 23 || tools.length < 5) fail('源码设置或工具集合提取失败，须更新事实提取规则');
   const docs = new Map();
   for (const file of USER_DOCUMENTS) {
     try { docs.set(file, readFileSync(join(root, file), 'utf8')); }

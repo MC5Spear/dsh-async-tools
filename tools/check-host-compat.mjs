@@ -2,21 +2,21 @@
  * 宿主兼容声明与解析来源检查（设计 7.3、8.2“版本与客户端”）。
  *
  * 判据分两部分，都在**离线**形态下完成，可放进 CI 的宿主矩阵（0.2.2 适配线
- * 当前支持集合＝rc.1／rc.2／rc.3 三成员 OR 原文；集合成员的唯一权威仍是包清单
- * 的九条 dsh peer 原文，本脚本不另存版本表）：
+ * 当前支持集合＝rc.1／rc.2／rc.3／rc.4／rc.5 五成员 OR 原文；集合成员的唯一
+ * 权威仍是包清单的 dsh peer 原文，条数以清单实际为准，本脚本不另存版本表）：
  *
  * 1. **官方准入判定**：用宿主自带的 `evaluatePluginCompatibility`（`@deepseek-ai/dsh-app-boot`）
  *    读本包清单——支持集合内版本全部放行（返回 `undefined`），集合外边界全部拒载，
- *    且拒载来自九条 dsh peer 而不是 `engines.dsh`。支持集合只有一个权威来源：包清单的
+ *    且拒载来自全部 dsh peer 而不是 `engines.dsh`。支持集合只有一个权威来源：包清单的
  *    dsh peer 原文；本脚本不另存一份版本表。
- * 2. **宿主树解析来源**：从显式给定的宿主安装树解析九个 dsh peer 与 peer 形态的配套依赖
- *    （`cordis`、`cordis-plugin-timer`），要求落在该树顶层、版本与声明相符；九个 dsh peer
+ * 2. **宿主树解析来源**：从显式给定的宿主安装树解析全部 dsh peer 与 peer 形态的配套依赖
+ *    （`cordis`、`cordis-plugin-timer`），要求落在该树顶层、版本与声明相符；dsh peer
  *    的版本必须全部等于本次宿主版本（同树同 rc）。一个宿主通过不等于集合通过，所以 CI
  *    按矩阵逐宿主运行本脚本。
  *
  * ## 它不证明什么
  *
- * 本脚本解析的是**给定的宿主安装树**：它回答“这棵树上的九个 peer 与配套 peer 是不是同代、
+ * 本脚本解析的是**给定的宿主安装树**：它回答“这棵树上的全部 dsh peer 与配套 peer 是不是同代、
  * 同树、符合声明”。它**不**证明已安装插件在真实 runtime 里实际取得的 peer 路径——插件经
  * profile 装载时，解析基点是 profile 自己的 node_modules，与这里显式给的宿主树可能不是同一处。
  * 真实 runtime 的解析路径由运行期观测（observer）核对，不用本脚本的通过代替。
@@ -51,14 +51,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const MODULE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** 九个 dsh peer 的判定口径：`@deepseek-ai/dsh` 自身与 `@deepseek-ai/dsh-*` 后代。 */
+/** dsh peer 的判定口径：`@deepseek-ai/dsh` 自身与 `@deepseek-ai/dsh-*` 后代。 */
 const dshPeerName = (name) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-');
 
 /**
  * 支持集合成员必须是**精确版本串**：本线的 rc（`0.2.2-rc.N`）与已纳入的正式
- * 版（`0.2.2`）都算精确项（当前集合＝rc.1／rc.2／rc.3 三成员，随支持集合扩充
- * 逐项追加——正式 `0.2.2` 纳入后属合法成员，不得误报；未列入的同线 rc（如
- * rc.4）是集合外成员，由 REJECTED_BOUNDARIES 举证拒载）。
+ * 版（`0.2.2`）都算精确项（当前集合＝rc.1／rc.2／rc.3／rc.4／rc.5 五成员，随
+ * 支持集合扩充逐项追加——正式 `0.2.2` 纳入后属合法成员，不得误报；未列入的
+ * 同线 rc（如 rc.6）是集合外成员，由 REJECTED_BOUNDARIES 举证拒载）。
  * 范围写法（`*`、`^0.2.2`、`>=0.2.2-rc.1`）都不是精确项：有它们就没有“支持集合”可言，
  * 而且 `*` 会让宿主兼容判定放行集合外版本。预发布旧形态（`0.2.2-alpha.N`）同
  * 为集合外。
@@ -67,14 +67,14 @@ const EXACT_MEMBER = /^0\.2\.2(?:-rc\.\d+)?$/;
 
 /** 本包必须放行的宿主版本来自 peer 原文；集合外边界用来证明拒载真的发生
  * （0.2.2 适配线：上一版本线正式版与旧线 rc、本线预发布旧形态、尚未纳入的
- * 正式版与同线更晚 rc、下一版本线）。EXACT_MEMBER 正则会放过 0.2.2-rc.4，
- * rc.4 必须以显式拒载正例在场（需求 7.3.2「未列入的 0.2.2 预发布按声明拒载」）。 */
+ * 正式版与同线更晚 rc、下一版本线）。EXACT_MEMBER 正则会放过 0.2.2-rc.6，
+ * rc.6 必须以显式拒载正例在场（需求 7.3.2「未列入的 0.2.2 预发布按声明拒载」）。 */
 const REJECTED_BOUNDARIES = [
   ['0.2.1', '正式版（上一版本线）'],
   ['0.2.1-rc.5', '旧线 rc'],
   ['0.2.2-alpha.2', '本线预发布旧形态'],
   ['0.2.2-alpha.3', '本线预发布旧形态'],
-  ['0.2.2-rc.4', '同线更晚 rc（未列入支持集合）'],
+  ['0.2.2-rc.6', '同线更晚 rc（未列入支持集合）'],
   ['0.2.2', '尚未纳入的正式版'],
   ['0.2.3', '下一版本线']
 ];
@@ -96,7 +96,7 @@ function normalizeHostRoot(input) {
 /**
  * 读包清单并取出支持集合。
  *
- * 支持集合的唯一权威是九条 dsh peer 的原文：本函数只核对“九条逐字符相同”，
+ * 支持集合的唯一权威是全部 dsh peer 的原文：本函数只核对“逐字符相同”，
  * 再把原文拆成精确版本列表。缺一条、多一条、写成范围或重复列同一版本都按失败返回。
  * 另守卫 peerDependenciesMeta：每条 peer 必须恰为 {"optional":true}——防止
  * autoInstallPeers:true 的 profile 补装宿主依赖树（安装纪律，需求 7.1.1）；
@@ -109,10 +109,15 @@ export function readSupportSet(manifest) {
   const problems = [];
   const peers = manifest.peerDependencies ?? {};
   const dshPeers = Object.keys(peers).filter(dshPeerName);
-  if (dshPeers.length !== 9) problems.push(`dsh peer 应有 9 条，实际 ${String(dshPeers.length)} 条`);
+  // 条数以清单实际为准：脚本不另存条数锚——增减 peer 的基线
+  // 锚在 test/host-compat.test.mjs；这里只守「至少一条、全部同串」的清单内部
+  // 自洽。
+  if (dshPeers.length === 0) {
+    problems.push('包清单没有 dsh peer 声明——支持集合无从谈起');
+  }
   const ranges = new Set(dshPeers.map((name) => peers[name]));
   if (ranges.size !== 1) {
-    problems.push(`九条 dsh peer 声明不一致：${[...ranges].map((range) => JSON.stringify(range)).join('、')}`);
+    problems.push(`dsh peer 声明不一致（${String(dshPeers.length)} 条未逐字符相同）：${[...ranges].map((range) => JSON.stringify(range)).join('、')}`);
   }
   if (Object.hasOwn(manifest.engines ?? {}, 'dsh')) {
     problems.push('包清单声明了 engines.dsh——宿主的兼容决定会改由它单独作出并忽略 peer，支持集合因此失效');
@@ -191,7 +196,7 @@ export async function checkHostCompat({ root = MODULE_ROOT, hostRoot, hostVersio
     for (const item of problems) say(`FAIL 包清单 ${item}`);
     return done(false, 1);
   }
-  say(`OK   支持集合 ${members.join(' / ')}（九条 dsh peer 逐字符相同）`);
+  say(`OK   支持集合 ${members.join(' / ')}（${String(dshPeers.length)} 条 dsh peer 逐字符相同——清单实际条数）`);
   say(`OK   ${String(Object.keys(manifest.peerDependencies ?? {}).length)} 条 peer 全部标记 optional（开启自动补齐的 profile 不补装宿主依赖树）`);
 
   if (hostRoot === undefined) {
@@ -291,11 +296,11 @@ export async function checkHostCompat({ root = MODULE_ROOT, hostRoot, hostVersio
     }
     const unmet = Object.keys(unmetMap);
     const offPeer = unmet.filter((name) => !dshPeers.includes(name) || unmetMap[name] !== range);
-    if (offPeer.length > 0) fail(`拒载 dsh ${version}（${label}）：未满足项不是九条 dsh peer 原文（${offPeer.join('、')}）`);
+    if (offPeer.length > 0) fail(`拒载 dsh ${version}（${label}）：未满足项不是 ${String(dshPeers.length)} 条 dsh peer 原文（${offPeer.join('、')}）`);
     else if (Object.hasOwn(unmetMap, 'engines.dsh')) fail(`拒载 dsh ${version}（${label}）：拒载来自 engines.dsh`);
     else if (issue.exempted) fail(`拒载 dsh ${version}（${label}）：判定带版本豁免，不能作为集合外拒载证据`);
-    else if (unmet.length !== dshPeers.length) fail(`拒载 dsh ${version}（${label}）：未满足项 ${String(unmet.length)} 条，应覆盖九条 peer`);
-    else say(`OK   拒载 dsh ${version}（${label}）：九条 dsh peer 未满足，无 engines.dsh、无豁免`);
+    else if (unmet.length !== dshPeers.length) fail(`拒载 dsh ${version}（${label}）：未满足项 ${String(unmet.length)} 条，应覆盖全部 ${String(dshPeers.length)} 条 peer`);
+    else say(`OK   拒载 dsh ${version}（${label}）：${String(dshPeers.length)} 条 dsh peer 未满足，无 engines.dsh、无豁免`);
   }
 
   // ── 实际解析来源 ──────────────────────────────────────────────────────────
