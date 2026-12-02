@@ -1139,6 +1139,67 @@ test('RT-4（READOUT-01·设计 §9.1）：回调切换不改模式——启动�
   }
 });
 
+test('RT-5（021 运行中降级自愈·设计 §5.1.5）：等值合法提交经 internal/config 成功路径清除 runtime；工具行解析与再次非法提交保留', async (t) => {
+  // 宿主 `configEditor.edit` 对与现值深度相等的候选不更新 refs、不派发
+  // `loader/volatile-update`（loader `_commitVolatile` 在 paths 为空时直接返回）：
+  // 运行中降级若只靠 volatile 监听清除，同值合法写回后就会永久残留——页面顶部
+  // 「运行中拒绝」行不消失，host RPC 持续报 runtime。internal/config 成功路径因此
+  // 必须承担自愈：只清 runtime（startup 只由修复后成功启动／成功应用调整），只认
+  // 宿主行候选（工具行也装载同一模块，其 resolve 不是设置提交）。
+  const settings = await loadOfflineSafe('../lib/settings.js');
+  const host = await loadOfflineSafe('../lib/host.js');
+  const cordis = await loadOfflineSafe('@deepseek-ai/cordis');
+  if (settings === undefined || host === undefined || cordis === undefined) {
+    t.skip(HOST_SKIP_REASON);
+    return;
+  }
+  const listeners = new Map();
+  const ctx = {
+    on: (name, cb) => { listeners.set(name, cb); return () => { listeners.delete(name); }; },
+    logger: { warn: () => {} }
+  };
+  const live = { settings: { minWaitMs: 250, maxWaitMs: 600000 } };
+  settings.clearSnapshot();
+  settings.clearDegraded();
+  const wiring = settings.attachSnapshotSource(ctx, live);
+  const ownFiber = { runtime: { name: 'dsh-async-tools' } };
+  const internalConfig = listeners.get('internal/config');
+  const service = new host.SettingsStateService(new cordis.Context());
+  const bus = await import('../lib/refresh-bus.js');
+  let refreshes = 0;
+  const offBus = bus.onSettingsChanged(() => { refreshes += 1; });
+  /** 让 markDegraded／自愈的异步描述刷新落定（动态 import → notify 的微任务链）。 */
+  const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+  try {
+    assert.equal(settings.readDegradedMode(), undefined, '前置：正常启动无降级');
+    // ① 运行中非法提交：internal/config 自检失败登记 runtime，host RPC 如实报告。
+    internalConfig.call(ownFiber, { minWaitMs: 999999, maxWaitMs: 250 }, () => {});
+    assert.equal(settings.readDegradedMode(), 'runtime', '非法提交登记 runtime');
+    assert.equal((await service.state()).degraded, 'runtime', 'host RPC 报告 runtime');
+    // ② 工具行同模块解析合法：不是设置提交，不得清除宿主行降级。
+    internalConfig.call(ownFiber, { toolName: 'async_run' }, () => {});
+    assert.equal(settings.readDegradedMode(), 'runtime', '工具行解析不冒充合法提交');
+    // ③ 同值合法写回：候选与现值深度相等（volatile-update 不派发），成功路径自愈。
+    await settle();
+    const before = refreshes;
+    internalConfig.call(ownFiber, { settings: { minWaitMs: 250, maxWaitMs: 600000 } }, () => {});
+    assert.equal(settings.readDegradedMode(), undefined, '等值合法提交后模式清空');
+    assert.equal(settings.readDegraded(), undefined, '降级详情一并清空（描述警示段随之消失）');
+    assert.equal((await service.state()).degraded, 'none', 'host RPC 返回 none');
+    await settle();
+    assert.ok(refreshes > before, '清降级必须转达一次描述刷新（与降级登记对称）');
+    // ④ 反例：再次非法提交仍登记 runtime——成功路径的清除不得吞掉新失败。
+    internalConfig.call(ownFiber, { minWaitMs: 999999, maxWaitMs: 250 }, () => {});
+    assert.equal(settings.readDegradedMode(), 'runtime', '再次非法提交仍保留 runtime');
+    assert.equal((await service.state()).degraded, 'runtime', 'host RPC 仍报告 runtime');
+  } finally {
+    offBus();
+    wiring.dispose();
+    settings.clearSnapshot();
+    settings.clearDegraded();
+  }
+});
+
 test('T14：lib/ 的裸包 import 清单 ⊆ package.json 的 deps∪peers——漏声明即红', async () => {
   // 为什么需要：`@deepseek-ai/dsh-shell-env` 若被从 peerDependencies 删掉，
   // 依据句会写成"零服务消费"，而实际上 lib/jobs.js 一直在调 ctx.shellEnv.collect
