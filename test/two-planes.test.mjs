@@ -2536,10 +2536,10 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
       && node.props['aria-controls'] === `plugin-config-${key}-help`);
 
   // ① 帮助按钮的在场形态（设计 §5.5/§5.6）：字段级问号按钮只在有实质帮助正文的
-  //    8 个字段（四「—」字段不设）＋预设绑定块＝9 个；只有配置键行的字段不设空
-  //    帮助（5.6「无额外信息时不强行配一段帮助」；UI-HELP-EMPTY-01）。组级帮助
-  //    按钮另设五个组（语言组不设）。先把六组全部撑开（收起组的字段不在 DOM——
-  //    开合走真实组头按钮路径），再数。
+  //    8 个可编辑项（7 个字段，其中 boundPresets 的帮助由绑定块承载；四「—」字段
+  //    不设）；只有配置键行的字段不设空帮助（5.6「无额外信息时不强行配一段帮助」；
+  //    UI-HELP-EMPTY-01）。组级帮助按钮另设五个组（语言组不设）。先把六组全部撑开
+  //    （收起组的字段不在 DOM——开合走真实组头按钮路径），再数。
   let tree = renderCard();
   const groupToggleOf = (aTree, groupId) => findNode(aTree,
     (node) => node.type === 'button' && node.props.id === `plugin-config-group-${groupId}-toggle`);
