@@ -532,9 +532,32 @@ test('T5：模块级状态面——登记/读取/订阅/复位＋逐条 deny＋�
 });
 
 // ─── 有界（宿主链）：装配生命周期 / 代内标记 / 状态 RPC ─────────────────
-import { hostTestFor } from './_host-gate.mjs';
-const hostTest = await hostTestFor('../lib/preset-assembly.js', '../lib/host.js', '../lib/token-marker.js');
-if (hostTest !== null) {
+import { hostTestByProbe, loadOfflineSafe } from './_host-gate.mjs';
+
+/**
+ * 宿主半边用例标题（单一来源）：在场时按此注册真用例，缺席时按同一标题登记
+ * 统一理由的 skip。`hostTestFor` 返回的包装函数恒为函数，模块顶层无法据它区分
+ * 在场/缺席；而宿主 import 在离线形态会于文件求值期抛 `ERR_MODULE_NOT_FOUND`
+ * （ci.yml offline 作业会整文件崩成 uncaughtException，而不是自跳过）。
+ * 探测统一走 `loadOfflineSafe`（唯一缺席判据），缺席时 pass + skip 仍等于在线总数。
+ */
+const HOST_TEST_TITLES = [
+  'T6：装配生命周期——装载一次注册基线＋标记（0/[]）→分阶段求值（缺凭证＝未确认缺口）→卸载注销（设计 :988）',
+  'T6b：失败族——注册抛错 failed／服务缺席 unconfirmed／观察超时迟到接管／迟到应答就地释放',
+  'T6c：卸载先行护栏——设置通知在卸载后出队 ⇒ 不写状态、不注册',
+  'T6d：启动基线——装载时已有保存选择 ⇒ 基线确认后按分阶段协议求值（初始修订 1、缺凭证＝未确认缺口）；无关广播与空↔纪律切换不伪增',
+  'T6e：分阶段应用——凭证核对（不可信/失效/未过）→决定检查（缺省已裁定 resolved-accept）→正式切换→确认（deny 代须该代实际 Agent 运行证据）；失败恢复、恢复失败与超时不恢复（设计 :988/:1994/:1999）',
+  'T6f：冷启动另一装载顺序——本行先装载、快照后到 ⇒ 退避窗口内重读后按已存选择求值；首播提交生效恰一次完整求值（修前红＝提交生效事件触发＋退避 tick 双排 ⇒ 两次）',
+  'T6f-b（TOKEN-STOP-COLD-SEED-022）：退避窗口耗尽后首播才提交生效 ⇒ 提交生效事件本身排队重求值（不等下一次设置变更）；同摘要提交生效零触发；恰一次完整求值',
+  'T7：代内标记行——真实 createScope 登记、首挂逐条 deny（整批被拒退化）、失败按代入账、restrict 登记表随世代回收',
+  'T8：状态 RPC——实际文档驱动＋Agent 代驻留＋按代 restrict 失败＋清单缺席降级＋外预设区分',
+  'T8-b：两预设真实基线声明行×两清单形态——async_agent 顶层锚与 async_workflow delegation 锚 supplied:true、workflow-ptc enabled'
+];
+const hostSpecifiers = ['../lib/preset-assembly.js', '../lib/host.js', '../lib/token-marker.js'];
+const hostAbsent = (await Promise.all(hostSpecifiers.map(loadOfflineSafe)))
+  .some((module) => module === undefined);
+const hostTest = await hostTestByProbe(hostAbsent);
+if (!hostAbsent) {
   const { Context, Service } = await import('@deepseek-ai/cordis');
   const { createScope, scopeOf } = await import('@deepseek-ai/dsh-scope');
   const { PresetAssembly, setConfirmBudgetForTests, setWindowBindingDecisionForTests,
@@ -933,7 +956,7 @@ if (hostTest !== null) {
     return { dispose: first.value };
   }
 
-  hostTest('T6：装配生命周期——装载一次注册基线＋标记（0/[]）→分阶段求值（缺凭证＝未确认缺口）→卸载注销（设计 :988）', async () => {
+  hostTest(HOST_TEST_TITLES[0], async () => {
     resetTokenStopState();
     clearSnapshot();
     const registry = fakeRegistry();
@@ -1033,7 +1056,7 @@ if (hostTest !== null) {
     resetTokenStopState();
   });
 
-  hostTest('T6b：失败族——注册抛错 failed／服务缺席 unconfirmed／观察超时迟到接管／迟到应答就地释放', async () => {
+  hostTest(HOST_TEST_TITLES[1], async () => {
     // 腿一：register 抛错 ⇒ failed＋诊断；无注册 ⇒ 无注销。
     resetTokenStopState();
     clearSnapshot();
@@ -1098,7 +1121,7 @@ if (hostTest !== null) {
     resetTokenStopState();
   });
 
-  hostTest('T6c：卸载先行护栏——设置通知在卸载后出队 ⇒ 不写状态、不注册', async () => {
+  hostTest(HOST_TEST_TITLES[2], async () => {
     resetTokenStopState();
     clearSnapshot();
     const registry = fakeRegistry();
@@ -1120,7 +1143,7 @@ if (hostTest !== null) {
     resetTokenStopState();
   });
 
-  hostTest('T6d：启动基线——装载时已有保存选择 ⇒ 基线确认后按分阶段协议求值（初始修订 1、缺凭证＝未确认缺口）；无关广播与空↔纪律切换不伪增', async () => {
+  hostTest(HOST_TEST_TITLES[3], async () => {
     resetTokenStopState();
     clearSnapshot();
     seedSnapshot(resolveConfig({
@@ -1173,7 +1196,7 @@ if (hostTest !== null) {
     resetTokenStopState();
   });
 
-  hostTest('T6e：分阶段应用——凭证核对（不可信/失效/未过）→决定检查（缺省已裁定 resolved-accept）→正式切换→确认（deny 代须该代实际 Agent 运行证据）；失败恢复、恢复失败与超时不恢复（设计 :988/:1994/:1999）', async () => {
+  hostTest(HOST_TEST_TITLES[4], async () => {
     const stopChoices = {
       'dsh-async': { disabledPlugins: [REF.workflowPtc], disabledTools: [REF.scheduleView] }
     };
@@ -1882,7 +1905,7 @@ if (hostTest !== null) {
     setTrialSigningKeyForTests(null);
   });
 
-  hostTest('T6f：冷启动另一装载顺序——本行先装载、快照后到 ⇒ 退避窗口内重读后按已存选择求值；首播提交生效恰一次完整求值（修前红＝提交生效事件触发＋退避 tick 双排 ⇒ 两次）', async () => {
+  hostTest(HOST_TEST_TITLES[5], async () => {
     resetTokenStopState();
     clearSnapshot();
     resetFullEvaluationsForTests();
@@ -1909,7 +1932,7 @@ if (hostTest !== null) {
     resetTokenStopState();
   });
 
-  hostTest('T6f-b（TOKEN-STOP-COLD-SEED-022）：退避窗口耗尽后首播才提交生效 ⇒ 提交生效事件本身排队重求值（不等下一次设置变更）；同摘要提交生效零触发；恰一次完整求值', async () => {
+  hostTest(HOST_TEST_TITLES[6], async () => {
     resetTokenStopState();
     clearSnapshot();
     resetFullEvaluationsForTests();
@@ -1958,7 +1981,7 @@ if (hostTest !== null) {
     }
   });
 
-  hostTest('T7：代内标记行——真实 createScope 登记、首挂逐条 deny（整批被拒退化）、失败按代入账、restrict 登记表随世代回收', async () => {
+  hostTest(HOST_TEST_TITLES[7], async () => {
     resetTokenStopState();
     const root = new Context();
     const scopeKey = { name: 'attempt-9' };
@@ -2117,7 +2140,7 @@ if (hostTest !== null) {
     resetTokenStopState();
   });
 
-  hostTest('T8：状态 RPC——实际文档驱动＋Agent 代驻留＋按代 restrict 失败＋清单缺席降级＋外预设区分', async () => {
+  hostTest(HOST_TEST_TITLES[8], async () => {
     resetTokenStopState();
     // 实际文档腿：readDocument 回读的注册文档（真实契约 content）驱动 deny 与
     // attempt；行清单镜像取装载登记（本包是同 ID 唯一写者）。
@@ -2591,7 +2614,7 @@ if (hostTest !== null) {
   // 两种宿主形态（挂载形 `组:子` 全路径／声明形裸子 id——见 rowMatchesRef 头注）
   // ——修前红＝锚指 delegation 组 ⇒ retained async_agent supplied:false
   // ＋声明形组行（workflow-ptc 等）一律 unknown。
-  hostTest('T8-b：两预设真实基线声明行×两清单形态——async_agent 顶层锚与 async_workflow delegation 锚 supplied:true、workflow-ptc enabled', async () => {
+  hostTest(HOST_TEST_TITLES[9], async () => {
     resetTokenStopState();
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
@@ -2900,4 +2923,8 @@ if (hostTest !== null) {
       undefined, '标记行对任意多段 ref 不命中');
     resetTokenStopState();
   });
+} else {
+  // 离线形态：宿主半边入口不执行（三个宿主链模块不可解析），逐条按同一标题
+  // 登记统一理由的 skip；不静默少跑用例，也不放宽在线判据。
+  for (const title of HOST_TEST_TITLES) hostTest(title, () => {});
 }

@@ -61,10 +61,10 @@ import { hostTestFor, loadOfflineSafe } from './_host-gate.mjs';
 // 其余用例（纯文本判据、客户端模型装载）离线照常跑。
 const askModule = await loadOfflineSafe('../lib/ask-takeover.js');
 const hostModule = await loadOfflineSafe('../lib/host.js');
-const { AskBatchRegistry, AskTakeoverService, shouldTakeover, readSessionPreset, makeOperationId,
-  ASK_STATUS_SOURCE } = askModule ?? {};
-// 结算状态通知判读本体（零依赖模块）——离线照常跑。
-import { askTimeoutNoticeOf, askTargetOfItems } from '../lib/ask-constants.mjs';
+const { AskBatchRegistry, AskTakeoverService, shouldTakeover, readSessionPreset, makeOperationId } = askModule ?? {};
+// 结算状态通知判读本体与来源常量（零依赖模块）——离线照常跑。ASK_STATUS_SOURCE
+// 只从宿主半边取时离线为 undefined，R30 判读会把结构化通知整体当成非状态通知而误红。
+import { askTimeoutNoticeOf, askTargetOfItems, ASK_STATUS_SOURCE } from '../lib/ask-constants.mjs';
 const { isPresetBound } = await loadOfflineSafe('../lib/descriptions.js');
 const { applyHostHalf } = hostModule ?? {};
 const hostTest = await hostTestFor('../lib/ask-takeover.js', '../lib/host.js');
