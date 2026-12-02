@@ -543,40 +543,46 @@ function resolveCopy(t, key) {
 }
 
 /**
- * 字段说明（毫秒字段带两段秒读数，需求 §5.4/5.7.4）：说明行 =
- * 字段说明**换行**接 `生效：{值} · 待保存：{值}`（读数行统一形态：
- * 行首不带点、与字段说明分行；值只写秒文本——毫秒原值输入框里本来就有）。
- * - 生效段：生效值可核实 → 秒读数词；不可核实 → `readout.unknown`（未知）；
+ * 字段说明（毫秒字段带秒读数，需求 §5.4/5.7.4）：说明行 =
+ * 字段说明**换行**接 `生效：{值}`；有草稿时再并列 ` · 待保存：{值}`
+ * （读数行统一形态：行首不带点、与字段说明分行；值只写秒文本——毫秒原值
+ * 输入框里本来就有）。
+ * - 生效段：调用方传入运行时实际采用值（`async-tools-settings/state` 的
+ *   `settings[键]`）；不可核实 → `readout.unknown`（未知）；
  * - 输入段取**模型当前的暂存文本**（未保存就随键入刷新——模型 `edit → publish`
  *   免费给了重渲染），三姿态见 `draftReadout`（空/非法 → `—` 字面量占位）；
- * - 两段恒显示（相等也不隐藏——"时而有时而无"会被读成坏了）；非毫秒字段无读数；
+ * - **只有官方模型 `plan()` 含该字段条目时才有输入段**（有真实待保存内容才
+ *   并列，数值相同、键回基线、无草稿都只显示生效段）；非毫秒字段无读数；
  * - **读数行独立于字段说明**（设计 §5.4）：`hint.<键>` 缺席（四「—」字段）时
  *   说明行退场、读数行仍在——返回不含说明文本的读数行数组，而不是 undefined；
  * - 只读态同样渲染（控件禁用，读数仍在）；
  * - 非毫秒字段的缺键回退（设计 §5.5）：`hint.<键>` 缺席/裸键名时整行退场。
  * @param {Function} t - 文案函数。
  * @param {{key: string, ms?: boolean}} field - 字段表项。
- * @param {number} effectiveMs - 生效毫秒值。
+ * @param {number|undefined} effectiveMs - 运行时生效毫秒值；不可核实为 undefined。
  * @param {string} stagedText - 模型当前的暂存文本（未暂存时 = 生效值的格式化）。
+ * @param {boolean} hasDraft - 官方 `plan()` 是否含该字段条目（决定输入段在场）。
  * @returns {string|Array|undefined} 非毫秒字段 = 说明文本；毫秒字段 = 说明行的 children
- *   （`[说明, 换行, 生效段, " · ", 输入段]`，无说明时为读数行后四段）；缺键 = undefined。
+ *   （`[说明, 换行, 生效段]`，有草稿再追加 `" · ", 输入段`；无说明时为读数行）；
+ *   缺键 = undefined。
  */
-function composeHint(t, field, effectiveMs, stagedText) {
+function composeHint(t, field, effectiveMs, stagedText, hasDraft) {
   var hint = resolveCopy(t, "hint." + field.key);
   if (field.ms !== true) return hint;
   var effectiveWord = secondsWord(t, effectiveMs);
   if (effectiveWord === null) effectiveWord = t("readout.unknown");
-  var draft = draftReadout(t, stagedText);
   var readoutRow = [
     React.createElement("br", { key: "br" }),
     React.createElement("span", { key: "effective", className: "ats-sec-effective" },
-      t("readout.current").replace("{值}", effectiveWord)),
-    " · ",
-    React.createElement("span", {
+      t("readout.current").replace("{值}", effectiveWord))
+  ];
+  if (hasDraft === true) {
+    var draft = draftReadout(t, stagedText);
+    readoutRow.push(" · ", React.createElement("span", {
       key: "input",
       className: draft.invalid ? "ats-sec-input ats-sec-invalid" : "ats-sec-input"
-    }, t("readout.unsaved").replace("{值}", draft.fill))
-  ];
+    }, t("readout.unsaved").replace("{值}", draft.fill)));
+  }
   if (hint === undefined) return readoutRow;
   return [hint].concat(readoutRow);
 }
@@ -956,22 +962,26 @@ function makeTranslator(uiLang, hostT) {
  *
  * @param {object} model - `SettingsFormModel` 实例。
  * @param {object} scope - 控制器（`ctx.configForms.get(ENTRY)`）。
+ * @param {object} [runtimeState] - 运行时设置状态快照（`createSettingsRuntime` 的
+ *   store 值；缺席＝未知，读数显示「未知」）。
  * @returns {object} 投影状态（引用稳定到下一次 publish）。
  */
-function projectCardState(model, scope) {
+function projectCardState(model, scope, runtimeState) {
   var snapshot = scope.getSnapshot();
   var present = snapshot !== undefined && snapshot !== null;
   var state = {
     shell: model.shell(), uiLang: uiLangOf(snapshot), fields: {}, effective: {},
-    userHas: {}, base: {}, planEntries: {}
+    userHas: {}, base: {}, planEntries: {},
+    runtime: runtimeState === undefined ? { status: "idle", settings: null, degraded: "none" } : runtimeState
   };
   // 暂存投影（设计 §5.3 组级标记与 §5.4 保存区清单的数据源——与字段行同源，
-  // 不另建状态）：`model.plan()` 的条目按字段登记——带 op = 暂存的 set/unset
-  //（组级「有未保存修改」），无 op = 单字段非法（组级「有设置需要修正」与
-  // 保存区阻止清单的成员）。
+  // 不另建状态）：`model.plan()` 的条目按字段登记 op 名——`set`／`unset`＝
+  // 暂存动作（组级「有未保存修改」、读数行的「待保存」段），无 op＝单字段
+  // 非法（组级「有设置需要修正」与保存区阻止清单的成员）。记 `op.op` 而不是
+  // 一个笼统的 "staged"：来源变化标记要区分 unset 与 set（设计 §8.3）。
   var plan = typeof model.plan === "function" ? model.plan() : [];
   for (var planIndex = 0; planIndex < plan.length; planIndex += 1) {
-    state.planEntries[plan[planIndex].field] = plan[planIndex].op === undefined ? "invalid" : "staged";
+    state.planEntries[plan[planIndex].field] = plan[planIndex].op === undefined ? "invalid" : plan[planIndex].op.op;
   }
   var valueLayer = settingsLayerOf(present ? snapshot.value : undefined);
   var userLayer = settingsLayerOf(present ? snapshot.user : undefined);
@@ -1006,9 +1016,12 @@ function projectCardState(model, scope) {
  * UI 结构语义不变，只有线上的寻址形状换轨。
  *
  * @param {object} scope - 控制器（`ctx.configForms.get(ENTRY)`）。
+ * @param {object} [settingsRuntime] - 运行时设置状态模型（`createSettingsRuntime`
+ *   产物）；保存结局落定后重读——页面提交被拒不改文档、没有文档事件，
+ *   只有显式重读才能把降级说明行带出来（设计 §4.2）。
  * @returns {object} 官方模型可用的同接口控制器视图。
  */
-function makeSettingsScopeView(scope) {
+function makeSettingsScopeView(scope, settingsRuntime) {
   function flatSnapshot() {
     var snap = scope.getSnapshot();
     if (snap === undefined || snap === null) return snap;
@@ -1021,6 +1034,11 @@ function makeSettingsScopeView(scope) {
     }
     return flat;
   }
+  /** 保存结局（成功、确认拒绝或异常）统一重读运行时状态（设计 §4.2）。 */
+  function noteOutcome() {
+    if (settingsRuntime !== undefined && settingsRuntime !== null
+      && typeof settingsRuntime.load === "function") settingsRuntime.load();
+  }
   return {
     getSnapshot: flatSnapshot,
     subscribe: function (listener) { return scope.subscribe(listener); },
@@ -1031,7 +1049,20 @@ function makeSettingsScopeView(scope) {
         if (op.value !== undefined) next.value = op.value;
         return next;
       });
-      return scope.mutate(prefixed, revision);
+      var pending;
+      try {
+        pending = scope.mutate(prefixed, revision);
+      } catch (error) {
+        noteOutcome();
+        throw error;
+      }
+      return Promise.resolve(pending).then(function (landed) {
+        noteOutcome();
+        return landed;
+      }, function (error) {
+        noteOutcome();
+        throw error;
+      });
     }
   };
 }
@@ -1042,13 +1073,27 @@ function makeSettingsScopeView(scope) {
  * 返回 `{model, store, dispose}`——`dispose` 解除模型对 scope 的订阅。
  *
  * @param {object} ctx - 客户端上下文（`configForms` 由 inject 声明）。
+ * @param {object} [settingsRuntime] - 运行时设置状态模型（读数与降级行的数据源）。
  * @returns {object} 卡片模型句柄。
  */
-function createCardModel(ctx) {
+function createCardModel(ctx, settingsRuntime) {
   var scope = ctx.configForms.get(ENTRY);
-  var view = makeSettingsScopeView(scope);
+  var view = makeSettingsScopeView(scope, settingsRuntime);
   var model = new P.SettingsFormModel(view, makeSpecs());
-  var store = model.bind(function () { return projectCardState(model, scope); });
+  /** 运行时状态快照：模型投影每次现读，重读后由 runtime store 订阅重推。 */
+  var runtimeSnapshot = function () {
+    return settingsRuntime !== undefined && settingsRuntime !== null && settingsRuntime.store !== undefined
+      ? settingsRuntime.store.getSnapshot() : undefined;
+  };
+  var store = model.bind(function () { return projectCardState(model, scope, runtimeSnapshot()); });
+  // 运行时读数不是模型草稿：到达/替换时不经过官方模型的 bind 通道，单独推一次
+  // 卡片投影（读数行与顶部降级行随 runtime store 重渲染；不触模型、不写草稿）。
+  var offRuntime = settingsRuntime !== undefined && settingsRuntime !== null
+    && settingsRuntime.store !== undefined && typeof settingsRuntime.store.subscribe === "function"
+    ? settingsRuntime.store.subscribe(function () {
+      store.set(projectCardState(model, scope, runtimeSnapshot()));
+    })
+    : null;
   // 保存回执投影（设计 §5.4 保存区三态）：确认成功 = `model.save()` 落定且
   // 非失败（dirty 清空、failed 不在场）→ `saveArea.saved`（一次性，下一次编辑
   // 清除）；确认拒绝或写入失败 = 官方 `failed` 通道（SettingsForm 页脚的
@@ -1103,7 +1148,10 @@ function createCardModel(ctx) {
         };
       }
     },
-    dispose: function () { model.dispose(); }
+    dispose: function () {
+      if (offRuntime !== null) offRuntime();
+      model.dispose();
+    }
   };
 }
 
@@ -1405,6 +1453,149 @@ function createGoalStatus() {
       service = null;
       generation += 1;
       settle(++readSeq, generation, markUnknown);
+    }
+  };
+}
+
+/**
+ * 运行时设置状态模型（设计 §4.2）：只读 RPC `async-tools-settings/state` →
+ * `{settings, degraded}`，作为毫秒字段「生效」段与顶部降级说明的唯一来源。
+ * - 首次读取前（`idle`／从未 `ready` 过的 `loading`）与读失败、`detach()` 后
+ *   为「未知」；`ready` 后重读**保留上一份读数**，回执落定才整体替换——
+ *   不因一次刷新闪回未知；
+ * - 服务缺席（未注入或无 `state` 方法）、回执形状不成立、promise 拒绝都落
+ *   `error` 并清值；控制台留一行固定诊断，供页面装置归类；
+ * - 并发纪律：在途时 `load()` 只置待重读标记，回执按世代／序号核验后应用，
+ *   再把标记兑成**恰一次**重读；`attach()`／`detach()` 换代并清标记，旧代
+ *   回执零写入。
+ * @returns {object} `{store, load, attach, detach}`——store 快照
+ *   `{status:'idle'|'loading'|'ready'|'error', settings, degraded}`。
+ */
+function createSettingsRuntime() {
+  var listeners = [];
+  // degraded 在非 ready 档记 "none"：全局行只认 ready + 非 none，未知不当作降级。
+  var snapshot = { status: "idle", settings: null, degraded: "none" };
+  var service = null;
+  var generation = 0;
+  var readSeq = 0;
+  var inFlight = false;
+  var inFlightGeneration = -1;
+  var pendingReload = false;
+  /** 服务缺席诊断只报一次（attach(null) 后不会被后续通知刷屏）。 */
+  var unavailableReported = false;
+  function publish() {
+    for (var i = 0; i < listeners.length; i += 1) listeners[i]();
+  }
+  function replace(next) {
+    snapshot = next;
+    publish();
+  }
+  function logUnavailable(detail) {
+    if (typeof window === "undefined" || !window.console || typeof window.console.error !== "function") return;
+    window.console.error("[dsh-async-tools] settings runtime state unavailable", detail);
+  }
+  function logReadFailed(reason) {
+    if (typeof window === "undefined" || !window.console || typeof window.console.error !== "function") return;
+    window.console.error("[dsh-async-tools] settings runtime state read failed", reason);
+  }
+  /**
+   * 回执判读：成功 → `{settings, degraded}`；业务拒绝 → `{failed:'rejected', code}`；
+   * 形状不成立 → `{failed:'shape'}`。`ok !== true` 的 `error.code` 只用于诊断。
+   */
+  function readReceipt(receipt) {
+    if (receipt === null || typeof receipt !== "object") return { failed: "shape" };
+    if (receipt.ok !== true) {
+      var code = receipt.error !== null && typeof receipt.error === "object" && typeof receipt.error.code === "string"
+        ? receipt.error.code : "rejected";
+      return { failed: "rejected", code: code };
+    }
+    var value = receipt.value;
+    if (value === null || typeof value !== "object") return { failed: "shape" };
+    var settings = value.settings;
+    if (settings !== null && (settings === undefined || typeof settings !== "object" || Array.isArray(settings))) {
+      return { failed: "shape" };
+    }
+    var degraded = value.degraded;
+    if (degraded !== "none" && degraded !== "startup" && degraded !== "runtime") return { failed: "shape" };
+    return { settings: settings, degraded: degraded };
+  }
+  /** 回执落定（§4.2）：世代／序号失配零写入；有效回执统一消费待重读标记。 */
+  function settle(seq, atGeneration, apply) {
+    if (seq !== readSeq || atGeneration !== generation) return;
+    inFlight = false;
+    apply();
+    publish();
+    if (pendingReload) {
+      pendingReload = false;
+      load();
+    }
+  }
+  function load() {
+    if (service === null || typeof service.state !== "function") {
+      if (unavailableReported) return;
+      unavailableReported = true;
+      inFlight = false;
+      pendingReload = false;
+      replace({ status: "error", settings: null, degraded: "none" });
+      logUnavailable(service === null ? "service not attached" : "state is not a function");
+      return;
+    }
+    if (inFlight && inFlightGeneration === generation) {
+      pendingReload = true;
+      return;
+    }
+    // 已有 ready 读数：在途期间保持 ready 与上一份值（不闪未知）。
+    if (snapshot.status !== "ready") replace({ status: "loading", settings: null, degraded: "none" });
+    var seq = ++readSeq;
+    var atGeneration = generation;
+    inFlight = true;
+    inFlightGeneration = atGeneration;
+    Promise.resolve().then(function () { return service.state(); }).then(function (receipt) {
+      settle(seq, atGeneration, function () {
+        var read = readReceipt(receipt);
+        if (read.failed !== undefined) {
+          snapshot = { status: "error", settings: null, degraded: "none" };
+          logReadFailed(read.failed === "shape" ? "result shape" : read.code);
+          return;
+        }
+        snapshot = { status: "ready", settings: read.settings, degraded: read.degraded };
+      });
+    }, function (error) {
+      settle(seq, atGeneration, function () {
+        snapshot = { status: "error", settings: null, degraded: "none" };
+        logReadFailed(String(error !== null && error !== undefined && error.message !== undefined ? error.message : error));
+      });
+    }).catch(function () { /* 落定链异常不写快照（快照只经回执核验路径落写） */ });
+  }
+  return {
+    store: {
+      getSnapshot: function () { return snapshot; },
+      subscribe: function (listener) {
+        listeners.push(listener);
+        return function () {
+          var index = listeners.indexOf(listener);
+          if (index !== -1) listeners.splice(index, 1);
+        };
+      }
+    },
+    load: load,
+    attach: function (remoteService) {
+      service = remoteService == null ? null : remoteService;
+      generation += 1;
+      readSeq += 1;
+      inFlight = false;
+      pendingReload = false;
+      unavailableReported = false;
+      load();
+    },
+    detach: function () {
+      service = null;
+      generation += 1;
+      readSeq += 1;
+      inFlight = false;
+      pendingReload = false;
+      unavailableReported = false;
+      replace({ status: "error", settings: null, degraded: "none" });
     }
   };
 }
@@ -1723,20 +1914,36 @@ function blockedFieldsOf(state, t) {
   return blocked;
 }
 
-/** 组级标记（设计 §5.3）：暂存的 set/unset → group.unsaved；单字段非法或链式
- * 违例 → group.error；两标记可并存；数据源与字段行同源（plan 投影＋链式判定）。 */
+/** 组级标记（设计 §5.3）：plan 任一条目（set／unset／非法）→ group.unsaved；
+ * 单字段非法或链式违例 → group.error；两标记可并存；数据源与字段行同源
+ * （plan 投影＋链式判定）。 */
 function groupMarkersOf(state, group) {
   var keys = group.fields.concat(group.subgroup !== undefined ? group.subgroup.fields : []);
   var unsaved = false;
   var error = false;
   for (var i = 0; i < keys.length; i += 1) {
     var entry = state.planEntries[keys[i]];
-    if (entry === "staged" || entry === "invalid") unsaved = true;
+    if (entry !== undefined) unsaved = true;
     if (entry === "invalid") error = true;
     var field = FIELD_BY_KEY[keys[i]];
     if (!error && field !== undefined && fieldHasProblem(state, field)) error = true;
   }
   return { unsaved: unsaved, error: error };
+}
+
+/**
+ * 毫秒字段的运行时生效值（读数行「生效」段）：只认 ready 快照的设置投影；
+ * 非有限正数或通道未就绪 → undefined（`composeHint` 显示「未知」）。
+ * @param {object} state - 卡片投影（含 `runtime`）。
+ * @param {string} key - 字段键。
+ * @returns {number|undefined} 运行时值。
+ */
+function runtimeEffectiveMs(state, key) {
+  var runtime = state.runtime;
+  if (runtime === undefined || runtime === null || runtime.status !== "ready"
+    || runtime.settings === null || runtime.settings === undefined) return undefined;
+  var value = runtime.settings[key];
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 /**
@@ -1753,7 +1960,10 @@ function groupMarkersOf(state, group) {
 function makeFieldNode(state, actions, t, field) {
   var fieldState = state.fields[field.key];
   var id = "plugin-config-" + field.key;
-  var hint = composeHint(t, field, state.effective[field.key], fieldState.text);
+  // 读数行「生效」段只取运行时实际采用值；「待保存」段只在官方 plan 含该字段
+  // 条目时出现（设计 §4.3：无草稿只显示一个生效值，数值相同/键回基线不并列）。
+  var hint = composeHint(t, field, runtimeEffectiveMs(state, field.key),
+    fieldState.text, state.planEntries[field.key] !== undefined);
   var label = t(field.label);
   var help = resolveCopy(t, "help." + field.key);
   var helpA11y = help === undefined ? undefined
@@ -1766,7 +1976,9 @@ function makeFieldNode(state, actions, t, field) {
     hint: hint, help: help, helpA11y: helpA11y,
     overridden: fieldState.overridden, overriddenLabel: t("overridden"),
     resetLabel: t("reset"),
-    resetStaged: state.planEntries[field.key] === "unset",
+    // 来源变化标记（设计 §8.3）：plan 的 unset 条目且用户层有键＝本次保存将
+    // 移除覆盖；数值相同（按钮回填 base 值）也照此显示。
+    resetStaged: state.planEntries[field.key] === "unset" && state.userHas[field.key] === true,
     resetStagedNote: t("resetStagedNote"),
     invalid: fieldState.invalid === true || pairHit !== null,
     invalidLabel: invalidLabel === undefined ? t("invalidNumber") : invalidLabel,
@@ -1871,6 +2083,32 @@ function makeGoalStatusNode(t, goalState) {
     { className: "ats-goal-status", key: "goal-status" },
     React.createElement("span", null, t("goal.authorizationUnknown"))
   );
+}
+
+/**
+ * 运行时降级说明（需求 5.7.4／5.1；设计 §4.5）：运行时状态流确知降级时，在
+ * 表单顶部、分组之前显示对应的 5.7.4 原文。`startup`＝启动持久值非法、按出厂
+ * 默认运行——可写时提示修正并保存，只读时换成只读说明（原文「此处只能查看
+ * 设置」）；`runtime`＝运行中拒绝非法更新、仍用上次合法值，不随可写性改变。
+ * 读失败不是降级证明：非 ready 不渲染。
+ * @param {Function} t - 文案函数。
+ * @param {object} runtimeState - `{status, degraded}` 运行时状态快照。
+ * @param {boolean} writable - 表单此刻可写。
+ * @returns {object|null} 元素；无降级或通道未就绪时 null。
+ */
+function makeRuntimeDegradedNode(t, runtimeState, writable) {
+  if (runtimeState === undefined || runtimeState === null || runtimeState.status !== "ready") return null;
+  var copy;
+  if (runtimeState.degraded === "startup") {
+    copy = writable === true ? t("degraded.startup") : t("degraded.startupReadonly");
+  } else if (runtimeState.degraded === "runtime") {
+    copy = t("degraded.runtimeRejected");
+  } else {
+    return null;
+  }
+  return React.createElement("p", {
+    className: "ats-group-note", role: "status", key: "runtime-degraded"
+  }, copy);
 }
 
 /**
@@ -2062,12 +2300,13 @@ function SaveArea(props) {
  * @param {object} ctx - 客户端上下文（`configForms` 由 inject 声明）。
  * @param {object} catalog - 预设目录模型（`createPresetCatalog` 产物）。
  * @param {object} goalStatus - 目标继续授权状态模型（`createGoalStatus` 产物）。
+ * @param {object} [settingsRuntime] - 运行时设置状态模型（`createSettingsRuntime` 产物）。
  * @returns {Function} 槽位组件。
  */
-function makeBundleCard(ctx, catalog, goalStatus) {
+function makeBundleCard(ctx, catalog, goalStatus, settingsRuntime) {
   return function AsyncToolsBundleCard(props) {
     var modelRef = React.useRef(null);
-    if (modelRef.current === null) modelRef.current = createCardModel(ctx);
+    if (modelRef.current === null) modelRef.current = createCardModel(ctx, settingsRuntime);
     var card = modelRef.current;
     var state = React.useSyncExternalStore(card.store.subscribe, card.store.getSnapshot);
     var receipt = React.useSyncExternalStore(card.receiptStore.subscribe, card.receiptStore.getSnapshot);
@@ -2130,6 +2369,8 @@ function makeBundleCard(ctx, catalog, goalStatus) {
     var children = [];
     var riskNode = makeUninstallRiskNode(t, catalogState);
     if (riskNode !== null) children.push(riskNode);
+    // 降级说明先于字段显示（5.7.4）：卸载风险之后、第一个分组之前（设计 §4.5）。
+    children.push(makeRuntimeDegradedNode(t, state.runtime, state.shell.writable === true));
     children.push(makeGoalStatusNode(t, goalState));
     for (var gi = 0; gi < GROUPS.length; gi += 1) {
       children.push(React.createElement(GroupSection, {
@@ -2628,6 +2869,9 @@ var ASK_NAMESPACE = "async-tools-ask";
 /** 目标继续授权状态流：宿主侧 async_goal 接线行提供的只读命名空间（设计 §3.7.2）。 */
 var GOAL_NAMESPACE = "async-tools-goal";
 var GOAL_SERVICE_KEY = "asyncToolsGoal";
+/** 运行时设置状态流：宿主行提供的只读命名空间（设计 §4.1，设置卡读数与降级行）。 */
+var SETTINGS_NAMESPACE = "async-tools-settings";
+var SETTINGS_SERVICE_KEY = "asyncToolsSettings";
 var ASK_SERVICE_KEY = "asyncToolsAsk";
 // 服务端作答校验原因键 → 面板文案键的映射（需求 5.7.7 词典换血后客户端吸收
 // 两处键名差）：服务端 `ask.rejectBlankCustom`（自定义空白）→ 客户端行内引导
@@ -2753,6 +2997,16 @@ var ASK_REMOTE = {
       invocation: { kind: "direct" }, parameters: [],
       result: passthroughCodec("dsh-async-tools#async-tools-goal/state:result"),
       sourceLocation: { file: "lib/goal.js" }
+    },
+    {
+      // 运行时设置状态（设计 §4.1）：宿主行只读 RPC，回执 `{settings, degraded}`。
+      // 读数行的「生效值」与顶部降级说明的唯一来源；必须与 ask／goal 同一份
+      // 贡献（typert-registry 按包名只收一份，NS-MOUNT-d）。
+      id: "dsh-async-tools#async-tools-settings/state",
+      service: SETTINGS_SERVICE_KEY, namespace: SETTINGS_NAMESPACE, method: "state",
+      invocation: { kind: "direct" }, parameters: [],
+      result: passthroughCodec("dsh-async-tools#async-tools-settings/state:result"),
+      sourceLocation: { file: "lib/host.js" }
     }
   ]
 };
@@ -5147,6 +5401,10 @@ function apply(ctx) {
   //    宿主侧 async_goal 接线行提供，缺席时模型停在未确认档——设置卡其余部分
   //    不受影响）──
   var goalStatus = createGoalStatus();
+  // ── 运行时设置状态（设计 §4.2）：读数行的「生效」值与顶部降级说明的唯一来源；
+  //    命名空间由宿主行提供，缺席时读数显示「未知」并留一行控制台诊断——设置卡
+  //    其余部分不受影响。注入接线放在 apply 末位的 whileServed（服务随宿主行存续）。──
+  var settingsRuntime = createSettingsRuntime();
   ctx.effect(function () {
     var fiber = ctx.inject(["remote." + GOAL_NAMESPACE], function (scope) {
       goalStatus.attach(scope.remote[GOAL_NAMESPACE]);
@@ -5217,7 +5475,7 @@ function apply(ctx) {
           name: "plugins.bundle.config",
           key: PACKAGE_NAME,
           locale: NS
-        }, makeBundleCard(ctx, presetCatalog, goalStatus));
+        }, makeBundleCard(ctx, presetCatalog, goalStatus, settingsRuntime));
       });
     });
   }, "async-tools: plugins.bundle.config section");
@@ -5352,6 +5610,35 @@ function apply(ctx) {
       };
     });
   }, "async-tools: ask takeover seats");
+
+  // ── 运行时设置状态（设计 §4.2）：末位 whileServed —— 宿主行在服务设置命名空间
+  //    之前不接线；服务在场即首读，服务实现变化／撤下随 fiber 生命周期 attach／
+  //    detach。fiber 句柄必须保存并 dispose（ACCEPT-CLIENT-INJECT-01 同款）。
+  ctx.effect(function () {
+    return ctx.configForms.whileServed([ENTRY], function () {
+      var fiber = ctx.inject(["remote." + SETTINGS_NAMESPACE], function (scope) {
+        settingsRuntime.attach(scope.remote[SETTINGS_NAMESPACE]);
+        return function () { settingsRuntime.detach(); };
+      });
+      return function () {
+        if (fiber !== null && fiber !== undefined && typeof fiber.dispose === "function") fiber.dispose();
+      };
+    });
+  }, "async-tools: settings runtime service");
+  // 重读触发（设计 §4.2）：设置文档变更（ns＝宿主行 id 或包名）与连接重置；
+  // 保存结局落定的重读在 makeSettingsScopeView（页面提交被拒没有文档事件）。
+  ctx.effect(function () {
+    var disposers = [
+      ctx.remote.$on("settings/document-updated", function (ns) {
+        if (ns !== ENTRY && ns !== PACKAGE_NAME) return;
+        settingsRuntime.load();
+      }),
+      ctx.on("connection/reset", function () { settingsRuntime.load(); })
+    ];
+    return function () {
+      for (var i = 0; i < disposers.length; i += 1) disposers[i]();
+    };
+  }, "async-tools: settings runtime notices");
 }
 
 var name = PACKAGE_NAME;
@@ -5381,6 +5668,11 @@ module.exports = {
   /** 目标继续授权状态模型（需求 5.7.4「授权无法确认」行；测试锚定用）。 */
   createGoalStatus: createGoalStatus,
   makeGoalStatusNode: makeGoalStatusNode,
+  /** 运行时设置状态模型（读数行「生效」段与降级说明的数据源；测试锚定用）。 */
+  createSettingsRuntime: createSettingsRuntime,
+  makeRuntimeDegradedNode: makeRuntimeDegradedNode,
+  SETTINGS_NAMESPACE: SETTINGS_NAMESPACE,
+  SETTINGS_SERVICE_KEY: SETTINGS_SERVICE_KEY,
   GOAL_NAMESPACE: GOAL_NAMESPACE,
   GOAL_SERVICE_KEY: GOAL_SERVICE_KEY,
   PresetBindingBlock: PresetBindingBlock,

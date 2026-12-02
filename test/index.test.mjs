@@ -988,6 +988,157 @@ test('T12b：降级登记的模型可见侧——seedDegraded/readDegraded/clear
   }
 });
 
+test('RT-1（READOUT-01·设计 §9.1）：启动降级登记 startup——运行时快照为出厂默认、模式可读；基线等值重存不改模式，合法修复清除', async (t) => {
+  const settings = await loadOfflineSafe('../lib/settings.js');
+  const config = await loadOfflineSafe('../lib/config.js');
+  if (settings === undefined || config === undefined) { t.skip(HOST_SKIP_REASON); return; }
+  const listeners = new Map();
+  const ctx = {
+    on: (name, cb) => { listeners.set(name, cb); return () => { listeners.delete(name); }; },
+    logger: { warn: () => {} }
+  };
+  const live = { settings: { minWaitMs: 30000, defaultWaitMs: 20000 } };
+  settings.clearSnapshot();
+  settings.clearDegraded();
+  const wiring = settings.attachSnapshotSource(ctx, live);
+  try {
+    assert.equal(settings.readDegradedMode(), 'startup', '启动首播自检失败登记 startup 模式');
+    const defaults = config.resolveConfig({});
+    const snap = settings.readSnapshot();
+    for (const key of config.SETTING_FIELD_KEYS) {
+      assert.deepEqual(snap[key], defaults[key], `降级快照 ${key} 必须等于出厂默认`);
+    }
+    assert.notEqual(snap.minWaitMs, live.settings.minWaitMs, '降级快照不得保留持久化原值');
+    // 与基线等值的原样重存：放行但解析仍抛错，模式保持 startup。
+    listeners.get('loader/volatile-update')();
+    assert.equal(settings.readDegradedMode(), 'startup',
+      '启动降级期间与基线等值的重存不得改标成 runtime');
+    // 合法修复：清模式。
+    live.settings.minWaitMs = 20000;
+    live.settings.defaultWaitMs = 30000;
+    listeners.get('loader/volatile-update')();
+    assert.equal(settings.readDegradedMode(), undefined, '合法修复后模式清空');
+  } finally {
+    wiring.dispose();
+    settings.clearSnapshot();
+    settings.clearDegraded();
+  }
+});
+
+test('RT-2（READOUT-01·设计 §9.1）：internal/config 自检失败登记 runtime；启动降级期间的同一事件保持 startup', async (t) => {
+  const settings = await loadOfflineSafe('../lib/settings.js');
+  if (settings === undefined) { t.skip(HOST_SKIP_REASON); return; }
+  const ownFiber = { runtime: { name: 'dsh-async-tools' } };
+  const next = () => {};
+  const illegal = { minWaitMs: 999999, maxWaitMs: 250 };
+  // ① 正常启动后运行中非法候选 → runtime。
+  const listeners = new Map();
+  const ctx = {
+    on: (name, cb) => { listeners.set(name, cb); return () => { listeners.delete(name); }; },
+    logger: { warn: () => {} }
+  };
+  settings.clearSnapshot();
+  settings.clearDegraded();
+  const wiring = settings.attachSnapshotSource(ctx, { settings: { minWaitMs: 250, maxWaitMs: 600000 } });
+  try {
+    listeners.get('internal/config').call(ownFiber, illegal, next);
+    assert.equal(settings.readDegradedMode(), 'runtime', '武装态非法候选登记 runtime');
+  } finally {
+    wiring.dispose();
+    settings.clearSnapshot();
+    settings.clearDegraded();
+  }
+  // ② 启动降级中同一事件 → 保持 startup（不覆盖已知来源）。
+  const listeners2 = new Map();
+  const ctx2 = {
+    on: (name, cb) => { listeners2.set(name, cb); return () => { listeners2.delete(name); }; },
+    logger: { warn: () => {} }
+  };
+  const wiring2 = settings.attachSnapshotSource(ctx2, { settings: { minWaitMs: 30000, defaultWaitMs: 20000 } });
+  try {
+    assert.equal(settings.readDegradedMode(), 'startup', '前置：启动降级');
+    listeners2.get('internal/config').call(ownFiber, illegal, next);
+    assert.equal(settings.readDegradedMode(), 'startup', '启动降级中同一事件不得改写成 runtime');
+  } finally {
+    wiring2.dispose();
+    settings.clearSnapshot();
+    settings.clearDegraded();
+  }
+});
+
+test('RT-3（READOUT-01·设计 §9.1）：SettingsStateService 形状与隔离——仅设置字段、普通值深复制、快照缺席为 null、方法带 Remote 标记', async (t) => {
+  const host = await loadOfflineSafe('../lib/host.js');
+  const settings = await loadOfflineSafe('../lib/settings.js');
+  const config = await loadOfflineSafe('../lib/config.js');
+  const cordis = await loadOfflineSafe('@deepseek-ai/cordis');
+  if (host === undefined || settings === undefined || config === undefined || cordis === undefined) {
+    t.skip(HOST_SKIP_REASON);
+    return;
+  }
+  settings.clearSnapshot();
+  settings.clearDegraded();
+  const ctx = new cordis.Context();
+  const service = new host.SettingsStateService(ctx);
+  try {
+    let value = await service.state();
+    assert.equal(value.settings, null, '快照缺席：settings 为 null');
+    assert.equal(value.degraded, 'none', '无降级：degraded 为 none');
+    settings.seedSnapshot(config.resolveConfig({}));
+    value = await service.state();
+    assert.deepEqual(Object.keys(value.settings).sort(), [...config.SETTING_FIELD_KEYS].sort(),
+      'settings 键集恰为设置字段（不含 toolName／owningPreset／agentOptions／allowedAgentPresets／agentPreset）');
+    for (const key of ['toolName', 'owningPreset', 'agentOptions', 'allowedAgentPresets', 'agentPreset']) {
+      assert.equal(Object.hasOwn(value.settings, key), false, `行级键 ${key} 不得进入回执`);
+    }
+    assert.deepEqual(value.settings.boundPresets, config.resolveConfig({}).boundPresets,
+      '设置值按普通值投影（boundPresets 深复制）');
+    value.settings.boundPresets.push('mutated-by-test');
+    const again = await service.state();
+    assert.notDeepEqual(again.settings.boundPresets, value.settings.boundPresets,
+      '回执是深复制：改回执不得污染模块快照');
+    settings.seedDegraded('startup detail', 'startup');
+    assert.equal((await service.state()).degraded, 'startup', 'startup 模式');
+    settings.seedDegraded('runtime detail', 'runtime');
+    assert.equal((await service.state()).degraded, 'runtime', 'runtime 模式');
+    settings.clearDegraded();
+    assert.equal((await service.state()).degraded, 'none', '清空后回 none');
+    const { remoteMethods } = await import('@deepseek-ai/dsh-typert-protocol');
+    assert.ok(remoteMethods(service).some((marker) => marker.method === 'state'),
+      'state 必须带 Remote 标记（与 GoalStatusService 同款）');
+  } finally {
+    settings.clearSnapshot();
+    settings.clearDegraded();
+  }
+});
+
+test('RT-4（READOUT-01·设计 §9.1）：回调切换不改模式——启动降级中基线等值候选保持 startup，合法修复清空', async (t) => {
+  const settings = await loadOfflineSafe('../lib/settings.js');
+  if (settings === undefined) { t.skip(HOST_SKIP_REASON); return; }
+  const listeners = new Map();
+  const ctx = {
+    on: (name, cb) => { listeners.set(name, cb); return () => { listeners.delete(name); }; },
+    logger: { warn: () => {} }
+  };
+  const live = { settings: { minWaitMs: 30000, defaultWaitMs: 20000 } };
+  settings.clearSnapshot();
+  settings.clearDegraded();
+  const wiring = settings.attachSnapshotSource(ctx, live);
+  try {
+    assert.equal(settings.readDegradedMode(), 'startup', '前置：启动降级');
+    listeners.get('internal/config').call({ runtime: { name: 'dsh-async-tools' } },
+      { minWaitMs: 30000, defaultWaitMs: 20000 }, () => {});
+    assert.equal(settings.readDegradedMode(), 'startup', '基线等值候选（放行但重解析抛错）不改成 runtime');
+    live.settings.minWaitMs = 20000;
+    live.settings.defaultWaitMs = 30000;
+    listeners.get('loader/volatile-update')();
+    assert.equal(settings.readDegradedMode(), undefined, '合法修复清模式');
+  } finally {
+    wiring.dispose();
+    settings.clearSnapshot();
+    settings.clearDegraded();
+  }
+});
+
 test('T14：lib/ 的裸包 import 清单 ⊆ package.json 的 deps∪peers——漏声明即红', async () => {
   // 为什么需要：`@deepseek-ai/dsh-shell-env` 若被从 peerDependencies 删掉，
   // 依据句会写成"零服务消费"，而实际上 lib/jobs.js 一直在调 ctx.shellEnv.collect

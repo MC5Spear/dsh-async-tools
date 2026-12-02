@@ -8722,12 +8722,12 @@ async function drainMicrotasks(rounds = 12) {
   for (let round = 0; round < rounds; round += 1) await Promise.resolve();
 }
 
-test('NS-MOUNT-021-a：贡献含两命名空间，goal 描述符镜像宿主服务（修前红：goal 不在 ASK_REMOTE 里、GOAL_REMOTE 导出仍在）', async () => {
+test('NS-MOUNT-021-a：贡献含三命名空间，goal／settings 描述符镜像宿主服务（修前红：goal 不在 ASK_REMOTE 里、GOAL_REMOTE 导出仍在）', async () => {
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
   const descriptors = product.ASK_REMOTE.descriptors;
   assert.deepEqual([...new Set(descriptors.map((descriptor) => descriptor.namespace))],
-    ['async-tools-ask', 'async-tools-goal'], '命名空间集合深等于 [ask, goal]');
+    ['async-tools-ask', 'async-tools-goal', 'async-tools-settings'], '命名空间集合深等于 [ask, goal, settings]');
   assert.deepEqual(
     descriptors.filter((descriptor) => descriptor.namespace === 'async-tools-ask').map((descriptor) => descriptor.method),
     ['state', 'answer', 'ignore', 'extend', 'receipts'], 'ask 五条不变');
@@ -8744,13 +8744,30 @@ test('NS-MOUNT-021-a：贡献含两命名空间，goal 描述符镜像宿主服�
   assert.equal(goal.invocation.kind, 'direct', '直调');
   assert.equal(goal.result.mode, 'strict', '结果 codec 为 strict');
   assert.equal(typeof goal.result.create, 'function', '结果 codec 带函数工厂');
+  // 运行时设置状态：服务定义在宿主半边（lib/host.js；设置共享状态仍在
+  // lib/settings.js——静态 import typert 会让离线测试的 settings.js 闭包触达宿主链）。
+  const hostSource = readFileSync(resolve(ROOT, 'lib/host.js'), 'utf8');
+  const settingsServiceKey = /^const SETTINGS_SERVICE_KEY = '([^']+)';$/m.exec(hostSource)?.[1];
+  const settingsNamespace = /^const SETTINGS_NAMESPACE = '([^']+)';$/m.exec(hostSource)?.[1];
+  assert.ok(settingsServiceKey !== undefined && settingsNamespace !== undefined, '前置：lib/host.js 两常量可读');
+  const settings = descriptors.find((descriptor) => descriptor.namespace === 'async-tools-settings');
+  assert.ok(settings !== undefined, 'settings 描述符在 ASK_REMOTE 里');
+  assert.equal(settings.service, settingsServiceKey, 'service 与 lib/host.js 的 SETTINGS_SERVICE_KEY 同串');
+  assert.equal(settings.namespace, settingsNamespace, 'namespace 与 lib/host.js 的 SETTINGS_NAMESPACE 同串');
+  assert.equal(settings.method, 'state', 'method＝state（SettingsStateService 唯一标记的远程方法）');
+  assert.deepEqual(settings.parameters, [], 'state 零参');
+  assert.equal(settings.invocation.kind, 'direct', '直调');
+  assert.equal(settings.result.mode, 'strict', '结果 codec 为 strict');
+  assert.equal(typeof settings.result.create, 'function', '结果 codec 带函数工厂');
+  assert.equal(settings.sourceLocation?.file, 'lib/host.js', 'sourceLocation 指到服务定义文件');
+  assert.equal(descriptors.length, 7, '二命名空间六条 + settings 一条 = 七条');
   assert.equal(new Set(descriptors.map((descriptor) => descriptor.id)).size, descriptors.length, 'id 唯一');
   assert.equal(new Set(descriptors.map((descriptor) => `${descriptor.namespace}/${descriptor.method}`)).size,
     descriptors.length, '端点唯一');
   assert.equal(product.GOAL_REMOTE, undefined, 'GOAL_REMOTE 导出已删（修前：导出仍在＝红）');
 });
 
-test('NS-MOUNT-021-b：一次 $mount 后 ask 与 goal 注入都触发，两座位登记（修前红：装置二拒绝第二次 $mount、座位零登记、两条诊断行）', async () => {
+test('NS-MOUNT-021-b：一次 $mount 后 ask／goal／settings 注入都触发，两座位登记，settings/state 读取发出', async () => {
   const errors = []; // window.console.error 捕获（每项为实参数组）
   const react = makeMiniReact();
   const product = await loadClientProduct(react, {
@@ -8760,7 +8777,8 @@ test('NS-MOUNT-021-b：一次 $mount 后 ask 与 goal 注入都触发，两座�
   });
   const rig = makeMountSeatRig(product, {
     'async-tools-ask/state': () => ({ ok: true, value: { serverNow: 0, items: [] } }),
-    'async-tools-goal/state': () => ({ ok: true, value: { status: 'off', generation: 1, revision: 0 } })
+    'async-tools-goal/state': () => ({ ok: true, value: { status: 'off', generation: 1, revision: 0 } }),
+    'async-tools-settings/state': () => ({ ok: true, value: { settings: {}, degraded: 'none' } })
   }, { manual: true });
   try {
     await drainMicrotasks();
@@ -8781,6 +8799,7 @@ test('NS-MOUNT-021-b：一次 $mount 后 ask 与 goal 注入都触发，两座�
     const endpoints = rig.device.invocations.map((one) => one.endpoint);
     assert.ok(endpoints.includes('async-tools-goal/state'), 'goal 注入触发并发出 state 读取');
     assert.ok(endpoints.includes('async-tools-ask/state'), 'ask 注入触发并发出 state 读取');
+    assert.ok(endpoints.includes('async-tools-settings/state'), 'settings 注入触发并发出 state 读取');
     const texts = errors.map((args) => String(args[0]));
     assert.equal(texts.filter((text) => text.includes('mount failed') || text.includes('wiring failed')).length, 0,
       '无 mount failed／wiring failed 诊断行（修前：ask remote mount failed＋ask seats wiring failed＝红）');

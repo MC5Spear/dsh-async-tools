@@ -684,7 +684,7 @@ hostTest('R28 判据12：c 段经 ctx.inject 注册 systemPrompt（预设过滤�
     return undefined;
   };
   applyHostHalf(f.ctx, resolveConfig({ silentFailureGuard: false }));
-  assert.equal(effects.length, 2, '快照源 + R30 ask 接线两个处置器挂到 ctx.effect');
+  assert.equal(effects.length, 3, '快照源 + 设置状态服务 + R30 ask 接线三个处置器挂到 ctx.effect');
   // remoteAccess 子 scope（round-3 ASK-SUBMISSION-SCOPE-01 能力检查）：运行时
   // 动态读部署侧授权配置标识，与三服务 fiber 相互独立（缺席不拦 ask 接线激活）。
   assert.deepEqual(injectLists, [['systemPrompt'], ['remoteAccess'], ['sessions', 'sessionProjections', 'agents']],

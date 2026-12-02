@@ -719,8 +719,8 @@ test('T16：plugins.bundle.config keyed 槽契约 + 毫秒换算秒读数', asyn
   // ② 两段读数的**行为侧**在 T18 与 ③-b 里判（按 ` · ` 切段、随键入实时、
   //    亚 10 ms、空姿态）；这里只保留接线锚——说明行由 `composeHint` 单点拼出
   //    （它拿得到生效值与暂存文本两个输入，缺一个输入段就无从谈起）。
-  assert.match(code, /var hint = composeHint\(t, field, state\.effective\[field\.key\], fieldState\.text\);/,
-    '说明行必须由 composeHint 以（生效值, 暂存文本）两输入拼出——输入段才有数据源');
+  assert.match(code, /var hint = composeHint\(t, field, runtimeEffectiveMs\(state, field\.key\),/,
+    '说明行必须由 composeHint 以（运行时生效值, 暂存文本, 是否有草稿）拼出——生效段才有运行时数据源');
 
   // ③ 秒数换算行为（浏览器外可验证，词典键化后用 zh 词典当 t）：secondsNumber
   //    只出数值文本（整数秒不带小数、小数保留两位）；亚 10 ms 与无效值返回空串
@@ -770,7 +770,7 @@ test('T16：plugins.bundle.config keyed 槽契约 + 毫秒换算秒读数', asyn
   const msField = { key: 'defaultYieldMs', ms: true };
   const plainField = { key: 'jobKind' };
   const dashField = { key: 'minYieldMs', ms: true };
-  /** 说明行 children → {desc, hasBr, eff, effClass, input, inClass}（结构读数，非字符串比对）。 */
+  /** 说明行 children → {desc, hasBr, eff, effClass, input, inClass, dot}（结构读数，非字符串比对）。 */
   const shapeOf = (children) => {
     const list = Array.isArray(children) ? children : [children];
     const spans = list.filter((child) => child !== null && typeof child === 'object' && child.type === 'span');
@@ -783,47 +783,51 @@ test('T16：plugins.bundle.config keyed 槽契约 + 毫秒换算秒读数', asyn
     return {
       desc: String(list[0]),
       hasBr: list.some((child) => child !== null && typeof child === 'object' && child.type === 'br'),
-      dot: list[3],
+      dot: list.includes(' · ') ? ' · ' : undefined,
       eff: spans[0] === undefined ? undefined : textOf(spans[0]),
       effClass: spans[0] === undefined ? '' : String(spans[0].props.className),
       input: spans[1] === undefined ? undefined : textOf(spans[1]),
       inClass: spans[1] === undefined ? '' : String(spans[1].props.className)
     };
   };
-  assert.equal(product.composeHint(zhT, plainField, 20000, 'my-kind'),
+  assert.equal(product.composeHint(zhT, plainField, 20000, 'my-kind', false),
     product.DICTIONARIES.zh['hint.jobKind'], '非毫秒字段不得有任何读数段');
-  let shape = shapeOf(product.composeHint(zhT, msField, 20000, '20000'));
-  assert.ok(shape.desc === product.DICTIONARIES.zh['hint.defaultYieldMs'] && shape.hasBr && shape.dot === ' · ',
-    '毫秒字段的说明行 = 字段说明 + 换行 + 两段读数（行首不带点，与字段说明分行）');
+  let shape = shapeOf(product.composeHint(zhT, msField, 20000, '20000', false));
+  assert.ok(shape.desc === product.DICTIONARIES.zh['hint.defaultYieldMs'] && shape.hasBr,
+    '毫秒字段的说明行 = 字段说明 + 换行 + 生效段（无草稿不渲染分隔符与输入段）');
   assert.equal(shape.eff, '生效：20 秒', '生效段 = readout.current 填秒读数词（无毫秒、无等号）');
-  assert.equal(shape.input, '待保存：20 秒', '无草稿时输入段也在场（两段相等也不隐藏）');
+  assert.equal(shape.input, undefined, '无草稿（plan 无条目）时不得出现「待保存」段');
+  assert.equal(shape.dot, undefined, '无草稿时不渲染分隔符文本节点');
   assert.ok(!shape.inClass.includes('ats-sec-invalid'), '合法草稿不得带非法标记');
-  shape = shapeOf(product.composeHint(zhT, msField, 500, '04321'));
+  shape = shapeOf(product.composeHint(zhT, msField, 500, '04321', true));
   assert.equal(shape.eff, '生效：0.5 秒');
   assert.equal(shape.input, '待保存：4.32 秒', '输入段取解析值的换算（04321 → 4.32 秒），未保存就反映键入');
-  shape = shapeOf(product.composeHint(zhT, msField, 500, '4'));
+  assert.equal(shape.dot, ' · ', '有草稿时两段之间用「 · 」并列');
+  shape = shapeOf(product.composeHint(zhT, msField, 500, '4', true));
   assert.equal(shape.eff, '生效：0.5 秒', '生效段不动');
   assert.equal(shape.input, '待保存：小于 0.01 秒', '逐位键入的中间态给亚 10 ms 读数（不得 0 秒、不得消失）');
-  shape = shapeOf(product.composeHint(zhT, msField, 500, ''));
+  shape = shapeOf(product.composeHint(zhT, msField, 500, '', true));
   assert.equal(shape.eff, '生效：0.5 秒', '空草稿：生效段仍在');
   assert.equal(shape.input, '待保存：—', '空文本 → 输入段 — 占位（不残留旧读数、不给秒数）');
   assert.ok(!shape.inClass.includes('ats-sec-invalid'), '空草稿不是非法（清除覆盖的意图），不得标红');
-  shape = shapeOf(product.composeHint(zhT, msField, 500, '  '));
+  shape = shapeOf(product.composeHint(zhT, msField, 500, '  ', true));
   assert.equal(shape.input, '待保存：—', '纯空白等同空文本（按 trim 后判空）');
   for (const bad of ['abc', '0', '-3']) {
-    shape = shapeOf(product.composeHint(zhT, msField, 500, bad));
+    shape = shapeOf(product.composeHint(zhT, msField, 500, bad, true));
     assert.equal(shape.input, '待保存：—', `${bad} → 输入段 — 占位`);
     assert.ok(shape.inClass.includes('ats-sec-invalid'), `${bad} → 输入段带非法标记（颜色侧走 state-error）`);
     assert.equal(shape.eff, '生效：0.5 秒', `${bad} → 生效段仍在`);
   }
-  shape = shapeOf(product.composeHint(zhT, msField, undefined, '20000'));
+  shape = shapeOf(product.composeHint(zhT, msField, undefined, '20000', false));
   assert.equal(shape.eff, '生效：未知', '生效值不可核实 → 词典 readout.unknown（未知）');
+  assert.equal(shape.input, undefined, '生效值不可核实且无草稿 → 只有生效段');
   // 四「—」字段：hint 键缺席 → 说明退场、读数行独立在场（首个成员是换行元素）。
-  const dashRow = product.composeHint(zhT, dashField, 20000, '20000');
+  const dashRow = product.composeHint(zhT, dashField, 20000, '20000', false);
   assert.ok(Array.isArray(dashRow), '无 hint 的毫秒字段返回读数行数组（而非 undefined）');
   shape = shapeOf(dashRow);
   assert.ok(shape.hasBr, '读数行独立在场：换行元素是首成员');
   assert.equal(shape.eff, '生效：20 秒', '「—」字段的读数照常换算');
+  assert.equal(shape.input, undefined, '「—」字段无草稿时同样只有生效段');
   assert.deepEqual(product.draftReadout(zhT, '4321'), { fill: '4.32 秒', invalid: false }, 'draftReadout：正数 → 秒读数词');
   assert.deepEqual(product.draftReadout(zhT, ''), { fill: '—', invalid: false }, 'draftReadout：空 → — 不标非法');
   assert.deepEqual(product.draftReadout(zhT, 'abc'), { fill: '—', invalid: true }, 'draftReadout：非数字 → — 标非法');
@@ -1909,6 +1913,17 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
     mode: 'host'
   });
   let current = snapshot(7, {});
+  // 运行时状态服务（设计 §4.2）：读数行「生效」段只取它；初值＝出厂默认，
+  // 与 describe 值同源。后续保存/换快照不改它——与运行时实际采用值相符。
+  const runtimeValues = { ...DEFAULTS };
+  let runtimeDegraded = 'none';
+  let runtimeCalls = 0;
+  const settingsService = {
+    state: () => {
+      runtimeCalls += 1;
+      return Promise.resolve({ ok: true, value: { settings: { ...runtimeValues }, degraded: runtimeDegraded } });
+    }
+  };
   const listeners = [];
   const mutateCalls = [];
   let mutateOk = true;
@@ -1940,6 +1955,7 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
     //（remote.agentPresets）同形态注入——目录里放两个预设供绑定块渲染。
     inject: (list, fn) => fn({ remote: {
       'async-tools-ask': {},
+      'async-tools-settings': settingsService,
       agentPresets: { list: () => Promise.resolve({ ok: true, value: { presets: [
         { id: 'dsh-async' }, { id: 'dsh-async-create' }
       ] } }) }
@@ -1953,6 +1969,8 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   // ask 模型在 $mount promise 的微任务之后取控制器——冲两轮再数。
   await Promise.resolve();
   await Promise.resolve();
+  // 运行时状态读取有两层 promise（state() 外再包一层回执链），用宏任务排空。
+  await new Promise((resolveTick) => { setTimeout(resolveTick, 0); });
   const Card = registrations[0];
   // 测试词典约定：键 + '|'；读数/秒单位键带占位（实现用 replace 填值——没有占
   // 位的桩会让"值没填进去"漏过）。真机上 props.t 是宿主翻译函数，语义相同。
@@ -2251,6 +2269,7 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
         : String(child ?? ''))).join(''),
       desc: String(children[0]),
       hasBr: children.some((child) => child !== null && typeof child === 'object' && child.type === 'br'),
+      dot: children.includes(' · ') ? ' · ' : undefined,
       eff: spans[0] === undefined ? undefined : textOf(spans[0]),
       input: spans[1] === undefined ? undefined : textOf(spans[1]),
       inClass: spans[1] === undefined ? '' : String(spans[1].props.className)
@@ -2264,9 +2283,10 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
     }
     assert.ok(readout.hasBr, `毫秒字段 ${key} 的读数必须与字段说明换行（行首不带点；「—」字段以换行开头）`);
     assert.match(String(readout.eff), /^readout\.current\|[\d.]+ s$/,
-      `毫秒字段 ${key} 的生效段 = readout.current + 秒读数词（恒显示）`);
-    assert.match(String(readout.input), /^readout\.unsaved\|[\d.]+ s$/,
-      `毫秒字段 ${key} 无草稿时输入段也在场（两段相等也不隐藏）`);
+      `毫秒字段 ${key} 的生效段 = readout.current + 秒读数词（取运行时值）`);
+    assert.equal(readout.input, undefined,
+      `毫秒字段 ${key} 无草稿时不得出现「待保存」段（只有真实 plan 条目才并列）`);
+    assert.equal(readout.dot, undefined, `毫秒字段 ${key} 无草稿时不渲染分隔符`);
   }
   const poll = () => readoutOf(tree, 'pollIntervalMs');
   assert.equal(poll().eff, 'readout.current|0.5 s', 'defaultYieldMs=20000 之外：生效段 = 生效值换算（500 → 0.5 s）');
@@ -2394,6 +2414,47 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   assert.deepEqual(lastCall.ops, [{ op: 'unset', path: ['settings', 'jobKind'] }],
     '保存把「恢复默认」做成 unset op（清除用户层覆盖；路径带 settings 前缀）');
 
+  // ⑥-b 来源变化标记（READOUT-01 021 附带修，设计 §8.3）：用户层 pollIntervalMs
+  //      与出厂同值 500 ⇒ 点「清除自定义值」后 plan 出 unset——标记行必须渲染
+  //      （修前 planEntries 记 "staged"、判定 "unset" 永不成立）；读数两段，
+  //      待保存＝按钮回填的 base 格式化值（0.5 s），组头「有未保存修改」同现。
+  //      键入空文本走另一条清除路径（无回填文本）：同样出标记、待保存为 —。
+  const withOverrides = snapshot(20, { pollIntervalMs: 500 }, { pollIntervalMs: 500, jobKind: 'settled' });
+  withOverrides.base = { settings: { pollIntervalMs: 500 } };
+  replace(withOverrides);
+  tree = renderCard();
+  const pollReset = collectByType(tree, 'button').filter((node) => textOf(node).join('') === 'reset|');
+  assert.equal(pollReset.length, 1, 'pollIntervalMs 用户层在场 ⇒ 恰一个「清除自定义值」按钮');
+  pollReset[0].props.onClick();
+  tree = renderCard();
+  const stagedPoll = readoutOf(tree, 'pollIntervalMs');
+  assert.equal(stagedPoll.eff, 'readout.current|0.5 s', '暂存清除后生效段仍是运行时值');
+  assert.equal(stagedPoll.dot, ' · ', 'plan 含 unset 条目：读数两段并列');
+  assert.equal(stagedPoll.input, 'readout.unsaved|0.5 s',
+    '按钮路径的待保存段＝base 值的格式化结果（不是 —）');
+  assert.ok(textOf(tree).join('').includes('resetStagedNote|'),
+    '暂存清除的来源变化标记必须在场（修前：planEntries 记 staged、resetStaged 判 unset ⇒ 从不渲染）');
+  assert.ok(textOf(groupToggleOf(tree, 'budget')).join('').includes('group.unsaved|'),
+    '同一 unset 也算未保存修改：组头标记在场（修前 fieldDirty/planEntries 判定不成立）');
+  inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '' } });
+  tree = renderCard();
+  const emptiedPoll = readoutOf(tree, 'pollIntervalMs');
+  assert.equal(emptiedPoll.input, 'readout.unsaved|—', '键入空文本：待保存段为 — 占位');
+  assert.ok(!emptiedPoll.inClass.includes('ats-sec-invalid'), '键入空文本不是非法');
+  assert.ok(textOf(tree).join('').includes('resetStagedNote|'), '键入空文本路径同样出标记行');
+  // 去掉开关/枚举排除（设计 §8.3：官方模型对 resetField 同样产生 unset）：布尔
+  // 开关点「清除自定义值」也要出标记——用户层有该键才成立。
+  const withFlag = snapshot(21, { silentFailureGuard: true }, { silentFailureGuard: true });
+  withFlag.base = { settings: { silentFailureGuard: false } };
+  replace(withFlag);
+  tree = renderCard();
+  const flagReset = collectByType(tree, 'button').filter((node) => textOf(node).join('') === 'reset|');
+  assert.equal(flagReset.length, 1, '布尔字段有用户层覆盖 ⇒ 一个清除按钮');
+  flagReset[0].props.onClick();
+  tree = renderCard();
+  assert.ok(textOf(tree).join('').includes('resetStagedNote|'),
+    '布尔字段的暂存清除同样出标记（不再按字段类型排除）');
+
   // ⑦ 卸载丢弃（判据 9）：① 接线侧——SettingsForm 收到的 onDiscard 必须真的是模型的
   //    discard（清得掉暂存；换成 noop 这条就红）；② 观察侧——改字段不保存 → 卸载 →
   //    重新挂载后字段回到生效值、不再 dirty。
@@ -2439,8 +2500,9 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   assert.ok(textOf(tree).join('').includes('readOnly|'), '只读态必须显示官方只读提示（labels.readOnly）');
   const ro = readoutOf(tree, 'defaultYieldMs');
   assert.equal(ro.eff, 'readout.current|20 s',
-    '只读态两段读数必须仍在位（判据 11：读数不随 writable 消失）');
-  assert.equal(ro.input, 'readout.unsaved|20 s', '只读态输入段仍在位（= 生效值，无草稿可言）');
+    '只读态生效段必须仍在位（判据 11：读数不随 writable 消失）');
+  assert.equal(ro.input, undefined, '只读态无草稿：不出现「待保存」段');
+  assert.equal(ro.dot, undefined, '只读态无草稿：不渲染分隔符');
   assert.ok(ro.hasBr, '只读态读数仍与字段说明换行');
   current = savedSnapshot;
   for (const listener of listeners) listener();
@@ -2450,6 +2512,563 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   //    再建（不累积）。
   assert.equal(listeners.length, 2,
     '订阅必须只建立一次（卡片与 ask 各一）——每次渲染都重订阅会在真机上累积监听器（泄漏）');
+});
+
+test('T18p（READOUT-01 021 附带修，设计 §8.3）：来源变化标记——plan 的 unset 条目＋用户层有键即显示「保存后将移除自定义值」，数值相同也成立；非法草稿组头两标记并存', async () => {
+  const { react, begin, flush, unmount } = makeReactShim();
+  const { makePrimitivesDouble } = await import('./_primitives-double.mjs');
+  const double = makePrimitivesDouble(react);
+  const source = readFileSync(resolve(ROOT, 'client.js'), 'utf8');
+  let loaded;
+  new Function('window', source)({ __ModuleLoader__: { load: (spec) => { loaded = spec; } } });
+  const product = loaded.factory((name) => (name === 'react' ? react : double));
+  const DEFAULTS = {
+    defaultYieldMs: 20000, minYieldMs: 20000, maxYieldMs: 600000,
+    defaultWaitMs: 30000, minWaitMs: 20000, maxWaitMs: 600000,
+    pollIntervalMs: 500, maxResultChars: 12000,
+    jobKind: 'async-command', subagentProvider: '', uiLang: 'auto', agentLang: 'en',
+    silentFailureGuard: false, askTakeover: false, askTimeoutMs: 60000,
+    askExtendMs: 60000, askUiSeat: 'sidebar', boundPresets: ['dsh-async']
+  };
+  /** 控制器快照：value 是 describe 持久值；用户层 pollIntervalMs 与出厂同值。 */
+  const snapshot = () => ({
+    status: 'ready', revision: 7, writable: true, mode: 'host',
+    value: { settings: { ...DEFAULTS } },
+    user: { settings: { pollIntervalMs: 500 } },
+    base: { settings: { pollIntervalMs: 500 } }
+  });
+  let current = snapshot();
+  const listeners = [];
+  const controller = {
+    getSnapshot: () => current,
+    subscribe: (listener) => {
+      listeners.push(listener);
+      return () => {
+        const at = listeners.indexOf(listener);
+        if (at >= 0) listeners.splice(at, 1);
+      };
+    },
+    mutate: async () => true
+  };
+  const runtime = product.createSettingsRuntime();
+  runtime.attach({
+    state: () => Promise.resolve({ ok: true, value: { settings: { ...DEFAULTS }, degraded: 'none' } })
+  });
+  await new Promise((resolveTick) => { setTimeout(resolveTick, 0); });
+  const Card = product.makeBundleCard(
+    { configForms: { get: () => controller } },
+    product.createPresetCatalog(),
+    product.createGoalStatus(),
+    runtime
+  );
+  const t = (key) => ({
+    'readout.current': 'readout.current|{值}',
+    'readout.unsaved': 'readout.unsaved|{值}',
+    'readout.secondsUnit': '{数值} s',
+    'readout.subSecond': '< 0.01 s'
+  }[key] ?? `${key}|`);
+  const expand = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(expand);
+    if (typeof node.type === 'function') {
+      const component = node.type;
+      begin(component, node.props?.key);
+      const rendered = component(node.props ?? {});
+      flush();
+      return expand(rendered);
+    }
+    const children = node.props?.children;
+    if (children !== undefined) {
+      const expanded = expand(children);
+      if (expanded !== children) return { ...node, props: { ...node.props, children: expanded } };
+    }
+    return node;
+  };
+  let tree = expand({ type: Card, props: { view: 'page', t } });
+  const groupToggleOf = (aTree, groupId) => findNode(aTree,
+    (node) => node.type === 'button' && node.props.id === `plugin-config-group-${groupId}-toggle`);
+  groupToggleOf(tree, 'budget').props.onClick();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  const inputById = (aTree, id) => findNode(aTree,
+    (node) => (node.type === 'input' || node.type === 'select') && node.props.id === id);
+  const messageNode = (aTree, key) => findNode(aTree,
+    (node) => node.type === 'p' && node.props.id === `plugin-config-${key}-message`);
+  const readoutOf = (aTree, key) => {
+    const message = messageNode(aTree, key);
+    const children = Array.isArray(message.props.children) ? message.props.children : [message.props.children];
+    const spans = children.filter((child) => child !== null && typeof child === 'object' && child.type === 'span');
+    const textIn = (span) => (Array.isArray(span.props.children) ? span.props.children.join('') : String(span.props.children));
+    return {
+      eff: spans[0] === undefined ? undefined : textIn(spans[0]),
+      input: spans[1] === undefined ? undefined : textIn(spans[1]),
+      dot: children.includes(' · '),
+      inClass: spans[1] === undefined ? '' : String(spans[1].props.className)
+    };
+  };
+  const resetButtonOf = (aTree, key) => {
+    const field = findNode(aTree, (node) => node.type === 'div'
+      && node.props.className === 'ats-enum-field'
+      && findNode(node, (inner) => inner.type === 'label' && inner.props.htmlFor === `plugin-config-${key}`) !== undefined);
+    return field === undefined ? undefined : findNode(field, (node) => node.type === 'button'
+      && textOf(node).join('') === 'reset|');
+  };
+  const markerText = () => textOf(tree).join('');
+
+  // 前置：用户层覆盖让清除按钮在场；点按钮＝resetField（文本回填 base 值）。
+  const resetButton = resetButtonOf(tree, 'pollIntervalMs');
+  assert.ok(resetButton !== undefined, '前置：pollIntervalMs 用户层在场 ⇒ 「清除自定义值」按钮在场');
+  resetButton.props.onClick();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  let readout = readoutOf(tree, 'pollIntervalMs');
+  assert.equal(readout.eff, 'readout.current|0.5 s', '生效段取运行时值');
+  assert.equal(readout.dot, true, '有 unset 草稿：两段并列');
+  assert.equal(readout.input, 'readout.unsaved|0.5 s',
+    '按钮路径的待保存段＝base 值（与生效值相同也显示——数值相同、来源不同）');
+  assert.ok(markerText().includes('resetStagedNote|'),
+    '暂存清除的来源标记必须渲染（修前 planEntries 记 "staged"、判定 "unset" ⇒ 恒不成立）');
+  assert.ok(textOf(groupToggleOf(tree, 'budget')).join('').includes('group.unsaved|'),
+    'plan 的 unset 条目同时算「有未保存修改」');
+
+  // 键入空文本（另一条清除路径）：标记仍出，待保存为 — 且不标非法。
+  inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '' } });
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  readout = readoutOf(tree, 'pollIntervalMs');
+  assert.equal(readout.input, 'readout.unsaved|—', '空文本 → 待保存段 — 占位');
+  assert.ok(!readout.inClass.includes('ats-sec-invalid'), '空文本不是非法');
+  assert.ok(markerText().includes('resetStagedNote|'), '键入空文本路径同样出标记行');
+
+  // 仅非法草稿：组头「有未保存修改」与「有设置需要修正」并存（plan 的 invalid
+  // 条目同时属于两条腿；未保存判定若退回 set／unset 才真，非法腿就丢）。
+  inputById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: 'abc' } });
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  const budgetMarkers = textOf(groupToggleOf(tree, 'budget')).join('');
+  assert.ok(budgetMarkers.includes('group.unsaved|') && budgetMarkers.includes('group.error|'),
+    '非法草稿：组头两标记并存（groupMarkersOf 的 invalid 腿保留）');
+  unmount();
+});
+
+test('T18r（READOUT-01·设计 §4.2–§4.5）：运行时设置状态通道——生效值只取运行时快照、无草稿单段、重读不闪未知、降级行、保存结局重读、服务缺席与读失败恢复', async () => {
+  const { react, begin, flush, unmount } = makeReactShim();
+  const { makePrimitivesDouble } = await import('./_primitives-double.mjs');
+  const double = makePrimitivesDouble(react);
+  const source = readFileSync(resolve(ROOT, 'client.js'), 'utf8');
+  const errors = [];
+  let loaded;
+  new Function('window', source)({
+    __ModuleLoader__: { load: (spec) => { loaded = spec; } },
+    console: { error: (...args) => errors.push(args) }
+  });
+  const product = loaded.factory((name) => (name === 'react' ? react : double));
+  const { resolveConfig } = await import('../lib/config.js');
+  const SCHEMA_DEFAULTS = resolveConfig({});
+
+  // 可控运行时状态服务：hold＝下一次读取挂起；failNext＝下一次回 `{ok:false}`。
+  let runtimeSettings = { ...SCHEMA_DEFAULTS };
+  let runtimeDegraded = 'none';
+  let hold = false;
+  let failNext = false;
+  let runtimeCalls = 0;
+  const held = [];
+  const settingsService = {
+    state: () => {
+      runtimeCalls += 1;
+      if (hold) {
+        hold = false;
+        return new Promise((resolveRead) => { held.push(resolveRead); });
+      }
+      if (failNext) {
+        failNext = false;
+        return Promise.resolve({ ok: false, error: { code: 'gateway/unavailable', message: 'read rejected' } });
+      }
+      return Promise.resolve({ ok: true, value: { settings: { ...runtimeSettings }, degraded: runtimeDegraded } });
+    }
+  };
+  hold = true; // 首读挂起：断言未 ready 时读数「未知」，回执落定后才有数值。
+
+  const snapshot = (revision, user, overrides, base) => ({
+    status: 'ready', revision, writable: true, mode: 'host',
+    value: { settings: { ...SCHEMA_DEFAULTS, ...overrides } },
+    user: { settings: user ?? {} },
+    base: base ?? {}
+  });
+  let current = snapshot(7, {});
+  const listeners = [];
+  const mutateCalls = [];
+  let mutateImpl = async () => true;
+  const controller = {
+    getSnapshot: () => current,
+    subscribe: (listener) => {
+      listeners.push(listener);
+      return () => {
+        const at = listeners.indexOf(listener);
+        if (at >= 0) listeners.splice(at, 1);
+      };
+    },
+    mutate: async (ops, rev) => { mutateCalls.push({ ops, rev }); return mutateImpl(ops, rev); }
+  };
+  const replace = (next) => { current = next; for (const listener of listeners) listener(); };
+  const noticeSubs = [];
+  const registrations = [];
+  product.apply({
+    locale: { register: () => () => {} },
+    configForms: { whileServed: (ids, load) => load(), get: () => controller },
+    remote: {
+      $mount: () => Promise.resolve(() => {}),
+      $on: (event, listener) => { noticeSubs.push({ event, listener }); return () => {}; }
+    },
+    on: (event, listener) => { noticeSubs.push({ event, listener }); return () => {}; },
+    uiWorkspace: { openSession: () => {} },
+    inject: (list, fn) => fn({ remote: {
+      'async-tools-ask': {},
+      'async-tools-goal': { state: () => Promise.resolve({ ok: true, value: { status: 'disabled', generation: 1, revision: 1 } }) },
+      'async-tools-settings': settingsService,
+      agentPresets: { list: () => Promise.resolve({ ok: true, value: { presets: [] } }) }
+    } }),
+    slots: {
+      inject: (slotName, load) => load(),
+      register: (options, Component) => { registrations.push(Component); }
+    },
+    effect: (fn) => fn()
+  });
+  await new Promise((resolveTick) => { setTimeout(resolveTick, 0); });
+  const Card = registrations[0];
+  const t = (key) => ({
+    'readout.current': 'readout.current|{值}',
+    'readout.unsaved': 'readout.unsaved|{值}',
+    'readout.secondsUnit': '{数值} s',
+    'readout.subSecond': '< 0.01 s'
+  }[key] ?? `${key}|`);
+  const expand = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(expand);
+    if (typeof node.type === 'function') {
+      const component = node.type;
+      begin(component, node.props?.key);
+      const rendered = component(node.props ?? {});
+      flush();
+      return expand(rendered);
+    }
+    const children = node.props?.children;
+    if (children !== undefined) {
+      const expanded = expand(children);
+      if (expanded !== children) return { ...node, props: { ...node.props, children: expanded } };
+    }
+    return node;
+  };
+  let tree = expand({ type: Card, props: { view: 'page', t } });
+  const settle = () => new Promise((resolveTick) => { setTimeout(resolveTick, 0); });
+  const fire = (event, ...args) => {
+    for (const entry of noticeSubs) if (entry.event === event) entry.listener(...args);
+  };
+  const groupToggleOf = (aTree, groupId) => findNode(aTree,
+    (node) => node.type === 'button' && node.props.id === `plugin-config-group-${groupId}-toggle`);
+  const inputById = (aTree, id) => findNode(aTree,
+    (node) => (node.type === 'input' || node.type === 'select') && node.props.id === id);
+  const messageNode = (aTree, key) => findNode(aTree,
+    (node) => node.type === 'p' && node.props.id === `plugin-config-${key}-message`);
+  const readoutOf = (aTree, key) => {
+    const message = messageNode(aTree, key);
+    const children = Array.isArray(message.props.children) ? message.props.children : [message.props.children];
+    const spans = children.filter((child) => child !== null && typeof child === 'object' && child.type === 'span');
+    const textIn = (span) => (Array.isArray(span.props.children) ? span.props.children.join('') : String(span.props.children));
+    return {
+      eff: spans[0] === undefined ? undefined : textIn(spans[0]),
+      input: spans[1] === undefined ? undefined : textIn(spans[1]),
+      dot: children.includes(' · ')
+    };
+  };
+  const degradedNodes = (aTree) => collectByType(aTree, 'p')
+    .filter((node) => node.props && node.props.role === 'status'
+      && typeof node.props.className === 'string'
+      && node.props.className.split(' ').includes('ats-group-note'));
+  const buttonByLabel = (aTree, label) => findNode(aTree,
+    (node) => node.type === 'button' && textOf(node).join('') === label);
+  // 毫秒字段在「命令与等待」组（默认收起）：先展开再读读数行。
+  const ensureGroupOpen = (groupId) => {
+    const toggle = groupToggleOf(tree, groupId);
+    if (toggle !== undefined && toggle.props['aria-expanded'] !== 'true') {
+      toggle.props.onClick();
+      tree = expand({ type: Card, props: { view: 'page', t } });
+    }
+  };
+  ensureGroupOpen('budget');
+
+  // ① 首读未返回（loading）：读数「未知」；无降级行。
+  const unknownRow = product.composeHint(t, { key: 'pollIntervalMs', ms: true }, undefined, '500', false);
+  const unknownSpan = unknownRow.find((node) => node !== null && typeof node === 'object' && node.type === 'span');
+  assert.equal(unknownSpan.props.children, 'readout.current|readout.unknown|',
+    '前置：未 ready 的有效值段为未知');
+  let poll = readoutOf(tree, 'pollIntervalMs');
+  assert.equal(poll.eff, 'readout.current|readout.unknown|', '首读未返回：读数显示未知（不拿 describe 持久值冒充）');
+  assert.equal(poll.input, undefined, '无草稿：未返回时也只有生效段');
+  assert.deepEqual(degradedNodes(tree), [], '未 ready：不得凭通道缺失判断降级');
+
+  // ② 回执落定：生效段取运行时值；describe 持久值故意不同（999 ≠ 500）——
+  //    修前用 describe 会显示 0.999 s。
+  held.shift()({ ok: true, value: { settings: { ...SCHEMA_DEFAULTS, pollIntervalMs: 500 }, degraded: 'none' } });
+  await settle();
+  replace(snapshot(8, {}, { pollIntervalMs: 999 }));
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  poll = readoutOf(tree, 'pollIntervalMs');
+  assert.equal(poll.eff, 'readout.current|0.5 s', '生效段取运行时快照（describe 的 999 不冒充生效值）');
+  assert.equal(poll.input, undefined, '无草稿：只显示一个生效值');
+  assert.equal(poll.dot, false, '无草稿：不渲染分隔符');
+
+  // ③ 降级全局行：startup 可写/只读两档、runtime 不随可写性、none 与非 ready 缺席；
+  //    位置在卸载风险之后、第一个分组之前（role=status）。
+  const formNode = (aTree) => findNode(aTree, (node) => node.type === 'div' && node.props.className === 'form');
+  const groupIndex = (aTree) => {
+    const form = formNode(aTree);
+    const kids = Array.isArray(form.props.children) ? form.props.children : [form.props.children];
+    return {
+      kids,
+      degraded: kids.findIndex((node) => node !== null && node.type === 'p' && node.props.role === 'status'
+        && String(node.props.className ?? '').split(' ').includes('ats-group-note')),
+      firstGroup: kids.findIndex((node) => node !== null && node.type === 'section'
+        && String(node.props.className ?? '').split(' ').includes('ats-group-card'))
+    };
+  };
+  runtimeDegraded = 'startup';
+  fire('settings/document-updated', 'async-tools-host');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  let degraded = degradedNodes(tree);
+  assert.equal(degraded.length, 1, 'startup 降级：恰一条 role=status 的全局说明行');
+  assert.equal(textOf(degraded[0]).join(''), 'degraded.startup|', '可写时显示「使用出厂默认值」原文');
+  let order = groupIndex(tree);
+  assert.ok(order.degraded >= 0 && order.firstGroup > order.degraded,
+    '降级说明必须位于第一个分组之前（5.7.4「先于字段显示」）');
+  current = { ...current, writable: false };
+  for (const listener of listeners) listener();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(textOf(degradedNodes(tree)[0]).join(''), 'degraded.startupReadonly|',
+    'startup＋只读：换成只读降级说明');
+  runtimeDegraded = 'runtime';
+  fire('settings/document-updated', 'async-tools-host');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(textOf(degradedNodes(tree)[0]).join(''), 'degraded.runtimeRejected|',
+    'runtime＋只读：仍是运行中拒绝说明（只读替换只对出厂值成立）');
+  current = { ...current, writable: true };
+  for (const listener of listeners) listener();
+  runtimeDegraded = 'none';
+  fire('settings/document-updated', 'async-tools-host');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.deepEqual(degradedNodes(tree), [], 'degraded=none：说明行退场');
+  // 非 ready 不是降级证明：即使上一份合法读数之后服务报错，也不得凭旧 degraded
+  // 值画说明行（判定必须有 status === 'ready' 门槛）。
+  runtimeDegraded = 'startup';
+  failNext = true;
+  fire('connection/reset');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.deepEqual(degradedNodes(tree), [], '读失败（非 ready）：不得显示降级说明');
+  runtimeDegraded = 'none';
+  fire('connection/reset');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(readoutOf(tree, 'pollIntervalMs').eff, 'readout.current|0.5 s', '读失败后重连恢复读数');
+
+  // ④ 启动降级（跨字段非法）：describe raw 保留原非法值，运行时 settings＝出厂
+  //    默认——读数只显示实际采用的 20 秒；输入框仍是 30000，-invalid 行照常，
+  //    保存禁用。键入 20000 后两段并列（真正的待保存修复）。
+  runtimeSettings = { ...SCHEMA_DEFAULTS };
+  held.length = 0;
+  runtimeDegraded = 'none';
+  replace(snapshot(9, {}, { minWaitMs: 30000, defaultWaitMs: 20000 }));
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  ensureGroupOpen('budget');
+  let readout = readoutOf(tree, 'minWaitMs');
+  assert.equal(readout.eff, 'readout.current|20 s', '启动降级：读数＝运行时出厂默认，不是 describe 的 30000');
+  assert.equal(readout.input, undefined, '原非法值不是草稿：不显示「待保存」段');
+  assert.equal(inputById(tree, 'plugin-config-minWaitMs').props.value, '30000',
+    '原值保留在输入框供修复（5.7.4「原值保留供修复」）');
+  const invalidLine = findNode(tree,
+    (node) => node.type === 'p' && node.props.id === 'plugin-config-minWaitMs-invalid');
+  assert.ok(invalidLine !== undefined && textOf(invalidLine).join('').includes('invalidPair.minWaitMs'),
+    '-invalid 原因行照常标出跨字段违例');
+  assert.equal(buttonByLabel(tree, 'save|').props.disabled, true, '仅预填原非法值：保存禁用（无暂存）');
+  inputById(tree, 'plugin-config-minWaitMs').props.onChange({ target: { value: '20000' } });
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  readout = readoutOf(tree, 'minWaitMs');
+  assert.equal(readout.dot, true, '键入修复值：两段并列');
+  assert.equal(readout.input, 'readout.unsaved|20 s', '待保存段显示键入的修复值');
+  assert.equal(buttonByLabel(tree, 'save|').props.disabled, false, '修复值可保存');
+
+  // ⑤ 保存成功：保存结局触发一次重读；新建档读回 degraded=none 与新值，
+  //    降级行退场、读数换新（保存结果与降级说明独立又同步）。
+  runtimeDegraded = 'startup';
+  fire('settings/document-updated', 'async-tools-host');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(degradedNodes(tree).length, 1, '保存前：启动降级行在场');
+  mutateImpl = async () => {
+    runtimeSettings = { ...SCHEMA_DEFAULTS };
+    runtimeDegraded = 'none';
+    return true;
+  };
+  const callsBeforeSave = runtimeCalls;
+  await buttonByLabel(tree, 'save|').props.onClick();
+  await settle();
+  assert.equal(runtimeCalls, callsBeforeSave + 1, '保存结局落定：恰重读一次运行时状态');
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.deepEqual(degradedNodes(tree), [], '修复保存后：降级行退场');
+  readout = readoutOf(tree, 'minWaitMs');
+  assert.equal(readout.eff, 'readout.current|20 s', '修复后读数仍取运行时值');
+  assert.equal(readout.input, undefined, '保存后无草稿：回到单段');
+
+  // ⑥ 重读不清值：ready 后 load 在途期间保留上一份读数与降级行；在途再 load
+  //    不并发发两次 RPC（只置待重读），回执落定后兑成恰一次重读。
+  runtimeSettings = { ...SCHEMA_DEFAULTS, pollIntervalMs: 600 };
+  fire('settings/document-updated', 'async-tools-host');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(readoutOf(tree, 'pollIntervalMs').eff, 'readout.current|0.6 s', '前置：读数已到 0.6 s');
+  let callsBeforeReread = runtimeCalls;
+  hold = true;
+  fire('settings/document-updated', 'async-tools-host');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(readoutOf(tree, 'pollIntervalMs').eff, 'readout.current|0.6 s',
+    '在途重读：保留上一份读数，不闪「未知」');
+  assert.equal(runtimeCalls, callsBeforeReread + 1, '在途期间只发出一次 RPC');
+  fire('connection/reset');
+  await settle();
+  assert.equal(runtimeCalls, callsBeforeReread + 1, '在途再 load：不并发另起（只置待重读）');
+  runtimeSettings = { ...SCHEMA_DEFAULTS, pollIntervalMs: 700 };
+  held.shift()({ ok: true, value: { settings: { ...runtimeSettings }, degraded: 'none' } });
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(readoutOf(tree, 'pollIntervalMs').eff, 'readout.current|0.7 s', '首回执落定即换新值');
+  assert.equal(runtimeCalls, callsBeforeReread + 2, '待重读兑成恰一次补读');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(readoutOf(tree, 'pollIntervalMs').eff, 'readout.current|0.7 s', '补读落定仍为新值');
+
+  // ⑦ 保存进行中：读数与降级行不变（shell.saving 不影响读数来源）。
+  ensureGroupOpen('advanced');
+  runtimeSettings = { ...SCHEMA_DEFAULTS, pollIntervalMs: 800 };
+  fire('settings/document-updated', 'async-tools-host');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(readoutOf(tree, 'pollIntervalMs').eff, 'readout.current|0.8 s', '前置：0.8 s');
+  let releaseMutate;
+  mutateImpl = () => new Promise((resolveMutate) => { releaseMutate = resolveMutate; });
+  inputById(tree, 'plugin-config-jobKind').props.onChange({ target: { value: 'slow-kind' } });
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  const pendingSave = buttonByLabel(tree, 'save|').props.onClick();
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.ok(buttonByLabel(tree, 'saving|') !== undefined, '保存进行中：页脚显示 saving 文案');
+  assert.equal(readoutOf(tree, 'pollIntervalMs').eff, 'readout.current|0.8 s', '保存进行中读数不变');
+  assert.deepEqual(degradedNodes(tree), [], '保存进行中降级行不变（仍无）');
+  releaseMutate(false);
+  await pendingSave;
+  await settle();
+
+  // ⑧ 保存结局三档的重读：确认拒绝与未确认（异常）也各重读一次。
+  mutateImpl = async () => false;
+  inputById(tree, 'plugin-config-jobKind').props.onChange({ target: { value: 'rejected-kind' } });
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  let beforeOutcome = runtimeCalls;
+  await buttonByLabel(tree, 'save|').props.onClick();
+  await settle();
+  assert.equal(runtimeCalls, beforeOutcome + 1, '确认拒绝：保存结局重读一次');
+  mutateImpl = async () => { throw new Error('transport reset'); };
+  inputById(tree, 'plugin-config-jobKind').props.onChange({ target: { value: 'unconfirmed-kind' } });
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  beforeOutcome = runtimeCalls;
+  await buttonByLabel(tree, 'save|').props.onClick();
+  await settle();
+  assert.equal(runtimeCalls, beforeOutcome + 1, '结果未确认（mutate 抛错）：同样重读一次');
+
+  // ⑨ 读失败：回 `{ok:false}` → 读数未知；控制台留一行诊断；重连后恢复。
+  const errorsBefore = errors.length;
+  failNext = true;
+  fire('connection/reset');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(readoutOf(tree, 'pollIntervalMs').eff, 'readout.current|readout.unknown|',
+    '读失败：生效值未知（不回退 describe 值）');
+  assert.ok(errors.slice(errorsBefore).some((args) => String(args[0]).includes('settings runtime state read failed')),
+    '读失败必须留控制台诊断');
+  fire('connection/reset');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(readoutOf(tree, 'pollIntervalMs').eff, 'readout.current|0.8 s', '重连重读成功即恢复读数');
+
+  // ⑩ 服务缺席与模型三档（idle／loading／error）＋无方法诊断：服务缺席时
+  //     attach 即 error、读数未知、控制台恰一行；缺 state 方法另给专属诊断。
+  const errors2 = [];
+  const shim2 = makeReactShim();
+  const double2 = makePrimitivesDouble(shim2.react);
+  let loaded2;
+  new Function('window', source)({
+    __ModuleLoader__: { load: (spec) => { loaded2 = spec; } },
+    console: { error: (...args) => errors2.push(args) }
+  });
+  const product2 = loaded2.factory((name) => (name === 'react' ? shim2.react : double2));
+  const absentRuntime = product2.createSettingsRuntime();
+  assert.equal(absentRuntime.store.getSnapshot().status, 'idle', '模型初态：idle（尚未读取）');
+  const stuck = { state: () => new Promise(() => {}) };
+  absentRuntime.attach(stuck);
+  assert.equal(absentRuntime.store.getSnapshot().status, 'loading', 'attach 后首读在途：loading');
+  assert.equal(absentRuntime.store.getSnapshot().settings, null, 'loading：无旧值');
+  absentRuntime.detach();
+  assert.equal(absentRuntime.store.getSnapshot().status, 'error', 'detach：未知档（清值）');
+  assert.equal(absentRuntime.store.getSnapshot().settings, null, 'detach：设置值一并清空');
+  const logsBeforeAbsent = errors2.length;
+  absentRuntime.attach(undefined);
+  await settle();
+  assert.equal(absentRuntime.store.getSnapshot().status, 'error', '服务缺席：error 态');
+  assert.equal(errors2.length, logsBeforeAbsent + 1, '服务缺席：控制台恰一行');
+  assert.equal(String(errors2[logsBeforeAbsent][0]), '[dsh-async-tools] settings runtime state unavailable');
+  assert.equal(String(errors2[logsBeforeAbsent][1]), 'service not attached', '缺席诊断带原因');
+  absentRuntime.attach({});
+  await settle();
+  assert.equal(String(errors2[errors2.length - 1][1]), 'state is not a function', '缺 state 方法的诊断');
+  // 渲染：缺席时读数未知（用独立组件实例，不复用第一棵树的 hook 槽）。
+  const absentTree = (() => {
+    const expand2 = (node) => {
+      if (node === null || node === undefined || typeof node !== 'object') return node;
+      if (Array.isArray(node)) return node.map(expand2);
+      if (typeof node.type === 'function') {
+        shim2.begin(node.type, node.props?.key);
+        const rendered = node.type(node.props ?? {});
+        shim2.flush();
+        return expand2(rendered);
+      }
+      const children = node.props?.children;
+      if (children !== undefined) {
+        const expanded = expand2(children);
+        if (expanded !== children) return { ...node, props: { ...node.props, children: expanded } };
+      }
+      return node;
+    };
+    const CardAbsent = product2.makeBundleCard(
+      { configForms: { get: () => controller } },
+      product2.createPresetCatalog(),
+      product2.createGoalStatus(),
+      absentRuntime
+    );
+    let full = expand2({ type: CardAbsent, props: { view: 'page', t } });
+    const budgetToggle = findNode(full,
+      (node) => node.type === 'button' && node.props.id === 'plugin-config-group-budget-toggle');
+    if (budgetToggle !== undefined && budgetToggle.props['aria-expanded'] !== 'true') {
+      budgetToggle.props.onClick();
+      full = expand2({ type: CardAbsent, props: { view: 'page', t } });
+    }
+    return full;
+  })();
+  const absentMessage = messageNode(absentTree, 'pollIntervalMs');
+  const absentSpans = (Array.isArray(absentMessage.props.children) ? absentMessage.props.children : [absentMessage.props.children])
+    .filter((child) => child !== null && typeof child === 'object' && child.type === 'span');
+  assert.equal(absentSpans.length, 1, '服务缺席：只有生效段');
+  assert.equal(String(absentSpans[0].props.children), 'readout.current|readout.unknown|',
+    '服务缺席：生效值为未知');
+  shim2.unmount();
+  unmount();
 });
 
 test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合、无副作用、三态可读、缺键回退', async () => {
@@ -3254,12 +3873,13 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   assert.ok(textOf(tree).join('').includes('preset.unavailable|'),
     '宿主网关不可用 ⇒ preset.unavailable 专属文案');
   // 通知接线在场（宿主无专门预设事件——文档更新/连接重置两通知，设计 §5.5）。
-  // 0.2.1 目标继续行后每事件恰两订阅：预设目录一份 + 目标继续状态流一份
-  //（async-tools-goal 命名空间的失效通知与重连回退，设计 §3.7.2）。
+  // 0.2.1 目标继续行与运行时设置状态（READOUT-01）后每事件恰三订阅：预设目录一份
+  // ＋目标继续状态流一份＋设置运行时状态一份（失效通知与重连回退）。
   const noticeEvents = noticeSubs.map((entry) => entry.event).sort();
   assert.deepEqual(noticeEvents,
-    ['connection/reset', 'connection/reset', 'settings/document-updated', 'settings/document-updated'],
-    '刷新通知 = settings/document-updated + connection/reset（目录与目标继续各一对，恰两对不多不少）');
+    ['connection/reset', 'connection/reset', 'connection/reset',
+      'settings/document-updated', 'settings/document-updated', 'settings/document-updated'],
+    '刷新通知 = settings/document-updated + connection/reset（目录、目标继续、设置状态各一对，恰三对不多不少）');
   unmount();
 });
 
@@ -3625,6 +4245,14 @@ test('T18c（R24/R25·设计 §5.6）：界面文案对账——5.7.4–5.7.7 �
     assert.ok(!(key in DICT.zh) && !(key in DICT.en),
       `设计 §5.6 删除类键 ${key} 不得残留于任一语言档`);
   }
+  // ⑤b 降级说明的渲染入口（READOUT-01）：三句 5.7.4 原文在实现里各有引用点。
+  //    修前它们是死键（词典定义之外零引用）——只测词典逐字不够，必须钉住有人渲染。
+  const renderCode = stripComments(source);
+  for (const key of ['degraded.startup', 'degraded.startupReadonly', 'degraded.runtimeRejected']) {
+    assert.ok(renderCode.includes(`t("${key}")`),
+      `降级说明键 ${key} 必须被渲染入口引用（修前是死键）`);
+  }
+
   // ⑤ 术语不回潮锚：词典里不得再出现旧术语措辞（换血后由新键承接语义）。
   const zhAll = Object.values(DICT.zh).join('\n');
   const enAll = Object.values(DICT.en).join('\n');
