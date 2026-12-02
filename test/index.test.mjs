@@ -1139,13 +1139,15 @@ test('RT-4（READOUT-01·设计 §9.1）：回调切换不改模式——启动�
   }
 });
 
-test('RT-5（021 运行中降级自愈·设计 §5.1.5）：等值合法提交经 internal/config 成功路径清除 runtime；工具行解析与再次非法提交保留', async (t) => {
+test('RT-5（021 降级自愈·设计 §5.1.5）：等值合法提交清 runtime 且刷新恰一次；工具行解析与再次非法保留；startup 下合法候选不改模式、不清详情', async (t) => {
   // 宿主 `configEditor.edit` 对与现值深度相等的候选不更新 refs、不派发
   // `loader/volatile-update`（loader `_commitVolatile` 在 paths 为空时直接返回）：
   // 运行中降级若只靠 volatile 监听清除，同值合法写回后就会永久残留——页面顶部
   // 「运行中拒绝」行不消失，host RPC 持续报 runtime。internal/config 成功路径因此
   // 必须承担自愈：只清 runtime（startup 只由修复后成功启动／成功应用调整），只认
-  // 宿主行候选（工具行也装载同一模块，其 resolve 不是设置提交）。
+  // 宿主行候选（工具行也装载同一模块，其 resolve 不是设置提交）。自愈的刷新与
+  // 降级登记对称：警示段出现、消失各一次，一次自愈恰一次通知；startup 不是运行中
+  // 自愈，合法候选不得改动模式或详情。
   const settings = await loadOfflineSafe('../lib/settings.js');
   const host = await loadOfflineSafe('../lib/host.js');
   const cordis = await loadOfflineSafe('@deepseek-ai/cordis');
@@ -1161,7 +1163,7 @@ test('RT-5（021 运行中降级自愈·设计 §5.1.5）：等值合法提交�
   const live = { settings: { minWaitMs: 250, maxWaitMs: 600000 } };
   settings.clearSnapshot();
   settings.clearDegraded();
-  const wiring = settings.attachSnapshotSource(ctx, live);
+  let wiring = settings.attachSnapshotSource(ctx, live);
   const ownFiber = { runtime: { name: 'dsh-async-tools' } };
   const internalConfig = listeners.get('internal/config');
   const service = new host.SettingsStateService(new cordis.Context());
@@ -1181,17 +1183,36 @@ test('RT-5（021 运行中降级自愈·设计 §5.1.5）：等值合法提交�
     assert.equal(settings.readDegradedMode(), 'runtime', '工具行解析不冒充合法提交');
     // ③ 同值合法写回：候选与现值深度相等（volatile-update 不派发），成功路径自愈。
     await settle();
+    const drained = refreshes;
+    await settle();
+    assert.equal(refreshes, drained, '前置：降级登记的刷新已全部落定（后续计数只归自愈）');
     const before = refreshes;
     internalConfig.call(ownFiber, { settings: { minWaitMs: 250, maxWaitMs: 600000 } }, () => {});
     assert.equal(settings.readDegradedMode(), undefined, '等值合法提交后模式清空');
     assert.equal(settings.readDegraded(), undefined, '降级详情一并清空（描述警示段随之消失）');
     assert.equal((await service.state()).degraded, 'none', 'host RPC 返回 none');
     await settle();
-    assert.ok(refreshes > before, '清降级必须转达一次描述刷新（与降级登记对称）');
+    assert.equal(refreshes - before, 1, '清降级必须恰转达一次描述刷新（与降级登记对称；不得重复广播）');
     // ④ 反例：再次非法提交仍登记 runtime——成功路径的清除不得吞掉新失败。
     internalConfig.call(ownFiber, { minWaitMs: 999999, maxWaitMs: 250 }, () => {});
     assert.equal(settings.readDegradedMode(), 'runtime', '再次非法提交仍保留 runtime');
     assert.equal((await service.state()).degraded, 'runtime', 'host RPC 仍报告 runtime');
+    // ⑤ startup 降级中合法候选：internal/config 成功路径只清 runtime，startup 只由
+    // 修复后成功启动／成功应用调整清除——合法候选不得误清模式或详情。
+    wiring.dispose();
+    const startupListeners = new Map();
+    const startupCtx = {
+      on: (name, cb) => { startupListeners.set(name, cb); return () => { startupListeners.delete(name); }; },
+      logger: { warn: () => {} }
+    };
+    wiring = settings.attachSnapshotSource(startupCtx, { settings: { minWaitMs: 30000, defaultWaitMs: 20000 } });
+    assert.equal(settings.readDegradedMode(), 'startup', '前置：启动降级');
+    const startupDetail = settings.readDegraded();
+    assert.equal(typeof startupDetail, 'string', '前置：启动降级详情在场');
+    startupListeners.get('internal/config').call(ownFiber, { settings: { minWaitMs: 250, maxWaitMs: 600000 } }, () => {});
+    assert.equal(settings.readDegradedMode(), 'startup', 'startup 下合法候选不得清模式');
+    assert.equal(settings.readDegraded(), startupDetail, 'startup 下合法候选不得清降级详情');
+    assert.equal((await service.state()).degraded, 'startup', 'host RPC 仍报告 startup');
   } finally {
     offBus();
     wiring.dispose();
