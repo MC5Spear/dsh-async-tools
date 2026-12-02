@@ -21,7 +21,7 @@ import { resolveConfig } from '../lib/config.js';
 import { LATE_ANSWER_EVENT } from '../lib/interrupts.js';
 import { t } from '../lib/text.js';
 import { AgentTarget, resetAgentBaselines, describeEntry } from '../lib/wait-agent-target.js';
-import { checkedTool, inboxPayload } from './_helpers.mjs';
+import { assertOutputShape, checkedTool, inboxPayload, validateJsonSchemaValue } from './_helpers.mjs';
 
 // delivery.js 静态依赖 @deepseek-ai/dsh-llm（宿主链）——离线守卫禁止测试文件
 // 静态闭包触达宿主链，与 workflow/wait 同走 loadOfflineSafe 动态装载。
@@ -4351,6 +4351,42 @@ hostTest('REC-J：等待出口注记两分——续段附带给 partialDelivered
     const fourth = await rig.waiter.execute(waitArgs(jobId), rig.exec());
     assert.match(fourth.note ?? '', /already finished|先前已交付/, '完全已交付 ⇒ alreadyDelivered 解释空输出');
     assert.equal(fourth.output, '', '正文不重复出现');
+  } finally {
+    await rig.dispose();
+  }
+});
+
+hostTest('WAIT-FAILED-OUTPUT-01：空输出失败作业的后续查询带「已交付」注记，failed 出口仍须通过 output.schema（修前必红）', async () => {
+  const rig = await buildRig('fail-note');
+  try {
+    // 作业在启动阶段失败：没有退出码、没有输出（真机形态）。首访交付失败状态，
+    // 第二次查询终态已交付、注释走 alreadyDelivered 分支——failed 出口因此可能
+    // 携带 note；修前 failed 的 oneOf 分支没有 note，宿主报输出格式不合法，失败
+    // 详情随整条结果一起丢失（WAIT-FAILED-OUTPUT-01）。
+    const jobId = rig.ctx.jobs.start({
+      kind: 'at-r57-cmd', label: 'failed before output', owner: rig.parent.id,
+      run() {
+        return { cancel() {}, done: Promise.resolve({ status: 'failed', detail: 'spawn ENOENT' }) };
+      }
+    });
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+    const first = await rig.waiter.execute(waitArgs(jobId), rig.exec());
+    assert.equal(first.status, 'failed', '前置：启动失败的终态如实返回');
+    assert.equal(first.output, '', '前置：失败作业没有输出');
+    const second = await rig.waiter.execute(waitArgs(jobId), rig.exec());
+    assert.equal(second.status, 'failed', '查询仍按失败终态返回');
+    assert.match(second.note ?? '', /already finished|先前已交付/,
+      '前置：failed 出口确实携带「已交付」注记');
+    // checkedTool 已对每次返回做 output.schema 校验；这里显式再验一次，让本用例
+    // 的回归目标（failed 分支缺 note ⇒ 匹配 0 支）在断言信息里直说。
+    assertOutputShape(rig.waiter, second, 'failed + note');
+    // 活性证明：把同一取值交给「删掉 note 的 failed 分支」（修前形态）必须被判
+    // 违规——否则上面两条断言对 schema 缺口恒真。
+    const schema = JSON.parse(JSON.stringify(rig.waiter.output.schema));
+    const failedBranch = schema.oneOf.find((branch) => branch.properties?.status?.const === 'failed');
+    delete failedBranch.properties.note;
+    const violations = validateJsonSchemaValue(schema, JSON.parse(JSON.stringify(second)), 'value');
+    assert.ok(violations.length > 0, '修前 failed 分支缺 note 的形态必须被判违规');
   } finally {
     await rig.dispose();
   }
@@ -11517,6 +11553,11 @@ hostTest('S9 忙路径接受点释放认领抛错：该条视为已接受，只�
     assert.equal(b.buffer, 'B'.repeat(20), 'B 正文退回缓冲');
     assert.deepEqual(rrBatch(rig), [40, 1], '只退 B 的计费与名额');
     assert.ok(warn.lines.some((line) => line.includes('claim release refused')), '诊断行记录接受点抛错');
+    // DELIVERY-LOG-01：A 已被宿主接受，日志不得把它写成整条发送失败。
+    assert.ok(warn.lines.some((line) => line.includes('1/2 already accepted by the host')),
+      '日志写明第 1 条已接受');
+    assert.ok(!warn.lines.some((line) => line.includes('completion delivery for at-s-owner failed:')),
+      '已接受形态不得写成 failed（误报发送失败）');
     await review(rig);
     const texts = accepted.map(textOf);
     assert.equal(rrCount(texts, 'A'.repeat(60)), 1, 'A 正文合计恰一次（修前回滚后再投：2 次）');
@@ -11558,6 +11599,12 @@ hostTest('S10 空闲路径 followup 后释放认领抛错：零回滚、逐 send
     assert.deepEqual(acceptedTail(rig), [1, 200, 2], '尾部 1 条：合并消息 id、200 字符、2 条目');
     assert.equal([...subject.unclaimedSends.keys()][0], merged.id, '合并消息的尾部登记在册');
     assert.ok(warn.lines.some((line) => line.includes('claim release refused')), '诊断行记录接受点抛错');
+    // DELIVERY-LOG-01：整队合并消息已被宿主接受（followup 正常返回），日志须
+    // 写明 2/2 已接受，不得写成发送失败。
+    assert.ok(warn.lines.some((line) => line.includes('2/2 already accepted by the host')),
+      '日志写明整队 2/2 已接受');
+    assert.ok(!warn.lines.some((line) => line.includes('completion delivery for at-s-owner failed:')),
+      '已接受形态不得写成 failed（误报发送失败）');
     // 领取后点名续取：合并消息出册关批，新批取回 B 的余段；A 已完全交付不再取。
     const remainderB = b.buffer;
     assert.equal(remainderB.length, 10, '前置：续取前 B 的余段为 10 字符');
