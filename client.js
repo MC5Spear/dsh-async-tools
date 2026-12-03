@@ -2873,6 +2873,7 @@ var GOAL_SERVICE_KEY = "asyncToolsGoal";
 var SETTINGS_NAMESPACE = "async-tools-settings";
 var SETTINGS_SERVICE_KEY = "asyncToolsSettings";
 var ASK_SERVICE_KEY = "asyncToolsAsk";
+var ASK_SESSION_PROTOCOL = 2;
 // 服务端作答校验原因键 → 面板文案键的映射（需求 5.7.7 词典换血后客户端吸收
 // 两处键名差）：服务端 `ask.rejectBlankCustom`（自定义空白）→ 客户端行内引导
 // `ask.customBlankInline`；服务端 `ask.rejectSingleBoth`（单选同时选了选项与
@@ -2961,7 +2962,10 @@ var ASK_REMOTE = {
       id: "dsh-async-tools#async-tools-ask/answer",
       service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method: "answer",
       invocation: { kind: "direct" },
-      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }],
+      parameters: [
+        { name: "session", wire: "sessionId", source: "lookup", lookup: "session", codec: passthroughCodec("@deepseek-ai/dsh-session/types#SessionId") },
+        { name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }
+      ],
       result: passthroughCodec("dsh-async-tools#async-tools-ask/answer:result"),
       sourceLocation: { file: "lib/ask-takeover.js" }
     },
@@ -2969,7 +2973,10 @@ var ASK_REMOTE = {
       id: "dsh-async-tools#async-tools-ask/ignore",
       service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method: "ignore",
       invocation: { kind: "direct" },
-      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }],
+      parameters: [
+        { name: "session", wire: "sessionId", source: "lookup", lookup: "session", codec: passthroughCodec("@deepseek-ai/dsh-session/types#SessionId") },
+        { name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }
+      ],
       result: passthroughCodec("dsh-async-tools#async-tools-ask/ignore:result"),
       sourceLocation: { file: "lib/ask-takeover.js" }
     },
@@ -2977,7 +2984,10 @@ var ASK_REMOTE = {
       id: "dsh-async-tools#async-tools-ask/extend",
       service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method: "extend",
       invocation: { kind: "direct" },
-      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }],
+      parameters: [
+        { name: "session", wire: "sessionId", source: "lookup", lookup: "session", codec: passthroughCodec("@deepseek-ai/dsh-session/types#SessionId") },
+        { name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }
+      ],
       result: passthroughCodec("dsh-async-tools#async-tools-ask/extend:result"),
       sourceLocation: { file: "lib/ask-takeover.js" }
     },
@@ -2987,7 +2997,10 @@ var ASK_REMOTE = {
       id: "dsh-async-tools#async-tools-ask/receipts",
       service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method: "receipts",
       invocation: { kind: "direct" },
-      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }],
+      parameters: [
+        { name: "session", wire: "sessionId", source: "lookup", lookup: "session", codec: passthroughCodec("@deepseek-ai/dsh-session/types#SessionId") },
+        { name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }
+      ],
       result: passthroughCodec("dsh-async-tools#async-tools-ask/receipts:result"),
       sourceLocation: { file: "lib/ask-takeover.js" }
     },
@@ -3076,6 +3089,7 @@ function createAskModel(ctx, remote) {
   // 的成功路径（代数检查通过后）变更：差集非空 → 播报并整体裁剪到当前集合（有界）；关闭 → 清空。
   var announcedKeys = new Set();
   var announceSeq = 0;
+  var sessionScopes = new Map();
   var state = {
     enabled: false, seat: "sidebar", uiLang: "auto",
     serverNow: 0, fetchedAt: 0, items: [], callFailed: null, answerRejectReason: null, answerRejectReasonKey: null,
@@ -3099,10 +3113,6 @@ function createAskModel(ctx, remote) {
     // 旧线服务横幅（同上）：成功读取而标记缺席＝旧线（G1）——面板顶部用既有键
     // ask.panelUnavailable/Hint 给「到会话中查看提问」的指引；读失败不置位。
     legacyServer: false,
-    // 能力识别探针记录（保留探针 ID probe:v1，随 legacy 字段发出）：G3 有标记即
-    // 免探针；无标记时探一次——有回执键＝G2 形、方法缺席/失败＝G1 形，两形对
-    // 021 线都不可写（只在混跑锚里区分登记）。null＝未探。
-    probe: null,
     // plain-gone／absent 历史集计数（六轮收尾 ③）：`goneOpHistory` 的当前条数，
     // 随本地快照可读（状态面/测试观测用——历史集本身不进重查轮转）。
     goneOpCount: 0,
@@ -3299,7 +3309,7 @@ function createAskModel(ctx, remote) {
     unconfirmedOpMap.set(record.opId, record);
     var scopeKey = suppressKeyOf(record.scope);
     if (scopeKey !== null) {
-      resendSuppressMap.set(record.opId, { scopeKey: scopeKey, generation: record.generation });
+      resendSuppressMap.set(record.opId, { scopeKey: scopeKey, generation: record.generation, sessionId: record.sessionId });
     }
     syncUnconfirmedOps();
     return true;
@@ -3401,12 +3411,14 @@ function createAskModel(ctx, remote) {
     var bySession = new Map();
     unconfirmedOpMap.forEach(function (record) {
       if (record.state !== 'unconfirmed' && record.state !== 'inflight') return;
-      var sid = typeof record.sessionId === "string" ? record.sessionId : "unknown";
+      var sid = record.sessionId;
+      if (sessionScopes.get(sid) !== record.sessionGeneration) return;
       if (!bySession.has(sid)) bySession.set(sid, []);
       bySession.get(sid).push(record.opId);
     });
     absentExtendOps.forEach(function (record) {
-      var sid = typeof record.sessionId === "string" ? record.sessionId : "unknown";
+      var sid = record.sessionId;
+      if (sessionScopes.get(sid) !== record.sessionGeneration) return;
       if (!bySession.has(sid)) bySession.set(sid, []);
       bySession.get(sid).push(record.opId);
     });
@@ -3428,13 +3440,18 @@ function createAskModel(ctx, remote) {
     if (list.length > 0) requeryOffsetBySession.set(pick, (start + take) % list.length);
     var generation = state.generation;
     var life = lifecycle;
-    remote.receipts({
-      action: "receipts",
-      sessionId: pick,
+    var sessionGeneration = sessionScopes.get(pick);
+    remote.receipts(pick, {
+      action: "receipts", protocol: ASK_SESSION_PROTOCOL, generation: generation,
+      sessionId: pick, sessionGeneration: sessionGeneration,
       operationIds: pending
     }).then(function (result) {
-      if (result === undefined || result === null || typeof result !== "object"
-        || result.ok !== true) return;
+      if (life !== lifecycle || sessionScopes.get(pick) !== sessionGeneration
+        || state.generation !== generation || !result || typeof result !== "object") return;
+      if (result.ok !== true) {
+        if (discardForError(result.error, pick)) notify();
+        return;
+      }
       var value = result.value;
       if (value === undefined || value === null || typeof value !== "object") return;
       // 响应封套核对（P2④）：动作/会话逐项回显相符才读本响应——不把别的调
@@ -3777,31 +3794,43 @@ function createAskModel(ctx, remote) {
     }
   }
 
-  /** 能力识别探针（设计 §1.1-5「能力识别（非写入探针）」）：state 成功而无
-   * capabilities 标记时，携保留探针 ID（probe:v1——服务端账本永不发放、与真实
-   * opId 字母表不重叠）发一次只读 receipts——有回执键＝G2 形、方法缺席/失败＝
-   * G1 形；两形对 021 线均不可写（writeCapable 已 false），区分只进探针记录
-   * （混跑锚）。每世代一次；空队列照探（探针恒携字段，响应确定）。 */
-  var probedGeneration = null;
-  function probeCapability() {
-    if (remote === undefined || typeof remote.receipts !== 'function') return;
-    if (probedGeneration === state.generation) return;
-    probedGeneration = state.generation;
-    remote.receipts({ action: "receipts", sessionId: "probe", operationIds: ["probe:v1"] })
-      .then(function (result) {
-        var hasKey = result !== undefined && result !== null && typeof result === "object"
-          && result.ok === true && result.value !== undefined && result.value !== null
-          && typeof result.value === "object"
-          && result.value.receipts !== undefined && result.value.receipts !== null
-          && typeof result.value.receipts === "object"
-          && result.value.receipts["probe:v1"] !== undefined;
-        state.probe = { at: Date.now(), outcome: hasKey ? "receipts-key" : "no-receipts-key" };
-        notify();
-      }, function () {
-        state.probe = { at: Date.now(), outcome: "no-method" };
-        notify();
-      })
-      .catch(function () { });
+  function discardSession(sessionId) {
+    sessionScopes.delete(sessionId);
+    function keep(record) { return record.sessionId !== sessionId; }
+    state.items = state.items.filter(keep);
+    state.lostAnswers = state.lostAnswers.filter(keep);
+    state.undelivered = state.undelivered.filter(keep);
+    state.unconfirmed = state.unconfirmed.filter(keep);
+    state.statusGaps = state.statusGaps.filter(keep);
+    state.statusPending = state.statusPending.filter(keep);
+    [unconfirmedOpMap, absentExtendOps, goneOpHistory, resendSuppressMap].forEach(function (map) {
+      map.forEach(function (record, key) {
+        if (keep(record)) return;
+        map.delete(key);
+        dismissedUnconfirmedOps.delete(key);
+      });
+    });
+    requeryOffsetBySession.delete(sessionId);
+    announcedKeys = new Set(state.items.map(function (item) { return item.batchId + '/' + item.questionId; }));
+    state.announce = null;
+    state.lastConfirmedCount = null;
+    state.callFailed = null;
+    state.callFailedAction = null;
+    state.answerRejectReason = null;
+    state.answerRejectReasonKey = null;
+    syncUnconfirmedOps();
+  }
+
+  function discardForError(error, sessionId) {
+    if (!error || !['remote-access/denied', 'session/not-found', 'gateway/lookup-not-found',
+      'async-tools/session-stale'].includes(error.code)) return false;
+    discardSession(sessionId);
+    return true;
+  }
+
+  function stillCurrent(record) {
+    return state.generation === record.generation
+      && sessionScopes.get(record.sessionId) === record.sessionGeneration;
   }
 
   function poll() {
@@ -3843,6 +3872,11 @@ function createAskModel(ctx, remote) {
       // 失败行另出一行，独立于动作故障旗标；不改写已有旗标，旗标为空时才另置
       // 'state'（标题、徽标与面板显形按「读取失败档或 'state'」同一判式）。下一
       // 轮轮询自动重试，文案不冒充提交失败。
+      if (result?.error?.code === 'remote-access/denied' || result?.error?.code === 'async-tools/ask-unavailable'
+        || result?.error?.code === 'async-tools/invocation-required') {
+        for (const sessionId of sessionScopes.keys()) discardSession(sessionId);
+        state.writeCapable = false;
+      }
       state.readFailed = true;
       if (state.callFailed === null) state.callFailed = 'state';
       notify();
@@ -3878,21 +3912,29 @@ function createAskModel(ctx, remote) {
       });
       expired = expireStaleGenerationOps();
     }
-    // 写契约能力识别（ASK-SUBMISSION-SCOPE-01 混跑矩阵）：成功读取按 capabilities
-    // 标记定写可用；标记缺席＝旧线（G1/未知）——不调用旧写接口（mutation 抑制），
-    // 面板给可读指引；能力确认在任何 mutation 之前（空队列只读不降级）。换代后
-    // 探针重跑（探针按世代记账）。
     var caps = result.value.capabilities;
-    state.writeCapable = caps !== undefined && caps !== null && typeof caps === "object"
-      && caps.operations === 1 && caps.receipts === 1;
-    state.legacyServer = state.writeCapable !== true;
-    if (!state.writeCapable) probeCapability();
+    state.writeCapable = caps?.operations === 1 && caps?.receipts === 1
+      && caps?.sessionLookup === ASK_SESSION_PROTOCOL && Number.isSafeInteger(result.value.generation)
+      && Array.isArray(result.value.scopes);
+    state.legacyServer = !state.writeCapable;
+    var nextScopes = new Map();
+    if (state.writeCapable) {
+      result.value.scopes.forEach(function (row) {
+        if (typeof row?.sessionId === 'string' && typeof row?.sessionGeneration === 'string'
+          && row.sessionGeneration !== '') nextScopes.set(row.sessionId, row.sessionGeneration);
+      });
+    }
+    for (const [sessionId, generation] of sessionScopes) {
+      if (nextScopes.get(sessionId) !== generation) discardSession(sessionId);
+    }
+    sessionScopes = nextScopes;
+    function visible(row) { return sessionScopes.has(row?.sessionId); }
     state.serverNow = result.value.serverNow;
     state.fetchedAt = Date.now();
-    state.items = result.value.items;
-    // 已证实计数（§4.3 标题三态）：成功读取记当前数——此后读取失败时标题进
-    // 旧缓存态（上次读取已证实 {题数} 题），不再冒充当前值；确证零题同记 0。
-    state.lastConfirmedCount = state.items.length;
+    state.items = (Array.isArray(result.value.items) ? result.value.items : []).filter(function (item) {
+      return visible(item) && sessionScopes.get(item.sessionId) === item.sessionGeneration;
+    });
+    state.lastConfirmedCount = state.writeCapable ? state.items.length : null;
     // 新题识别与播报（ASK-ANNOUNCE-01）：成功路径、代数检查后——旧代/乱序回执到
     // 不了这里，已播事实不被回退。差集非空才生成新 announce（同 items 重复轮询差
     // 集为空 → announce 引用不变 → DOM 文本不变，读屏只读变化）；文案只含数量、
@@ -3921,8 +3963,8 @@ function createAskModel(ctx, remote) {
     // 接管唯一生成），条目离开列表只因其落定、批次出列、清扫或交还——同键不会重
     // 现；能使旧键「复活」的旧回执已被代数检查挡在计算之前。
     announcedKeys = currentKeys;
-    absorbServerLost(result.value.lost);
-    absorbServerGaps(result.value.statusGaps, result.value.statusPending);
+    absorbServerLost((result.value.lost ?? []).filter(visible));
+    absorbServerGaps((result.value.statusGaps ?? []).filter(visible), (result.value.statusPending ?? []).filter(visible));
     // 旧代记录收尾与换代抑制核对经 syncUnconfirmedOps 派生视图（内部 notify）；
     // 换代本身（即使无未决记录变更——只剩历史集/抑制残留）也须派生一次
     // （六轮收尾 ③）；否则直接 notify。
@@ -3970,7 +4012,7 @@ function createAskModel(ctx, remote) {
       // 送达语义不成立）；可读指引由面板横幅承担（ask.panelUnavailable/Hint）。
       // 六轮收尾 ④：能力已证而**世代未证**同样不写（writeReady——发送无世代
       // 的请求只会得到无从判读的 bad-envelope），按「等刷新」档报。
-      if (!writeReady()) {
+      if (!writeReady() || !sessionScopes.has(item.sessionId) || sessionScopes.get(item.sessionId) !== item.sessionGeneration) {
         if (state.writeCapable === true) fail('submitStale');
         onDone(false);
         return;
@@ -4006,6 +4048,7 @@ function createAskModel(ctx, remote) {
       // （四轮收尾 ③）。账本容量满且全未决 → 明确拒绝新增（不发请求）。
       var record = {
         opId: operationId, action: "answer",
+        sessionGeneration: sessionScopes.get(item.sessionId),
         generation: state.generation,
         ...(typeof item.sessionId === "string" ? { sessionId: item.sessionId } : {}),
         scope: { batchId: item.batchId, questionId: item.questionId },
@@ -4016,13 +4059,16 @@ function createAskModel(ctx, remote) {
         finish(false);
         return;
       }
-      remote.answer({
-        action: "answer", operationId: operationId,
+      remote.answer(record.sessionId, {
+        action: "answer", protocol: ASK_SESSION_PROTOCOL, sessionGeneration: record.sessionGeneration, operationId: operationId,
         ...(typeof item.sessionId === "string" ? { sessionId: item.sessionId } : {}),
         ...(state.generation !== null ? { generation: state.generation } : {}),
         batchId: item.batchId, questionId: item.questionId, selected: selected, custom: custom
       })
         .then(function (result) {
+          if (!stillCurrent(record) || discardForError(result?.error, record.sessionId)) {
+            settled = true; finish(false); poll(); return;
+          }
           // 封套与载荷先行（§4.3「操作回执先验结构再判事实」）：只有合法的
           // ok:true／ok:false 才谈业务判读，其余（回执不可读、缺 ok、ok:true 无
           // 对象 value、ok:false 无对象 error——含缺 ok/value 形状的其余形态）＝
@@ -4128,6 +4174,7 @@ function createAskModel(ctx, remote) {
         // 记录、通知、回调自身抛错）都经它归还忙态并立即复查——结果未定（settled
         // 为假）才按无有效确认口径报；终局已落账后的异常不改写旗标与账本。
         .catch(function () {
+          if (!stillCurrent(record)) { finish(false); return; }
           try {
             if (!settled) fail('submitUnconfirmed');
           } finally {
@@ -4147,7 +4194,7 @@ function createAskModel(ctx, remote) {
         state.callFailedAction = flag === null ? null : "ignore";
         notify();
       };
-      if (!writeReady()) {
+      if (!writeReady() || !sessionScopes.has(item.sessionId) || sessionScopes.get(item.sessionId) !== item.sessionGeneration) {
         if (state.writeCapable === true) fail('submitStale');
         onDone(false);
         return;
@@ -4170,6 +4217,7 @@ function createAskModel(ctx, remote) {
       // 与 answer 同款（四轮收尾 ③）：发送时身份入账；容量满且全未决 → 拒绝新增。
       var record = {
         opId: operationId, action: "ignore",
+        sessionGeneration: sessionScopes.get(item.sessionId),
         generation: state.generation,
         ...(typeof item.sessionId === "string" ? { sessionId: item.sessionId } : {}),
         scope: { batchId: item.batchId, questionId: item.questionId },
@@ -4180,13 +4228,16 @@ function createAskModel(ctx, remote) {
         finish(false);
         return;
       }
-      remote.ignore({
-        action: "ignore", operationId: operationId,
+      remote.ignore(record.sessionId, {
+        action: "ignore", protocol: ASK_SESSION_PROTOCOL, sessionGeneration: record.sessionGeneration, operationId: operationId,
         ...(typeof item.sessionId === "string" ? { sessionId: item.sessionId } : {}),
         ...(state.generation !== null ? { generation: state.generation } : {}),
         batchId: item.batchId, questionId: item.questionId
       })
         .then(function (result) {
+          if (!stillCurrent(record) || discardForError(result?.error, record.sessionId)) {
+            settled = true; finish(false); poll(); return;
+          }
           // 与 answer 同判（§4.3「操作回执先验结构再判事实」）：只有合法
           // ok:true／ok:false 才谈业务；其余＝无有效确认——不读空回执字段、不伪
           // 成功也不伪失败，走未确认出口（立即复查一次、不自动重发）。
@@ -4262,6 +4313,7 @@ function createAskModel(ctx, remote) {
         // 动作链末端最终 catch：与 answer 同款——结果未定才置未确认旗标，忙态
         // 恰一次归还并立即复查。
         .catch(function () {
+          if (!stillCurrent(record)) { finish(false); return; }
           try {
             if (!settled) fail('submitUnconfirmed');
           } finally {
@@ -4290,7 +4342,7 @@ function createAskModel(ctx, remote) {
         state.callFailedAction = null;
         notify();
       };
-      if (!writeReady()) {
+      if (!writeReady() || !sessionScopes.has(sessionId)) {
         if (state.writeCapable === true) fail('submitStale');
         if (onDone) onDone(false);
         return;
@@ -4311,6 +4363,7 @@ function createAskModel(ctx, remote) {
       // 加时可能已生效、回执不可核，指引原会话对账而非只等刷新）。
       var record = {
         opId: operationId, action: "extend",
+        sessionGeneration: sessionScopes.get(sessionId),
         generation: state.generation, sessionId: sessionId,
         scope: { scope: "session" },
         at: Date.now(), question: null, state: 'unconfirmed'
@@ -4335,10 +4388,13 @@ function createAskModel(ctx, remote) {
         finish(false);
         poll();
       };
-      remote.extend({
-        action: "extend", sessionId: sessionId, operationId: operationId,
+      remote.extend(sessionId, {
+        action: "extend", protocol: ASK_SESSION_PROTOCOL, sessionGeneration: record.sessionGeneration, sessionId: sessionId, operationId: operationId,
         ...(state.generation !== null ? { generation: state.generation } : {})
       }).then(function (result) {
+          if (!stillCurrent(record) || discardForError(result?.error, record.sessionId)) {
+            settled = true; finish(false); poll(); return;
+          }
         // 封套与载荷先行（§4.3「操作回执先验结构再判事实」，与提交族同判）：
         // 合法 ok:false 的可证拒绝＝明确拒绝；合法 ok:true 还须身份相符且
         // extended 是非负安全整数（0 是有效结果）；其余一律无有效确认（'extend'
@@ -4390,6 +4446,7 @@ function createAskModel(ctx, remote) {
       // 动作链末端最终 catch：与提交族同款——结果未定才置未确认旗标，忙态恰
       // 一次归还并立即复查。
       .catch(function () {
+          if (!stillCurrent(record)) { finish(false); return; }
         try {
           if (!settled) fail('extend');
         } finally {
