@@ -3113,7 +3113,8 @@ function createAskModel(ctx, remote) {
     // 旧线服务横幅（同上）：成功读取而标记缺席＝旧线（G1）——面板顶部用既有键
     // ask.panelUnavailable/Hint 给「到会话中查看提问」的指引；读失败不置位。
     legacyServer: false,
-    accessFailure: null,
+    accessFailure: null, accessFailures: [],
+    callFailedSessionId: null, callFailedOperationId: null,
     // plain-gone／absent 历史集计数（六轮收尾 ③）：`goneOpHistory` 的当前条数，
     // 随本地快照可读（状态面/测试观测用——历史集本身不进重查轮转）。
     goneOpCount: 0,
@@ -3796,6 +3797,7 @@ function createAskModel(ctx, remote) {
       state.generation = null;
       state.legacyServer = false;
       state.accessFailure = null;
+      state.accessFailures = [];
       // 关闭同步清播报（ASK-ANNOUNCE-01）：已播集合清空、区域文本清空——不残留
       // 失效消息；重开按首查口径重新播报（开关往返的重复播报是显式操作的结果）。
       announcedKeys.clear();
@@ -3830,10 +3832,17 @@ function createAskModel(ctx, remote) {
     announcedKeys = new Set(state.items.map(function (item) { return item.batchId + '/' + item.questionId; }));
     state.announce = null;
     state.lastConfirmedCount = null;
-    state.callFailed = null;
-    state.callFailedAction = null;
-    state.answerRejectReason = null;
-    state.answerRejectReasonKey = null;
+    if (state.callFailedSessionId === sessionId) {
+      const action = state.callFailedAction ?? 'extend';
+      const unconfirmed = ['submit', 'submitUnconfirmed', 'extend'].includes(state.callFailed);
+      addAccessFeedback({ opId: state.callFailedOperationId ?? ("local:" + sessionId) }, { action, unconfirmed });
+      state.callFailed = null;
+      state.callFailedAction = null;
+      state.callFailedSessionId = null;
+      state.callFailedOperationId = null;
+      state.answerRejectReason = null;
+      state.answerRejectReasonKey = null;
+    }
   }
 
   function originalSessionMissing(error, action, sessionId) {
@@ -3853,16 +3862,51 @@ function createAskModel(ctx, remote) {
     const denied = error?.code === 'remote-access/denied' && error.details?.action === action;
     const missing = originalSessionMissing(error, action, record.sessionId);
     if (!denied && !missing) return false;
-    if (missing) retireSession(record.sessionId);
+    if (missing && stillCurrent(record)) retireSession(record.sessionId);
     // This action was refused before business dispatch. A write denial is not
     // a decision about the separate state permission and need not hide its row.
-    state.accessFailure = { action: record.action, missing };
+    addAccessFeedback(record, { action: record.action, missing });
     finalizeOp(record.opId, 'rejected');
     return true;
   }
 
+  function addAccessFeedback(record, feedback) {
+    state.accessFailure = feedback;
+    state.accessFailures = [...state.accessFailures.filter((entry) => entry.opId !== record.opId).slice(-19),
+      { opId: record.opId, ...feedback }];
+  }
+
+  function reportDetachedResult(record, result) {
+    // A grant can disappear while an action is in flight. Only a matching,
+    // authenticated response can settle it. Keep the message free of old data.
+    if (record.lifecycle !== lifecycle) return false;
+    if (result?.ok === false && reportActionAccessFailure(result.error, record)) return false;
+    if (result?.ok === false && provableRejection(result.error, record, record.scope)) {
+      addAccessFeedback(record, { action: record.action, missing: false });
+      finalizeOp(record.opId, 'rejected');
+      return false;
+    }
+    const value = result?.ok === true ? result.value : null;
+    const sameOperation = value?.action === record.action && value?.generation === record.generation
+      && value?.operationId === record.opId && value?.sessionId === record.sessionId
+      && (record.action === 'extend' || (value.batchId === record.scope.batchId && value.questionId === record.scope.questionId));
+    if (sameOperation && (record.action === 'extend' ? Number.isSafeInteger(value.extended) && value.extended >= 0
+      : value.outcome === 'delivered' || value.outcome === 'late')) {
+      finalizeOp(record.opId, 'accepted');
+      return true;
+    }
+    if (sameOperation && value.outcome === 'gone' && value.undelivered === true) {
+      addAccessFeedback(record, { action: record.action, missing: true });
+      finalizeOp(record.opId, 'undelivered');
+      return false;
+    }
+    addAccessFeedback(record, { action: record.action, unconfirmed: true });
+    notify();
+    return false;
+  }
+
   function stillCurrent(record) {
-    return state.generation === record.generation
+    return record.lifecycle === lifecycle && state.generation === record.generation
       && sessionScopes.get(record.sessionId) === record.sessionGeneration;
   }
 
@@ -4050,6 +4094,9 @@ function createAskModel(ctx, remote) {
       // 动作故障旗标的统一写口（设计 §4.3「动作来源与故障分行」）：写旗标必
       // 同时记录来源，面板据此在作答句与不答句之间选键；清旗标处成对置空。
       var fail = function (flag) {
+        if (flag === null && state.callFailedSessionId !== item.sessionId) return;
+        state.callFailedSessionId = flag === null ? null : item.sessionId;
+        state.callFailedOperationId = flag === null ? null : operationId;
         state.callFailed = flag;
         state.callFailedAction = flag === null ? null : "answer";
         notify();
@@ -4095,7 +4142,7 @@ function createAskModel(ctx, remote) {
       // （四轮收尾 ③）。账本容量满且全未决 → 明确拒绝新增（不发请求）。
       var record = {
         opId: operationId, action: "answer",
-        sessionGeneration: sessionScopes.get(item.sessionId),
+        lifecycle: lifecycle, sessionGeneration: sessionScopes.get(item.sessionId),
         generation: state.generation,
         ...(typeof item.sessionId === "string" ? { sessionId: item.sessionId } : {}),
         scope: { batchId: item.batchId, questionId: item.questionId },
@@ -4113,7 +4160,9 @@ function createAskModel(ctx, remote) {
         batchId: item.batchId, questionId: item.questionId, selected: selected, custom: custom
       })
         .then(function (result) {
-          if (!stillCurrent(record)) { settled = true; finish(false); return; }
+          if (!stillCurrent(record)) {
+            settled = true; finish(reportDetachedResult(record, result)); return;
+          }
           if (result?.ok === false && reportActionAccessFailure(result.error, record)) {
             settled = true; finish(false); poll(); return;
           }
@@ -4211,6 +4260,7 @@ function createAskModel(ctx, remote) {
           finish(true);
           poll();
         }, function () {
+          if (!stillCurrent(record)) { settled = true; finish(reportDetachedResult(record)); return; }
           // RPC 拒绝＝没有确认（'submit'）——不确定结果不能断定"未送达"（服务端
           // 可能已执行，只是响应丢失）。同为未确认出口：立即复查一次，不自动重发。
           settled = true;
@@ -4222,7 +4272,7 @@ function createAskModel(ctx, remote) {
         // 记录、通知、回调自身抛错）都经它归还忙态并立即复查——结果未定（settled
         // 为假）才按无有效确认口径报；终局已落账后的异常不改写旗标与账本。
         .catch(function () {
-          if (!stillCurrent(record)) { finish(false); return; }
+          if (!stillCurrent(record)) { finish(!settled && reportDetachedResult(record)); return; }
           try {
             if (!settled) fail('submitUnconfirmed');
           } finally {
@@ -4238,6 +4288,9 @@ function createAskModel(ctx, remote) {
       // 动作故障旗标的统一写口（设计 §4.3「动作来源与故障分行」，与 answer 同款）：
       // 不答写旗标时来源记 'ignore'，面板据此用不答句。
       var fail = function (flag) {
+        if (flag === null && state.callFailedSessionId !== item.sessionId) return;
+        state.callFailedSessionId = flag === null ? null : item.sessionId;
+        state.callFailedOperationId = flag === null ? null : operationId;
         state.callFailed = flag;
         state.callFailedAction = flag === null ? null : "ignore";
         notify();
@@ -4265,7 +4318,7 @@ function createAskModel(ctx, remote) {
       // 与 answer 同款（四轮收尾 ③）：发送时身份入账；容量满且全未决 → 拒绝新增。
       var record = {
         opId: operationId, action: "ignore",
-        sessionGeneration: sessionScopes.get(item.sessionId),
+        lifecycle: lifecycle, sessionGeneration: sessionScopes.get(item.sessionId),
         generation: state.generation,
         ...(typeof item.sessionId === "string" ? { sessionId: item.sessionId } : {}),
         scope: { batchId: item.batchId, questionId: item.questionId },
@@ -4283,7 +4336,9 @@ function createAskModel(ctx, remote) {
         batchId: item.batchId, questionId: item.questionId
       })
         .then(function (result) {
-          if (!stillCurrent(record)) { settled = true; finish(false); return; }
+          if (!stillCurrent(record)) {
+            settled = true; finish(reportDetachedResult(record, result)); return;
+          }
           if (result?.ok === false && reportActionAccessFailure(result.error, record)) {
             settled = true; finish(false); poll(); return;
           }
@@ -4353,6 +4408,7 @@ function createAskModel(ctx, remote) {
           finish(true);
           poll();
         }, function () {
+          if (!stillCurrent(record)) { settled = true; finish(reportDetachedResult(record)); return; }
           // RPC 拒绝＝没有确认（'submit'）：与 answer 同款未确认出口。
           settled = true;
           fail('submit');
@@ -4362,7 +4418,7 @@ function createAskModel(ctx, remote) {
         // 动作链末端最终 catch：与 answer 同款——结果未定才置未确认旗标，忙态
         // 恰一次归还并立即复查。
         .catch(function () {
-          if (!stillCurrent(record)) { finish(false); return; }
+          if (!stillCurrent(record)) { finish(!settled && reportDetachedResult(record)); return; }
           try {
             if (!settled) fail('submitUnconfirmed');
           } finally {
@@ -4371,8 +4427,9 @@ function createAskModel(ctx, remote) {
           }
         });
     },
-    dismissAccessFailure: function () {
-      state.accessFailure = null;
+    dismissAccessFailure: function (opId) {
+      state.accessFailures = opId === undefined ? [] : state.accessFailures.filter((entry) => entry.opId !== opId);
+      state.accessFailure = state.accessFailures.at(-1) ?? null;
       notify();
     },
     jump: function (sessionId) {
@@ -4391,6 +4448,9 @@ function createAskModel(ctx, remote) {
       // 加时写旗标的统一写口（设计 §4.3「动作来源与故障分行」）：加时不是作答
       // 或不答，写旗标时来源置空——面板的明确拒绝档沿用「回答未提交。」起句。
       var fail = function (flag) {
+        if (flag === null && state.callFailedSessionId !== sessionId) return;
+        state.callFailedSessionId = flag === null ? null : sessionId;
+        state.callFailedOperationId = flag === null ? null : operationId;
         state.callFailed = flag;
         state.callFailedAction = null;
         notify();
@@ -4416,7 +4476,7 @@ function createAskModel(ctx, remote) {
       // 加时可能已生效、回执不可核，指引原会话对账而非只等刷新）。
       var record = {
         opId: operationId, action: "extend",
-        sessionGeneration: sessionScopes.get(sessionId),
+        lifecycle: lifecycle, sessionGeneration: sessionScopes.get(sessionId),
         generation: state.generation, sessionId: sessionId,
         scope: { scope: "session" },
         at: Date.now(), question: null, state: 'unconfirmed'
@@ -4445,7 +4505,9 @@ function createAskModel(ctx, remote) {
         action: "extend", protocol: ASK_SESSION_PROTOCOL, sessionGeneration: record.sessionGeneration, sessionId: sessionId, operationId: operationId,
         ...(state.generation !== null ? { generation: state.generation } : {})
       }).then(function (result) {
-          if (!stillCurrent(record)) { settled = true; finish(false); return; }
+          if (!stillCurrent(record)) {
+            settled = true; finish(reportDetachedResult(record, result)); return;
+          }
           if (result?.ok === false && reportActionAccessFailure(result.error, record)) {
             settled = true; finish(false); poll(); return;
           }
@@ -4490,6 +4552,7 @@ function createAskModel(ctx, remote) {
         poll();
         return;
       }, function () {
+          if (!stillCurrent(record)) { settled = true; finish(reportDetachedResult(record)); return; }
         // RPC 拒绝＝没有确认（'extend'）：与提交族同款未确认出口——可能已生效，
         // 立即复查真期限，不自动重发。
         settled = true;
@@ -4500,7 +4563,7 @@ function createAskModel(ctx, remote) {
       // 动作链末端最终 catch：与提交族同款——结果未定才置未确认旗标，忙态恰
       // 一次归还并立即复查。
       .catch(function () {
-          if (!stillCurrent(record)) { finish(false); return; }
+          if (!stillCurrent(record)) { finish(!settled && reportDetachedResult(record)); return; }
         try {
           if (!settled) fail('extend');
         } finally {
@@ -5228,13 +5291,17 @@ function AskList(props) {
     // 两键给可读指引（到会话中查看提问＝原生通道仍在）。
     state.legacyServer ? React.createElement("p", { className: "ats-ask-failed" },
       t("ask.panelUnavailable") + " " + t("ask.panelUnavailableHint")) : null,
-    state.accessFailure ? React.createElement("p", { className: "ats-ask-failed" },
-      t(state.accessFailure.action === 'extend' ? "ask.extendDenied"
-        : state.accessFailure.missing
-        ? state.accessFailure.action === 'ignore' ? "ask.undeliveredSkipFinal" : "ask.undeliveredFinal"
-        : state.accessFailure.action === 'ignore' ? "ask.notSkipped" : "ask.notSubmitted"), " ",
-      t(state.accessFailure.missing ? "ask.goneHint" : "ask.panelUnavailableHint"), " ",
-      React.createElement("button", { type: "button", onClick: ask.actions.dismissAccessFailure }, t("ask.dismissLost"))) : null,
+    (state.accessFailures ?? []).map(function (feedback) {
+      const action = feedback.action;
+      const copy = feedback.unconfirmed ? action === 'extend' ? "ask.extendUnconfirmed"
+        : action === 'ignore' ? "ask.skipUnconfirmed" : "ask.submitUnconfirmed"
+        : action === 'extend' ? "ask.extendDenied"
+        : feedback.missing ? action === 'ignore' ? "ask.undeliveredSkipFinal" : "ask.undeliveredFinal"
+        : action === 'ignore' ? "ask.notSkipped" : "ask.notSubmitted";
+      return React.createElement("p", { key: feedback.opId, className: "ats-ask-failed" }, t(copy), " ",
+        t(feedback.unconfirmed ? "ask.deliveryUnconfirmedHint" : feedback.missing ? "ask.goneHint" : "ask.panelUnavailableHint"), " ",
+        React.createElement("button", { type: "button", onClick: function () { ask.actions.dismissAccessFailure(feedback.opId); } }, t("ask.dismissLost")));
+    }),
     state.undelivered.map(function (und) {
       // 与 lostAnswers 同款逐条「知道了」——记录已不在，报错必须被人看到，看到后
       // 可收走（需求 §4.4：未送达可见，且出路写在文案：未送达且无法在面板重试，

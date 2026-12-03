@@ -276,7 +276,8 @@ function mountListener({ timer, clock, config, services, askAuth = true }) {
   const f = fakeCtx();
   // 时钟挂在 timer 服务上（host 半边从 timer.now 可选读取——不新增 ctx 面）。
   if (clock !== undefined) timer.now = clock;
-  f.ctx.timer = timer;
+  // These listener tests drive user-facing deadlines, not maintenance.
+  f.ctx.timer = { ...timer, timeout: (fn, ms) => ms === 60_000 ? () => {} : timer.timeout(fn, ms) };
   const injectFns = new Map();
   f.ctx.inject = (list, fn) => { injectFns.set(list.join(','), fn); };
   f.ctx.effect = () => () => {};
@@ -3649,6 +3650,46 @@ test('Session protocol: action refusal, receipt-only denial, state revocation an
   } finally { model.dispose(); }
 });
 
+test('Session protocol preserves other-session rejection and redacts late action outcomes', async () => {
+  for (const outcome of ['missing', 'unknown']) {
+    let tick;
+    const product = await loadClientProduct(makeMiniReact(), { setInterval: (fn) => { tick = fn; }, clearInterval() {} });
+    const config = { getSnapshot: () => ({ value: { askTakeover: true }, user: {} }), subscribe: () => () => {} };
+    const a = { sessionId: 'session-a', sessionGeneration: 'a', batchId: 'ba', questionId: 'qa', question: 'Private A' };
+    const b = { sessionId: 'session-b', sessionGeneration: 'b', batchId: 'bb', questionId: 'qb', question: 'Visible B' };
+    let visible = [a, b];
+    let resolveA;
+    const model = product.createActualAskModel({ configForms: { get: () => config }, uiWorkspace: {} }, {
+      state: async () => ({ ok: true, value: { generation: 1, serverNow: 100,
+        capabilities: { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL },
+        items: visible, scopes: visible.map(({ sessionId, sessionGeneration }) => ({ sessionId, sessionGeneration })) } }),
+      answer: (sid, p) => sid === a.sessionId ? new Promise((resolve) => { resolveA = resolve; }) :
+        Promise.resolve({ ok: false, error: { code: 'async-tools/answer-rejected', message: 'B rejection', details: {
+          action: p.action, sessionId: p.sessionId, operationId: p.operationId, generation: p.generation,
+          batchId: p.batchId, questionId: p.questionId } } })
+    });
+    try {
+      await flush();
+      model.actions.answer(b, [0], undefined, () => {});
+      model.actions.answer(a, [0], undefined, () => {});
+      await flush();
+      assert.equal(model.store.getSnapshot().answerRejectReason, 'B rejection');
+      visible = [b];
+      tick(); await flush();
+      assert.deepEqual(model.store.getSnapshot().items.map((item) => item.sessionId), [b.sessionId]);
+      assert.equal(model.store.getSnapshot().answerRejectReason, 'B rejection');
+      resolveA(outcome === 'missing' ? { ok: false, error: { code: 'session/not-found', details: { sessionId: a.sessionId } } } : undefined);
+      await flush();
+      const snap = model.store.getSnapshot();
+      assert.equal(snap.answerRejectReason, 'B rejection');
+      assert.equal(snap.accessFailures.length, 1);
+      assert.equal(snap.accessFailures[0][outcome === 'missing' ? 'missing' : 'unconfirmed'], true);
+      assert.ok(!JSON.stringify(snap.accessFailures).includes(a.question));
+      assert.ok(!JSON.stringify(snap.unconfirmedOps).includes(a.question));
+    } finally { model.dispose(); }
+  }
+});
+
 test('J18：客户端模型行为——准入控制/轮询/裸传/失败路径（经 createAskModel 产品路径）', async () => {
   fixtureScopes.clear();
   for (const id of ["s1"]) fixtureScopes.add(id);
@@ -5100,8 +5141,8 @@ test('RPC-SHAPE-CONTROL（R-02 对照腿）：合法成功、白名单可证拒�
       assert.equal(other, false, '前置：另一会话加时未确认');
       assert.equal(rig.snap().callFailed, 'extend', '前置：延长族旗标在场');
       assert.deepEqual(await rig.act('extend'), [true], 'onDone(true)');
-      assert.equal(rig.snap().callFailed, null, '成功清延长族旗标');
-      assert.equal(rig.snap().callFailedAction, null, '清旗标时来源一并复位');
+      assert.equal(rig.snap().callFailed, 'extend', '另一会话的成功不清 S9 的加时提示');
+      assert.equal(rig.snap().callFailedSessionId, 's9', '未确认提示仍归属 S9');
       assert.equal(ledgerOf(rig, 'extend'), 'accepted', '账本落 accepted');
     });
   }
