@@ -87,9 +87,28 @@ test('official ask authorization: safe role, all four collections, revocation, a
       operationId: ask.makeAskOperationId('fixture'), ...fields
     } });
     const [one, two] = restricted.items;
+    for (const method of ['answer', 'ignore', 'extend', 'receipts']) {
+      const input = wire(method, first, { batchId: one.batchId, questionId: one.questionId,
+        selected: [0], operationIds: [ask.makeAskOperationId('fixture')] });
+      await assert.rejects(service[method](first, input.submission), { code: 'async-tools/invocation-required' });
+      await assert.rejects(invoke(method, { submission: input.submission }, peers[0]), { code: 'gateway/arguments-invalid' });
+      const { protocol, sessionGeneration, ...legacy } = input.submission;
+      await assert.rejects(invoke(method, { sessionId: first.id, submission: legacy }, peers[0]), { code: 'async-tools/bad-envelope' });
+    }
+    assert.equal(registry.operations.size, 0);
+    assert.equal((await invoke('state')).count, 2);
+    // An ordinary conditional grant sees the real request at both decisions.
+    const conditionCalls = [];
+    grants = [global, { ...bound, condition: ({ action, args }) => {
+      if (action !== actions[3]) return { kind: 'allow' };
+      conditionCalls.push(args);
+      return args?.submission?.operationId ? { kind: 'allow' } : { kind: 'deny', reason: 'need-operation' };
+    } }];
     const extend = wire('extend', first);
     assert.equal((await invoke('extend', extend)).extended, 1);
+    assert.deepEqual(conditionCalls, [extend, extend]);
     assert.deepEqual(await invoke('extend', extend), await invoke('extend', extend));
+    grants = [global, bound];
     const answer = wire('answer', first, { batchId: one.batchId, questionId: one.questionId, selected: [0] });
     assert.equal((await invoke('answer', answer)).outcome, 'delivered');
     const ignore = wire('ignore', first, { batchId: two.batchId, questionId: two.questionId });

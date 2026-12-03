@@ -32,6 +32,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { rawCall, structuredCall, rpc, transcriptOf, localConfig } from './_rpc.mjs';
 import { newSession, prompt, PRESET } from './_r28-helpers.mjs';
+import { ASK_SESSION_PROTOCOL } from '../lib/ask-constants.mjs';
 
 const LOGS = join(localConfig.evidenceDir, 'logs');
 mkdirSync(LOGS, { recursive: true });
@@ -43,8 +44,8 @@ function check(name, ok, detail = '') {
   console.log(`  ${ok === null ? 'SKIP  ' : ok ? 'OK    ' : 'WRONG '} ${name}${detail === '' ? '' : `\n          ${detail}`}`);
 }
 
-const ASK_METHOD = (method) => `dsh-async-tools#async-tools-ask/${method}`;
-const askCall = (method, submission) => rawCall(ASK_METHOD(method), [submission]);
+const ASK_METHOD = (method) => `async-tools-ask/${method}`;
+const askCall = (method, submission) => rawCall(ASK_METHOD(method), { sessionId: submission.sessionId, submission });
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const STATUS_KIND = 'async-tools-ask-status';
 const opId = () => `op.p.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 10)}`;
@@ -52,7 +53,7 @@ const opId = () => `op.p.${Date.now().toString(36)}.${Math.random().toString(36)
 /** 读全局 ask state（ok 形状判断内聚）。P2⑥：结构化通道——网络/认证/解析
  * 故障落 channelFaults 证据（探针不崩），返回 null 由调用腿按缺口记录。 */
 async function askState() {
-  const result = await structuredCall(ASK_METHOD('state'), [{}]);
+  const result = await structuredCall(ASK_METHOD('state'), {});
   if (result?.transport === 'failed') {
     log.channelFaults.push({ method: 'state', ...result, at: new Date().toISOString() });
     return null;
@@ -90,7 +91,9 @@ const seqOf = (record) => record?.event?.seq ?? record?.seq ?? null;
     const second = own[1];
     // q1：窗内不答（ignore）。
     const ignore = await askCall('ignore',
-      { action: 'ignore', sessionId: first.sessionId, operationId: opId(), generation, batchId: first.batchId, questionId: first.questionId });
+      { action: 'ignore', protocol: ASK_SESSION_PROTOCOL, sessionId: first.sessionId,
+        sessionGeneration: first.sessionGeneration, operationId: opId(), generation,
+        batchId: first.batchId, questionId: first.questionId });
     check('V-T1-b 窗内不答 delivered', ignore?.value?.outcome === 'delivered', JSON.stringify(ignore).slice(0, 200));
     // q2：等超时（默认窗 5 s，留裕量 20 s）后读转录。
     await sleep(20_000);

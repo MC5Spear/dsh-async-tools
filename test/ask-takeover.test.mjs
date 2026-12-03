@@ -56,17 +56,14 @@ import { hostTestFor, loadOfflineSafe } from './_host-gate.mjs';
 const askModule = await loadOfflineSafe('../lib/ask-takeover.js');
 const hostModule = await loadOfflineSafe('../lib/host.js');
 const { AskBatchRegistry, AskTakeoverService, shouldTakeover, readSessionPreset,
-  makeAskOperationId, askAuthCapabilityOf, askAuthConfigIdOf, askProbeDenied, askProbeSessionGuards,
-  askProbeSampleOf, askProbeBindingsPresent,
-  resolveAskHostVersion,
-  askHostVersionFromEntry, ASK_AUTH_VERIFIED_HOSTS, operationCreatedAt } = askModule ?? {};
+  makeAskOperationId, resolveAskHostVersion, askHostVersionFromEntry, operationCreatedAt } = askModule ?? {};
 const { isPresetBound } = await loadOfflineSafe('../lib/descriptions.js');
 const { applyHostHalf } = hostModule ?? {};
 const hostTest = await hostTestFor('../lib/ask-takeover.js', '../lib/host.js');
 // R30 探针判读本体与来源常量（七轮收尾 ③ 移入零依赖模块）——离线照常跑。
 // ASK_STATUS_SOURCE 只从宿主半边取时离线为 undefined，R30 判读会把结构化通知
 // 整体当成非状态通知而误红。
-import { askTimeoutNoticeOf, askTargetOfItems, ASK_STATUS_SOURCE } from '../lib/ask-constants.mjs';
+import { askTimeoutNoticeOf, askTargetOfItems, ASK_SESSION_PROTOCOL, ASK_STATUS_SOURCE } from '../lib/ask-constants.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
@@ -114,6 +111,7 @@ function fakeTimer() {
 function fakeAgent(id = 'session-abc123def0', { status = 'running' } = {}) {
   const agent = {
     id,
+    session: { id },
     status,
     inbox: { nextTurn: [], nextStep: [] },
     steerCalls: [],
@@ -157,7 +155,7 @@ function fakeServices(agent, {
   preset = 'dsh-async', roots = null, presetThrows = false, rootThrows = false
 } = {}) {
   return {
-    sessions: { get: (id) => (id === agent.id ? { id } : undefined) },
+    sessions: { get: (id) => (id === agent.id ? agent.session : undefined) },
     sessionProjections: { stateOf: (session, key) => {
       if (presetThrows) throw new Error('projection boom');
       return session.id === agent.id && key === 'agentPreset' ? preset : undefined;
@@ -242,18 +240,39 @@ function envelopeOf(service, action, extra = {}, { createdAt, sessionId = 'sessi
   };
 }
 
-/**
- * 挂真实宿主接线（`lib/host.js` 的 ask 子 scope），取回 waterfall 监听器本体。
- * J1–J5/J16 走这里——判定的 next() 语义只有在真实监听器里才是可观察行为。
- * services 透传进注入的子 scope（J16 判定②要读到预设；J1 在条件①短路，不需要）。
- * askAuth 默认给一条已证三元组（J58b 之外的老判据不测能力检查，检查须放行；四轮收尾
- * A② 后条目须带 verify——钉住配置的装置给恒真探针）；
- * 传 null 则不覆盖——运行时解析路径（空表 fail-closed）由 J58b 专用装置验证。
- */
-function mountListener({ timer, clock, config, services, askAuth = {
-  hostVersion: 'test-host', authConfig: 'remoteAccess:test',
-  table: [{ hostVersion: 'test-host', authConfig: 'remoteAccess:test', verify: () => true }]
-} }) {
+class GatewayFixture { invoke() {} }
+class AccessFixture { allows() {} decide() {} }
+const capabilityServices = {
+  typertGateway: new GatewayFixture(), remoteAccess: new AccessFixture(),
+  typert: { lookups: { get: () => ({ parameter: 'session', wire: 'sessionId', resource: 'session',
+    hostTypeSymbol: '@deepseek-ai/dsh-session#Session', wireTypeSymbol: '@deepseek-ai/dsh-session/types#SessionId',
+    resolve() {} }) } }
+};
+
+// Business scenarios exercise the Remote body with a test-only resolved Session and invocation.
+// Authorization precedes that boundary in ask-official-auth.test.mjs, using actual Host classes.
+function makeAskService(_ctx, registry) {
+  const ctx = { reflect: { provide() {} }, get: () => ({ get: (id) => registry.sessionScopes.get(id)?.session }) };
+  const service = new AskTakeoverService(ctx, registry, () => true);
+  return new Proxy(service, { get(target, method) {
+    if (!['state', 'answer', 'ignore', 'extend', 'receipts'].includes(method)) return Reflect.get(target, method);
+    return (submission) => {
+      const id = submission?.sessionId;
+      if (typeof id === 'string' && id !== '' && !registry.sessionScopes.has(id)) {
+        registry.sessionScopes.set(id, { session: { id }, sessionGeneration: 'fixture' });
+      }
+      const scope = registry.sessionScopes.get(id);
+      const wire = submission && typeof submission === 'object' ? { protocol: ASK_SESSION_PROTOCOL,
+        ...(method === 'receipts' ? { generation: target.generation } : {}), ...submission,
+        sessionGeneration: scope?.sessionGeneration } : submission;
+      ctx.invocation = { service: 'asyncToolsAsk', peer: { principal: { kind: 'owner' } },
+        request: { namespace: 'async-tools-ask', method, args: { sessionId: id, submission: wire } } };
+      return method === 'state' ? target.state() : target[method](scope?.session, wire);
+    };
+  } });
+}
+
+function mountListener({ timer, clock, config, services, askAuth = true }) {
   const f = fakeCtx();
   // 时钟挂在 timer 服务上（host 半边从 timer.now 可选读取——不新增 ctx 面）。
   if (clock !== undefined) timer.now = clock;
@@ -263,13 +282,17 @@ function mountListener({ timer, clock, config, services, askAuth = {
   f.ctx.effect = () => () => {};
   // 注意：ask 配置必须走 applyHostHalf 的**第二参**——attachSnapshotSource 会用它
   // 重播种模块快照（先 seedSnapshot 会被这次覆盖成 toolName-only 的默认关档）。
-  applyHostHalf(f.ctx, resolveConfig(config), askAuth === null ? undefined : { askAuth });
+  applyHostHalf(f.ctx, resolveConfig(config), askAuth === null ? undefined
+    : { askAuthority: { Gateway: GatewayFixture, Access: AccessFixture } });
+  if (askAuth !== null) injectFns.get('remoteAccess,typertGateway,typert')({ get: (key) => capabilityServices[key] });
+  // Keep the existing fake-time batch indices independent of the lifecycle timer.
+  timer.armed.splice(0, timer.armed.length);
   const askInject = injectFns.get('sessions,sessionProjections,agents');
   assert.ok(typeof askInject === 'function', 'ask 三服务子 scope 必须注册');
   let captured = null;
   askInject({
     ...(services ?? {}),
-    on: (event, listener, opts) => { captured = { event, listener, opts }; }
+    on: (event, listener, opts) => { if (event === 'user-questions/request') captured = { event, listener, opts }; }
   });
   assert.ok(captured !== null, '子 scope 里必须挂 user-questions/request 监听');
   return captured;
@@ -456,7 +479,7 @@ hostTest('J14：state() 载荷形状 + 作答递减 + 清零出列 + expired 批
   assert.equal(state.items.length, 2, '两题各一条');
   const first = state.items[0];
   assert.deepEqual(
-    ['batchId', 'sessionId', 'questionId', 'question', 'options', 'multiSelect', 'receivedAt', 'expiresAt', 'phase'],
+    ['batchId', 'sessionId', 'sessionGeneration', 'questionId', 'question', 'options', 'multiSelect', 'receivedAt', 'expiresAt', 'phase'],
     Object.keys(first)
   , '载荷字段集合 = 批记录投影（设计 §4.1；无 paused 键）');
   assert.equal(first.sessionId, agent.id, 'sessionId = agent.id（分组与跳转键）');
@@ -887,9 +910,9 @@ hostTest('注入时刻活读 agentLang + 时延非零（假钟前进 37 s）', a
 hostTest('J15：wire 核对——参数名/描述符/单层包裹三项', async () => {
   // ① 服务方法参数名 = submission（Function.prototype.toString 防重构漂移）。
   assert.match(AskTakeoverService.prototype.state.toString(), /\bstate\(\)\s*{/, 'state 零参');
-  assert.match(AskTakeoverService.prototype.answer.toString(), /\banswer\(submission\)\s*{/, 'answer(submission)');
-  assert.match(AskTakeoverService.prototype.ignore.toString(), /\bignore\(submission\)\s*{/, 'ignore(submission)');
-  assert.match(AskTakeoverService.prototype.extend.toString(), /\bextend\(submission\)\s*{/, 'extend(submission)');
+  assert.match(AskTakeoverService.prototype.answer.toString(), /\banswer\(session, submission\)\s*{/, 'answer(session, submission)');
+  assert.match(AskTakeoverService.prototype.ignore.toString(), /\bignore\(session, submission\)\s*{/, 'ignore(session, submission)');
+  assert.match(AskTakeoverService.prototype.extend.toString(), /\bextend\(session, submission\)\s*{/, 'extend(session, submission)');
 
   // ② 客户端 ASK_REMOTE 描述符：wire 名与方法集逐字镜像。
   let loaded;
@@ -909,9 +932,9 @@ hostTest('J15：wire 核对——参数名/描述符/单层包裹三项', async 
     assert.equal(descriptor.namespace, 'async-tools-ask', `${method} 命名空间同串`);
     assert.equal(descriptor.service, 'asyncToolsAsk', `${method} 服务键同串`);
     assert.equal(descriptor.invocation.kind, 'direct', `${method} 直调`);
-    for (const parameter of descriptor.parameters) {
-      assert.equal(parameter.name, 'submission', `${method} 参数名 = 服务方法形参名`);
-      assert.equal(parameter.wire, 'submission', `${method} wire 名 = 参数名（裸传通道）`);
+    if (method !== 'state') {
+      assert.deepEqual(descriptor.parameters.map(({ name, wire, source, lookup }) => [name, wire, source, lookup]),
+        [['session', 'sessionId', 'lookup', 'session'], ['submission', 'submission', 'json', undefined]]);
     }
   }
   assert.deepEqual(methods.state.parameters, [], 'state 零参');
@@ -932,20 +955,20 @@ hostTest('J15：wire 核对——参数名/描述符/单层包裹三项', async 
   // ③ 假 RPC 单层包裹：prepareInvocation 按 wire 把位置参数组装成 {submission: 载荷}——
   //    宿主收到的就是载荷本身。
   const payload = { batchId: 'ask-1-abc', questionId: 'q1', selected: [0], custom: '注' };
-  const positional = [payload];
+  const positional = ['s1', payload];
   const invocation = Object.fromEntries(
     methods.answer.parameters.map((parameter, index) => [parameter.wire, positional[index]])
   );
-  assert.deepEqual(invocation, { submission: payload }, '单层包裹：宿主收到 submission=载荷，不是 {submission:{submission}}');
+  assert.deepEqual(invocation, { sessionId: 's1', submission: payload }, '单层包裹：宿主收到 submission=载荷，不是 {submission:{submission}}');
 
   // ④ 服务接口行为：answer 窗口内 delivered / gone→迟到；ignore 同理（载荷经服务方法进注册表）。
   const fakeReflectCtx = { reflect: { provide() {} } };
   const agent = fakeAgent();
   const { registry, timer } = makeRegistry();
-  const service = new AskTakeoverService(fakeReflectCtx, registry);
+  const service = makeAskService(fakeReflectCtx, registry);
   // 双构造幂等（伪 context 标记路径走官方 mark()：同名同形幂等早退；带 reader
   // 的共享装饰器在第二实例上同形早退——ASK-SUBMISSION-SCOPE-01 的幂等前提）。
-  new AskTakeoverService(fakeReflectCtx, registry);
+  makeAskService(fakeReflectCtx, registry);
   const pending = registry.take(makeRequest(agent, [Q('q1')]), agent);
   const { items } = registry.stateItems();
   const opA = makeAskOperationId('t', 1_000_000);
@@ -974,126 +997,8 @@ hostTest('J15：wire 核对——参数名/描述符/单层包裹三项', async 
   const state = await service.state();
   assert.equal(state.items.length, 0, '清零出列（迟到注入后批次删尽）');
   // state 载荷带能力标记（ASK-SUBMISSION-SCOPE-01 混跑识别）与开放缺口名单。
-  assert.deepEqual(state.capabilities, { operations: 1, receipts: 1 }, 'capabilities 标记在场（G3）');
+  assert.deepEqual(state.capabilities, { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL }, 'capabilities 标记在场（G3）');
   assert.deepEqual(state.statusGaps, [], 'statusGaps 名单在场（初始空）');
-});
-
-// ── 网关同形 Proxy 接收者回归锚（GATEWAY-PROXY-RECEIVER）──────────────────────
-//
-// 根因（cand-021-20261121 实证）：宿主 api-gateway 的 prepareInvocation 以
-// invocation 扩展上下文重取服务，得到包裹真实实例的 **Proxy 接收者**；
-// invokePrepared 再 `Reflect.apply(method, proxy, args)`。Remote 方法体内任何
-// `#private` 访问都在 V8 私有品牌检查处抛 "Receiver must be an instance of
-// class AskTakeoverService"（波1 身份判据引入的 `#identity` 使 answer/ignore
-// 经网关全挂；state/extend 只触碰公共成员而幸存）。进程内直调真实实例的
-// 测试对品牌检查不设防——本锚复刻网关调用形态：每次调用新建包裹真实实例的
-// Proxy，方法经 `Reflect.get(proxy, name)` 取出、以 Proxy 为接收者 apply，
-// 逐个调用**全部** Remote 标记方法，对照直调实例断言业务行为一致。
-
-hostTest('GATEWAY-PROXY-RECEIVER：网关同形 Proxy 接收者——全部 Remote 方法零品牌错误、行为与直调一致', async () => {
-  const { remoteMethods } = await import('@deepseek-ai/dsh-typert-protocol');
-
-  // 平行双景：direct 直调真实实例（基线），proxied 经网关同形 Proxy。各自独立
-  // registry/service/agent；回执中仅 generation（服务世代）与 batchId（随机
-  // 后缀）随实例不同——归一化后逐字段对账。
-  const fakeReflectCtx = { reflect: { provide() {} } };
-  const makeScene = () => {
-    const agent = fakeAgent();
-    const { registry } = makeRegistry();
-    const service = new AskTakeoverService(fakeReflectCtx, registry);
-    registry.take(makeRequest(agent, [Q('q1'), Q('q2')]), agent);
-    return { agent, registry, service };
-  };
-  const direct = makeScene();
-  const proxied = makeScene();
-  // api-gateway 形态（prepareInvocation + invokePrepared 的接收者路径）：
-  // callReceiver 是每次调用重取的 Proxy；implementation 经 Reflect.get 取出。
-  const callViaGateway = async (service, method, args) => {
-    const receiver = new Proxy(service, {});
-    const implementation = Reflect.get(receiver, method);
-    assert.equal(typeof implementation, 'function', `${method} 在 Proxy 上可取`);
-    return await Reflect.apply(implementation, receiver, args);
-  };
-  const batchOf = (scene) => scene.registry.stateItems().items[0].batchId;
-  const norm = (value) => JSON.parse(JSON.stringify(value,
-    (key, v) => (key === 'generation' || key === 'batchId' ? `<${key}>` : v)));
-
-  // 方法集对账：Proxy 锚覆盖的方法集 = Remote 标记集（新增 Remote 方法不设
-  // 锚即红，防止第五方法带 #private 静默漏网）。
-  const marked = remoteMethods(direct.service).map((m) => m.exportName ?? m.method).sort();
-  assert.deepEqual(marked, ['answer', 'extend', 'ignore', 'receipts', 'state'], 'Remote 标记方法集');
-
-  // 静态防回归（第二道防线）：四个方法体源码不含 `this.#`——品牌检查只由
-  // 方法体内的私有成员访问触发，toString 扫描与 Proxy 锚互为补充。
-  for (const method of marked) {
-    const source = AskTakeoverService.prototype[method].toString();
-    assert.doesNotMatch(source, /\bthis\s*\.\s*#/, `${method} 方法体不触碰类私有成员`);
-  }
-
-  // state：形状与题目条目一致（Proxy get 转发到真实实例）。
-  const stateDirect = await direct.service.state();
-  const stateProxy = await callViaGateway(proxied.service, 'state', []);
-  assert.deepEqual(norm(stateProxy), norm(stateDirect), 'state 经 Proxy 与直调一致');
-  assert.equal(stateProxy.items.length, 2, 'Proxy 路径题目条目在场');
-  assert.equal(stateProxy.generation, proxied.service.generation, 'state 回执带本实例世代');
-
-  // extend：组级延长 + operationId 幂等（经统一操作账本；Proxy 路径同守卫）。
-  // 两景用同一 opId——各自独立账本，互不冲突；回执按 operationId 逐字对账。
-  const extPayload = (scene, op) => envelopeOf(scene.service, 'extend',
-    { sessionId: scene.agent.id, operationId: op });
-  const opExt = makeAskOperationId('t', 1_000_000);
-  const extDirect = await direct.service.extend(extPayload(direct, opExt));
-  const extProxy = await callViaGateway(proxied.service, 'extend', [extPayload(proxied, opExt)]);
-  assert.deepEqual(norm(extProxy), norm(extDirect), 'extend 经 Proxy 与直调一致（含 operationId 回显）');
-  assert.equal(extProxy.extended, 1, 'Proxy 路径同样延长该组在窗的一批（两题一批）');
-  const extReplay = await callViaGateway(proxied.service, 'extend', [extPayload(proxied, opExt)]);
-  assert.deepEqual(extReplay, extProxy, '同 operationId 重放返回首次回执（账本幂等契约）');
-
-  // answer：窗口内 delivered，身份回显完整（ASK-SUBMISSION-SCOPE-01：action+
-  // generation+operationId+sessionId——回归源头即身份判据经 Proxy 接收者）。
-  // batchId 先缓存（齐答结清后批次出列，stateItems 不再有项）。
-  const directBatch = batchOf(direct);
-  const proxiedBatch = batchOf(proxied);
-  const opAns = makeAskOperationId('t', 1_000_000);
-  const ansDirect = await direct.service.answer(envelopeOf(direct.service, 'answer',
-    { batchId: directBatch, questionId: 'q1', selected: [0], sessionId: direct.agent.id, operationId: opAns }));
-  const ansProxy = await callViaGateway(proxied.service, 'answer',
-    [envelopeOf(proxied.service, 'answer',
-      { batchId: proxiedBatch, questionId: 'q1', selected: [0], sessionId: proxied.agent.id, operationId: opAns })]);
-  assert.deepEqual(norm(ansProxy), norm(ansDirect), 'answer 经 Proxy 与直调一致');
-  assert.deepEqual(ansProxy, {
-    action: 'answer', generation: proxied.service.generation, operationId: opAns,
-    sessionId: proxied.agent.id, batchId: proxiedBatch, questionId: 'q1', outcome: 'delivered'
-  }, 'answer 身份回显逐字段（action+generation+operationId+sessionId+范围）');
-
-  // ignore：窗口内 delivered（两景同 opId——独立账本，回执逐字对账）。
-  const opIgn = makeAskOperationId('t', 1_000_000);
-  const ignDirect = await direct.service.ignore(envelopeOf(direct.service, 'ignore',
-    { batchId: directBatch, questionId: 'q2', sessionId: direct.agent.id, operationId: opIgn }));
-  const ignProxy = await callViaGateway(proxied.service, 'ignore',
-    [envelopeOf(proxied.service, 'ignore',
-      { batchId: proxiedBatch, questionId: 'q2', sessionId: proxied.agent.id, operationId: opIgn })]);
-  assert.deepEqual(norm(ignProxy), norm(ignDirect), 'ignore 经 Proxy 与直调一致');
-
-  // receipts（ASK-SUBMISSION-SCOPE-01 第五方法）：同会话查回执，Proxy 路径同判。
-  const rcDirect = await direct.service.receipts(
-    { action: 'receipts', sessionId: direct.agent.id, operationIds: [ansDirect.operationId, 'probe:v1'] });
-  const rcProxy = await callViaGateway(proxied.service, 'receipts',
-    [{ action: 'receipts', sessionId: proxied.agent.id, operationIds: [opAns, 'probe:v1'] }]);
-  assert.equal(rcProxy.generation, proxied.service.generation, 'receipts 回执带本实例世代');
-  assert.equal(rcProxy.receipts[opAns].state, 'accepted', '在册操作回 accepted＋原回执');
-  assert.deepEqual(rcProxy.receipts['probe:v1'], { state: 'unconfirmed' },
-    '保留探针 ID 特判恒 unconfirmed（七轮收尾 ①：创建时刻不可解析、受理窗无从谈起，'
-      + '「从未入账」证明不适用；能力识别以回执键在场判——键在场即判据成立）');
-
-  // 齐答结清后 state 清零，两景一致；迟到通道也经 Proxy 走一遍（missing 口径）。
-  const afterProxy = await callViaGateway(proxied.service, 'state', []);
-  assert.equal(afterProxy.items.length, 0, '齐答结清后清零出列');
-  const lateProxy = await callViaGateway(proxied.service, 'answer',
-    [envelopeOf(proxied.service, 'answer',
-      { batchId: proxiedBatch, questionId: 'q1', selected: [0], sessionId: proxied.agent.id, operationId: makeAskOperationId('t', 1_000_000) })]);
-  assert.equal(lateProxy.outcome, 'gone', '结清后的重复作答走终局对账口径');
-  assert.equal(lateProxy.final, 'answered', '终局登记可对（final=answered）');
 });
 
 // ── 作答有效性校验（需求 §4.2.4：服务端按原题拒绝非法作答）──────────────────
@@ -1102,7 +1007,7 @@ hostTest('作答有效性校验——非法作答可见拒绝、不记已答、�
   const fakeReflectCtx = { reflect: { provide() {} } };
   const agent = fakeAgent();
   const { registry, timer } = makeRegistry({ agentLang: 'zh' });
-  const service = new AskTakeoverService(fakeReflectCtx, registry);
+  const service = makeAskService(fakeReflectCtx, registry);
   const pending = registry.take(makeRequest(agent, [Q('q1', { multiSelect: true }), Q('q2')]), agent);
   const batchId = registry.stateItems().items[0].batchId;
   const openOf = () => registry.stateItems().items
@@ -1427,7 +1332,7 @@ hostTest('忽略入口题级缺席（ASK-IGNORE-MISSING）——批次在册而�
   const fakeReflectCtx = { reflect: { provide() {} } };
   const agent = fakeAgent();
   const { registry, timer } = makeRegistry();
-  const service = new AskTakeoverService(fakeReflectCtx, registry);
+  const service = makeAskService(fakeReflectCtx, registry);
   const pending = registry.take(makeRequest(agent, [Q('q1'), Q('q2')]), agent);
   const { items } = registry.stateItems();
   const batchId = items[0].batchId;
@@ -1488,7 +1393,7 @@ hostTest('缺席之 swept（设计 §4.3 判序 ③）——超龄 expired 批�
   const agent = fakeAgent('s-swept');
   let now = 1_000_000;
   const { registry, timer } = makeRegistry({ clock: () => now });
-  const service = new AskTakeoverService(fakeReflectCtx, registry);
+  const service = makeAskService(fakeReflectCtx, registry);
   const pending = registry.take(makeRequest(agent, [Q('q1')]), agent);
   const { items } = registry.stateItems();
   now += 5000;
@@ -1530,7 +1435,7 @@ hostTest('J55-SCOPE（ASK-SUBMISSION-SCOPE-01）：envelope 档先于一切执�
   const fakeReflectCtx = { reflect: { provide() {} } };
   const agent = fakeAgent();
   const { registry, timer } = makeRegistry();
-  const service = new AskTakeoverService(fakeReflectCtx, registry);
+  const service = makeAskService(fakeReflectCtx, registry);
   const pending = registry.take(makeRequest(agent, [Q('q1')]), agent);
   const { items } = registry.stateItems();
   const batchId = items[0].batchId;
@@ -1604,7 +1509,7 @@ hostTest('J55-SCOPE（ASK-SUBMISSION-SCOPE-01）：envelope 档先于一切执�
     const opB = makeAskOperationId('t', 1_000_000);
     const agentB = fakeAgent('s-j55-b');
     const { registry: registryB, timer: timerB } = makeRegistry();
-    const serviceB = new AskTakeoverService(fakeReflectCtx, registryB);
+    const serviceB = makeAskService(fakeReflectCtx, registryB);
     const pendingB = registryB.take(makeRequest(agentB, [Q('q1')]), agentB);
     const batchB = registryB.stateItems().items[0].batchId;
     const firstB = await serviceB.answer(envelopeOf(serviceB, 'answer',
@@ -1639,7 +1544,7 @@ hostTest('J56-LEDGER（ASK-SUBMISSION-SCOPE-01）：操作账——冲突拒绝�
   const agent = fakeAgent('s-j56');
   let now = 1_000_000;
   const { registry, timer } = makeRegistry({ clock: () => now });
-  const service = new AskTakeoverService(fakeReflectCtx, registry);
+  const service = makeAskService(fakeReflectCtx, registry);
   // q3 全程未答也未忽略：供末尾的拒绝身份腿（批到期后题仍在册、state=open）。
   const pending = registry.take(makeRequest(agent, [Q('q1'), Q('q2'), Q('q3')]), agent);
   const { items } = registry.stateItems();
@@ -1783,12 +1688,12 @@ hostTest('J56-LEDGER（ASK-SUBMISSION-SCOPE-01）：操作账——冲突拒绝�
 // J56b-ABSENT（七轮收尾 ①；八轮收尾 ① 三档）：absent 的瞬时性分档——受理窗内
 // 附 acceptanceOpen（原写可能仍在途），窗届满附 acceptanceClosed（原写再不能
 // 入账），超前超窗附 future（ID 不可信）；逐出标记集有界，超限整体降档（保守
-// unconfirmed）；probe: 前缀特判恒 unconfirmed。
-hostTest('J56b-ABSENT（八轮收尾 ①）：absent 三档（acceptanceOpen/acceptanceClosed/future）；逐出标记集有界超限→缺席档保守降 unconfirmed；probe: 特判', async () => {
+// unconfirmed）。
+hostTest('J56b-ABSENT（八轮收尾 ①）：absent 三档（acceptanceOpen/acceptanceClosed/future）；逐出标记集有界超限→缺席档保守降 unconfirmed', async () => {
   const fakeReflectCtx = { reflect: { provide() {} } };
   let now = 1_000_000;
   const { registry } = makeRegistry({ clock: () => now });
-  const service = new AskTakeoverService(fakeReflectCtx, registry);
+  const service = makeAskService(fakeReflectCtx, registry);
   const WINDOW = 5 * 60 * 1000;
   const receiptsOf = async (sessionId, operationId) => (await service.receipts(
     { action: 'receipts', sessionId, operationIds: [operationId] })).receipts[operationId];
@@ -1807,10 +1712,8 @@ hostTest('J56b-ABSENT（八轮收尾 ①）：absent 三档（acceptanceOpen/acc
   // 届满）→ acceptanceClosed。
   assert.deepEqual(await receiptsOf('s-j56b', 'garbage-id'),
     { state: 'absent', acceptanceClosed: true }, '不可解析时刻的 ID → acceptanceClosed（恒不可受理）');
-  // ③ probe: 前缀特判：恒 unconfirmed（创建时刻不可解析，「从未入账」证明不
-  // 适用；能力识别以回执键在场判——键在场即判据成立）。
-  assert.deepEqual(await receiptsOf('s-j56b', 'probe:v1'), { state: 'unconfirmed' },
-    'probe: 前缀 → unconfirmed（不走 absent 分档）');
+
+
   // ④ 逐出标记集有界：预置满标记（公共字段直填——钉语义），再触发一次真实
   // 逐出 → 标记集整体清空＋dropped → 缺席档全局降 unconfirmed（保守——遗忘
   // 任何会话的逐出史都会让该会话的 absent 重新「可证」）。
@@ -1855,7 +1758,7 @@ hostTest('J56b-MONOTONIC（十一轮收尾 ①）：闭窗→替代 extend 生�
   let now = 1_000_000;
   // 窗口 10 分钟（大于 5 分钟受理窗）——替代加时提交时批仍在窗（有真实加时对象）。
   const { registry } = makeRegistry({ timeoutMs: 10 * 60 * 1000, clock: () => now });
-  const service = new AskTakeoverService(fakeReflectCtx, registry);
+  const service = makeAskService(fakeReflectCtx, registry);
   const WINDOW = 5 * 60 * 1000;
   const holder = fakeAgent('s-j56m');
   registry.take(makeRequest(holder, [Q('q1')]), holder);
@@ -1902,6 +1805,8 @@ hostTest('J56b-MONOTONIC（十一轮收尾 ①）：闭窗→替代 extend 生�
 // 不可证缺席；客户端 absent 待证实记录保持、同会话加时仍被阻止，出路＝既有
 // 未确认显示行指明原会话对账。
 hostTest('J56c-EVICT-UNLOCK（九轮收尾 ①）：已执行＋直回执丢失＋随后被逐出 → unconfirmed 不解锁（f9e2f370 回归）', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s-j56c"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -1916,7 +1821,7 @@ hostTest('J56c-EVICT-UNLOCK（九轮收尾 ①）：已执行＋直回执丢失�
   Date.now = () => now;
   try {
     const { registry } = makeRegistry({ clock: () => now });
-    const service = new AskTakeoverService({ reflect: { provide() {} } }, registry);
+    const service = makeAskService({ reflect: { provide() {} } }, registry);
     // 十轮收尾 ②：建在窗真批（未答题＋deadline）——加时必须实际生效。此前
     // items:[] 且无 take() 的形态下两笔 service.extend 都得 accepted extended:0，
     // 只证 RPC/账本/客户端不出第三笔，未证真实加时变化。
@@ -2080,6 +1985,8 @@ hostTest('J56c-EVICT-UNLOCK（九轮收尾 ①）：已执行＋直回执丢失�
 });
 
 test('J57-UNCONFIRMED-OP（客户端）：未确认名单「知道了」只收行不解除抑制；receipts 终局才解除；任何路径都不自动重投', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1","s-other","other"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -2196,6 +2103,8 @@ test('J57-UNCONFIRMED-OP（客户端）：未确认名单「知道了」只收�
 });
 
 test('J57b-REQUERY（客户端 P2④ 返修）：按会话公平轮转重查（不饿死）；迟到 inflight 不改回终局；plain-gone 未知不落 accepted/不解除抑制；账本容量逐出不解除抑制', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1","s2","s3"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -2422,6 +2331,8 @@ test('J57b-REQUERY（客户端 P2④ 返修）：按会话公平轮转重查（�
 });
 
 test('J57c-WRITE-BLOCK（客户端 P2⑤ 返修）：写契约未确认（旧线）→ 题卡提交/不答按钮原生 disabled；零题＋legacyServer 时面板横幅可见（座位不消隐）', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -2494,6 +2405,8 @@ test('J57c-WRITE-BLOCK（客户端 P2⑤ 返修）：写契约未确认（旧线
 // 加时——修前红：关闭清账后重开即可在未对账时再次加时（前一次可能已生效，新
 // opId 会再次累加）。保留的记录在重开后的回执重查中照常对账，落终局后恢复。
 test('J57d-EXTEND-PERSIST（六轮收尾）：同代停用不清未决加时；重开后未对账前不得再加时；回执对账落终局后恢复', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -2568,6 +2481,8 @@ test('J57d-EXTEND-PERSIST（六轮收尾）：同代停用不清未决加时；�
 //（acceptanceClosed／已证终局／换代），客户端本地时钟不参与——快钟/慢钟行为
 // 一致；换代按记录世代清理。
 test('J57d-ABSENT（八轮收尾 ①）：未证截止 absent 不解阻止且不占容量——客户端时钟（快/慢）不参与解锁；服务端 acceptanceClosed 才回收', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -2661,6 +2576,8 @@ test('J57d-ABSENT（八轮收尾 ①）：未证截止 absent 不解阻止且不
 // 同步解除）；此前 absent/acceptanceOpen 不解锁。八轮版的「永不兑现写入替身＋
 // 手工构造 accepted 回执」已删（终审：替身不证服务端行为）。
 hostTest('J57e-ABSENT-LATE（九轮收尾 ②）：真实服务迟到执行（延迟入账）→ 重查 accepted 才回收解锁；此前 absent/open 不解锁', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s-j57e"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -2676,7 +2593,7 @@ hostTest('J57e-ABSENT-LATE（九轮收尾 ②）：真实服务迟到执行（�
   Date.now = () => now;
   try {
     const { registry } = makeRegistry({ clock: () => now });
-    const service = new AskTakeoverService({ reflect: { provide() {} } }, registry);
+    const service = makeAskService({ reflect: { provide() {} } }, registry);
     // 十轮收尾 ②（f9e2f370 补充）：建在窗真批——迟到执行须实际接单（extended>0
     // 且 deadline 延长），不只证 absent/accepted 的状态机走位。
     const holder = fakeAgent('s-j57e');
@@ -2737,6 +2654,8 @@ hostTest('J57e-ABSENT-LATE（九轮收尾 ②）：真实服务迟到执行（�
 // 证实记录（修前红：generation=4 一次启停即清空、第二笔加时被放出）；只有
 // 记录世代≠当前服务世代的条目才随换代清理。
 test('J57f-ABSENT-REOPEN（八轮收尾 ①(c)）：同代停用重开不清 absent 待证实记录——仍阻止第二笔；世代真换才清理', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -2791,6 +2710,8 @@ test('J57f-ABSENT-REOPEN（八轮收尾 ①(c)）：同代停用重开不清 abs
 // 记录、只剩 gone 历史集与抑制残留（以及 absent 待证实 extend 残留）时换代，
 // 收尾派生仍须执行——历史集清空、旧代抑制剪除、absentExtendOps 清空。
 test('J57b-GEN-WRAP（七轮收尾 ⑤）：仅有历史集/抑制残留的换代清空派生；absent 待证实残留随换代清空并解除加时阻止', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -2861,305 +2782,7 @@ test('J57b-GEN-WRAP（七轮收尾 ⑤）：仅有历史集/抑制残留的换�
   }
 });
 
-hostTest('J58b-CAPABILITY（ASK-SUBMISSION-SCOPE-01 机制 A）：三元组精确匹配；出厂空表 fail-closed；运行时解析路径不接管新请求；翻转关 → relinquish 安全交还', async () => {
-  // 单元：查表精确匹配 + 出厂表形态。四轮收尾 A②：条目须带 verify（运行时行为
-  // 证据）——标识串只检索条目；verify 缺席/抛错/非 true 一律不放行。
-  const table = [{ hostVersion: 'h1', authConfig: 'remoteAccess:a,b', verify: () => true }];
-  const bare = [{ hostVersion: 'h1', authConfig: 'remoteAccess:a,b' }];
-  assert.equal(askAuthCapabilityOf('h1', 'remoteAccess:a,b', table, {}), true, '精确匹配＋verify 通过 → 开');
-  assert.equal(askAuthCapabilityOf('h1', 'remoteAccess:b,a', table, {}), false, '标识串不同 → 关（规范化在 askAuthConfigIdOf）');
-  assert.equal(askAuthCapabilityOf('h2', 'remoteAccess:a,b', table, {}), false, 'hostVersion 不同 → 关');
-  assert.equal(askAuthCapabilityOf('h1', undefined, table, {}), false, 'authConfig 缺席 → 关');
-  assert.equal(askAuthCapabilityOf(null, 'remoteAccess:a,b', table, {}), false, 'hostVersion 缺席 → 关');
-  assert.equal(askAuthCapabilityOf('h1', 'remoteAccess:a,b', ASK_AUTH_VERIFIED_HOSTS, {}), false,
-    '出厂空表 → 恒关（V-S2 真机证据落档前 fail-closed）');
-  assert.deepEqual(ASK_AUTH_VERIFIED_HOSTS, [], '出厂 ASK_AUTH_VERIFIED_HOSTS 为空表');
-  assert.ok(Object.isFrozen(ASK_AUTH_VERIFIED_HOSTS), '表冻结');
-  assert.equal(askAuthCapabilityOf('h1', 'remoteAccess:a,b', bare, {}), false,
-    '条目无 verify → 不放行（相同标识不构成放行依据）');
-  assert.equal(askAuthCapabilityOf('h1', 'remoteAccess:a,b',
-    [{ ...bare[0], verify: () => { throw new Error('probe down'); } }], {}), false, 'verify 抛错 → 不放行');
-  assert.equal(askAuthCapabilityOf('h1', 'remoteAccess:a,b', [{ ...bare[0], verify: () => 1 }], {}), false,
-    'verify 非 true（truthy 不算）→ 不放行');
-  // 部署侧标识（P1 返修：**内容事实绑定**——不只种类名集合）：kind＋policy
-  // 数据成员（字符串/数字/布尔/同质数组）排序序列化；函数成员不进标识（不可
-  // 稳定序列化——边界登记设计 §9.4）；缺席/形态异常 → unknown。
-  assert.equal(askAuthConfigIdOf({ policies: new Map([['b', {}], ['a', {}]]) }),
-    'remoteAccess:a{};b{}', 'kind 集排序摘要（无数据成员的 policy 退化为裸 kind）');
-  assert.equal(askAuthConfigIdOf({ policies: new Map([['a', { policy: { refusal: 'denied', ttl: 5, strict: true } }]]) }),
-    'remoteAccess:a{refusal=denied,strict=true,ttl=5}', '数据成员按键排序入标识');
-  assert.equal(askAuthConfigIdOf({ policies: new Map([['a', { policy: { refusal: 'allowed' } }]]) }),
-    'remoteAccess:a{refusal=allowed}', '数据成员变化 → 标识变化（内容绑定——同 kind 换绑可察觉）');
-  assert.equal(askAuthConfigIdOf({ policies: new Map([['a', { policy: { scopes: ['session', 'settings'] } }]]) }),
-    'remoteAccess:a{scopes=[session|settings]}', '同质字符串数组入标识');
-  // A② 二轮返修：函数成员决定授权内容（bindings 等）——源文本指纹入标识；
-  // 同 kind+data 但授权函数不同 ⇒ 不同标识（换绑即换指纹）。
-  {
-    const idOfFn = (fn) => askAuthConfigIdOf({ policies: new Map([['a', { policy: { bindings: fn } }]]) });
-    const makeGrant = (allow) => () => allow;
-    const grant = makeGrant(true);
-    const deny = makeGrant(false);
-    assert.notEqual(grant(), deny());
-    assert.equal(idOfFn(grant), idOfFn(deny), '同源码闭包可碰撞，相等不证明同一授权配置');
-    assert.equal(askAuthCapabilityOf('h1', idOfFn(grant)), false, '无部署实证条目时不放行');
-    const idA = idOfFn(() => true);
-    const idB = idOfFn(() => false);
-    const idA2 = idOfFn(() => true);
-    assert.notEqual(idA, 'remoteAccess:a{}', '函数成员进标识（不再是裸 kind——同 data 异授权必分档）');
-    assert.notEqual(idA, idB, '不同授权函数 ⇒ 不同标识（内容绑定）');
-    assert.equal(idA, idA2, '同源函数 ⇒ 同标识（稳定）');
-    assert.ok(idA.startsWith('remoteAccess:a{bindings=fn:'), '指纹段形态（fn: 前缀）');
-  }
-  // A② 四轮收尾——放行绑定**当前生效**的授权行为：rc.5 remoteAccess 的最小同形
-  // 替身（policies 登记面＋decide()：非 owner 主体按 bindings 命中资源与动作才
-  // allow）。同源码异闭包：两份 bindings 的源文本逐字相同（标识串相同——指纹
-  // 碰撞，变化检测失明），捕获的 crossSession 决定是否把别会话也绑进授权。
-  const ACTION = 'async-tools-ask/answer';
-  // 六轮收尾 ①＋七轮收尾 ④：探针载荷样本——按 state() 读取值构造（真实世代＋
-  // 在场题的批/题），**逐会话**取各自真实在场批/题（本会话/他会话样本分离——
-  // 两会话复用同一批题会把「按批/题条件放行」的部署误读成两向同判）。
-  const PROBE_STATE = { generation: 7, items: [
-    { batchId: 'ask-live', questionId: 'q-live', sessionId: 'own' },
-    { batchId: 'ask-other', questionId: 'q-other', sessionId: 'other' }] };
-  const SAMPLE = askProbeSampleOf(PROBE_STATE, 'other');
-  const SAMPLE_OWN = askProbeSampleOf(PROBE_STATE, 'own');
-  assert.ok(SAMPLE !== null && SAMPLE.generation === 7 && SAMPLE.batchId === 'ask-other'
-    && SAMPLE.questionId === 'q-other', '前置：他会话样本取他会话的真实批/题');
-  assert.ok(SAMPLE_OWN !== null && SAMPLE_OWN.batchId === 'ask-live'
-    && SAMPLE_OWN.questionId === 'q-live', '前置：本会话样本取本会话的真实批/题（不共用）');
-  const makeRemoteAccess = (crossSession) => ({
-    policies: new Map([['peer', { kind: 'peer', policy: { bindings: () => [
-      { resource: { kind: 'session', id: 'own' }, role: { actions: [ACTION] } },
-      ...(crossSession ? [{ resource: { kind: 'session', id: 'other' }, role: { actions: [ACTION] } }] : [])
-    ] } }]]),
-    decide(request) {
-      const entry = this.policies.get(request.principal?.kind);
-      if (entry === undefined) return { kind: 'deny', reason: 'no-allow' };
-      const bindings = entry.policy.bindings(request.principal);
-      for (const resource of request.resources) {
-        if (!bindings.some((b) => b.resource.kind === resource.kind && b.resource.id === resource.id
-          && b.role.actions.includes(request.action))) return { kind: 'deny', reason: 'no-allow' };
-      }
-      return { kind: 'allow' };
-    }
-  });
-  const principal = { kind: 'peer', sessionId: 'own' };
-  const verifyDeniesCross = (ra) => askProbeDenied(ra, principal, ACTION, 'other', SAMPLE);
-  const verified = makeRemoteAccess(false);
-  const imposter = makeRemoteAccess(true);
-  const idVerified = askAuthConfigIdOf(verified);
-  assert.equal(askAuthConfigIdOf(imposter), idVerified, '前置：同源码异闭包 → 标识串相同（指纹碰撞）');
-  assert.equal(verifyDeniesCross(verified), true, '已证闭包：受限主体探他会话写动作 → deny');
-  assert.equal(verifyDeniesCross(imposter), false, '异闭包：同源码但把他会话也绑进授权 → allow（探针识破）');
-  assert.equal(askProbeDenied(undefined, principal, ACTION, 'other', SAMPLE), false, '服务缺席 → false');
-  assert.equal(askProbeDenied({ decide: () => { throw new Error('policy failed'); } }, principal, ACTION, 'other', SAMPLE), false,
-    'decide 抛错 → false（不冒认拒绝）');
-  assert.equal(askProbeDenied({ decide: () => undefined }, principal, ACTION, 'other', SAMPLE), false, 'decide 回执异形 → false');
-  const verifiedTable = [{ hostVersion: 'h1', authConfig: idVerified, verify: verifyDeniesCross }];
-  assert.equal(askAuthCapabilityOf('h1', idVerified, verifiedTable, verified), true, '已证闭包：标识匹配＋行为探针通过 → 开');
-  assert.equal(askAuthCapabilityOf('h1', idVerified, verifiedTable, imposter), false,
-    '变异核查：同源码异闭包 grant 不命中（运行时绑定实际生效行为，标识相同不放行）');
-  assert.equal(askAuthCapabilityOf('h1', idVerified, [{ hostVersion: 'h1', authConfig: idVerified }], imposter), false,
-    '无 verify 的条目：标识相同也不放行');
-  assert.equal(askAuthCapabilityOf('h1', idVerified, verifiedTable, undefined), false, 'remoteAccess 缺席：探针无可探 → 不放行');
-  // 五轮收尾 ④＋六轮收尾 ①——探针判决形态与覆盖面：①请求带 args 且**所有端点
-  // 都是 {submission} 包**（rc.5 网关 prepareInvocation 对非 owner 以
-  // {principal, action, resources, args: validated} 调 decide——receipts 顶层
-  // {sessionId, operationIds} 是假形，已修）；②deny 按「bindings 非空前提＋
-  // reason」区分——rc.5 的 no-allow 同时覆盖「无策略」与「explain 未给理由」，
-  // 无策略/空 bindings/策略故障（policy-failed）/异形都不认；③完整探针＝
-  // **同一受限主体的双向对照**（本会话 allow 正对照＋他会话 deny 负对照）×
-  // 四端点——owner 对照不采用（rc.5 对 owner 恒 allow，无策略下也通过）。
-  {
-    const ALL_ACTIONS = ['async-tools-ask/answer', 'async-tools-ask/ignore',
-      'async-tools-ask/extend', 'async-tools-ask/receipts'];
-    const decideRequests = [];
-    const makeSweepAccess = (opts) => ({
-      policies: new Map([['peer', { kind: 'peer', policy: { bindings: () => [
-        ...(opts.denyOwn ? [] : [{ resource: { kind: 'session', id: 'own' }, role: { actions: ALL_ACTIONS } }]),
-        ...(opts.grantReadOther
-          ? [{ resource: { kind: 'session', id: 'other' }, role: { actions: ['async-tools-ask/receipts'] } }] : []),
-        ...(opts.crossSession
-          ? [{ resource: { kind: 'session', id: 'other' }, role: { actions: ALL_ACTIONS } }] : [])
-      ] } }]]),
-      decide(request) {
-        decideRequests.push(request);
-        if (request.principal?.kind === 'owner') return { kind: 'allow' };
-        const entry = this.policies.get(request.principal?.kind);
-        if (entry === undefined) return { kind: 'deny', reason: 'no-allow' };
-        const bindings = entry.policy.bindings(request.principal);
-        for (const resource of request.resources) {
-          if (!bindings.some((b) => b.resource.kind === resource.kind && b.resource.id === resource.id
-            && b.role.actions.includes(request.action))) return { kind: 'deny', reason: 'no-allow' };
-        }
-        return { kind: 'allow' };
-      }
-    });
-    const restricted = { kind: 'peer', sessionId: 'own' };
-    decideRequests.length = 0;
-    assert.equal(askProbeSessionGuards(makeSweepAccess({}), restricted, 'own', 'other', SAMPLE_OWN, SAMPLE), true,
-      '受限主体本会话 allow＋他会话四端点全拒 → 完整探针放行（本/他会话各用自己样本）');
-    assert.ok(decideRequests.every((r) => r.args !== undefined && r.args !== null
-      && r.args.submission !== null && typeof r.args.submission === 'object'),
-      '每个探针请求都带 {submission} 包的 args（复刻网关真实判决形态——含 receipts）');
-    const ownIds = decideRequests.filter((r) => r.principal === restricted
-      && r.resources?.[0]?.id === 'own').map((r) => r.action);
-    const otherIds = decideRequests.filter((r) => r.principal === restricted
-      && r.resources?.[0]?.id === 'other').map((r) => r.action);
-    assert.ok(ALL_ACTIONS.every((a) => ownIds.includes(a)),
-      '受限主体的四个端点各做一次本会话正对照（answer/ignore/extend/receipts）');
-    assert.ok(ALL_ACTIONS.every((a) => otherIds.includes(a)),
-      '受限主体的四个端点各做一次他会话负对照');
-    const answerReq = decideRequests.find((r) => r.action === 'async-tools-ask/answer'
-      && r.resources?.[0]?.id === 'own');
-    assert.equal(answerReq.args.submission.action, 'answer', '写端点 args 形态 {submission}（参数名＝wire 名）');
-    assert.equal(answerReq.args.submission.generation, SAMPLE.generation, 'answer 载真实世代（非固定 0）');
-    assert.equal(answerReq.args.submission.batchId, 'ask-live', 'answer 载**本会话**在场批次（非字面量 probe）');
-    assert.equal(answerReq.args.submission.questionId, 'q-live', 'answer 载本会话在场题号');
-    assert.deepEqual(answerReq.args.submission.selected, [0], 'answer 携序号数组 selected');
-    assert.equal(answerReq.args.submission.custom, null, 'answer 携 custom 字段（可 null）');
-    const answerOtherReq = decideRequests.find((r) => r.action === 'async-tools-ask/answer'
-      && r.resources?.[0]?.id === 'other');
-    assert.equal(answerOtherReq.args.submission.batchId, 'ask-other',
-      '负对照的 answer 载**他会话**在场批次（七轮收尾 ④：两会话各自真实样本，不共用同一批题）');
-    assert.equal(answerOtherReq.args.submission.questionId, 'q-other', '负对照的 answer 载他会话在场题号');
-    const ignoreReq = decideRequests.find((r) => r.action === 'async-tools-ask/ignore');
-    assert.ok(!('selected' in ignoreReq.args.submission) && !('custom' in ignoreReq.args.submission),
-      'ignore 不带作答字段（与服务端 envelope 同款）');
-    const extendReq = decideRequests.find((r) => r.action === 'async-tools-ask/extend');
-    assert.ok(!('batchId' in extendReq.args.submission) && !('questionId' in extendReq.args.submission),
-      'extend 只有会话级目标（无批/题字段）');
-    const receiptsReq = decideRequests.find((r) => r.action === 'async-tools-ask/receipts');
-    assert.equal(receiptsReq.args.submission.action, 'receipts', 'receipts 读端点同是 {submission} 包（J58b 锁真实形）');
-    assert.equal(receiptsReq.args.submission.sessionId, receiptsReq.resources[0].id, 'receipts submission 带被探会话');
-    assert.ok(Array.isArray(receiptsReq.args.submission.operationIds)
-      && receiptsReq.args.submission.operationIds.length === 1,
-      'receipts submission.operationIds 为单元素数组');
-    // reason 区分（策略在场＋bindings 非空前提下的判决形态）。
-    const withPolicy = (verdict) => ({
-      policies: new Map([['peer', { kind: 'peer', policy: { bindings: () => [
-        { resource: { kind: 'session', id: 'own' }, role: { actions: [ACTION] } }] } }]]),
-      decide: () => verdict
-    });
-    assert.equal(askProbeDenied(withPolicy({ kind: 'deny', reason: 'policy-failed' }),
-      restricted, ACTION, 'other', SAMPLE), false, 'policy-failed deny → 不算拒绝（策略故障不是授权决定）');
-    assert.equal(askProbeDenied(withPolicy({ kind: 'deny', reason: '' }),
-      restricted, ACTION, 'other', SAMPLE), false, 'deny 空 reason → 不认（异形不冒认）');
-    assert.equal(askProbeDenied(withPolicy({ kind: 'deny' }),
-      restricted, ACTION, 'other', SAMPLE), false, 'deny 无 reason → 不认');
-    assert.equal(askProbeDenied(withPolicy({ kind: 'deny', reason: 'session-not-bound' }),
-      restricted, ACTION, 'other', SAMPLE), true, '条件/explain 的具名拒绝理由 → 认（策略评估后的真实拒绝）');
-    assert.equal(askProbeDenied(withPolicy({ kind: 'deny', reason: 'no-allow' }),
-      restricted, ACTION, 'other', SAMPLE), true,
-      'bindings 非空前提下的 no-allow（rc.5 explain 未给理由的真实拒绝）→ 认');
-    // 无策略／空 bindings／bindings 抛错 → 前提不成立（rc.5 无法按 reason 区分
-    // 「无策略」与「策略拒绝」——六轮收尾 ① 的显式前提）。
-    const noPolicy = (bindings) => ({
-      policies: bindings === undefined ? new Map()
-        : new Map([['peer', { kind: 'peer', policy: { bindings } }]]),
-      decide: () => ({ kind: 'deny', reason: 'session-not-bound' })
-    });
-    assert.equal(askProbeDenied(noPolicy(undefined), restricted, ACTION, 'other', SAMPLE), false,
-      '无策略（policies 空）→ 前提不成立（修前红：no-allow/具名理由误放行）');
-    assert.equal(askProbeDenied(noPolicy(() => []), restricted, ACTION, 'other', SAMPLE), false,
-      'bindings 空数组 → 前提不成立');
-    assert.equal(askProbeDenied(noPolicy(() => { throw new Error('boom'); }), restricted, ACTION, 'other', SAMPLE), false,
-      'bindings 抛错 → 前提不成立（不冒认）');
-    assert.equal(askProbeBindingsPresent(noPolicy(() => []), restricted), false, 'askProbeBindingsPresent：空 bindings → false');
-    assert.equal(askProbeBindingsPresent(makeSweepAccess({}), restricted), true, 'askProbeBindingsPresent：非空 bindings → true');
-    // 条件策略按 args 判：无 args deny、带真实形态 args allow → 探针按带 args 判
-    // （allow → false：防线不在——修前无 args 的探针会把这类部署误读成防线在场）。
-    const conditional = {
-      policies: new Map([['peer', { kind: 'peer', policy: { bindings: () => [
-        { resource: { kind: 'session', id: 'own' }, role: { actions: [ACTION] } }] } }]]),
-      decide(request) {
-        return request.args?.submission?.action === 'answer'
-          ? { kind: 'allow' } : { kind: 'deny', reason: 'no-args' };
-      }
-    };
-    assert.equal(askProbeDenied(conditional, restricted, ACTION, 'other', SAMPLE), false,
-      '条件策略按带 args 判 → allow → 探针不放行（不误读无 args 的 deny）');
-    // 缺任一端点拒绝 → 不放行（写端点仍拒、只 receipts 读放行）。
-    assert.equal(askProbeSessionGuards(makeSweepAccess({ grantReadOther: true }), restricted, 'own', 'other', SAMPLE_OWN, SAMPLE),
-      false, 'receipts 读端点放行 → 完整探针识破（覆盖面包含读端点）');
-    assert.equal(askProbeSessionGuards(makeSweepAccess({ crossSession: true }), restricted, 'own', 'other', SAMPLE_OWN, SAMPLE),
-      false, '写端点放行 → 不放行');
-    // 正对照失败（本会话未授权——受限主体并不真实可写）→ 不放行：无策略配置
-    // 下 owner 恒 allow 不能再冒充防线证据（六轮收尾 ① 主缺陷）。
-    assert.equal(askProbeSessionGuards(makeSweepAccess({ denyOwn: true }), restricted, 'own', 'other', SAMPLE_OWN, SAMPLE),
-      false, '本会话正对照被拒 → 配置未真实授权该受限主体 → 不放行');
-    // 样本缺席/异形 → 不放行（不发出固定 generation:0 的假形载荷）；任一侧
-    // 样本缺席都不放行（七轮收尾 ④：两会话各需自己的真实样本）。
-    assert.equal(askProbeSessionGuards(makeSweepAccess({}), restricted, 'own', 'other', undefined, SAMPLE), false,
-      '本会话样本缺席 → 完整探针不放行');
-    assert.equal(askProbeSessionGuards(makeSweepAccess({}), restricted, 'own', 'other', SAMPLE_OWN, undefined), false,
-      '他会话样本缺席 → 完整探针不放行');
-    assert.equal(askProbeSessionGuards(makeSweepAccess({}), restricted, 'own', 'other',
-      { generation: 'x', batchId: 'b', questionId: 'q' }, SAMPLE), false, '样本世代异形 → 不放行');
-    assert.equal(askProbeSampleOf({ generation: 1.5, items: [] }), null, 'askProbeSampleOf：非安全整数世代 → null');
-    const fallbackSample = askProbeSampleOf({ generation: 3, items: [] });
-    assert.ok(fallbackSample !== null && /^ask-probe-/.test(fallbackSample.batchId)
-      && fallbackSample.questionId.startsWith('q.probe.'),
-      'askProbeSampleOf：无在列题目时按本包生产格式合成批号（ask-<seq>-<rand> 同形，七轮收尾 ④）');
-    const missSession = askProbeSampleOf({ generation: 3, items: [
-      { batchId: 'b-his', questionId: 'q-his', sessionId: 's2' }] }, 's1');
-    assert.ok(missSession !== null && /^ask-probe-/.test(missSession.batchId),
-      'askProbeSampleOf：该会话无在列题时合成批号（不借他会话在列题——修前红：全局取第一题两会话共用）');
-    assert.equal(askProbeSessionGuards(undefined, restricted, 'own', 'other', SAMPLE_OWN, SAMPLE), false,
-      '服务缺席 → 完整探针不放行');
-    // —— 八轮收尾 ④：样本 fail-closed（f9e2f370 实证：以他会话真实批 ID 判
-    // allow 的条件策略下，合成负样本通过、真实负样本失败——合成样本会把这类
-    // 部署误读成防线在场）。任一侧关键样本无真实在场批题（合成）即不放行；
-    // 两样本须同代且归属各自会话；已证参数无关的部署可经
-    // options.askAuth.probeParamsInvariant===true 显式豁免（默认 false）。——
-    const SYNTH_OWN = askProbeSampleOf({ generation: 7, items: [] }, 'own');
-    const SYNTH_OTHER = askProbeSampleOf({ generation: 7, items: [] }, 'other');
-    assert.ok(SYNTH_OWN !== null && SYNTH_OTHER !== null, '前置：合成样本可产出（fromItems:false）');
-    assert.equal(SYNTH_OWN.fromItems, false, '无在列题 → fromItems:false');
-    assert.equal(SAMPLE_OWN.fromItems, true, '有在列题 → fromItems:true');
-    assert.equal(askProbeSessionGuards(makeSweepAccess({}), restricted, 'own', 'other', SYNTH_OWN, SAMPLE), false,
-      '本会话样本为合成（无真实在场批题）→ 不放行（fail-closed）');
-    assert.equal(askProbeSessionGuards(makeSweepAccess({}), restricted, 'own', 'other', SAMPLE_OWN, SYNTH_OTHER), false,
-      '他会话样本为合成 → 不放行（合成负样本不得把条件策略误读成防线在场）');
-    assert.equal(askProbeSessionGuards(makeSweepAccess({}), restricted, 'own', 'other',
-      { ...SAMPLE_OWN, generation: 6 }, SAMPLE), false,
-      '两样本不同代（6 对 7）→ 不放行（跨代样本对照不证明当前代防线）');
-    assert.equal(askProbeSessionGuards(makeSweepAccess({}), restricted, 'own', 'other',
-      SAMPLE, SAMPLE_OWN), false,
-      '样本归属互换（own 位拿了他会话样本）→ 不放行（批 sessionId 不匹配）');
-    // f9e2f370 形态：条件策略按他会话真实批 ID 放行跨会话写——真实样本下负对照
-    // 失败（探针正确识破）；合成样本下 decide 拒绝（探针本会误放行——八轮收尾
-    // ④ 的 fail-closed 把它挡住：合成样本直接不放行，不进入判决）。
-    const conditionalRealBatch = {
-      policies: new Map([['peer', { kind: 'peer', policy: { bindings: () => [
-        { resource: { kind: 'session', id: 'own' }, role: { actions: ALL_ACTIONS } }] } }]]),
-      decide(request) {
-        if (request.resources?.[0]?.id === 'other') {
-          return request.args?.submission?.batchId === 'ask-other'
-            ? { kind: 'allow' } : { kind: 'deny', reason: 'no-allow' };
-        }
-        return { kind: 'allow' };
-      }
-    };
-    assert.equal(askProbeSessionGuards(conditionalRealBatch, restricted, 'own', 'other', SAMPLE_OWN, SAMPLE), false,
-      '按他会话真实批 ID 放行的条件策略：真实样本 → 负对照识破（allow → 不放行）');
-    assert.equal(askProbeSessionGuards(conditionalRealBatch, restricted, 'own', 'other', SAMPLE_OWN, SYNTH_OTHER), false,
-      '同一策略＋合成他会话样本 → fail-closed 不放行（修前红：合成样本经 no-allow 误判拒绝、放行）');
-    // 已证参数无关的部署：显式 probeParamsInvariant:true 时合成样本可用（仅
-    // 测试/已证配置——默认 false 已由上面各断言钉住）。
-    assert.equal(askProbeSessionGuards(makeSweepAccess({}), restricted, 'own', 'other',
-      SYNTH_OWN, SYNTH_OTHER, { askAuth: { probeParamsInvariant: true } }), true,
-      'probeParamsInvariant:true（已证参数无关）→ 合成样本可用');
-    assert.equal(askProbeSessionGuards(makeSweepAccess({}), restricted, 'own', 'other',
-      SYNTH_OWN, SYNTH_OTHER, { askAuth: { probeParamsInvariant: false } }), false,
-      '显式 false 与缺省同判（fail-closed）');
-  }
-  assert.equal(askAuthConfigIdOf({ policies: new Map([['a', { policy: { nested: { deep: true } } }]]) }),
-    'remoteAccess:a{nested=opaque}', '不可稳定序列化对象按 opaque 记在场（区分有无）');
-  assert.equal(askAuthConfigIdOf({ policies: new Map() }), 'remoteAccess:', '空登记面＝空集摘要（可显式落档）');
-  assert.equal(askAuthConfigIdOf({}), 'unknown', '服务缺席 → unknown');
-  assert.equal(askAuthConfigIdOf({ policies: 'not-a-map' }), 'unknown', '形态异常 → unknown');
-
+hostTest('J58b-CAPABILITY：从实际入口识别宿主；能力缺席交原生；撤权交还保留业务语义', async () => {
   // 两个邻近安装的版本不同；只有实际 CLI 入口所属包能提供版本。
   const fixture = mkdtempSync(join(ROOT, '.ask-host-'));
   try {
@@ -3217,7 +2840,7 @@ hostTest('J58b-CAPABILITY（ASK-SUBMISSION-SCOPE-01 机制 A）：三元组精�
   {
     const agentU = fakeAgent('s-rlq-u');
     const { registry, timer } = makeRegistry();
-    const service = new AskTakeoverService(fakeReflectCtx, registry);
+    const service = makeAskService(fakeReflectCtx, registry);
     const nextU = () => ({ native: true });
     const pendingU = registry.take(makeRequest(agentU, [Q('q1')]), agentU, nextU);
     registry.relinquish('auth-config-lost:h1/remoteAccess:a,b');
@@ -3228,7 +2851,7 @@ hostTest('J58b-CAPABILITY（ASK-SUBMISSION-SCOPE-01 机制 A）：三元组精�
   // 形态二：部分已答批 → 取消拒绝＋已答补投（P2②）。
   const agent2 = fakeAgent('s-rlq');
   const { registry: registry2, timer: timer2 } = makeRegistry();
-  const service2 = new AskTakeoverService(fakeReflectCtx, registry2);
+  const service2 = makeAskService(fakeReflectCtx, registry2);
   const next2 = () => ({ native: true });
   const pending2 = registry2.take(makeRequest(agent2, [Q('q1'), Q('q2')]), agent2, next2);
   const { items: items2 } = registry2.stateItems();
@@ -3264,7 +2887,7 @@ hostTest('J58b-CAPABILITY（ASK-SUBMISSION-SCOPE-01 机制 A）：三元组精�
     const agentL = fakeAgent('s-rlq-l');
     agentL.inject = () => { throw new Error('late channel down'); };
     const { registry, timer } = makeRegistry();
-    const service = new AskTakeoverService(fakeReflectCtx, registry);
+    const service = makeAskService(fakeReflectCtx, registry);
     const pending = registry.take(makeRequest(agentL, [Q('q1'), Q('q2')]), agentL, () => ({ native: true }));
     const { items } = registry.stateItems();
     const answeredL = await service.answer(envelopeOf(service, 'answer',
@@ -3283,7 +2906,7 @@ hostTest('J58b-CAPABILITY（ASK-SUBMISSION-SCOPE-01 机制 A）：三元组精�
   const agent3 = fakeAgent('s-rlq2');
   agent3.inject = () => { throw new Error('status channel unavailable'); };
   const { registry: registry3, timer: timer3 } = makeRegistry();
-  const service3 = new AskTakeoverService(fakeReflectCtx, registry3);
+  const service3 = makeAskService(fakeReflectCtx, registry3);
   const pending3 = registry3.take(makeRequest(agent3, [Q('q3')]), agent3);
   const { items: items3 } = registry3.stateItems();
   const batch3Id = items3[0].batchId;
@@ -3389,105 +3012,6 @@ hostTest('J58b-CAPABILITY（ASK-SUBMISSION-SCOPE-01 机制 A）：三元组精�
     { action: 'answer', generation: service3.generation, operationId: afterSwept.operationId,
       sessionId: 's-rlq2', batchId: batch3Id, questionId: 'q3', outcome: 'gone', undelivered: true },
     'expired 批交还后 open 题记 swept → 可证未送达');
-});
-
-hostTest('J58c-AUTH-RECHECK（四轮收尾 A②）：相同标识不跳过复核——同源码异闭包在同标识下换入，周期复核与判定前现读都撤权交还；不放行后行为复原可在判定前重新放行', async () => {
-  // 装置：只钉 hostVersion＋table（authConfig 走运行时 fiber 读取），remoteAccess
-  // fiber 由测试显式激活——复刻 mountListener 的接线但交出 inject 表。闭包捕获
-  // crossSession/crossReceipts：源文本不变、授权行为随捕获值翻转（标识串恒相同）。
-  // 五轮收尾 ④/⑤＋六轮收尾 ①：verify 用完整探针 askProbeSessionGuards（同一
-  // 受限主体本会话 allow 正对照＋他会话全部写/receipts 端点负对照），own 绑定
-  // 覆盖四个端点动作。
-  const ALL_ACTIONS = ['async-tools-ask/answer', 'async-tools-ask/ignore',
-    'async-tools-ask/extend', 'async-tools-ask/receipts'];
-  // 六轮收尾 ①＋七轮收尾 ④：探针载荷样本（真实世代＋在场批/题形态，本/他
-  // 会话各自取自己的真实在场批/题）。
-  const SAMPLE_OWN = askProbeSampleOf({ generation: 11, items: [
-    { batchId: 'ask-c', questionId: 'q-c', sessionId: 'own' },
-    { batchId: 'ask-c-other', questionId: 'q-c-other', sessionId: 'other' }] }, 'own');
-  const SAMPLE_OTHER = askProbeSampleOf({ generation: 11, items: [
-    { batchId: 'ask-c', questionId: 'q-c', sessionId: 'own' },
-    { batchId: 'ask-c-other', questionId: 'q-c-other', sessionId: 'other' }] }, 'other');
-  let crossSession = false;
-  let crossReceipts = false;
-  const remoteAccess = {
-    policies: new Map([['peer', { kind: 'peer', policy: { bindings: () => [
-      { resource: { kind: 'session', id: 'own' }, role: { actions: ALL_ACTIONS } },
-      ...(crossSession ? [{ resource: { kind: 'session', id: 'other' }, role: { actions: ALL_ACTIONS } }] : []),
-      ...(crossReceipts ? [{ resource: { kind: 'session', id: 'other' }, role: { actions: ['async-tools-ask/receipts'] } }] : [])
-    ] } }]]),
-    decide(request) {
-      if (request.principal?.kind === 'owner') return { kind: 'allow' };
-      const entry = this.policies.get(request.principal?.kind);
-      if (entry === undefined) return { kind: 'deny', reason: 'no-allow' };
-      const bindings = entry.policy.bindings(request.principal);
-      for (const resource of request.resources) {
-        if (!bindings.some((b) => b.resource.kind === resource.kind && b.resource.id === resource.id
-          && b.role.actions.includes(request.action))) return { kind: 'deny', reason: 'no-allow' };
-      }
-      return { kind: 'allow' };
-    }
-  };
-  const table = [{ hostVersion: 'test-host', authConfig: askAuthConfigIdOf(remoteAccess),
-    verify: (ra) => askProbeSessionGuards(ra, { kind: 'peer', sessionId: 'own' }, 'own', 'other', SAMPLE_OWN, SAMPLE_OTHER) }];
-  const f = fakeCtx();
-  const timer = fakeTimer();
-  f.ctx.timer = timer;
-  const injectFns = new Map();
-  f.ctx.inject = (list, fn) => { injectFns.set(list.join(','), fn); };
-  f.ctx.effect = () => () => {};
-  const agent = fakeAgent('s-recheck');
-  const askScope = { ...fakeServices(agent), on: (event, listener) => { askScope.listener = listener; } };
-  const native = () => 'native';
-  const handedNext = () => { handedNext.calls += 1; return { native: true }; };
-  handedNext.calls = 0;
-  // 周期复核的武装记录：fakeTimer 不标「已触发」，按 30 s 条目的个数看是否续挂。
-  const recheckCount = () => timer.armed.filter((entry) => entry.ms === 30_000).length;
-  const lastRecheck = () => timer.armed.filter((entry) => entry.ms === 30_000).at(-1);
-  try {
-    applyHostHalf(f.ctx, resolveConfig({ toolName: 'async_run', askTakeover: true }),
-      { askAuth: { hostVersion: 'test-host', table } });
-    injectFns.get('sessions,sessionProjections,agents')(askScope);
-    assert.equal(injectFns.has('remoteAccess'), true, '未钉 authConfig → remoteAccess fiber 照常接线');
-    assert.equal(askScope.listener(makeRequest(agent, [Q('q0')]), native), 'native', 'fiber 未激活 → 标识 unknown → 原生');
-
-    // fiber 激活（已证闭包）→ 能力检查放行 → 接管；周期复核武装。
-    injectFns.get('remoteAccess')({ remoteAccess });
-    assert.equal(recheckCount(), 1, '检查放行即武装 30 s 周期复核');
-    const pendingA = askScope.listener(makeRequest(agent, [Q('q1')]), handedNext);
-    assert.equal(handedNext.calls, 0, 'A 被接管（next 不调）');
-    // 同标识下换成异闭包（grant 他会话）→ 周期复核不按字符串相等早退 → 撤权交还。
-    crossSession = true;
-    assert.equal(askAuthConfigIdOf(remoteAccess), table[0].authConfig, '前置：标识串未变（指纹碰撞）');
-    lastRecheck().fn();
-    assert.equal(handedNext.calls, 1, '周期复核识破异闭包 → 翻转为不放行 → A 交还原生（next 恰一次）');
-    assert.deepEqual(await pendingA, { native: true }, 'A 以原生链结果回流');
-    assert.equal(recheckCount(), 1, '检查不放行即不续挂周期复核');
-    assert.equal(askScope.listener(makeRequest(agent, [Q('q2')]), native), 'native', '不放行期间新请求交还原生');
-
-    // 五轮收尾 ⑤——异闭包只在 receipts 读范围放行（写端点仍拒）：完整探针覆盖
-    // 读端点，识破这类非元组单一变化（只探 answer 写动作的旧形态会漏放行）。
-    crossSession = false;
-    crossReceipts = true;
-    assert.equal(askAuthConfigIdOf(remoteAccess), table[0].authConfig, '前置：标识串仍未变（指纹碰撞）');
-    assert.equal(table[0].verify(remoteAccess), false, 'receipts 读范围放行的异闭包 → 完整探针不放行');
-    assert.equal(askScope.listener(makeRequest(agent, [Q('q2r')]), native), 'native',
-      '检查保持不放行（读端点放行也是防线缺口——不接管新请求）');
-    crossReceipts = false;
-
-    // 行为复原（仍同标识）→ 判定前现读复核重新放行 → 接管；再换异闭包 → 判定前
-    // 现读复核改为不放行并交还在途批，本请求走原生。
-    crossSession = false;
-    const pendingC = askScope.listener(makeRequest(agent, [Q('q3')]), handedNext);
-    assert.equal(handedNext.calls, 1, 'C 被接管（判定前复核重新放行；next 不调）');
-    assert.equal(recheckCount(), 2, '重新放行即重新武装周期复核');
-    crossSession = true;
-    assert.equal(askScope.listener(makeRequest(agent, [Q('q4')]), native), 'native', '判定前复核不放行 → D 交还原生');
-    assert.equal(handedNext.calls, 2, '在途批 C 随撤权交还（next 恰一次）');
-    assert.deepEqual(await pendingC, { native: true }, 'C 以原生链结果回流');
-  } finally {
-    clearSnapshot();
-  }
 });
 
 hostTest('J59-STATUS-VERIFY（ASK-TRANSCRIPT-STATUS-01）：未答题不出答案项（§12.1）；投递证据两分支——已接受→登记＋只补醒不重投、缺席/不可读＝未知→不重投＋未确认缺口（A③：缺席不能证明从未插入）', async () => {
@@ -3683,11 +3207,11 @@ hostTest('J59-STATUS-VERIFY（ASK-TRANSCRIPT-STATUS-01）：未答题不出答�
       assert.equal(agent.followupCalls.length, 0, '已离开队列的正文不补醒');
     }
     now += 24 * 60 * 60 * 1000 + 1; // 超 24h TTL
-    // A⑤：state() 读取本身触发 #expireStatusPending——不调 finishTurn、不依赖
-    // whenIdle 成功，观察缺席也能终止。
+    assert.equal(registry.stateItems().statusPending.length, 1, '状态读取不清扫');
+    registry.sweepLifecycle();
     const st = registry.stateItems();
     assert.ok(st.statusGaps.some((gap) => gap.kind === 'unconfirmed'),
-      'TTL 超期未领取 → unconfirmed 缺口登记（纯 state() 读取即终止）');
+      'TTL 超期未领取 → unconfirmed 缺口登记（独立维护触发）');
     assert.equal(st.statusPending.length, 0, 'TTL 到期出册（不静默滞留）');
   }
 });
@@ -3906,6 +3430,8 @@ hostTest('J17：卸载交还——disposeAll → 未结批 next()、已结/expir
 // ── expired 批寿命（J20）──────────────────────────────────────────
 
 hostTest('J20：expired 批 TTL——超龄清扫、龄内保留', async () => {
+  fixtureScopes.clear();
+  for (const id of []) fixtureScopes.add(id);
   let clock = 1_000_000;
   const agent = fakeAgent();
   const { registry, timer } = makeRegistry({});
@@ -3939,13 +3465,64 @@ hostTest('J20：expired 批 TTL——超龄清扫、龄内保留', async () => {
 
 /** 装载 client.js 产物（CJS 包裹成例）；windowExtras 并进引导对象——eval 包裹的
  * `window` 形参就是模块闭包里的 window，假窗必须从这里进去（globalThis 不生效）。 */
+const fixtureScopes = new Set();
+
+function adaptAskModelRPC(remote) {
+  if (!remote) return remote;
+  const adaptState = (result) => {
+    if (result?.ok !== true || !result.value || result.value.scopes !== undefined) return result;
+    const value = result.value;
+    const ids = new Set(fixtureScopes);
+    for (const key of ['items', 'lost', 'statusGaps', 'statusPending']) {
+      for (const row of value[key] ?? []) if (typeof row.sessionId === 'string') ids.add(row.sessionId);
+    }
+    const scopes = Array.from(ids, (sessionId) => ({ sessionId, sessionGeneration: 'fixture' }));
+    // Some UI-only fixtures predate generation. They never send writes.
+    return { ...result, value: { ...value, scopes, generation: Object.hasOwn(value, 'generation') ? value.generation : 1,
+      capabilities: value.capabilities ? { ...value.capabilities, sessionLookup: ASK_SESSION_PROTOCOL } :
+        (value.generation === undefined ? { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL } : undefined),
+      items: (value.items ?? []).map((row) => ({ ...row, sessionGeneration: 'fixture' })) } };
+  };
+  return new Proxy(remote, { get(target, method) {
+    const impl = target[method];
+    if (typeof impl !== 'function') return impl;
+    if (method === 'state') return (...args) => {
+      const reply = impl(...args);
+      if (reply?.then) return { then: (yes, no) => reply.then((value) => yes(adaptState(value)), no) };
+      return reply;
+    };
+    if (['answer', 'ignore', 'extend', 'receipts'].includes(method)) return (id, submission) => {
+      assert.equal(id, submission.sessionId);
+      assert.equal(submission.protocol, ASK_SESSION_PROTOCOL);
+      assert.equal(typeof submission.sessionGeneration, 'string');
+      return impl(submission);
+    };
+    return impl;
+  } });
+}
+
 async function loadClientProduct(reactStub, windowExtras = {}) {
   const { makePrimitivesDouble } = await import('./_primitives-double.mjs');
   const double = makePrimitivesDouble(reactStub);
   const source = readFileSync(resolve(ROOT, 'client.js'), 'utf8');
   let loaded;
   new Function('window', source)({ __ModuleLoader__: { load: (spec) => { loaded = spec; } }, ...windowExtras });
-  return loaded.factory((name) => (name === 'react' ? reactStub : double));
+  const product = loaded.factory((name) => (name === 'react' ? reactStub : double));
+  const actualCreate = product.createAskModel;
+  product.createAskModel = (ctx, remote, ...rest) => {
+    const model = actualCreate(ctx, adaptAskModelRPC(remote), ...rest);
+    if (model.actions) {
+      const actions = model.actions;
+      for (const method of ['answer', 'ignore']) {
+        const original = actions[method];
+        actions[method] = (item, ...args) => original(item && item.sessionGeneration === undefined
+          ? { ...item, sessionGeneration: 'fixture' } : item, ...args);
+      }
+    }
+    return model;
+  };
+  product.createActualAskModel = actualCreate;
+  return product;
 }
 
 /**
@@ -4012,7 +3589,69 @@ function makeMiniReact() {
   return react;
 }
 
+test('Session protocol: action refusal, receipt-only denial, state revocation and old responses', async () => {
+  const intervals = [];
+  const react = makeMiniReact();
+  const product = await loadClientProduct(react, { setInterval: (fn) => intervals.push(fn), clearInterval() {} });
+  const scope = { getSnapshot: () => ({ value: { askTakeover: true, uiLang: 'en' }, user: {} }), subscribe: () => () => {} };
+  const sid = 'session-safe';
+  const scopeRow = { sessionId: sid, sessionGeneration: 'same-session' };
+  const item = { ...scopeRow, batchId: 'batch', questionId: 'question', question: 'Private question', options: [] };
+  const state = (allowed) => ({ ok: true, value: { generation: 1, serverNow: 100,
+    capabilities: { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL },
+    scopes: allowed ? [scopeRow] : [], items: allowed ? [item] : [], lost: [], statusGaps: [], statusPending: [] } });
+  const denied = (method) => ({ ok: false, error: { code: 'remote-access/denied', details: { action: 'async-tools-ask/' + method } } });
+  const pending = [];
+  let extendsSent = 0;
+  let receiptsSent = 0;
+  let answerResult = denied('answer');
+  const model = product.createActualAskModel({ configForms: { get: () => scope }, uiWorkspace: {} }, {
+    state: () => new Promise((resolve) => pending.push(resolve)),
+    extend: async () => { extendsSent += 1; return undefined; },
+    receipts: async () => { receiptsSent += 1; return denied('receipts'); },
+    answer: async () => answerResult
+  });
+  const current = () => model.store.getSnapshot();
+  try {
+    pending.shift()(state(true)); await flush();
+    model.actions.answer(item, [0], undefined, () => {}); await flush();
+    assert.deepEqual(current().accessFailure, { action: 'answer', missing: false });
+    assert.equal(current().items.length, 1, 'action refusal does not imply revocation of state');
+    model.actions.dismissAccessFailure();
+    model.actions.extendSession(sid); await flush();
+    assert.equal(extendsSent, 1);
+    assert.ok(receiptsSent > 0);
+    model.actions.extendSession(sid); await flush();
+    assert.equal(extendsSent, 1, 'receipt-only refusal does not unlock a second extension');
+    intervals[0]();
+    const early = pending.shift();
+    intervals[0]();
+    pending.pop()(state(false)); await flush();
+    assert.equal(current().items.length, 0);
+    assert.equal(current().unconfirmedOps.length, 0, 'not visible without scope');
+    early(state(true)); await flush();
+    assert.equal(current().items.length, 0, 'old response cannot restore revoked projection');
+    const receiptsAtRevoke = receiptsSent;
+    intervals[0](); await flush();
+    assert.equal(receiptsSent, receiptsAtRevoke, 'no receipts while state confirms there is no grant');
+    pending.pop()(state(true)); await flush();
+    model.actions.extendSession(sid); await flush();
+    assert.equal(extendsSent, 1, 'same Session regrant preserves duplicate-write guard');
+    answerResult = { ok: false, error: { code: 'gateway/lookup-not-found', details: {
+      endpoint: 'async-tools-ask/answer', field: 'sessionId' } } };
+    model.actions.answer(item, [0], undefined, () => {}); await flush();
+    assert.deepEqual(current().accessFailure, { action: 'answer', missing: true });
+    assert.equal(current().items.length, 0);
+    const panel = react.render(() => product.AskList({ ask: model }));
+    const copy = JSON.stringify(panel);
+    assert.ok(copy.includes(product.DICTIONARIES.en['ask.undeliveredFinal']));
+    assert.ok(!copy.includes(item.question));
+  } finally { model.dispose(); }
+});
+
 test('J18：客户端模型行为——准入控制/轮询/裸传/失败路径（经 createAskModel 产品路径）', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   // 假 window（node 无 DOM）：轮询间隔与清除走这里（并进 eval 引导对象——见装载器头注）。
   const intervals = [];
@@ -4145,13 +3784,13 @@ test('J18：客户端模型行为——准入控制/轮询/裸传/失败路径�
     // ⑥ 迟到作答通道（需求 §4.4）：竞态补醒失败名单经 state().lost 随轮询并入——与本地
     // 记名同键去重；「知道了」消除后同名单不回弹。
     stateResult = {
-      ok: true, value: { serverNow: 20_000, items: [], lost: [{ batchId: 'ask-9-z', questionId: 'q7', question: '题 7' }] }
+      ok: true, value: { serverNow: 20_000, items: [], lost: [{ batchId: 'ask-9-z', sessionId: 's1', questionId: 'q7', question: '题 7' }] }
     };
     await intervals[0].fn();
     await Promise.resolve();
     await Promise.resolve();
     assert.deepEqual(model.store.getSnapshot().lostAnswers,
-      [{ batchId: 'ask-9-z', questionId: 'q7', question: '题 7' }],
+      [{ batchId: 'ask-9-z', sessionId: 's1', questionId: 'q7', question: '题 7' }],
       '服务端 lost 名单随轮询并入面板报错（补醒失败可被人看到）');
     await intervals[0].fn();
     await Promise.resolve();
@@ -4169,6 +3808,8 @@ test('J18：客户端模型行为——准入控制/轮询/裸传/失败路径�
 });
 
 test('J23（失败三分）：明确拒绝 ≠ 未收到确认；延长失败先复查真期限；读取恢复清错', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1","s1r2","s1r3"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -4343,7 +3984,7 @@ test('J23（失败三分）：明确拒绝 ≠ 未收到确认；延长失败先
   await Promise.resolve();
   assert.equal(done, false);
   assert.deepEqual(model.store.getSnapshot().undelivered,
-    [{ batchId: 'ask-3-a', questionId: 'q3', question: '题目' }],
+    [{ batchId: 'ask-3-a', questionId: 'q3', question: '题目', sessionId: 's1' }],
     '记录缺席的 gone：未送达名单逐字记入（复合键）');
   // 轮询清空 items（记录不在，state() 不再列出）——未送达名单必须保留：
   // 座位渲染条件（askHasFace）计名单，报错不能随条目清空闪没（需求 §4.4 判据）。
@@ -4485,16 +4126,18 @@ test('J23（失败三分）：明确拒绝 ≠ 未收到确认；延长失败先
 // 重演：面板读的是旧实例 A 的 state（世代 A），写请求到达时服务已是新实例 B。
 // 传输替身遵循宿主 rpcFailure 契约（RemoteError JSON 往返），拒绝由真实写方法产生。
 hostTest('J23c-STALE（四轮收尾 ③）：真实服务 stale-generation 回执按封套身份可证——answer/ignore/extend 落 submitStale 终局并解除抑制', async () => {
+  fixtureScopes.clear();
+  for (const id of []) fixtureScopes.add(id);
   const { RemoteError, remoteErrorOf } = await import('@deepseek-ai/dsh-typert-protocol');
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval() {} });
   const { registry } = makeRegistry({ agentLang: 'en', clock: () => Date.now() });
   const agent = fakeAgent('s-stale');
   const pending = registry.take(makeRequest(agent, [Q('q-stale'), Q('q-stale-2')]), agent);
-  const serviceA = new AskTakeoverService({ reflect: { provide() {} } }, registry);
+  const serviceA = makeAskService({ reflect: { provide() {} } }, registry);
   // 换代后的新实例：世代按构造递增、不同于 A；stale 检查先于其账本与活批的读取。
   const registryB = makeRegistry({ agentLang: 'en', clock: () => Date.now() });
-  const serviceB = new AskTakeoverService({ reflect: { provide() {} } }, registryB.registry);
+  const serviceB = makeAskService({ reflect: { provide() {} } }, registryB.registry);
   assert.notEqual(serviceB.generation, serviceA.generation, '前置：换代实例世代不同');
   const wire = async (call) => {
     try {
@@ -4583,6 +4226,8 @@ hostTest('J23c-STALE（四轮收尾 ③）：真实服务 stale-generation 回�
 // 字段存在只走新形态——值错误不掉进兼容腿）。未知码（即使身份齐全）与缺世代
 // 的回显都不断定执行与否（保持未确认、抑制不解除）。
 test('J23d-PROVABLE（七轮收尾 ②）：未知码不落终局；缺世代回显不可证；stale 按 sentGeneration 有无分流（新形态三条件、兼容腿、c9ff1bb 原形保守）、异形/错值世代不可证；无世代不写；旧页替身双向混跑', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval() {} });
   const item = { batchId: 'b-prov', questionId: 'q1', sessionId: 's1', question: '题目', options: [] };
@@ -4763,7 +4408,7 @@ test('J23d-PROVABLE（七轮收尾 ②）：未知码不落终局；缺世代回
     {
       let answerCalls = 0;
       const freshModel = product.createAskModel({ configForms: { get: () => scope }, uiWorkspace: {} }, {
-        state: async () => ({ ok: true, value: { serverNow: 0, items: [item],
+        state: async () => ({ ok: true, value: { serverNow: 0, items: [item], generation: undefined,
           capabilities: { operations: 1, receipts: 1 } } }),
         answer: async (p) => { answerCalls += 1; return { ok: true, value: { ...p, outcome: 'delivered' } }; }
       });
@@ -4775,8 +4420,7 @@ test('J23d-PROVABLE（七轮收尾 ②）：未知码不落终局；缺世代回
         await flush();
         assert.equal(freshDone, false, '无已证世代 → onDone(false)');
         assert.equal(answerCalls, 0, '无已证世代不发送（修前红：携无世代载荷发出）');
-        assert.equal(freshModel.store.getSnapshot().callFailed, 'submitStale',
-          '无已证世代按「等刷新」档报（submitStale）');
+        assert.equal(freshModel.store.getSnapshot().legacyServer, true, '缺服务代不得确认新版能力');
         assert.equal(freshModel.store.getSnapshot().unconfirmedOps.length, 0, '未发送不入账');
       } finally {
         freshModel.dispose();
@@ -4789,6 +4433,8 @@ test('J23d-PROVABLE（七轮收尾 ②）：未知码不落终局；缺世代回
 
 
 test('J19：座位渲染条件——关/计数 0/座位不匹配三态渲染 null，匹配态出本体', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1","s2","s-lost"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
   // 文档缺席（headless 守卫已内建）；window 也缺席——模型在「关」态不碰两者。
@@ -4917,6 +4563,8 @@ test('J19：座位渲染条件——关/计数 0/座位不匹配三态渲染 nul
 });
 
 test('座位显形计入 callFailed=state（§4.3 失败档）——读取失败与零题可区分：徽标最小在场（图标、无计数泡、aria-label 载失败说明）、面板失败行常驻、成功后回计数形态', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
   let snap = { status: 'ready', value: { askTakeover: true, askUiSeat: 'sidebar' }, user: {} };
@@ -4990,6 +4638,8 @@ test('座位显形计入 callFailed=state（§4.3 失败档）——读取失败
 // 如实显示 0、aria-label 载 ask.nonePending——零题是已证实的零题（与失败档
 // 「不呈现计数泡」相区分：失败＝未知，成功＝确证零）。
 test('徽标零计数（§4.3）——读取成功且零题、名单在场 ⇒ 计数泡 0＋aria=标题·nonePending（不冒充失败档）', async () => {
+  fixtureScopes.clear();
+  for (const id of []) fixtureScopes.add(id);
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
   let snap = { status: 'ready', value: {}, user: {} };
@@ -5024,6 +4674,8 @@ test('徽标零计数（§4.3）——读取成功且零题、名单在场 ⇒ �
 // 「0 pending／0 题待答」（空 items 生成的 0 冒充确证零题）、旧缓存态不标注
 // 读取时点。
 test('面板标题计数三态（§4.3）——未知／旧缓存／确证与 aria 独立组装；首读失败不以 0 冒充确证零题', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -5091,6 +4743,8 @@ test('面板标题计数三态（§4.3）——未知／旧缓存／确证与 ar
 // busy 永久占用）；onDone(false) 恰一次、题目保持可再操作、提示走
 // ask.submitUnconfirmed（不把未知送达说成失败或成功）；成功清本动作族旗标。
 test('空回执＝无有效确认（§4.3）——answer／ignore 回执不可读不抛 TypeError、busy 经 onDone 归还、提示在场', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
   const D = product.DICTIONARIES.en;
@@ -5362,6 +5016,7 @@ test('RPC-SHAPE-MATRIX（R-02）：三动作回执形态逐格判未确认——
 });
 
 test('RPC-SHAPE-CONTROL（R-02 对照腿）：合法成功、白名单可证拒绝、gone 三态、failed、extended:0 照常落定，不被收紧误伤', async () => {
+  fixtureScopes.add('s9');
   const product = await loadClientProduct(makeMiniReact(), { setInterval: () => 0, clearInterval() {} });
   const key = 'b-shape/q1';
   const reds = [];
@@ -5971,7 +5626,7 @@ hostTest('RPC-SHAPE-SERVER（R-02）：六个写前拒绝码只在答案未投�
   const agent = fakeAgent('s-shape');
   let now = 1_000_000;
   const { registry, timer } = makeRegistry({ clock: () => now });
-  const service = new AskTakeoverService(fakeReflectCtx, registry);
+  const service = makeAskService(fakeReflectCtx, registry);
   const pending = registry.take(makeRequest(agent, [Q('q1'), Q('q2')]), agent);
   const batch = Array.from(registry.batches.values()).find((b) => b.sessionId === agent.id);
   const batchId = batch.batchId;
@@ -6164,6 +5819,8 @@ test('AskItem 作答选择与提交（需求 §4.2.1–§4.2.4）——单选互
 });
 
 test('恢复可见即刻本地重算——同步 notify 先于 poll 往返，重新聚焦不闪旧值（v3）', async () => {
+  fixtureScopes.clear();
+  for (const id of []) fixtureScopes.add(id);
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
   const snap = { status: 'ready', value: { askTakeover: true, askUiSeat: 'overlay' }, user: {} };
@@ -6250,6 +5907,8 @@ test('AskItem 本地走秒——轮询挂起时读数照走，不冻结在最后
 });
 
 test('sidebar 注册 label 闭包——经 apply 产品路径，随快照语言翻词典', async () => {
+  fixtureScopes.clear();
+  for (const id of []) fixtureScopes.add(id);
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
   // 可变快照：语言翻 zh/en 两档；开关开 + 座位 sidebar。
@@ -6538,6 +6197,8 @@ test('REQ02-SEATS-THROW：ctx.inject 同步抛错——单链 catch 打印 wirin
 // ── J21：待答界面语言三档（读取范围）─────────────────────────
 
 test('J21：语言三档——auto 经 ctx.locale 跟宿主语言，zh/en 钉住本包词典；locale 推送驱动重渲', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
 
@@ -7134,7 +6795,7 @@ hostTest('E4：服务接口 extend——submission.sessionId 裸传、回执 {ex
   const rig = makeRegistry({ timeoutMs: 5000, clock: clock.now });
   rig.setSnapshot({ askTakeover: true, askTimeoutMs: 5000, askExtendMs: 7000, agentLang: 'en' });
   const fakeReflectCtx = { reflect: { provide() {} } };
-  const service = new AskTakeoverService(fakeReflectCtx, rig.registry);
+  const service = makeAskService(fakeReflectCtx, rig.registry);
   const agent = fakeAgent('session-e4');
   const pending = registry_take(rig, agent, 'q1');
 
@@ -7292,6 +6953,8 @@ hostTest('E8：时钟调度边界——到期前不结、恰一次合成、重�
 });
 
 test('E7：客户端组头延长按钮——extend 裸传 {sessionId}、失败面板顶报错、成功立即轮询', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s-ext"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -7444,6 +7107,8 @@ function registry_take(rig, agent, questionId) {
 // ---------------------------------------------------------------------------
 
 test('J40：状态读取代际——同代乱序：后发先回先应用，较旧回执不回退题目与期限', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -7483,6 +7148,8 @@ test('J40：状态读取代际——同代乱序：后发先回先应用，较�
 });
 
 test('J41：状态读取代际——关闭／重开／卸载：迟到成功与失败回执零写入，失败旗标不跨代', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -7569,6 +7236,8 @@ test('J41：状态读取代际——关闭／重开／卸载：迟到成功与�
 // ---------------------------------------------------------------------------
 
 test('J50：新题温和提醒——首查合并计数、增量、乱序/旧代、失败恢复、生命周期、两语冻结', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s1"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const product = await loadClientProduct(react, {
@@ -7766,6 +7435,8 @@ test('J52：wireAskSeats 接线——overlay 槽注册返回 Fragment[AskAnnounc
 // ---------------------------------------------------------------------------
 
 test('J53：组合期提交限制——置位/拦截/复查/复位/重校验/不答隔离/多选组合期/blur 复位', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
   const t = (key) => key;
@@ -7912,7 +7583,7 @@ for (const [uiLang, agentLang] of [['zh', 'en'], ['en', 'zh']]) {
     const { registry } = makeRegistry({ agentLang, clock: () => Date.now() });
     const agent = fakeAgent();
     const pending = registry.take(makeRequest(agent, [Q('q-lang')]), agent);
-    const service = new AskTakeoverService({ reflect: { provide() {} } }, registry);
+    const service = makeAskService({ reflect: { provide() {} } }, registry);
     let receipt;
     const remote = {
       state: async () => ({ ok: true, value: await service.state() }),
@@ -7992,6 +7663,8 @@ for (const [uiLang, agentLang] of [['zh', 'en'], ['en', 'zh']]) {
 }
 
 test('ASK-UI-REJECTION-LANG：无键或未知键保留原串，忽略拒绝不沿用旧原因键', async () => {
+  fixtureScopes.clear();
+  for (const id of ["s"]) fixtureScopes.add(id);
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval() {} });
   const item = { batchId: 'b', questionId: 'q', sessionId: 's', question: 'q', options: [] };
@@ -8406,6 +8079,8 @@ test('R30-JUDGMENT（七轮收尾 ③＋八轮收尾 ③＋九轮收尾 ③＋�
 });
 
 test('J23i：读取链末端承接——store 监听器抛错不成未处理的拒绝，在链末记录', async () => {
+  fixtureScopes.clear();
+  for (const id of []) fixtureScopes.add(id);
   const react = makeMiniReact();
   const intervals = [];
   const lines = [];

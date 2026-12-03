@@ -687,7 +687,7 @@ hostTest('R28 判据12：c 段经 ctx.inject 注册 systemPrompt（预设过滤�
   assert.equal(effects.length, 3, '快照源 + 设置状态服务 + R30 ask 接线三个处置器挂到 ctx.effect');
   // remoteAccess 子 scope（round-3 ASK-SUBMISSION-SCOPE-01 能力检查）：运行时
   // 动态读部署侧授权配置标识，与三服务 fiber 相互独立（缺席不拦 ask 接线激活）。
-  assert.deepEqual(injectLists, [['systemPrompt'], ['remoteAccess'], ['sessions', 'sessionProjections', 'agents']],
+  assert.deepEqual(injectLists, [['systemPrompt'], ['remoteAccess', 'typertGateway', 'typert'], ['sessions', 'sessionProjections', 'agents']],
     '纪律段（context＋section）只等 systemPrompt（预设过滤经 ctx.get 现读，不进等待名单）；ask 能力检查另立 remoteAccess 子 scope；R30 ask 接线另立三服务子 scope');
 
   const entry = {};

@@ -677,7 +677,7 @@ test('T13：静态 inject 九项服务；设置链不引入任何服务依赖', 
   const hostCode = stripComments(read('lib/host.js'));
   const hostInjects = [...hostCode.matchAll(/ctx\.inject\(\s*(\[[^\]]*\])/g)].map((m) => m[1]);
   assert.deepEqual(hostInjects,
-    ["['systemPrompt']", "['remoteAccess']", "['sessions', 'sessionProjections', 'agents']"],
+    ["['systemPrompt']", "['remoteAccess', 'typertGateway', 'typert']", "['sessions', 'sessionProjections', 'agents']"],
     '宿主半边只允许 R28 纪律段、ask 能力检查（remoteAccess）与 R30 提问接线三个运行时注入；其余服务等待仍禁止（快照链零服务依赖）');
   // 宿主半边的 `ctx.get` 只服务于纪律段 text 的预设过滤（sessions/sessionProjections
   // 两服务的现读，各一处）——设置快照链（`attachSnapshotSource`）依旧零服务读取，

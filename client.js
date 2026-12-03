@@ -3113,6 +3113,7 @@ function createAskModel(ctx, remote) {
     // 旧线服务横幅（同上）：成功读取而标记缺席＝旧线（G1）——面板顶部用既有键
     // ask.panelUnavailable/Hint 给「到会话中查看提问」的指引；读失败不置位。
     legacyServer: false,
+    accessFailure: null,
     // plain-gone／absent 历史集计数（六轮收尾 ③）：`goneOpHistory` 的当前条数，
     // 随本地快照可读（状态面/测试观测用——历史集本身不进重查轮转）。
     goneOpCount: 0,
@@ -3165,7 +3166,7 @@ function createAskModel(ctx, remote) {
     var key = item.batchId + "/" + item.questionId;
     if (state.undelivered.some(function (und) { return und.batchId + "/" + und.questionId === key; })) return;
     state.undelivered = [...state.undelivered.slice(-19), {
-      batchId: item.batchId, questionId: item.questionId, question: item.question
+      batchId: item.batchId, questionId: item.questionId, question: item.question, sessionId: item.sessionId
     }];
     notify();
   }
@@ -3266,7 +3267,7 @@ function createAskModel(ctx, remote) {
    * 同样阻止——absent 只证明读时未入账，原写可能仍在途；解锁只凭服务端证据
    * （acceptanceClosed／已证终局／换代），本地时钟不参与。 */
   function sessionExtendPending(sessionId) {
-    if (typeof sessionId !== "string") return false;
+    if (typeof sessionId !== "string" || !sessionScopes.has(sessionId)) return false;
     var pending = false;
     unconfirmedOpMap.forEach(function (record) {
       if (pending) return;
@@ -3309,7 +3310,7 @@ function createAskModel(ctx, remote) {
     unconfirmedOpMap.set(record.opId, record);
     var scopeKey = suppressKeyOf(record.scope);
     if (scopeKey !== null) {
-      resendSuppressMap.set(record.opId, { scopeKey: scopeKey, generation: record.generation, sessionId: record.sessionId });
+      resendSuppressMap.set(record.opId, { scopeKey: scopeKey, generation: record.generation, sessionId: record.sessionId, sessionGeneration: record.sessionGeneration });
     }
     syncUnconfirmedOps();
     return true;
@@ -3365,7 +3366,7 @@ function createAskModel(ctx, remote) {
     absentExtendOps.forEach(function (record) {
       if (record.state === 'unconfirmed' || record.state === 'inflight') list.push(record);
     });
-    return list;
+    return list.filter(function (record) { return sessionScopes.get(record.sessionId) === record.sessionGeneration; });
   }
 
   /** 账本 → 派生视图（渲染/测试/抑制键），有变更才通知。抑制键来自
@@ -3380,17 +3381,19 @@ function createAskModel(ctx, remote) {
         resendSuppressMap.delete(opId);
         return;
       }
-      keys.add(entry.scopeKey);
+      if (sessionScopes.get(entry.sessionId) === entry.sessionGeneration) keys.add(entry.scopeKey);
     });
     state.suppressedKeys = keys;
     // absent 待证实 extend 的会话集（八轮收尾 ①(e)）：组头「增加等待时间」按钮
     // 的禁用口径与动作层一致（sessionExtendPending 同源）。
     var absentSessions = new Set();
     absentExtendOps.forEach(function (record) {
-      if (typeof record.sessionId === "string") absentSessions.add(record.sessionId);
+      if (sessionScopes.get(record.sessionId) === record.sessionGeneration) absentSessions.add(record.sessionId);
     });
     state.absentExtendSessions = absentSessions;
-    state.goneOpCount = goneOpHistory.size;
+    state.goneOpCount = Array.from(goneOpHistory.values()).filter(function (record) {
+      return sessionScopes.get(record.sessionId) === record.sessionGeneration;
+    }).length;
     notify();
   }
 
@@ -3449,7 +3452,12 @@ function createAskModel(ctx, remote) {
       if (life !== lifecycle || sessionScopes.get(pick) !== sessionGeneration
         || state.generation !== generation || !result || typeof result !== "object") return;
       if (result.ok !== true) {
-        if (discardForError(result.error, pick)) notify();
+        if (originalSessionMissing(result.error, ASK_NAMESPACE + '/receipts', pick)) {
+          retireSession(pick);
+          syncUnconfirmedOps();
+        }
+        // A receipt-only denial says nothing about state or writes. Keep the
+        // unresolved handle and its duplicate-write guard.
         return;
       }
       var value = result.value;
@@ -3787,6 +3795,7 @@ function createAskModel(ctx, remote) {
       state.writeCapable = false;
       state.generation = null;
       state.legacyServer = false;
+      state.accessFailure = null;
       // 关闭同步清播报（ASK-ANNOUNCE-01）：已播集合清空、区域文本清空——不残留
       // 失效消息；重开按首查口径重新播报（开关往返的重复播报是显式操作的结果）。
       announcedKeys.clear();
@@ -3794,7 +3803,9 @@ function createAskModel(ctx, remote) {
     }
   }
 
-  function discardSession(sessionId) {
+  // Retain only non-rendered operation handles across permission loss. A grant
+  // returning for the same Session must not unlock an unconfirmed extension.
+  function discardSession(sessionId, retired) {
     sessionScopes.delete(sessionId);
     function keep(record) { return record.sessionId !== sessionId; }
     state.items = state.items.filter(keep);
@@ -3806,8 +3817,13 @@ function createAskModel(ctx, remote) {
     [unconfirmedOpMap, absentExtendOps, goneOpHistory, resendSuppressMap].forEach(function (map) {
       map.forEach(function (record, key) {
         if (keep(record)) return;
-        map.delete(key);
-        dismissedUnconfirmedOps.delete(key);
+        if (retired || (map === unconfirmedOpMap && record.state !== 'unconfirmed' && record.state !== 'inflight')) {
+          map.delete(key);
+          dismissedUnconfirmedOps.delete(key);
+          return;
+        }
+        delete record.question;
+        delete record.receipt;
       });
     });
     requeryOffsetBySession.delete(sessionId);
@@ -3818,13 +3834,30 @@ function createAskModel(ctx, remote) {
     state.callFailedAction = null;
     state.answerRejectReason = null;
     state.answerRejectReasonKey = null;
-    syncUnconfirmedOps();
   }
 
-  function discardForError(error, sessionId) {
-    if (!error || !['remote-access/denied', 'session/not-found', 'gateway/lookup-not-found',
-      'async-tools/session-stale'].includes(error.code)) return false;
-    discardSession(sessionId);
+  function originalSessionMissing(error, action, sessionId) {
+    return ((error?.code === 'session/not-found' || error?.code === 'async-tools/session-stale')
+      && error.details?.sessionId === sessionId)
+      || (error?.code === 'gateway/lookup-not-found' && error.details?.endpoint === action
+        && error.details?.field === 'sessionId');
+  }
+
+  function retireSession(sessionId) {
+    appliedReadSeq = readSeq;
+    discardSession(sessionId, true);
+  }
+
+  function reportActionAccessFailure(error, record) {
+    const action = ASK_NAMESPACE + '/' + record.action;
+    const denied = error?.code === 'remote-access/denied' && error.details?.action === action;
+    const missing = originalSessionMissing(error, action, record.sessionId);
+    if (!denied && !missing) return false;
+    if (missing) retireSession(record.sessionId);
+    // This action was refused before business dispatch. A write denial is not
+    // a decision about the separate state permission and need not hide its row.
+    state.accessFailure = { action: record.action, missing };
+    finalizeOp(record.opId, 'rejected');
     return true;
   }
 
@@ -3874,8 +3907,9 @@ function createAskModel(ctx, remote) {
       // 轮轮询自动重试，文案不冒充提交失败。
       if (result?.error?.code === 'remote-access/denied' || result?.error?.code === 'async-tools/ask-unavailable'
         || result?.error?.code === 'async-tools/invocation-required') {
-        for (const sessionId of sessionScopes.keys()) discardSession(sessionId);
+        for (const sessionId of sessionScopes.keys()) discardSession(sessionId, false);
         state.writeCapable = false;
+        syncUnconfirmedOps();
       }
       state.readFailed = true;
       if (state.callFailed === null) state.callFailed = 'state';
@@ -3924,9 +3958,22 @@ function createAskModel(ctx, remote) {
           && row.sessionGeneration !== '') nextScopes.set(row.sessionId, row.sessionGeneration);
       });
     }
+    let scopeChanged = sessionScopes.size !== nextScopes.size;
     for (const [sessionId, generation] of sessionScopes) {
-      if (nextScopes.get(sessionId) !== generation) discardSession(sessionId);
+      if (nextScopes.get(sessionId) === generation) continue;
+      scopeChanged = true;
+      discardSession(sessionId, nextScopes.has(sessionId));
     }
+    // A scope can have disappeared before the next generation was observed.
+    [unconfirmedOpMap, absentExtendOps, goneOpHistory, resendSuppressMap].forEach(function (map) {
+      map.forEach(function (record, key) {
+        if (nextScopes.has(record.sessionId) && nextScopes.get(record.sessionId) !== record.sessionGeneration) {
+          map.delete(key);
+          dismissedUnconfirmedOps.delete(key);
+          scopeChanged = true;
+        }
+      });
+    });
     sessionScopes = nextScopes;
     function visible(row) { return sessionScopes.has(row?.sessionId); }
     state.serverNow = result.value.serverNow;
@@ -3968,7 +4015,7 @@ function createAskModel(ctx, remote) {
     // 旧代记录收尾与换代抑制核对经 syncUnconfirmedOps 派生视图（内部 notify）；
     // 换代本身（即使无未决记录变更——只剩历史集/抑制残留）也须派生一次
     // （六轮收尾 ③）；否则直接 notify。
-    if (expired || generationChanged) syncUnconfirmedOps();
+    if (expired || generationChanged || scopeChanged) syncUnconfirmedOps();
     else notify();
   }
 
@@ -4066,7 +4113,8 @@ function createAskModel(ctx, remote) {
         batchId: item.batchId, questionId: item.questionId, selected: selected, custom: custom
       })
         .then(function (result) {
-          if (!stillCurrent(record) || discardForError(result?.error, record.sessionId)) {
+          if (!stillCurrent(record)) { settled = true; finish(false); return; }
+          if (result?.ok === false && reportActionAccessFailure(result.error, record)) {
             settled = true; finish(false); poll(); return;
           }
           // 封套与载荷先行（§4.3「操作回执先验结构再判事实」）：只有合法的
@@ -4235,7 +4283,8 @@ function createAskModel(ctx, remote) {
         batchId: item.batchId, questionId: item.questionId
       })
         .then(function (result) {
-          if (!stillCurrent(record) || discardForError(result?.error, record.sessionId)) {
+          if (!stillCurrent(record)) { settled = true; finish(false); return; }
+          if (result?.ok === false && reportActionAccessFailure(result.error, record)) {
             settled = true; finish(false); poll(); return;
           }
           // 与 answer 同判（§4.3「操作回执先验结构再判事实」）：只有合法
@@ -4322,6 +4371,10 @@ function createAskModel(ctx, remote) {
           }
         });
     },
+    dismissAccessFailure: function () {
+      state.accessFailure = null;
+      notify();
+    },
     jump: function (sessionId) {
       ctx.uiWorkspace.openSession(sessionId);
     },
@@ -4392,7 +4445,8 @@ function createAskModel(ctx, remote) {
         action: "extend", protocol: ASK_SESSION_PROTOCOL, sessionGeneration: record.sessionGeneration, sessionId: sessionId, operationId: operationId,
         ...(state.generation !== null ? { generation: state.generation } : {})
       }).then(function (result) {
-          if (!stillCurrent(record) || discardForError(result?.error, record.sessionId)) {
+          if (!stillCurrent(record)) { settled = true; finish(false); return; }
+          if (result?.ok === false && reportActionAccessFailure(result.error, record)) {
             settled = true; finish(false); poll(); return;
           }
         // 封套与载荷先行（§4.3「操作回执先验结构再判事实」，与提交族同判）：
@@ -5174,6 +5228,13 @@ function AskList(props) {
     // 两键给可读指引（到会话中查看提问＝原生通道仍在）。
     state.legacyServer ? React.createElement("p", { className: "ats-ask-failed" },
       t("ask.panelUnavailable") + " " + t("ask.panelUnavailableHint")) : null,
+    state.accessFailure ? React.createElement("p", { className: "ats-ask-failed" },
+      t(state.accessFailure.action === 'extend' ? "ask.extendDenied"
+        : state.accessFailure.missing
+        ? state.accessFailure.action === 'ignore' ? "ask.undeliveredSkipFinal" : "ask.undeliveredFinal"
+        : state.accessFailure.action === 'ignore' ? "ask.notSkipped" : "ask.notSubmitted"), " ",
+      t(state.accessFailure.missing ? "ask.goneHint" : "ask.panelUnavailableHint"), " ",
+      React.createElement("button", { type: "button", onClick: ask.actions.dismissAccessFailure }, t("ask.dismissLost"))) : null,
     state.undelivered.map(function (und) {
       // 与 lostAnswers 同款逐条「知道了」——记录已不在，报错必须被人看到，看到后
       // 可收走（需求 §4.4：未送达可见，且出路写在文案：未送达且无法在面板重试，
@@ -5354,7 +5415,7 @@ function askHasFace(state) {
     || (Array.isArray(state.statusGaps) && state.statusGaps.length > 0)
     // 旧线服务横幅（P2⑤ 返修）：成功读取而无能力标记＝旧线（G1）——零题也常驻
     // 显形（面板横幅是旧线下唯一的可读指引，徽标/座位不可见＝指引不可达）。
-    || state.legacyServer === true;
+    || state.legacyServer === true || state.accessFailure != null;
 }
 
 /**
