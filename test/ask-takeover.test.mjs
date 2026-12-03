@@ -3750,7 +3750,7 @@ test('Session protocol regrant replaces only the same operation feedback', async
 });
 
 test('Session protocol receipt terminal resolves a visible unknown and skip has one own-language result', async () => {
-  for (const outcome of ['accepted', 'rejected', 'undelivered', 'failed']) {
+  for (const outcome of ['accepted', 'rejected', 'rejected-unknown', 'undelivered', 'failed']) {
     let tick;
     const react = makeMiniReact();
     const product = await loadClientProduct(react, { setInterval: (fn) => { tick = fn; }, clearInterval() {} });
@@ -3758,8 +3758,9 @@ test('Session protocol receipt terminal resolves a visible unknown and skip has 
     const item = { sessionId: 's', sessionGeneration: 'session', batchId: 'b', questionId: 'q', question: 'Private q' };
     let wire;
     let ready = false;
+    let visible = true;
     const model = product.createActualAskModel({ configForms: { get: () => cfg }, uiWorkspace: {} }, {
-      state: async () => ({ ok: true, value: { generation: 1, serverNow: 100, items: [item], scopes: [item],
+      state: async () => ({ ok: true, value: { generation: 1, serverNow: 100, items: visible ? [item] : [], scopes: visible ? [item] : [],
         capabilities: { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL } } }),
       ignore: async (_sid, p) => {
         wire = p;
@@ -3767,7 +3768,9 @@ test('Session protocol receipt terminal resolves a visible unknown and skip has 
       },
       receipts: async () => {
         if (!ready) return undefined;
-        const entry = outcome === 'rejected' ? { state: outcome, rejection: { ...wire } } : { state: outcome,
+        const entry = outcome.startsWith('rejected') ? { state: 'rejected', rejection: { ...wire,
+           code: 'async-tools/answer-rejected', message: 'Private detail',
+           reasonKey: outcome === 'rejected' ? 'ask.rejectNothing' : 'arbitrary-private-key' } } : { state: outcome,
           receipt: { ...wire, ...(outcome === 'undelivered' ? { outcome: 'gone', undelivered: true } : { outcome: 'delivered' }) } };
         return { ok: true, value: { action: 'receipts', generation: 1, sessionId: item.sessionId,
           receipts: { [wire.operationId]: entry } } };
@@ -3786,12 +3789,21 @@ test('Session protocol receipt terminal resolves a visible unknown and skip has 
       assert.equal(snap.undelivered.length + snap.lostAnswers.length, 0);
       if (outcome === 'accepted') assert.deepEqual(snap.accessFailures, []);
       else {
-        const key = { rejected: 'ask.notSkipped', undelivered: 'ask.undeliveredSkipFinal', failed: 'ask.undeliveredSkip' }[outcome];
+        const key = { rejected: 'ask.notSkipped', 'rejected-unknown': 'ask.notSkipped', undelivered: 'ask.undeliveredSkipFinal', failed: 'ask.undeliveredSkip' }[outcome];
         assert.equal(snap.accessFailures.length, 1);
         const row = react.render(() => product.AskList({ ask: model })).children.find((node) => node?.key === wire.operationId
           || node?.props?.key === wire.operationId);
         assert.equal(row.children[0], product.DICTIONARIES.en[key]);
+        const reason = product.DICTIONARIES.en['ask.rejectNothing'];
+        assert.equal(String(row.children).includes(reason), outcome === 'rejected');
+        assert.ok(!String(row.children).includes('Private detail'));
         assert.ok(!String(row.children).includes(product.DICTIONARIES.en['ask.goneHint']));
+        if (outcome === 'rejected') {
+          visible = false; tick(); await flush();
+          const cleared = model.store.getSnapshot().accessFailures[0];
+          assert.equal(cleared.reasonKey, undefined, 'revocation clears the detailed reason');
+          assert.equal(cleared.sessionId, undefined);
+        }
       }
     } finally { model.dispose(); }
   }

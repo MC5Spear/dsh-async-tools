@@ -3575,9 +3575,17 @@ function createAskModel(ctx, remote) {
           if (rejection.sessionId !== pick || rejection.generation !== generation) return;
           if (record.scope && (rejection.batchId !== record.scope.batchId
             || rejection.questionId !== record.scope.questionId)) return;
-          if (!settleOutcome(record, 'rejected', { action: record.action, missing: false })) return;
+          // The receipt's exact operation and current Session scope were checked above.
+          // Keep only a known reason key; an arbitrary message is not safe to retain.
+          const feedback = { action: record.action, missing: false };
+          if (rejection.code === 'async-tools/answer-rejected' && typeof rejection.reasonKey === 'string'
+            && Object.hasOwn(ASK_ANSWER_REJECTION_KEYS, rejection.reasonKey)) {
+            feedback.reasonKey = rejection.reasonKey;
+            feedback.sessionId = pick;
+            feedback.sessionGeneration = sessionGeneration;
+          }
+          if (!settleOutcome(record, 'rejected', feedback)) return;
           record.state = 'rejected';
-          record.rejection = rejection;
           releaseResendSuppression(opId);
           if (fromAbsentPool) {
             absentExtendOps.delete(opId);
@@ -3859,7 +3867,7 @@ function createAskModel(ctx, remote) {
     state.statusPending = state.statusPending.filter(keep);
     state.accessFailures = state.accessFailures.map((feedback) => {
       if (feedback.sessionId !== sessionId) return feedback;
-      const { sessionId: _, ...redacted } = feedback;
+      const { sessionId: _, sessionGeneration: _generation, reasonKey: _reason, ...redacted } = feedback;
       return redacted;
     });
     state.accessFailure = state.accessFailures.at(-1) ?? null;
@@ -5353,7 +5361,10 @@ function AskList(props) {
         : action === 'extend' ? "ask.extendDenied"
         : feedback.missing ? action === 'ignore' ? "ask.undeliveredSkipFinal" : "ask.undeliveredFinal"
         : action === 'ignore' ? "ask.notSkipped" : "ask.notSubmitted";
+      const reason = feedback.reasonKey !== undefined && Object.hasOwn(ASK_ANSWER_REJECTION_KEYS, feedback.reasonKey)
+        ? t(ASK_ANSWER_REJECTION_KEYS[feedback.reasonKey]) : null;
       return React.createElement("p", { key: feedback.opId, className: "ats-ask-failed" }, t(copy), " ",
+        reason === null ? null : reason + " ",
         feedback.noWaiting && state.writeCapable && state.items.some((item) =>
           item.sessionId === feedback.sessionId && item.phase === 'expired') ? t("ask.noWaitingHint") : null, " ",
         React.createElement("button", { type: "button", onClick: function () { ask.actions.dismissAccessFailure(feedback.opId); } }, t("ask.dismissLost")));
