@@ -261,7 +261,8 @@ function ctxGetLiterals(text) {
  *
  * 除这些以外的任何名字都说明作者要么该写进 `inject`、要么该解释为什么可选——两种情况都要求人来看一眼。
  */
-const OPTIONAL_SERVICE_READS = new Set(['approval', 'sandboxPolicy', 'workflowEngine', 'subagentModelSelection', 'llm', 'sessions', 'systemPrompt', 'profileContext', 'agentPresets', 'configEditor']);
+// Gateway, access and Typert are only required by the optional ask feature.
+const OPTIONAL_SERVICE_READS = new Set(['approval', 'sandboxPolicy', 'workflowEngine', 'subagentModelSelection', 'llm', 'sessions', 'systemPrompt', 'profileContext', 'agentPresets', 'configEditor', 'typertGateway', 'remoteAccess', 'typert']);
 
 /** cordis 自带的上下文成员：不是服务，不需要（也不能）写进 `inject`。
  * （`fiber`／`events`／`registry` 由 async_goal 接线行使用——fiber 是当前
@@ -363,6 +364,10 @@ test('T6：lib/ 里访问的每个 ctx.<服务> 都必须在 inject 里声明', 
   const needsInject = new Set();
   for (const source of libSources()) {
     for (const member of ctxMembers(source.text)) {
+      // These two direct members are read only by ask Remote methods in a
+      // Gateway-created invocation. The official Gateway injects remoteAccess
+      // and provides invocation; neither is a prerequisite of the plugin row.
+      if (source.name === 'ask-takeover.js' && (member === 'invocation' || member === 'remoteAccess')) continue;
       if (!BUILTIN_CTX_MEMBERS.has(member)) needsInject.add(member);
     }
   }
