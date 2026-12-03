@@ -3203,6 +3203,46 @@ function createAskModel(ctx, remote) {
   // 防重投抑制独立于账本容量——账本逐出最旧**记录**只影响显示，不解除该题的
   // 防重投约束）────────────────────────────────────────────────
   var unconfirmedOpMap = new Map();
+  // Only operation IDs, outcome and time survive the visible scope. Also mark
+  // the live operation object so an outstanding direct callback remains fenced
+  // after a bounded terminal-cache eviction.
+  const terminalOps = new Map();
+  const terminalRetentionMs = 24 * 60 * 60 * 1000;
+  function terminalOf(record) {
+    if (record.terminalOutcome !== undefined) return record.terminalOutcome;
+    const entry = terminalOps.get(record.opId);
+    if (entry === undefined) return undefined;
+    if (Date.now() - entry.at > terminalRetentionMs) {
+      terminalOps.delete(record.opId);
+      return undefined;
+    }
+    return entry.outcome;
+  }
+
+  function settleOutcome(record, outcome, feedback) {
+    if (record === undefined || terminalOf(record) !== undefined) return false;
+    record.terminalOutcome = outcome;
+    if (terminalOps.size >= 256) terminalOps.delete(terminalOps.keys().next().value);
+    terminalOps.set(record.opId, { outcome, at: Date.now() });
+    // Both views are driven by this exact operation's evidence. A delayed
+    // transport failure cannot replace it, even after the Session retires.
+    const wasUnconfirmed = state.callFailedOperationId === record.opId
+      || state.accessFailures.some((entry) => entry.opId === record.opId && entry.unconfirmed);
+    if (state.callFailedOperationId === record.opId) {
+      state.callFailed = null;
+      state.callFailedAction = null;
+      state.callFailedSessionId = null;
+      state.callFailedOperationId = null;
+      state.answerRejectReason = null;
+      state.answerRejectReasonKey = null;
+    }
+    clearAccessFeedback(record.opId);
+    if (feedback !== undefined) addAccessFeedback(record, feedback);
+    else if (wasUnconfirmed && (outcome === 'rejected' || outcome === 'undelivered')) {
+      addAccessFeedback(record, { action: record.action, missing: outcome === 'undelivered' });
+    }
+    return true;
+  }
   var dismissedUnconfirmedOps = new Set();
   // state.dismissedOpIds 与内部集合同一引用（clear/add 原地变更，notify 由动作
   // 与 syncUnconfirmedOps 显式触发）。
@@ -3343,14 +3383,14 @@ function createAskModel(ctx, remote) {
   /** 终局更新原操作记录（设计 §1.1-4「终局到达更新原操作记录，非只清除」）：
    * accepted/undelivered/rejected/stale/failed 为证实的终局——解除该题的防重
    * 投约束；'inflight' 是服务端已收未毕的中间态（仍抑制）。 */
-  function finalizeOp(opId, finalState, payload) {
+  function finalizeOp(opId, finalState, payload, captured, feedback) {
+    const record = captured ?? unconfirmedOpMap.get(opId) ?? absentExtendOps.get(opId) ?? goneOpHistory.get(opId);
+    if (!settleOutcome(record, finalState, feedback)) return;
     releaseResendSuppression(opId);
     // 合法迟到直回执（八轮收尾 ①(d)）：记录可能已被移入 absent 待证实表——
     // 已证终局同样解除 sessionExtendPending，同步回收。
     absentExtendOps.delete(opId);
-    var record = unconfirmedOpMap.get(opId);
-    if (record === undefined) { syncUnconfirmedOps(); return; }
-    if (record.state !== 'unconfirmed' && record.state !== 'inflight') return;
+    if (record.state !== 'unconfirmed' && record.state !== 'inflight') { syncUnconfirmedOps(); return; }
     record.state = finalState;
     record.receipt = payload;
     syncUnconfirmedOps();
@@ -3516,12 +3556,13 @@ function createAskModel(ctx, remote) {
             return;
           }
           if (record.action === 'extend' && (!Number.isSafeInteger(receipt.extended) || receipt.extended < 0)) return;
-          if (entry.state === 'undelivered' || receipt.undelivered === true) {
-            addAccessFeedback(record, { action: record.action, missing: true });
-          } else if (record.action === 'extend' && receipt.extended === 0) {
-            addAccessFeedback(record, { action: 'extend', noWaiting: true, sessionId: pick });
-          } else clearAccessFeedback(opId);
-          record.state = entry.state;
+          const finalState = receipt.undelivered === true ? 'undelivered' : entry.state;
+          const feedback = record.action === 'extend' && receipt.extended === 0
+            ? { action: 'extend', noWaiting: true, sessionId: pick }
+            : record.action === 'ignore' && finalState === 'undelivered'
+              ? { action: 'ignore', missing: true } : undefined;
+          if (!settleOutcome(record, finalState, feedback)) return;
+          record.state = finalState;
           record.receipt = entry.receipt;
           releaseResendSuppression(opId);
           if (fromAbsentPool) {
@@ -3540,9 +3581,7 @@ function createAskModel(ctx, remote) {
           if (rejection.sessionId !== pick || rejection.generation !== generation) return;
           if (record.scope && (rejection.batchId !== record.scope.batchId
             || rejection.questionId !== record.scope.questionId)) return;
-          if (state.accessFailures.some((entry) => entry.opId === opId && entry.unconfirmed)) {
-            addAccessFeedback(record, { action: record.action, missing: false });
-          }
+          if (!settleOutcome(record, 'rejected')) return;
           record.state = 'rejected';
           record.rejection = rejection;
           releaseResendSuppression(opId);
@@ -3605,8 +3644,9 @@ function createAskModel(ctx, remote) {
       }
       : null;
     if (item === null) return;
-    if (receipt.undelivered === true) recordUndelivered(item);
-    else if (receipt.final === undefined) recordUnconfirmed(item);
+    if (receipt.undelivered === true) {
+      if (record.action !== 'ignore') recordUndelivered(item);
+    } else if (receipt.final === undefined) recordUnconfirmed(item);
   }
 
   /** 回执封套判读（§4.3：封套与载荷先于业务判读）：'ok'＝合法成功（ok:true 且
@@ -3884,8 +3924,7 @@ function createAskModel(ctx, remote) {
     if (missing && stillCurrent(record)) retireSession(record.sessionId);
     // This action was refused before business dispatch. A write denial is not
     // a decision about the separate state permission and need not hide its row.
-    addAccessFeedback(record, { action: record.action, missing });
-    finalizeOp(record.opId, 'rejected');
+    finalizeOp(record.opId, 'rejected', undefined, record, { action: record.action, missing });
     return true;
   }
 
@@ -3895,6 +3934,7 @@ function createAskModel(ctx, remote) {
   }
 
   function addAccessFeedback(record, feedback) {
+    if (feedback.unconfirmed && terminalOf(record) !== undefined) return;
     state.accessFailure = feedback;
     state.accessFailures = [...state.accessFailures.filter((entry) => entry.opId !== record.opId).slice(-19),
       { opId: record.opId, ...feedback }];
@@ -3904,10 +3944,11 @@ function createAskModel(ctx, remote) {
     // A grant can disappear while an action is in flight. Only a matching,
     // authenticated response can settle it. Keep the message free of old data.
     if (record.lifecycle !== lifecycle) return false;
+    const terminal = terminalOf(record);
+    if (terminal !== undefined) return terminal === 'accepted';
     if (result?.ok === false && reportActionAccessFailure(result.error, record)) return false;
     if (result?.ok === false && provableRejection(result.error, record, record.scope)) {
-      addAccessFeedback(record, { action: record.action, missing: false });
-      finalizeOp(record.opId, 'rejected');
+      finalizeOp(record.opId, 'rejected', undefined, record, { action: record.action, missing: false });
       return false;
     }
     const value = result?.ok === true ? result.value : null;
@@ -3916,16 +3957,14 @@ function createAskModel(ctx, remote) {
       && (record.action === 'extend' || (value.batchId === record.scope.batchId && value.questionId === record.scope.questionId));
     if (sameOperation && (record.action === 'extend' ? Number.isSafeInteger(value.extended) && value.extended >= 0
       : value.outcome === 'delivered' || value.outcome === 'late')) {
-      if (record.action === 'extend' && value.extended === 0) {
-        addAccessFeedback(record, { action: 'extend', noWaiting: true });
-      } else clearAccessFeedback(record.opId);
-      finalizeOp(record.opId, 'accepted');
+      const feedback = record.action === 'extend' && value.extended === 0
+        ? { action: 'extend', noWaiting: true } : undefined;
+      finalizeOp(record.opId, 'accepted', undefined, record, feedback);
       if (record.action === 'extend') poll();
       return true;
     }
     if (sameOperation && value.outcome === 'gone' && value.undelivered === true) {
-      addAccessFeedback(record, { action: record.action, missing: true });
-      finalizeOp(record.opId, 'undelivered');
+      finalizeOp(record.opId, 'undelivered', undefined, record, { action: record.action, missing: true });
       return false;
     }
     addAccessFeedback(record, { action: record.action, unconfirmed: true });
@@ -3934,7 +3973,7 @@ function createAskModel(ctx, remote) {
   }
 
   function stillCurrent(record) {
-    return record.lifecycle === lifecycle && state.generation === record.generation
+    return record.lifecycle === lifecycle && terminalOf(record) === undefined && state.generation === record.generation
       && sessionScopes.get(record.sessionId) === record.sessionGeneration;
   }
 
@@ -4003,6 +4042,7 @@ function createAskModel(ctx, remote) {
       && result.value.generation !== state.generation) {
       state.generation = result.value.generation;
       generationChanged = true;
+      terminalOps.clear();
       // 世代推进：旧代未决记录落 stale 终局（四轮收尾 ③）；历史集随换代清空
       // （六轮收尾 ③——旧代记录在新代不可证）；抑制表换代核对在末尾统一
       // 派生（syncUnconfirmedOps 按代剪除——此前只在 expireStaleGenerationOps
@@ -4213,7 +4253,7 @@ function createAskModel(ctx, remote) {
             // 题目已换批）。
             if (result.error.code === "async-tools/stale-generation") {
               settled = true;
-              finalizeOp(operationId, 'stale', result.error);
+              finalizeOp(operationId, 'stale', result.error, record);
               fail('submitStale');
               finish(false);
               poll();
@@ -4226,7 +4266,7 @@ function createAskModel(ctx, remote) {
             // details.reasonKey，供面板按 uiLang 翻译本包已知原因。未知或无键的
             // 原因保留原串。
             settled = true;
-            finalizeOp(operationId, 'rejected', result.error);
+            finalizeOp(operationId, 'rejected', result.error, record);
             state.answerRejectReason = result.error.message;
             state.answerRejectReasonKey = typeof result.error.details.reasonKey === "string"
               ? result.error.details.reasonKey : null;
@@ -4255,7 +4295,7 @@ function createAskModel(ctx, remote) {
             // 逐操作账本同步终局（ASK-SUBMISSION-SCOPE-01）：failed＝确定未执行
             // （可重投，不抑制）；undelivered/accepted-gone＝确定已执行（按各自
             // 事实落档，不抑制——防重投约束只在结果未知时在场）。
-            if (outcome === "failed") { finalizeOp(operationId, 'failed', value); recordLost(item); }
+            if (outcome === "failed") { finalizeOp(operationId, 'failed', value, record); recordLost(item); }
             if (outcome === "gone") {
               // gone 三态（§4.1 限量终局记录／需求 §4.4）：可证的「已清扫」
               //（undelivered）→ 未送达名单（无法在面板重试）；有证终局（final
@@ -4264,16 +4304,16 @@ function createAskModel(ctx, remote) {
               // 冒充成功）。plain gone **不落 accepted 终局**（P2④：未知不解
               // 除防重投抑制——防他处重投双答；账本记录保持未终局，回执重查
               // 继续对账）。
-              if (value.undelivered === true) { finalizeOp(operationId, 'undelivered', value); recordUndelivered(item); }
+              if (value.undelivered === true) { finalizeOp(operationId, 'undelivered', value, record); recordUndelivered(item); }
               else if (value.final === undefined) { recordUnconfirmed(item); }
-              else finalizeOp(operationId, 'accepted', value);
+              else finalizeOp(operationId, 'accepted', value, record);
             }
             finish(false);
             return;
           }
           // 成功（delivered/late）＝确定终局：账本落 accepted，防重投约束解除。
           settled = true;
-          finalizeOp(operationId, 'accepted', value);
+          finalizeOp(operationId, 'accepted', value, record);
           // 成功只清**本动作族**的旗标（'submit'/'answerRejected'/
           // 'submitUnconfirmed'/'submitRefused'）——延长族（'extend'/
           // 'extendRejected'/'extendRefused'）与读取档（'state'）不受牵连，来源
@@ -4281,9 +4321,11 @@ function createAskModel(ctx, remote) {
           // 手动消除）。
           if (state.callFailed === 'submit' || state.callFailed === 'answerRejected'
             || state.callFailed === 'submitUnconfirmed' || state.callFailed === 'submitRefused') {
-            state.answerRejectReason = null;
-            state.answerRejectReasonKey = null;
-            fail(null);
+            if (state.callFailedSessionId === record.sessionId) {
+              state.answerRejectReason = null;
+              state.answerRejectReasonKey = null;
+              fail(null);
+            }
           }
           finish(true);
           poll();
@@ -4384,14 +4426,14 @@ function createAskModel(ctx, remote) {
             // 「需刷新」拒绝（混跑）先走（零执行的确定事实，落账解除抑制）。
             if (result.error.code === "async-tools/stale-generation") {
               settled = true;
-              finalizeOp(operationId, 'stale', result.error);
+              finalizeOp(operationId, 'stale', result.error, record);
               fail('submitStale');
               finish(false);
               poll();
               return;
             }
             settled = true;
-            finalizeOp(operationId, 'rejected', result.error);
+            finalizeOp(operationId, 'rejected', result.error, record);
             state.answerRejectReason = result.error.message;
             state.answerRejectReasonKey = typeof result.error.details.reasonKey === "string"
               ? result.error.details.reasonKey : null;
@@ -4411,14 +4453,18 @@ function createAskModel(ctx, remote) {
           if (outcome !== "delivered" && outcome !== "late") {
             if (outcome !== "failed" && outcome !== "gone") { unconfirmed(); return; }
             settled = true;
-            if (outcome === "failed") { finalizeOp(operationId, 'failed', value); recordLost(item); }
-            // 与作答同口径（§4.1 三态／需求 §4.4）：可证未送达 → 未送达名单；
+            if (outcome === "failed") {
+              finalizeOp(operationId, 'failed', value, record, { action: 'ignore', failed: true });
+            }
+            // 与作答同口径（§4.1 三态／需求 §4.4）：可证未送达 → 单条动作反馈；
             // 有证终局 → 交轮询收敛；两者皆无 → 未确认名单。plain gone 不落
             // accepted 终局（P2④：未知不解除防重投抑制，与作答路径同口径）。
             if (outcome === "gone") {
-              if (value.undelivered === true) { finalizeOp(operationId, 'undelivered', value); recordUndelivered(item); }
+              if (value.undelivered === true) {
+                finalizeOp(operationId, 'undelivered', value, record, { action: 'ignore', missing: true });
+              }
               else if (value.final === undefined) { recordUnconfirmed(item); }
-              else finalizeOp(operationId, 'accepted', value);
+              else finalizeOp(operationId, 'accepted', value, record);
             }
             finish(false);
             return;
@@ -4426,12 +4472,14 @@ function createAskModel(ctx, remote) {
           // 与 answer 同族：成功清提交族旗标与拒绝原因（来源一并置空）；名单不随
           // 成功清除。
           settled = true;
-          finalizeOp(operationId, 'accepted', value);
+          finalizeOp(operationId, 'accepted', value, record);
           if (state.callFailed === 'submit' || state.callFailed === 'answerRejected'
             || state.callFailed === 'submitUnconfirmed' || state.callFailed === 'submitRefused') {
-            state.answerRejectReason = null;
-            state.answerRejectReasonKey = null;
-            fail(null);
+            if (state.callFailedSessionId === record.sessionId) {
+              state.answerRejectReason = null;
+              state.answerRejectReasonKey = null;
+              fail(null);
+            }
           }
           finish(true);
           poll();
@@ -4552,14 +4600,14 @@ function createAskModel(ctx, remote) {
           // 「需刷新」拒绝（混跑）：零执行的确定事实——落账解除抑制，等刷新。
           if (result.error.code === "async-tools/stale-generation") {
             settled = true;
-            finalizeOp(operationId, 'stale', result.error);
+            finalizeOp(operationId, 'stale', result.error, record);
             fail('submitStale');
             finish(false);
             poll();
             return;
           }
           settled = true;
-          finalizeOp(operationId, 'rejected', result.error);
+          finalizeOp(operationId, 'rejected', result.error, record);
           fail('extendRejected');
           finish(false);
           // 拒绝后也复查真期限：面板剩余时间可能与宿主不一致（批已出窗等）。
@@ -4571,9 +4619,8 @@ function createAskModel(ctx, remote) {
         // 用的加时结果。
         if (!Number.isSafeInteger(result.value.extended) || result.value.extended < 0) { unconfirmed(); return; }
         settled = true;
-        if (result.value.extended === 0) addAccessFeedback(record, { action: 'extend', noWaiting: true, sessionId });
-        else clearAccessFeedback(operationId);
-        finalizeOp(operationId, 'accepted', result.value);
+        const feedback = result.value.extended === 0 ? { action: 'extend', noWaiting: true, sessionId } : undefined;
+        finalizeOp(operationId, 'accepted', result.value, record, feedback);
         // 成功只清**本动作族**（'extend'/'extendRejected'/'extendRefused'）——
         // 提交族旗标（'submit'/'answerRejected' 等）与读取档（'state'）不受牵连。
         if (state.callFailed === 'extend' || state.callFailed === 'extendRejected'
@@ -5323,7 +5370,8 @@ function AskList(props) {
       t("ask.panelUnavailable") + " " + t("ask.panelUnavailableHint")) : null,
     (state.accessFailures ?? []).map(function (feedback) {
       const action = feedback.action;
-      const copy = feedback.noWaiting ? "ask.noWaiting" : feedback.unconfirmed ? action === 'extend' ? "ask.extendUnconfirmed"
+      const copy = feedback.noWaiting ? "ask.noWaiting" : feedback.failed ? "ask.undeliveredSkip"
+        : feedback.unconfirmed ? action === 'extend' ? "ask.extendUnconfirmed"
         : action === 'ignore' ? "ask.skipUnconfirmed" : "ask.submitUnconfirmed"
         : action === 'extend' ? "ask.extendDenied"
         : feedback.missing ? action === 'ignore' ? "ask.undeliveredSkipFinal" : "ask.undeliveredFinal"

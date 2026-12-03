@@ -3713,11 +3713,13 @@ test('Session protocol regrant replaces only the same operation feedback', async
     let visible = true;
     let wire;
     let ready = false;
+    let finishDirect;
+    let generation = 1;
     const model = product.createActualAskModel({ configForms: { get: () => scope }, uiWorkspace: {} }, {
-      state: async () => ({ ok: true, value: { generation: 1, serverNow: 100, items: visible ? [item] : [],
+      state: async () => ({ ok: true, value: { generation, serverNow: 100, items: visible ? [item] : [],
         scopes: visible ? [{ sessionId: item.sessionId, sessionGeneration: item.sessionGeneration }] : [],
         capabilities: { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL } } }),
-      answer: (_sid, p) => { wire = p; return new Promise(() => {}); },
+      answer: (_sid, p) => { wire = p; return new Promise((resolve) => { finishDirect = resolve; }); },
       receipts: async () => {
         if (!ready) return undefined;
         const entry = outcome === 'rejected' ? { state: outcome, rejection: { ...wire } } : { state: outcome,
@@ -3736,6 +3738,60 @@ test('Session protocol regrant replaces only the same operation feedback', async
       const feedback = model.store.getSnapshot().accessFailures;
       if (outcome === 'accepted') assert.deepEqual(feedback, []);
       else assert.deepEqual(feedback, [{ opId: wire.operationId, action: 'answer', missing: outcome === 'undelivered' }]);
+      visible = false; tick(); await flush();
+      visible = true; tick(); await flush();
+      visible = false; generation += 1; tick(); await flush();
+      finishDirect(undefined); await flush();
+      assert.deepEqual(model.store.getSnapshot().accessFailures, feedback,
+        'a weaker late direct response cannot demote the terminal verdict after repeated removal or service change');
+    } finally { model.dispose(); }
+  }
+});
+
+test('Session protocol receipt terminal resolves a visible unknown and skip has one own-language result', async () => {
+  for (const outcome of ['accepted', 'rejected', 'undelivered', 'failed']) {
+    let tick;
+    const react = makeMiniReact();
+    const product = await loadClientProduct(react, { setInterval: (fn) => { tick = fn; }, clearInterval() {} });
+    const cfg = { getSnapshot: () => ({ value: { askTakeover: true, uiLang: 'en' }, user: {} }), subscribe: () => () => {} };
+    const item = { sessionId: 's', sessionGeneration: 'session', batchId: 'b', questionId: 'q', question: 'Private q' };
+    let wire;
+    let ready = false;
+    const model = product.createActualAskModel({ configForms: { get: () => cfg }, uiWorkspace: {} }, {
+      state: async () => ({ ok: true, value: { generation: 1, serverNow: 100, items: [item], scopes: [item],
+        capabilities: { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL } } }),
+      ignore: async (_sid, p) => {
+        wire = p;
+        return outcome === 'failed' ? { ok: true, value: { ...p, outcome } } : undefined;
+      },
+      receipts: async () => {
+        if (!ready) return undefined;
+        const entry = outcome === 'rejected' ? { state: outcome, rejection: { ...wire } } : { state: outcome,
+          receipt: { ...wire, ...(outcome === 'undelivered' ? { outcome: 'gone', undelivered: true } : { outcome: 'delivered' }) } };
+        return { ok: true, value: { action: 'receipts', generation: 1, sessionId: item.sessionId,
+          receipts: { [wire.operationId]: entry } } };
+      }
+    });
+    try {
+      await flush();
+      model.actions.ignore(item, () => {}); await flush();
+      if (outcome !== 'failed') {
+        assert.equal(model.store.getSnapshot().callFailedOperationId, wire.operationId);
+        ready = true; tick(); await flush();
+      }
+      const snap = model.store.getSnapshot();
+      assert.equal(snap.callFailed, null);
+      assert.equal(snap.callFailedOperationId, null);
+      assert.equal(snap.undelivered.length + snap.lostAnswers.length, 0);
+      if (outcome === 'accepted') assert.deepEqual(snap.accessFailures, []);
+      else {
+        const key = { rejected: 'ask.notSkipped', undelivered: 'ask.undeliveredSkipFinal', failed: 'ask.undeliveredSkip' }[outcome];
+        assert.equal(snap.accessFailures.length, 1);
+        const row = react.render(() => product.AskList({ ask: model })).children.find((node) => node?.key === wire.operationId
+          || node?.props?.key === wire.operationId);
+        assert.equal(row.children[0], product.DICTIONARIES.en[key]);
+        assert.ok(!String(row.children).includes(product.DICTIONARIES.en['ask.goneHint']));
+      }
     } finally { model.dispose(); }
   }
 });
