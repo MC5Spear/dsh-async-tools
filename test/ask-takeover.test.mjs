@@ -3681,13 +3681,14 @@ test('Session protocol preserves other-session rejection and redacts late action
       tick(); await flush();
       assert.deepEqual(model.store.getSnapshot().items.map((item) => item.sessionId), [b.sessionId]);
       assert.equal(model.store.getSnapshot().answerRejectReason, 'B rejection');
+      const feedbackForA = () => model.store.getSnapshot().accessFailures.filter((entry) => entry.opId === sentA.operationId);
       if (outcome === 'receipt-first') {
-        const before = model.store.getSnapshot().accessFailures;
+        const before = feedbackForA();
         assert.equal(before.length, 1);
         assert.equal(before[0].unconfirmed, true, 'lookup-only receipt failure says nothing about the in-flight write');
         resolveA({ ok: true, value: { ...sentA, outcome: 'delivered' } });
         await flush();
-        assert.equal(model.store.getSnapshot().accessFailures.length, 0, 'confirmed success clears only its own unknown');
+        assert.equal(feedbackForA().length, 0, 'confirmed success clears only its own unknown');
         assert.equal(model.store.getSnapshot().answerRejectReason, 'B rejection');
         continue;
       }
@@ -3696,8 +3697,8 @@ test('Session protocol preserves other-session rejection and redacts late action
       await flush();
       const snap = model.store.getSnapshot();
       assert.equal(snap.answerRejectReason, 'B rejection');
-      assert.equal(snap.accessFailures.length, 1);
-      assert.equal(snap.accessFailures[0][outcome === 'missing' ? 'missing' : 'unconfirmed'], true);
+      assert.equal(feedbackForA().length, 1);
+      assert.equal(feedbackForA()[0][outcome === 'missing' ? 'missing' : 'unconfirmed'], true);
       assert.ok(!JSON.stringify(snap.accessFailures).includes(a.question));
       assert.ok(!JSON.stringify(snap.unconfirmedOps).includes(a.question));
     } finally { model.dispose(); }
@@ -3792,6 +3793,40 @@ test('Session protocol receipt terminal resolves a visible unknown and skip has 
         assert.equal(row.children[0], product.DICTIONARIES.en[key]);
         assert.ok(!String(row.children).includes(product.DICTIONARIES.en['ask.goneHint']));
       }
+    } finally { model.dispose(); }
+  }
+});
+
+test('Session protocol same-session success and receipts-first refusal remain independent', async () => {
+  for (const directFirst of [true, false]) {
+    let tick;
+    const product = await loadClientProduct(makeMiniReact(), { setInterval: (fn) => { tick = fn; }, clearInterval() {} });
+    const cfg = { getSnapshot: () => ({ value: { askTakeover: true }, user: {} }), subscribe: () => () => {} };
+    const common = { sessionId: 'same', sessionGeneration: 'g', batchId: 'b' };
+    const a = { ...common, questionId: 'a' };
+    const b = { ...common, questionId: 'b' };
+    let first;
+    let finishA;
+    let ready;
+    const model = product.createActualAskModel({ configForms: { get: () => cfg }, uiWorkspace: {} }, {
+      state: async () => ({ ok: true, value: { generation: 1, serverNow: 100, scopes: [common], items: [a, b],
+        capabilities: { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL } } }),
+      answer: (_sid, p) => p.questionId === 'a' ? (first = p, new Promise((resolve) => { finishA = resolve; }))
+        : Promise.resolve({ ok: true, value: { ...p, outcome: 'delivered' } }),
+      receipts: async () => !ready ? undefined : ({ ok: true, value: { action: 'receipts', generation: 1, sessionId: 'same',
+        receipts: { [first.operationId]: { state: 'rejected', rejection: { ...first } } } } })
+    });
+    try {
+      await flush();
+      model.actions.answer(a, [0], undefined, () => {});
+      if (directFirst) { finishA(undefined); await flush(); }
+      model.actions.answer(b, [0], undefined, () => {}); await flush();
+      if (directFirst) assert.equal(model.store.getSnapshot().accessFailures[0].unconfirmed, true);
+      ready = true; tick(); await flush();
+      const expected = [{ opId: first.operationId, action: 'answer', missing: false }];
+      assert.deepEqual(model.store.getSnapshot().accessFailures, expected);
+      if (!directFirst) { finishA(undefined); await flush(); }
+      assert.deepEqual(model.store.getSnapshot().accessFailures, expected);
     } finally { model.dispose(); }
   }
 });
@@ -4080,7 +4115,7 @@ test('J23（失败三分）：明确拒绝 ≠ 未收到确认；延长失败先
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(done, true);
-  assert.equal(model.store.getSnapshot().callFailed, null, '同动作成功后清除失败旗标');
+  assert.equal(model.store.getSnapshot().callFailed, 'submitUnconfirmed', '另一笔动作成功不清本笔反馈');
 
   // ③b 跨动作不牵连：提交被明确拒绝（answerRejected 挂起）→ 无关的延长成功
   //     不得抹掉提交族报错；随后同动作成功才清除（旗标族分歧的回归锚）。
@@ -4100,7 +4135,7 @@ test('J23（失败三分）：明确拒绝 ≠ 未收到确认；延长失败先
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(done, true);
-  assert.equal(model.store.getSnapshot().callFailed, null, '同动作（提交族）成功后清除');
+  assert.equal(model.store.getSnapshot().callFailed, 'answerRejected', '另一笔动作成功不清本笔反馈');
 
   // ③c gone 三态（§4.1 限量终局记录／需求 §4.4）：有证终局（final）→ 已落定，
   //     交轮询收敛、不记名；可证「已清扫」（undelivered:true）→ 未送达名单；
@@ -4158,15 +4193,17 @@ test('J23（失败三分）：明确拒绝 ≠ 未收到确认；延长失败先
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(done, false);
-  assert.equal(model.store.getSnapshot().undelivered.length, 1, '忽略命中记录缺席：未送达名单（与作答同口径）');
+  const skipFailure = () => model.store.getSnapshot().accessFailures.find((entry) => entry.action === 'ignore' && entry.missing);
+  assert.ok(skipFailure(), '忽略命中记录缺席：单独显示不答未送达');
+  assert.equal(model.store.getSnapshot().undelivered.length, 0, '不重复显示成回答未送达');
   ignoreMode = 'ok';
   model.actions.ignore(item, (ok) => { done = ok; });
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(done, true);
-  assert.equal(model.store.getSnapshot().undelivered.length, 1, '忽略成功同样不清名单');
-  model.actions.dismissUndelivered('ask-3-a', 'q3');
-  assert.equal(model.store.getSnapshot().undelivered.length, 0, '手动消除后归零');
+  assert.ok(skipFailure(), '另一笔忽略成功不清先前动作的反馈');
+  model.actions.dismissAccessFailure(skipFailure().opId);
+  assert.equal(skipFailure(), undefined, '只消除指定动作的反馈');
 
   // ③e 拒绝原因清除：② 已验 message/reasonKey 透传，这里钉「成功清除」半边。
   answerMode = 'refuseReason';
@@ -4182,8 +4219,8 @@ test('J23（失败三分）：明确拒绝 ≠ 未收到确认；延长失败先
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(done, true);
-  assert.equal(model.store.getSnapshot().answerRejectReason, null, '成功清除拒绝原因串');
-  assert.equal(model.store.getSnapshot().callFailed, null, '成功清除拒绝旗标');
+  assert.equal(model.store.getSnapshot().answerRejectReason, '[async-tools] 作答被拒：未作答', '另一笔成功不清原拒绝原因');
+  assert.equal(model.store.getSnapshot().callFailed, 'answerRejected', '另一笔动作成功不清本笔反馈');
 
   // ④ 延长三分：RPC 拒绝 → 'extend' 且立即 poll() 复查真期限（state 再被调）。
   const stateCallsBefore = stateCalls;
@@ -4934,7 +4971,7 @@ test('空回执＝无有效确认（§4.3）——answer／ignore 回执不可�
     model.actions.answer(item, ['a'], undefined, (ok) => { dones2.push(ok); });
     await tick();
     assert.deepEqual(dones2, [true], '成功回执照常 onDone(true)');
-    assert.equal(model.store.getSnapshot().callFailed, null, '成功清本动作族旗标（submitUnconfirmed 随成功清档）');
+    assert.equal(model.store.getSnapshot().callFailed, 'submitUnconfirmed', '另一笔动作成功不清本笔反馈');
     model.dispose();
   }
   // ② ignore 回执 null——同判。
@@ -5452,18 +5489,17 @@ test('RPC-SHAPE-READFAIL（R-02）：读取失败与动作故障分行——未�
       expectReadFailedChrome(rig);
       rig.replies.answer = (p) => ({ ok: true, value: receiptIdentity('answer', p, { outcome: 'delivered' }) });
       assert.deepEqual(await rig.act('answer'), [true]);
-      assert.equal(rig.snap().callFailed, 'state',
-        '动作成功清除未确认旗标；随后的复查读取失败、旗标为空 ⇒ 另置 state');
-      assert.deepEqual(failedLines(rig), [refreshLine], '刷新失败行仍在，且只出一行');
+      assert.equal(rig.snap().callFailed, 'submit', '另一笔成功不清未确认旗标');
+      assert.deepEqual(failedLines(rig), [answerUnconfirmedLine, refreshLine]);
       expectReadFailedChrome(rig);
       rig.replies.answer = () => undefined;
       assert.deepEqual(await rig.act('answer'), [false]);
-      assert.deepEqual(failedLines(rig), [answerUnconfirmedLine, refreshLine], '再次未确认：两行同在');
+      assert.equal(failedLines(rig).filter((line) => line === refreshLine).length, 1, '刷新失败只出一次');
       rig.stateFails = false;
       assert.deepEqual(await rig.act('answer'), [false]);
       assert.equal(rig.snap().readFailed, false, '读取成功清读取失败档');
       assert.equal(rig.snap().callFailed, 'submitUnconfirmed', '读取成功不清未确认故障');
-      assert.deepEqual(failedLines(rig), [answerUnconfirmedLine], '刷新失败行退场');
+      assert.ok(!failedLines(rig).includes(refreshLine), '刷新失败行退场');
       expectLiveChrome(rig);
     } finally {
       rig.dispose();
@@ -5712,15 +5748,15 @@ test('RPC-SHAPE-SOURCE（R-02）：动作来源选键——作答与不答各有
   });
   // ⑥ 现行清除口径（对照锚，相邻缺口修复时反转）：作答或不答的成功清除整个提交
   //    族的故障，不区分来源。
-  await leg('⑥ 作答成功清除不答来源的故障行', async (rig) => {
+  await leg('⑥ 作答成功保留另一笔不答的故障行', async (rig) => {
     rig.replies.ignore = () => undefined;
     await rig.act('ignore');
     assert.equal(rig.snap().callFailedAction, 'ignore', '前置：不答未确认在册');
     rig.replies.answer = (p) => ({ ok: true, value: receiptIdentity('answer', p, { outcome: 'delivered' }) });
     assert.deepEqual(await rig.act('answer'), [true]);
-    assert.equal(rig.snap().callFailed, null, '作答成功清除不答来源的旗标');
-    assert.equal(rig.snap().callFailedAction, null);
-    assert.equal(firstLine(rig), undefined, '故障行随之退场');
+    assert.equal(rig.snap().callFailed, 'submitUnconfirmed');
+    assert.equal(rig.snap().callFailedAction, 'ignore');
+    assert.ok(firstLine(rig), '另一笔未确认仍在');
   });
   assert.deepEqual(reds, [], '动作来源与选键');
 });
@@ -7184,7 +7220,7 @@ test('E7：客户端组头延长按钮——extend 裸传 {sessionId}、失败�
   assert.equal(sentExtend.sessionId, 's-ext', '组键 sessionId 裸传');
   assert.ok(typeof sentExtend.operationId === 'string' && sentExtend.operationId.length > 0, 'operationId 每次新生成（位置参数 = 载荷本身）');
   assert.ok(stateCalls.length > stateCallsBefore, '成功 → 立即补一次轮询（新期限经 serverNow 校准显示）');
-  assert.equal(model.store.getSnapshot().callFailed, null, '成功清回无失败态（null，不残留类别旗标）');
+  assert.equal(model.store.getSnapshot().callFailed, null, '同一操作已对账后无残留提示');
 
   // ③ 失败路径（失败三分）：回执 ok:false 带 error 对象且回显本次操作身份是宿主
   // **明确拒绝** → callFailed='extendRejected'（面板顶按类别报错），不假报加时成功。
@@ -7801,9 +7837,9 @@ for (const [uiLang, agentLang] of [['zh', 'en'], ['en', 'zh']]) {
       assert.equal(registry.stateItems().items.length, 1, '所有拒绝均不记已答');
       assert.equal(await submit(item, [0], undefined), true, '正常作答仍成功');
       assert.deepEqual((await pending).answers[0].selected, ['选项一']);
-      assert.equal(model.store.getSnapshot().answerRejectReason, null);
-      assert.equal(model.store.getSnapshot().answerRejectReasonKey, null, '成功清除原因键');
-      assert.equal(banner(), undefined, '成功清除拒绝横幅');
+      assert.ok(model.store.getSnapshot().answerRejectReason, '仍保留先前拒绝原因');
+      assert.ok(model.store.getSnapshot().answerRejectReasonKey, '另一笔成功不清原拒绝的原因');
+      assert.ok(banner(), '另一笔成功不清原拒绝');
     } finally {
       model.dispose();
       registry.disposeAll();
