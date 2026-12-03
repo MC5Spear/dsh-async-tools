@@ -2451,7 +2451,7 @@ var DICTIONARIES = {
     "groupHelp.agentContent.shared": "附加文字也占用结果字符上限。关闭工作流进度或原文，不会隐藏命令输出、最终结果或必要诊断。",
     "groupHelp.advanced.backend": "留空使用默认后端。所填服务必须已安装，并支持继续与子代理协作；否则创建时会说明原因。",
     "groupHelp.presets.emptyList": "取消全部勾选并保存后，这些功能将不再应用于任何预设。已启动的任务和已经出现在面板里的问题不受影响。",
-    "groupHelp.ask.lateAnswer": "在问题所属的会话里打开 DSH 题卡。如果还需要补充答案，请在原会话回复。超时或不答都不代表同意。",
+    "groupHelp.ask.lateAnswer": "问题还在面板时，可以补答。找不到题目或面板提示未送达时，请到原会话直接回复。",
     "preset.chooseEntry": "选择预设",
     // ── 20 个字段名键（5.7.5 第一表「中文标签」列逐字）──
     boundPresets: "适用预设",
@@ -2478,10 +2478,10 @@ var DICTIONARIES = {
     // ── hint.<键>＝第一表「中文说明」列（16 个有原文行的字段；四「—」字段不设，
     //    其说明由组级键承担——残留即红）──
     "hint.boundPresets": "勾选后，使用该预设的会话会收到异步工具的使用指引。勾选不会安装工具，也不会打开待答面板或命令诊断。",
-    "hint.askTakeover": "本版仍在 DSH 原生题卡作答。打开此开关不会出现待答面板。",
-    "hint.askUiSeat": "本版可保存位置选择，但不会改变 DSH 题卡的位置。",
-    "hint.askTimeoutMs": "此时长仅用于本插件接管的提问，不改变 DSH 原生题卡的等待时间。",
-    "hint.askExtendMs": "此时长仅用于本插件待答面板的加时，不影响 DSH 原生题卡。",
+    "hint.askTakeover": "已选预设的主 Agent 提出普通问题时，在待答面板作答。关闭此项时，仍使用 DSH 的提问方式。",
+    "hint.askUiSeat": "侧栏底部的按钮显示待答数量，点击后展开；右下角浮窗直接显示问题。",
+    "hint.askTimeoutMs": "同批问题共享时限。到期后 Agent 可以继续，留在面板里的问题仍可作答。新时限用于后续提问。",
+    "hint.askExtendMs": "点击「增加等待时间」时，给该会话中尚未到期的问题加时。",
     "hint.defaultYieldMs": "命令和工作流默认先等多久。到时没完成，就返回作业编号，任务在后台继续。",
     "hint.defaultWaitMs": "只改示例。每次调用 async_wait 仍须填写 wait_ms。",
     "hint.pollIntervalMs": "收不到子代理的状态更新时，按这个间隔再次检查。",
@@ -2663,7 +2663,7 @@ var DICTIONARIES = {
     "groupHelp.agentContent.shared": "Extra text also counts toward the result character limit. Turning off progress updates or original text does not hide command output, final results, or essential diagnostics.",
     "groupHelp.advanced.backend": "Leave blank to use the default backend. A custom backend must be available and support continuing a subagent session. If it can’t, the creation attempt explains why.",
     "groupHelp.presets.emptyList": "Clear all selections and save to apply these features to no presets. Running jobs and questions already in the panel are not affected.",
-    "groupHelp.ask.lateAnswer": "Open DSH’s question card in the session that asked. To add an answer later, reply in that session. A timeout or skipped question doesn’t grant permission.",
+    "groupHelp.ask.lateAnswer": "You can answer later while the question is still in the panel. If it’s gone or the panel says the answer wasn’t delivered, reply in the original session.",
     "preset.chooseEntry": "Choose presets",
     // ── 21 field-name keys (5.7.5 first table, “English label” column verbatim) ──
     boundPresets: "Presets",
@@ -2690,10 +2690,10 @@ var DICTIONARIES = {
     // ── hint.键 = first table “English help” column (16 fields with rows;
     //    the four “—” fields get none — group keys carry it) ──
     "hint.boundPresets": "Sessions using a selected preset get guidance on using async tools. This doesn’t install tools or turn on the questions panel or command diagnostics.",
-    "hint.askTakeover": "Answer in DSH’s built-in question card in this version. Turning this setting on won’t open the plugin panel.",
-    "hint.askUiSeat": "You can save a location here, but it won’t move DSH’s question card in this version.",
-    "hint.askTimeoutMs": "This applies only to questions handled by the plugin. It won’t change the wait on DSH’s built-in question card.",
-    "hint.askExtendMs": "This applies only to extensions in the plugin panel, not to DSH’s built-in question card.",
+    "hint.askTakeover": "Answer ordinary questions from the main agent of a selected preset in the pending panel. When this setting is off, DSH handles questions as usual.",
+    "hint.askUiSeat": "The sidebar button shows the pending count and opens the panel. The bottom-right panel shows questions directly.",
+    "hint.askTimeoutMs": "Questions asked together share a deadline. When time is up, the agent can continue, and questions still in the panel can be answered later. Changes apply to new questions.",
+    "hint.askExtendMs": "“Extend wait” adds this much time to questions in that session whose deadlines haven’t passed.",
     "hint.defaultYieldMs": "How long to wait when a command or workflow first starts. If it hasn’t finished when time is up, it keeps running in the background and the agent gets a job ID.",
     "hint.defaultWaitMs": "Changes the examples only. Each async_wait call still needs a wait_ms value.",
     "hint.pollIntervalMs": "If no status update arrives from a subagent, check again at this interval.",

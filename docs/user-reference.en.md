@@ -35,7 +35,7 @@ Existing profiles can retain old dependency copies, lockfiles, or installation s
 
 Linux command execution and one-time permission escalation have not been tested on a real machine. macOS and remote environments have not been verified either. Check the command permissions, waiting, and result delivery you need in an isolated session first. The [known issues (Chinese)](<issues.md>) give the checks completed on each DSH version.
 
-This version does not use the plugin question panel. Answer in the built-in DSH card in the session that asked.
+The [pending questions panel](<#find-and-answer-questions>) is off by default. Select the applicable presets and turn it on to answer ordinary questions in the sidebar or bottom-right panel. Approvals still use DSH’s own controls.
 
 When a tool call is canceled, DSH can replace its return with a cancellation error, leaving the Agent without the result body already generated. The plugin offers [limited recovery copies](<#a-tool-result-may-not-have-arrived-request-a-recovery-copy>), but cancellation and recovery at that instant have not been verified on a real host. Save important output promptly. If recovery fails, inspect the original UI records and any retained-output paths attached to the result; do not automatically repeat a task with side effects.
 
@@ -192,10 +192,10 @@ A minimum is not a mandatory delay. Completion or an eligible message still retu
 
 | Field | Type | Default | Saved range | Unit | Purpose and effective time |
 | --- | --- | --- | --- | --- | --- |
-| `askTakeover` | boolean | `false` | true / false | — | This version does not take over questions, even with this setting on. Use DSH’s built-in question card |
+| `askTakeover` | boolean | `false` | true / false | — | When on, handles ordinary questions from the main agent of a selected preset |
 | `askTimeoutMs` | number | `60000` | 10000..600000; fractions allowed | ms | Only for questions handled by this plugin. It does not change deadlines on DSH’s built-in cards in this version |
 | `askExtendMs` | number | `60000` | 1..2147483647; fractions allowed | ms | How much time to add in the plugin’s panel. It does not apply to DSH’s built-in cards in this version |
-| `askUiSeat` | enum | `sidebar` | sidebar / overlay | — | Keeps the sidebar and pop-up options. This version does not show the plugin panel |
+| `askUiSeat` | enum | `sidebar` | sidebar / overlay | — | Shows pending questions in the sidebar or the bottom-right panel |
 | `boundPresets` | string[] | `dsh-async, dsh-async-create` | Unique nonempty preset IDs; empty array allowed | — | Presets receiving operating instructions and auxiliary features, matched against each session's current preset |
 
 #### Optional features
@@ -522,11 +522,9 @@ For custom presets that supply child-model defaults, see [child defaults and sel
 
 ### Find and answer questions
 
-**Use DSH’s built-in question card in the session that asked.** This version does not take over questions. Selecting a preset and turning on **Handle questions in the pending panel** does not change that. You can still save panel location, deadline, and extension options; they do not affect DSH’s question card.
+Select the presets in the plugin settings, then turn on **Handle questions in the pending panel**. When the main agent of a selected preset asks an ordinary question, open the pending count in the sidebar or answer directly in the bottom-right panel. Questions are grouped by session. **Extend wait** applies only to the selected session. Questions the plugin does not handle, approvals, and plan reviews still use DSH’s own controls in the original session.
 
-If a session is waiting for a decision, check the question or approval request in that session. A missing answer or an answer that failed to arrive does not grant permission.
-
-If you are moving from an environment that used the plugin’s panel: its tool returns only answers the user actually submitted. A timeout or a skip is not an answer. The old panel’s late-answer records do not migrate with the session. The old panel cleared records more than 24 hours past expiry only as it received another batch; that was not a deadline for DSH’s built-in card. To add an answer in this version, reply directly in the original session.
+The agent receives only the answers actually submitted. A timeout or skip is neither an answer nor permission. You can answer after the deadline while the question is still in the panel. If it is gone or the panel confirms that the answer was not delivered, reply in the original session. Do not assume pending questions from before a restart are still available in the panel.
 
 ### A command should have produced output, but did not
 
@@ -580,7 +578,7 @@ If no custom preset exists yet, copy a complete shipped preset. This retains the
 2. Locate the target profile overlay described above. Keep its existing contents and append the copied declaration as a new top-level list item; do not replace the file.
 3. Change only the outer preset declaration's identity: replace its row id, preset-dsh-async, with a unique value such as preset-my-async. Change its config.id from dsh-async to my-async and config.name to a new display name; description can also be changed. Keep all contents of config.plugins. Do not globally replace dsh-async or insert another preset using the original IDs.
 4. Save, arrange for active tasks to finish, and reload as required by the host. Create a session, select the new display name or ID, and confirm all five tools are visible.
-5. Select my-async under boundPresets in the plugin settings and save to give the preset asynchronous operating instructions. Refresh the list if the new candidate has not appeared. Turn on `silentFailureGuard` separately if you want command warnings. Use the built-in DSH card for questions in this version.
+5. Select my-async under boundPresets in the plugin settings and save to give the preset asynchronous operating instructions. Refresh the list if the new candidate has not appeared. Turn on `silentFailureGuard` separately if you want command warnings. To answer ordinary questions in the plugin panel, also turn on **Handle questions in the pending panel**.
 
 Make subsequent tool and default changes only in the copied preset. It retains the original's basic services and asynchronous tools without changing the shipped preset.
 
