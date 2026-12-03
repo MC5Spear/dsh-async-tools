@@ -3515,6 +3515,12 @@ function createAskModel(ctx, remote) {
             changed = true;
             return;
           }
+          if (record.action === 'extend' && (!Number.isSafeInteger(receipt.extended) || receipt.extended < 0)) return;
+          if (entry.state === 'undelivered' || receipt.undelivered === true) {
+            addAccessFeedback(record, { action: record.action, missing: true });
+          } else if (record.action === 'extend' && receipt.extended === 0) {
+            addAccessFeedback(record, { action: 'extend', noWaiting: true, sessionId: pick });
+          } else clearAccessFeedback(opId);
           record.state = entry.state;
           record.receipt = entry.receipt;
           releaseResendSuppression(opId);
@@ -3534,6 +3540,9 @@ function createAskModel(ctx, remote) {
           if (rejection.sessionId !== pick || rejection.generation !== generation) return;
           if (record.scope && (rejection.batchId !== record.scope.batchId
             || rejection.questionId !== record.scope.questionId)) return;
+          if (state.accessFailures.some((entry) => entry.opId === opId && entry.unconfirmed)) {
+            addAccessFeedback(record, { action: record.action, missing: false });
+          }
           record.state = 'rejected';
           record.rejection = rejection;
           releaseResendSuppression(opId);
@@ -3816,9 +3825,19 @@ function createAskModel(ctx, remote) {
     state.unconfirmed = state.unconfirmed.filter(keep);
     state.statusGaps = state.statusGaps.filter(keep);
     state.statusPending = state.statusPending.filter(keep);
+    state.accessFailures = state.accessFailures.map((feedback) => {
+      if (feedback.sessionId !== sessionId) return feedback;
+      const { sessionId: _, ...redacted } = feedback;
+      return redacted;
+    });
+    state.accessFailure = state.accessFailures.at(-1) ?? null;
     [unconfirmedOpMap, absentExtendOps, goneOpHistory, resendSuppressMap].forEach(function (map) {
       map.forEach(function (record, key) {
         if (keep(record)) return;
+        if ((map === unconfirmedOpMap || map === absentExtendOps)
+          && (record.state === 'unconfirmed' || record.state === 'inflight')) {
+          addAccessFeedback(record, { action: record.action, unconfirmed: true });
+        }
         if (retired || (map === unconfirmedOpMap && record.state !== 'unconfirmed' && record.state !== 'inflight')) {
           map.delete(key);
           dismissedUnconfirmedOps.delete(key);
@@ -3870,6 +3889,11 @@ function createAskModel(ctx, remote) {
     return true;
   }
 
+  function clearAccessFeedback(opId) {
+    state.accessFailures = state.accessFailures.filter((entry) => entry.opId !== opId);
+    state.accessFailure = state.accessFailures.at(-1) ?? null;
+  }
+
   function addAccessFeedback(record, feedback) {
     state.accessFailure = feedback;
     state.accessFailures = [...state.accessFailures.filter((entry) => entry.opId !== record.opId).slice(-19),
@@ -3892,7 +3916,11 @@ function createAskModel(ctx, remote) {
       && (record.action === 'extend' || (value.batchId === record.scope.batchId && value.questionId === record.scope.questionId));
     if (sameOperation && (record.action === 'extend' ? Number.isSafeInteger(value.extended) && value.extended >= 0
       : value.outcome === 'delivered' || value.outcome === 'late')) {
+      if (record.action === 'extend' && value.extended === 0) {
+        addAccessFeedback(record, { action: 'extend', noWaiting: true });
+      } else clearAccessFeedback(record.opId);
       finalizeOp(record.opId, 'accepted');
+      if (record.action === 'extend') poll();
       return true;
     }
     if (sameOperation && value.outcome === 'gone' && value.undelivered === true) {
@@ -4543,6 +4571,8 @@ function createAskModel(ctx, remote) {
         // 用的加时结果。
         if (!Number.isSafeInteger(result.value.extended) || result.value.extended < 0) { unconfirmed(); return; }
         settled = true;
+        if (result.value.extended === 0) addAccessFeedback(record, { action: 'extend', noWaiting: true, sessionId });
+        else clearAccessFeedback(operationId);
         finalizeOp(operationId, 'accepted', result.value);
         // 成功只清**本动作族**（'extend'/'extendRejected'/'extendRefused'）——
         // 提交族旗标（'submit'/'answerRejected' 等）与读取档（'state'）不受牵连。
@@ -5293,13 +5323,14 @@ function AskList(props) {
       t("ask.panelUnavailable") + " " + t("ask.panelUnavailableHint")) : null,
     (state.accessFailures ?? []).map(function (feedback) {
       const action = feedback.action;
-      const copy = feedback.unconfirmed ? action === 'extend' ? "ask.extendUnconfirmed"
+      const copy = feedback.noWaiting ? "ask.noWaiting" : feedback.unconfirmed ? action === 'extend' ? "ask.extendUnconfirmed"
         : action === 'ignore' ? "ask.skipUnconfirmed" : "ask.submitUnconfirmed"
         : action === 'extend' ? "ask.extendDenied"
         : feedback.missing ? action === 'ignore' ? "ask.undeliveredSkipFinal" : "ask.undeliveredFinal"
         : action === 'ignore' ? "ask.notSkipped" : "ask.notSubmitted";
       return React.createElement("p", { key: feedback.opId, className: "ats-ask-failed" }, t(copy), " ",
-        t(feedback.unconfirmed ? "ask.deliveryUnconfirmedHint" : feedback.missing ? "ask.goneHint" : "ask.panelUnavailableHint"), " ",
+        feedback.noWaiting && state.writeCapable && state.items.some((item) =>
+          item.sessionId === feedback.sessionId && item.phase === 'expired') ? t("ask.noWaitingHint") : null, " ",
         React.createElement("button", { type: "button", onClick: function () { ask.actions.dismissAccessFailure(feedback.opId); } }, t("ask.dismissLost")));
     }),
     state.undelivered.map(function (und) {

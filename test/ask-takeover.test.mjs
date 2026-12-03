@@ -3651,7 +3651,7 @@ test('Session protocol: action refusal, receipt-only denial, state revocation an
 });
 
 test('Session protocol preserves other-session rejection and redacts late action outcomes', async () => {
-  for (const outcome of ['missing', 'unknown']) {
+  for (const outcome of ['missing', 'unknown', 'receipt-first']) {
     let tick;
     const product = await loadClientProduct(makeMiniReact(), { setInterval: (fn) => { tick = fn; }, clearInterval() {} });
     const config = { getSnapshot: () => ({ value: { askTakeover: true }, user: {} }), subscribe: () => () => {} };
@@ -3659,11 +3659,14 @@ test('Session protocol preserves other-session rejection and redacts late action
     const b = { sessionId: 'session-b', sessionGeneration: 'b', batchId: 'bb', questionId: 'qb', question: 'Visible B' };
     let visible = [a, b];
     let resolveA;
+    let sentA;
     const model = product.createActualAskModel({ configForms: { get: () => config }, uiWorkspace: {} }, {
       state: async () => ({ ok: true, value: { generation: 1, serverNow: 100,
         capabilities: { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL },
         items: visible, scopes: visible.map(({ sessionId, sessionGeneration }) => ({ sessionId, sessionGeneration })) } }),
-      answer: (sid, p) => sid === a.sessionId ? new Promise((resolve) => { resolveA = resolve; }) :
+      receipts: async () => outcome === 'receipt-first' ? { ok: false, error: {
+        code: 'session/not-found', details: { sessionId: a.sessionId } } } : undefined,
+      answer: (sid, p) => sid === a.sessionId ? new Promise((resolve) => { resolveA = resolve; sentA = p; }) :
         Promise.resolve({ ok: false, error: { code: 'async-tools/answer-rejected', message: 'B rejection', details: {
           action: p.action, sessionId: p.sessionId, operationId: p.operationId, generation: p.generation,
           batchId: p.batchId, questionId: p.questionId } } })
@@ -3678,7 +3681,18 @@ test('Session protocol preserves other-session rejection and redacts late action
       tick(); await flush();
       assert.deepEqual(model.store.getSnapshot().items.map((item) => item.sessionId), [b.sessionId]);
       assert.equal(model.store.getSnapshot().answerRejectReason, 'B rejection');
-      resolveA(outcome === 'missing' ? { ok: false, error: { code: 'session/not-found', details: { sessionId: a.sessionId } } } : undefined);
+      if (outcome === 'receipt-first') {
+        const before = model.store.getSnapshot().accessFailures;
+        assert.equal(before.length, 1);
+        assert.equal(before[0].unconfirmed, true, 'lookup-only receipt failure says nothing about the in-flight write');
+        resolveA({ ok: true, value: { ...sentA, outcome: 'delivered' } });
+        await flush();
+        assert.equal(model.store.getSnapshot().accessFailures.length, 0, 'confirmed success clears only its own unknown');
+        assert.equal(model.store.getSnapshot().answerRejectReason, 'B rejection');
+        continue;
+      }
+      if (outcome !== 'receipt-first') resolveA(outcome === 'missing' ? { ok: false, error: {
+        code: 'session/not-found', details: { sessionId: a.sessionId } } } : undefined);
       await flush();
       const snap = model.store.getSnapshot();
       assert.equal(snap.answerRejectReason, 'B rejection');
@@ -3686,6 +3700,42 @@ test('Session protocol preserves other-session rejection and redacts late action
       assert.equal(snap.accessFailures[0][outcome === 'missing' ? 'missing' : 'unconfirmed'], true);
       assert.ok(!JSON.stringify(snap.accessFailures).includes(a.question));
       assert.ok(!JSON.stringify(snap.unconfirmedOps).includes(a.question));
+    } finally { model.dispose(); }
+  }
+});
+
+test('Session protocol regrant replaces only the same operation feedback', async () => {
+  for (const outcome of ['accepted', 'rejected', 'undelivered']) {
+    let tick;
+    const product = await loadClientProduct(makeMiniReact(), { setInterval: (fn) => { tick = fn; }, clearInterval() {} });
+    const scope = { getSnapshot: () => ({ value: { askTakeover: true }, user: {} }), subscribe: () => () => {} };
+    const item = { sessionId: 'session-a', sessionGeneration: 's', batchId: 'batch-a', questionId: 'q', question: 'Private' };
+    let visible = true;
+    let wire;
+    let ready = false;
+    const model = product.createActualAskModel({ configForms: { get: () => scope }, uiWorkspace: {} }, {
+      state: async () => ({ ok: true, value: { generation: 1, serverNow: 100, items: visible ? [item] : [],
+        scopes: visible ? [{ sessionId: item.sessionId, sessionGeneration: item.sessionGeneration }] : [],
+        capabilities: { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL } } }),
+      answer: (_sid, p) => { wire = p; return new Promise(() => {}); },
+      receipts: async () => {
+        if (!ready) return undefined;
+        const entry = outcome === 'rejected' ? { state: outcome, rejection: { ...wire } } : { state: outcome,
+          receipt: { ...wire, ...(outcome === 'undelivered' ? { outcome: 'gone', undelivered: true } : { outcome: 'delivered' }) } };
+        return { ok: true, value: { action: 'receipts', generation: 1, sessionId: item.sessionId,
+          receipts: { [wire.operationId]: entry } } };
+      }
+    });
+    try {
+      await flush();
+      model.actions.answer(item, [0], undefined, () => {});
+      visible = false; tick(); await flush();
+      assert.equal(model.store.getSnapshot().accessFailures[0].unconfirmed, true);
+      visible = true; tick(); await flush();
+      ready = true; tick(); await flush();
+      const feedback = model.store.getSnapshot().accessFailures;
+      if (outcome === 'accepted') assert.deepEqual(feedback, []);
+      else assert.deepEqual(feedback, [{ opId: wire.operationId, action: 'answer', missing: outcome === 'undelivered' }]);
     } finally { model.dispose(); }
   }
 });
@@ -5144,6 +5194,8 @@ test('RPC-SHAPE-CONTROL（R-02 对照腿）：合法成功、白名单可证拒�
       assert.equal(rig.snap().callFailed, 'extend', '另一会话的成功不清 S9 的加时提示');
       assert.equal(rig.snap().callFailedSessionId, 's9', '未确认提示仍归属 S9');
       assert.equal(ledgerOf(rig, 'extend'), 'accepted', '账本落 accepted');
+      assert.equal(rig.snap().accessFailures.some((entry) => entry.noWaiting === true), extended === 0,
+        '仅零批加时显示没有适用批次');
     });
   }
   await leg('extend 可证拒绝', async (rig) => {
