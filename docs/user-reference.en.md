@@ -524,7 +524,7 @@ For custom presets that supply child-model defaults, see [child defaults and sel
 
 Select the presets in the plugin settings, then turn on **Handle questions in the pending panel**. When the main agent of a selected preset asks an ordinary question, open the pending count in the sidebar or answer directly in the bottom-right panel. Questions are grouped by session. **Extend wait** applies only to the selected session. Questions the plugin does not handle, approvals, and plan reviews still use DSH’s own controls in the original session.
 
-The agent receives only the answers actually submitted. A timeout or skip is neither an answer nor permission. You can answer after the deadline while the question is still in the panel. If it is gone or the panel confirms that the answer was not delivered, reply in the original session. Do not assume pending questions from before a restart are still available in the panel.
+The question tool returns only answers the user actually submitted. A timeout or skip is neither an answer nor permission. You can answer after the deadline while the question is still in the panel. Once a question has been expired for more than 24 hours, the plugin removes it the next time it takes over a batch. If the question is gone or the panel confirms that the answer was not delivered, reply in the original session. Do not assume pending questions from before a restart are still available in the panel.
 
 ### A command should have produced output, but did not
 
