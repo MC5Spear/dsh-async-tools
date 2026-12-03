@@ -16,7 +16,7 @@ This is an alpha for isolated instances. The table lists which DSH versions can 
 
 | Component | Current applicable version |
 | --- | --- |
-| Plugin version | `0.2.9-alpha.7+dsh.0.2.1-rc` |
+| Plugin version | `0.2.9-alpha.8+dsh.0.2.1-rc` |
 | Supported dsh host versions | `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.4`, `0.2.1-rc.5` |
 
 “Host” means the DSH instance loading the plugin. Only these four versions can load the package, not the final `0.2.1`, `0.2.0`, `0.2.2`, or an unlisted rc.
@@ -206,7 +206,7 @@ A minimum is not a mandatory delay. Completion or an eligible message still retu
 
 ### Applicable presets and the two switches
 
-**Presets** (`boundPresets`) selects the two bundled presets by default. Selected presets get instructions on using async tools. If you also turn on **Warn when a command may not have run**, those presets get that warning. In this version, selecting a preset or turning on `askTakeover` does not change how questions are handled.
+**Presets** (`boundPresets`) selects the two bundled presets by default. Selected presets get instructions on using async tools. If you also turn on **Warn when a command may not have run**, those presets get that warning. To use the plugin panel for ordinary questions from the main agent, also turn on **Handle questions in the pending panel** and save.
 
 Clear all selections and save to stop adding these instructions for every preset. Running jobs continue. Selecting a preset does not install tools; [add the tools](<#7-advanced-composition>) separately to a custom preset.
 
@@ -616,7 +616,7 @@ The first four rows each mount a tool; the final group puts the workflow tool be
 
 The engine also needs DSH's subagents, ptcRuntime, sandboxPolicy, and workingDirectory services. Use composition and engine load logs to locate missing provider rows rather than removing dependency checks to force startup. If the engine cannot execute the current sandbox policy, choose an engine and host configuration supporting that policy or stop the workflow, without automatic escalation.
 
-After a safe reload, create a session with the custom preset and confirm all five tools are visible. Add its ID to boundPresets and save if asynchronous instructions are wanted. Enable silentFailureGuard for command warnings. The shipped candidate keeps questions with native DSH even if askTakeover is enabled. **Mounting is not binding, and binding does not mount tools.** Model discovery can coexist with native discovery.
+After a safe reload, create a session with the custom preset and confirm all five tools are visible. Add its ID to boundPresets and save if asynchronous instructions are wanted. Enable silentFailureGuard for command warnings. To answer ordinary questions in the plugin panel, also turn on **Handle questions in the pending panel**. **Mounting is not binding, and binding does not mount tools.** Model discovery can coexist with native discovery.
 
 ### Child defaults and selectable presets
 

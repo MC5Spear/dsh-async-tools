@@ -1,6 +1,6 @@
 {
   "name": "dsh-async-tools",
-  "version": "0.2.9-alpha.7+dsh.0.2.1-rc",
+  "version": "0.2.9-alpha.8+dsh.0.2.1-rc",
   "description": "Run long commands and workflows in the background so the agent can keep working. It can retrieve results later and delegate tasks to background subagents.",
   "license": "MIT",
   "author": "MC5Spear (https://github.com/MC5Spear)",

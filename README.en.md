@@ -10,12 +10,12 @@ Run long commands and start subagents in the background so the DSH agent can mov
 
 | Component | Version declared by the package |
 | --- | --- |
-| Plugin version | `0.2.9-alpha.7+dsh.0.2.1-rc` |
+| Plugin version | `0.2.9-alpha.8+dsh.0.2.1-rc` |
 | Supported dsh host versions | `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.4`, `0.2.1-rc.5` |
 
 This alpha is for use in an isolated DSH instance, not a stable release. The host is the DSH instance that loads the plugin. Only the four listed versions can load this package; final `0.2.1` is not one of them. Node.js 24 is recommended. This round’s main real-host checks were on `0.2.1-rc.5`; those results do not cover all other versions. See [known issues (Chinese)](<docs/issues.md>) and [runtime prerequisites](<docs/user-reference.en.md#1-installation-identity-and-prerequisites>) for what has been tested and limits on Linux and other environments.
 
-- **Answer questions in DSH.** This version does not open the plugin’s question panel, even if **Handle questions in the pending panel** is on. Use DSH’s built-in question card in the session that asked the question.
+- **The pending questions panel is back.** Select the session’s preset under **Presets**, turn on **Handle questions in the pending panel**, and save. Answer ordinary questions from the main agent in the sidebar footer or the bottom-right panel. DSH still handles approvals and plan reviews.
 - **Resume goals from DSH’s goal bar.** This version does not offer `async_goal`, even with the plugin’s goal continuation setting on.
 
 ## Install and confirm loading
