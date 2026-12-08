@@ -803,7 +803,7 @@ hostTest('J11-d：空闲但自家 followup 尚未开跑（收件箱有未领取�
     '闩住回合顺走滞留件后转空闲：观察对账为空，不叠加第二条提醒（每消息恰一次）');
 });
 
-hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两通道同步抛错 → failed 且题回滚可再投', async () => {
+hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两通道不可接收 → failed 且题回滚可再投', async () => {
   const agent = fakeAgent();
   const { registry, timer } = makeRegistry({ agentLang: 'en' });
   const pending = registry.take(makeRequest(agent, [Q('q1'), Q('q2')]), agent);
@@ -820,10 +820,11 @@ hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两�
     qid: 'q1', question: '问题文本 q1', options: '选项一, 选项二', multiSelect: 'false', delay: 5
   }), '迟到忽略正文 = 词典模板逐字（自含题目内容：id/题干/选项/multiSelect/时延——自走钟下时延=窗口 5 s）');
 
-  // inject 抛错（运行中通道，agent 引用失效的最坏形态）：审计 + 回滚为 open +
-  // failed（ASK-LATE-FAILED-RETRY：未送达的题保持可再投，不伪装成「已有答案」）。
+  // 通道不可接收（运行中 inject 缺失：交给宿主之前即可证未送达）：审计 + 回滚为
+  // open + failed（ASK-LATE-FAILED-RETRY：未送达的题保持可再投，不伪装成「已有
+  // 答案」）。调用抛错而无法核对收件箱的情形按无法确认处置，见 J25b。
   const broken = fakeAgent('s-broken');
-  broken.inject = () => { throw new Error('agent gone'); };
+  broken.inject = null;
   const pending2 = registry.take(makeRequest(broken, [Q('q3')]), broken);
   // 批 1 的 q2 仍 open——stateItems 混着两批的题，必须按 questionId 寻址。
   const q3Item = registry.stateItems().items.find((item) => item.questionId === 'q3');
@@ -831,16 +832,16 @@ hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两�
   await pending2;
   assert.equal(
     registry.submitLate({ batchId: q3Item.batchId, questionId: 'q3', kind: 'answer', selected: [0] }),
-    'failed', 'inject 失败返回 failed（调用方可上屏重试语义——重试即重新投递，设计 §4.4）'
+    'failed', '通道不可接收返回 failed（调用方可上屏重试语义——重试即重新投递，设计 §4.4）'
   );
   assert.ok(
     registry.stateItems().items.some((item) => item.questionId === 'q3'),
     'failed 后 q3 仍 open（回轮询列表——失败不等于出列）'
   );
 
-  // followup 抛错（空闲通道）同样 failed：
+  // followup 不可接收（空闲通道）同样 failed：
   const broken2 = fakeAgent('s-broken2', { status: 'idle' });
-  broken2.followup = () => { throw new Error('agent gone idle'); };
+  broken2.followup = null;
   const pending3 = registry.take(makeRequest(broken2, [Q('q4')]), broken2);
   const q4Item = registry.stateItems().items.find((item) => item.questionId === 'q4');
   timer.fire(2);
@@ -3011,7 +3012,7 @@ hostTest('J58b-CAPABILITY：从实际入口识别宿主；能力缺席交原生�
     { action: 'answer', generation: service2.generation, operationId: afterLoss.operationId,
       sessionId: 's-rlq', batchId: batch2Id, questionId: 'q2', outcome: 'gone', undelivered: true },
     '交还后提交＝记录缺席同判未送达（req :419）');
-  // 补投失败的已答题进 lost 名单（可见，不静默）。
+  // 补投状态无法确认的已答题进 lost 名单（可见、不静默，行说「无法确认」）。
   {
     const agentL = fakeAgent('s-rlq-l');
     agentL.inject = () => { throw new Error('late channel down'); };
@@ -3024,8 +3025,9 @@ hostTest('J58b-CAPABILITY：从实际入口识别宿主；能力缺席交原生�
     assert.equal(answeredL.outcome, 'delivered', '前置：q1 已答');
     registry.relinquish('auth-config-lost:test');
     const lost = registry.stateItems().lost;
-    assert.equal(lost.length, 1, '补投失败 → lost 名单（可见，不静默）');
-    assert.equal(lost[0].questionId, 'q1', '失败题号正确');
+    assert.equal(lost.length, 1, '补投状态无法确认 → lost 名单（可见，不静默）');
+    assert.equal(lost[0].questionId, 'q1', '题号正确');
+    assert.equal(lost[0].unknown, true, '调用抛错且收件箱无同 id 消息：按无法确认，不冒充未送达');
     timer.fire(0);
     await pending.then(() => {}, () => {});
   }
@@ -4243,8 +4245,24 @@ test('J18：客户端模型行为——准入控制/轮询/裸传/失败路径�
     await Promise.resolve();
     await Promise.resolve();
     assert.deepEqual(model.store.getSnapshot().lostAnswers,
-      [{ batchId: 'ask-9-z', sessionId: 's1', questionId: 'q7', question: '题 7', action: 'answer' }],
-      '服务端 lost 名单随轮询并入面板报错（无 action 的旧服务端条目按作答）');
+      [{ batchId: 'ask-9-z', sessionId: 's1', questionId: 'q7', question: '题 7', action: null }],
+      '服务端 lost 名单随轮询并入面板报错（无 action 的旧服务端条目不默认成作答）');
+    // 旧服务端缺动作：不冒充「回答未送达」（可能本是「不答」），退回中性的
+    // 「这道题已无法在面板里处理。」——需求 5.7.7 没有动作中性的未确认句。
+    {
+      const view = askPanelView(react, product, model);
+      const lostRow = view.notes.find((note) => note.kind === 'lost');
+      assert.ok(lostRow !== undefined, '缺动作的 lost 行在面板显形');
+      const neutral = [product.DICTIONARIES.zh['ask.gone'], product.DICTIONARIES.en['ask.gone']];
+      assert.ok(neutral.some((text) => lostRow.text.startsWith(text)),
+        '缺动作时只给中性事实句，不说回答未送达');
+      const undelivered = [
+        product.DICTIONARIES.zh['ask.undeliveredPanel'], product.DICTIONARIES.zh['ask.undeliveredSkip'],
+        product.DICTIONARIES.en['ask.undeliveredPanel'], product.DICTIONARIES.en['ask.undeliveredSkip']
+      ];
+      assert.ok(undelivered.every((text) => !lostRow.text.includes(text)),
+        '作答与不答两种未送达措辞都不冒用');
+    }
     await intervals[0].fn();
     await Promise.resolve();
     await Promise.resolve();
@@ -4282,7 +4300,12 @@ test('J18b（ASK-ACTION-FEEDBACK-01）：回执重查 failed 与 state().lost �
     state: async () => ({ ok: true, value: {
       serverNow: 1, generation: 1, items: [item],
       // 服务端补醒失败名单：本会话的一条「不答」丢失（普通轮询即并入）。
-      lost: [{ batchId: 'b-lost', sessionId: 's1', questionId: 'q2', question: '题二', action: 'ignore' }],
+      lost: [
+        { batchId: 'b-lost', sessionId: 's1', questionId: 'q2', question: '题二', action: 'ignore' },
+        // 交还补投无法确认：只说无法确认，不说未送达，不给重试指引。
+        { batchId: 'b-unknown', sessionId: 's1', questionId: 'q3', question: '题三', action: 'answer', unknown: true },
+        { batchId: 'b-unknown-skip', sessionId: 's1', questionId: 'q4', question: '题四', action: 'ignore', unknown: true }
+      ],
       capabilities: { operations: 1, receipts: 1 }
     } }),
     // 直回执丢失：无可读确认 → 客户端按 operationId 重查。
@@ -4322,6 +4345,18 @@ test('J18b（ASK-ACTION-FEEDBACK-01）：回执重查 failed 与 state().lost �
       '题已离场的不答丢失行说「「不答」未送达，无法在面板里重试。」');
     assert.ok(!lostText.includes(D['ask.undeliveredPanel']) && !lostText.includes(D['ask.undeliveredFinal']),
       '两行都不冒用作答措辞');
+    assert.ok(lostText.includes(D['ask.submitUnconfirmed']),
+      '交还补投无法确认的作答行说「无法确认回答是否送达。」');
+    assert.ok(lostText.includes(D['ask.skipUnconfirmed']),
+      '交还补投无法确认的不答行说「无法确认是否已标记为不答。」');
+    const unknownNotes = view.notes.filter((note) => note.kind === 'lost'
+      && (note.text.includes(D['ask.submitUnconfirmed']) || note.text.includes(D['ask.skipUnconfirmed'])));
+    assert.equal(unknownNotes.length, 2, '两行无法确认各自恰一句事实');
+    assert.ok(unknownNotes.every((note) => !note.text.includes(D['ask.checking'])),
+      '无法确认行不冒充「正在核对结果」（该路径没有在核对的操作）');
+    assert.ok(unknownNotes.every((note) => !note.text.includes(D['ask.retryInPanel'])
+      && !note.text.includes(D['ask.stateNoAnswerOriginal'])),
+      '无法确认行不提供重试或原作答复述指引');
   } finally {
     model.dispose();
   }
@@ -7395,9 +7430,9 @@ hostTest('J22-⑧：补醒观察期 inbox 不可读 → 观察失败防护（不
   }
 });
 
-hostTest('J25（A-F08）：投递次序先于唤醒判定——投递抛错不制造到达事实，等待方按原预算继续；成功投递恰一次事件+账本在册+等待方唤醒', async () => {
+hostTest('J25（A-F08）：投递次序先于唤醒判定——可证未交给宿主不制造到达事实，等待方按原预算继续；成功投递恰一次事件+账本在册+等待方唤醒', async () => {
   // 反例形态（sol core-probes「late delivery rejection still wakes an active
-  // wait」）：合法超时题迟到提交、主体 inject 抛错、outcome=failed——旧次序先发
+  // wait」）：合法超时题迟到提交、主体不可接收、outcome=failed——旧次序先发
   // 事件，活动等待在数毫秒内被「答案已到」唤醒，收件箱却为空。等待方用真实的
   // watchLateAnswer（async_wait_* 的迟到唤醒信号源）模拟；注册表的 emit 同步
   // 转发进 fakeCtx 的 ctx.emit，事件侧与起始检查侧两路命中口径都真实可观察。
@@ -7411,19 +7446,19 @@ hostTest('J25（A-F08）：投递次序先于唤醒判定——投递抛错不�
     now: () => clockNow
   });
 
-  // ── 反例组：运行中（走 inject）+ inject 同步抛错 ──
+  // ── 反例组：运行中（走 inject）+ 通道不可接收（交给宿主之前即可证未送达）──
   const broken = fakeAgent('s-latefail'); // 默认 running → inject 通道
   const pendingBad = registry.take(makeRequest(broken, [Q('q1')]), broken);
   const badItem = registry.stateItems().items[0];
   clockNow += 5000;
   registry.timer.fire(0);
   await pendingBad;
-  broken.inject = () => { throw new Error('agent gone'); };
+  broken.inject = null;
   // 等待方先挂（收件箱为空——起始检查不命中），再迟到提交：
   const waiting = watchLateAnswer(ctx, broken);
   assert.equal(
     registry.submitLate({ batchId: badItem.batchId, questionId: 'q1', kind: 'answer', selected: [0] }),
-    'failed', '投递抛错 → outcome=failed（既有回执路径）'
+    'failed', '可证未交给宿主 → outcome=failed（既有回执路径）'
   );
   assert.equal(emitted.length, 0, '零 LATE_ANSWER_EVENT——宿主没收下，不制造到达事实');
   assert.equal(registry.lateLedger.length, 0, '待领账本零登记');
@@ -7442,21 +7477,21 @@ hostTest('J25（A-F08）：投递次序先于唤醒判定——投递抛错不�
   assert.equal(raceBad, 'quiet', '等待方未被唤醒（收件箱为空的「答案已到」不出现）');
   waiting.dispose();
 
-  // ── followup 通道（空闲）抛错同判：事件同样不发 ──
+  // ── followup 通道（空闲）不可用同判：事件同样不发 ──
   const brokenIdle = fakeAgent('s-latefail-idle', { status: 'idle' });
   const pendingIdle = registry.take(makeRequest(brokenIdle, [Q('q2')]), brokenIdle);
   const idleItem = registry.stateItems().items.find((item) => item.questionId === 'q2');
   clockNow += 5000;
   // followup 先坏：超时结算的状态通知（空闲、可读、无未领取 → followup 通道）
-  // 与随后的迟到忽略同走该通道、同判抛错——否则状态通知先把 agent 转运行中，
-  // 迟到忽略会改走 inject、测不到 followup 抛错路径。
-  brokenIdle.followup = () => { throw new Error('agent gone idle'); };
+  // 与随后的迟到忽略同走该通道、同判不可接收——否则状态通知先把 agent 转运行
+  // 中，迟到忽略会改走 inject、测不到 followup 路径。
+  brokenIdle.followup = null;
   registry.timer.fire(registry.timer.armed.length - 1);
   await pendingIdle;
   const waitingIdle = watchLateAnswer(ctx, brokenIdle);
   assert.equal(
     registry.submitLate({ batchId: idleItem.batchId, questionId: 'q2', kind: 'ignore' }),
-    'failed', 'followup 抛错 → failed（两通道一个口径）'
+    'failed', 'followup 不可接收 → failed（两通道一个口径）'
   );
   assert.equal(emitted.length, 0, 'followup 失败同样零事件');
   assert.equal(
@@ -7514,7 +7549,7 @@ hostTest('J25（A-F08）：投递次序先于唤醒判定——投递抛错不�
   );
 });
 
-hostTest('J25b-LATE-RECEIPT（ASK-LATE-DELIVERY-RECEIPT-01）：投递抛错三档——接收后报错按已接受处置不重投；拒收回滚为 open、RPC 落账 failed 终局；直回执丢失后回执重查读到已知失败而不是 inflight', async () => {
+hostTest('J25b-LATE-RECEIPT（ASK-LATE-DELIVERY-RECEIPT-01）：投递抛错按证据分档——已在箱按已接受不重投；不可读或已领取按无法确认、不提供重试；只有可证未交给宿主才 failed 并允许重试', async () => {
   // ── 档一：接收后报错（宿主 rc.2–rc.5 的 send() 先 inbox.splice 再 wakeDriver，
   // 驱动侧抛错时消息已在收件箱）。替身复刻：先把消息推进收件箱，再抛错。
   {
@@ -7530,7 +7565,7 @@ hostTest('J25b-LATE-RECEIPT（ASK-LATE-DELIVERY-RECEIPT-01）：投递抛错三�
     registry.emitEvent = (name, payload) => { emitted.push({ name, payload }); };
     assert.equal(
       registry.submitLate({ batchId: item.batchId, questionId: 'q1', kind: 'answer', selected: [0] }),
-      'late', '接收后报错＝已接受：返回 late（修前红＝failed）'
+      'late', '接收后报错＝已接受：返回 late'
     );
     assert.equal(calls.length, 1, '不重投——宿主收件箱里已有同一条消息');
     assert.equal(registry.lateLedger.length, 1, '与正常接受同款登记待领（补醒前按消息身份确仍待领取）');
@@ -7540,24 +7575,56 @@ hostTest('J25b-LATE-RECEIPT（ASK-LATE-DELIVERY-RECEIPT-01）：投递抛错三�
     assert.ok(emitted.some((entry) => entry.name === LATE_ANSWER_EVENT), '到达事实成立后照常发唤醒事件');
   }
 
-  // ── 档二：拒收（收件箱可读、同 id 缺席）——回滚 open；RPC 层把 failed 落账本终局。
+  // ── 档二：已接收随后被领取——抛错时列表为空，不能按拒收重试。
+  {
+    const agent = fakeAgent('s-claimed');
+    const { registry, timer } = makeRegistry();
+    const pending = registry.take(makeRequest(agent, [Q('q1')]), agent);
+    timer.fire(0);
+    await pending;
+    const item = registry.stateItems().items[0];
+    const calls = [];
+    agent.inject = (message) => {
+      calls.push(message);
+      agent.inbox.nextStep.push(message); // 宿主已持久入箱
+      agent.inbox.nextStep.splice(0, agent.inbox.nextStep.length); // 随后被领取
+      throw new Error('wakeDriver blew up after claim');
+    };
+    const service = makeAskService({}, registry);
+    const opId = makeAskOperationId('t', 1_000_000);
+    const receipt = await service.answer(envelopeOf(service, 'answer',
+      { sessionId: 's-claimed', batchId: item.batchId, questionId: 'q1', selected: [0], operationId: opId }));
+    assert.equal(receipt.outcome, 'unconfirmed',
+      '已领取后抛错＝无法确认（修前红：按列表中缺席判拒收）');
+    assert.equal(registry.stateItems().items.some((entry) => entry.questionId === 'q1'), false,
+      '题保持已决，不回滚为可安全重试的 open');
+    assert.equal(registry.submitLate({ batchId: item.batchId, questionId: 'q1', kind: 'answer', selected: [0] }),
+      'gone', '同一题不再接受重试（已决）——不产生第二条通知');
+    assert.equal(calls.length, 1, '全程只投出一次');
+    const requery = await service.receipts(envelopeOf(service, 'receipts',
+      { sessionId: 's-claimed', operationIds: [opId] }));
+    assert.equal(requery.receipts[opId].state, 'unconfirmed', '回执重查读到未确认终局，不提供重试');
+    assert.equal(requery.receipts[opId].receipt.outcome, 'unconfirmed', '回执带 outcome:unconfirmed');
+  }
+
+  // ── 档三：可证未交给宿主（通道不可接收）——回滚 open，RPC 落 failed，可安全重试。
   {
     const agent = fakeAgent('s-refused');
     const { registry, timer } = makeRegistry();
     const pending = registry.take(makeRequest(agent, [Q('q1')]), agent);
     timer.fire(0);
     await pending;
-    agent.inject = () => { throw new Error('spawn EPERM'); };
+    agent.inject = null; // 交给宿主之前就可知不可接收：可证未送达
     const service = makeAskService({}, registry);
     const opId = makeAskOperationId('t', 1_000_000);
     const receipt = await service.answer(envelopeOf(service, 'answer',
       { sessionId: 's-refused', batchId: registry.stateItems().items[0].batchId, questionId: 'q1', selected: [0], operationId: opId }));
-    assert.equal(receipt.outcome, 'failed', '拒收回 failed');
+    assert.equal(receipt.outcome, 'failed', '可证未交给宿主＝failed');
     assert.ok(registry.stateItems().items.some((entry) => entry.questionId === 'q1'), '题回滚为 open——可安全重试');
     // 直回执丢失：客户端按同一 operationId 重查——读到 failed 终局，不是 inflight。
     const requery = await service.receipts(envelopeOf(service, 'receipts',
       { sessionId: 's-refused', operationIds: [opId] }));
-    assert.equal(requery.receipts[opId].state, 'failed', '回执重查读到 failed 终局（修前红＝inflight）');
+    assert.equal(requery.receipts[opId].state, 'failed', '回执重查读到 failed 终局');
     assert.equal(requery.receipts[opId].receipt.outcome, 'failed', '回执带 outcome:failed');
     // 重试＝新 operationId 重新投递：通道恢复后真送达、恰一次。
     agent.inject = (message) => { agent.injectCalls.push(message); agent.inbox.nextStep.push(message); };
@@ -7569,7 +7636,7 @@ hostTest('J25b-LATE-RECEIPT（ASK-LATE-DELIVERY-RECEIPT-01）：投递抛错三�
       '已入箱的答复不重复送入：重试恰一条通知');
   }
 
-  // ── 档三：收件箱不可读——按拒收（读抛错时写也不可能成功：宿主读写共用同一投影）。
+  // ── 档四：收件箱不可读——无法证明已接受或拒收，按无法确认（不回滚、不重试）。
   {
     const agent = fakeAgent('s-blind2');
     const { registry, timer } = makeRegistry();
@@ -7582,10 +7649,13 @@ hostTest('J25b-LATE-RECEIPT（ASK-LATE-DELIVERY-RECEIPT-01）：投递抛错三�
     Object.defineProperty(agent, 'inbox', { configurable: true, get() { throw new Error('projection registration is not active'); } });
     assert.equal(
       registry.submitLate({ batchId: item.batchId, questionId: 'q1', kind: 'answer', selected: [0] }),
-      'failed', '无法核对收件箱＝按拒收：failed、题回滚 open'
+      'unconfirmed', '无法核对收件箱＝无法确认：不回滚、不提供重试'
     );
     Object.defineProperty(agent, 'inbox', { configurable: true, value: realInbox });
-    assert.ok(registry.stateItems().items.some((entry) => entry.questionId === 'q1'), '题保持可再投');
+    assert.equal(registry.stateItems().items.some((entry) => entry.questionId === 'q1'), false,
+      '题保持已决，不再出现在可安全重试的待答列表');
+    assert.equal(registry.submitLate({ batchId: item.batchId, questionId: 'q1', kind: 'answer', selected: [0] }),
+      'gone', '收件箱恢复后同一题也不接受第二次投递（已决）');
   }
 });
 
@@ -7637,13 +7707,15 @@ hostTest('J25d-LOST-ACTION（ASK-ACTION-FEEDBACK-01）：lost 名单保留动作
       ? registry.submitAnswer({ batchId: first.batchId, questionId: 'q1', selected: [0], sessionId: agent.id })
       : registry.submitIgnore({ batchId: first.batchId, questionId: 'q1', sessionId: agent.id }),
     'delivered', `${action}：窗口内先落定一题，另一题保持 open（部分已决批）`);
-    // 撤权补投走宿主通道：两条通道都抛错且收件箱可读、同 id 缺席 ⇒ 拒收
-    //（通道选择随状态/未领取数变化，不能只堵 followup）。
-    agent.followup = () => { throw new Error('spawn EPERM'); };
-    agent.inject = () => { throw new Error('spawn EPERM'); };
+    // 撤权补投走宿主通道：两条通道都不可接收（交给宿主之前即可证未送达）⇒
+    // 拒收（通道选择随状态/未领取数变化，不能只堵 followup）。调用抛错而无法
+    // 核对收件箱的「无法确认」形态见 J25b／J18b。
+    agent.followup = null;
+    agent.inject = null;
     registry.relinquish('test');
     const lost = registry.stateItems().lost;
     assert.equal(lost.length, 1, `${action}：补投失败进 lost 名单`);
+    assert.notEqual(lost[0].unknown, true, `${action}：可证未送达不冒充无法确认`);
     assert.equal(lost[0].action, action === 'ignore' ? 'ignore' : 'answer',
       `${action}：lost 条目保留动作（界面据此选「回答／「不答」未送达」）`);
   }
@@ -7995,6 +8067,68 @@ hostTest('E1d-EXTEND-CLICKED-AT（ASK-EXTEND-TARGET-TIME-021）：点击时刻�
     await assert.rejects(pendingA, isAskAborted);
     await assert.rejects(pendingUnread, isAskAborted);
     await assert.rejects(pendingPost, isAskAborted);
+  }
+});
+
+hostTest('E1e-EXTEND-CLIENT-CLOCK（ASK-EXTEND-TARGET-TIME-021）：点击时刻按服务端钟估算——客户端钟快 30 秒（窗内偏差），点击后新接单的批不被本次加时带上', async () => {
+  // 服务端钟比本机慢 30 秒（本机快，仍在 60 秒容忍窗内）：直接用 Date.now()
+  // 会把点击时刻报成服务端 30 秒后的未来，点击后新批的 receivedAt 落在这个
+  // 未来值之前，被误算进本次加时。客户端已从 state 读数拿到 serverNow/fetchedAt，
+  // 点击时刻改用 serverNow + 本地经过时间。
+  const serverNowAtFetch = AF_REAL_NOW() - 30_000;
+  const clock = makeClock(serverNowAtFetch);
+  const rig = makeRegistry({ timeoutMs: 60_000, clock: clock.now });
+  rig.setSnapshot({ askTakeover: true, askTimeoutMs: 60_000, askExtendMs: 7000, agentLang: 'en' });
+  const agent = fakeAgent('s1');
+  const pendingA = registry_take(rig, agent, 'q1'); // 服务端 now 接单
+  clock.advance(10);
+  const pendingB = registry_take(rig, agent, 'q2'); // 点击前已接单、面板已见
+  const serverNow = clock.now();
+  const service = makeAskService({}, rig.registry);
+  const items = rig.registry.stateItems().items.map((row) => ({ ...row, sessionGeneration: 'fixture' }));
+  const client = await mountFeedbackRig((r) => {
+    r.stateValue = {
+      serverNow, items, generation: service.generation,
+      scopes: [{ sessionId: 's1', sessionGeneration: 'fixture' }],
+      capabilities: { operations: 1, receipts: 1, sessionLookup: ASK_SESSION_PROTOCOL }
+    };
+    r.replies.extend = (p) => ({ ok: true, value: {
+      action: 'extend', generation: p.generation, operationId: p.operationId,
+      sessionId: p.sessionId, extended: 2
+    } });
+  });
+  try {
+    client.advance(30_000); // 本机走过 30 秒；服务端钟同步走 30 秒（见下）
+    await client.act('extend');
+    const sent = client.sent.extend.at(-1);
+    assert.equal(sent.clickedAt, serverNow + 30_000,
+      '点击时刻按服务端钟估算（修前红：裸 Date.now() 比服务端快 30 秒）');
+    // 服务端走到点击时刻；随后才接单的新批 receivedAt 晚于 clickedAt。
+    clock.advance(sent.clickedAt - clock.now());
+    const batches = [...rig.registry.batches.values()].filter((batch) => batch.sessionId === 's1');
+    const [batchA, batchB] = batches;
+    const beforeA = batchA.expiresAt;
+    const beforeB = batchB.expiresAt;
+    clock.advance(1);
+    const pendingC = registry_take(rig, agent, 'q3');
+    const batchC = [...rig.registry.batches.values()].find((batch) => batch.sessionId === 's1' && batch !== batchA && batch !== batchB);
+    assert.ok(batchC.receivedAt > sent.clickedAt, '前置：点击后新批接单时刻晚于 clickedAt');
+    const beforeC = batchC.expiresAt;
+    const receipt = await service.extend(envelopeOf(service, 'extend', {
+      sessionId: 's1', operationId: makeAskOperationId('t', clock.now()),
+      targetBatchIds: sent.targetBatchIds, clickedAt: sent.clickedAt, extendMs: sent.extendMs
+    }));
+    assert.equal(receipt.extended, 2, '点击前两批延长（修前红：裸本地钟把点击后批也算进来）');
+    assert.equal(batchA.expiresAt, beforeA + sent.extendMs, '点击前批 A 延长');
+    assert.equal(batchB.expiresAt, beforeB + sent.extendMs, '点击前批 B 延长');
+    assert.equal(batchC.expiresAt, beforeC, '点击后接单的新批保持原期限');
+    rig.registry.disposeAll();
+    await assert.rejects(pendingA, isAskAborted);
+    await assert.rejects(pendingB, isAskAborted);
+    await assert.rejects(pendingC, isAskAborted);
+  } finally {
+    client.dispose();
+    rig.registry.disposeAll();
   }
 });
 
@@ -11419,7 +11553,7 @@ test('AF-33（ASK-ACTION-FEEDBACK-01）：同一道题更新的可靠结果到�
     const delivered = (p) => ({ ok: true, value: receiptIdentity('answer', p, { outcome: 'delivered' }) });
     // 题在列且原会话可打开：未送达＋可重试＋原会话回复指引（需求 5.7.7）。
     const lostText = AF_ZH.undeliveredPanel + ' ' + AF_ZH.retryInPanel + ' 也可以在原会话直接回复。';
-    const lostRowOf = (item) => ({ batchId: item.batchId, questionId: item.questionId, question: '题目', sessionId: 's1' });
+    const lostRowOf = (item) => ({ batchId: item.batchId, questionId: item.questionId, question: '题目', sessionId: 's1', action: 'answer' });
     const q1 = rig.item;
     // ① 投递失败后重试成功：丢失名单行随成功退场。
     rig.replies.answer = failed;

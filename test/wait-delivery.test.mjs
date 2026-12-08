@@ -2243,6 +2243,9 @@ hostTest('W-READ-BUDGET-CANCEL（WAIT-READ-DEADLINE-01）：取消出口不为�
     assert.equal(outcome.status, 'cancelled', '取消出口');
     assert.ok(elapsed < 800, `取消不等出口读取（修前红：被同步慢读拖住）——实际 ${elapsed}ms`);
     assert.equal(foreignCalls.length, 0, '取消出口不另起新读');
+    assert.ok(foreign.every((row) => outcome.note.includes(row.id)),
+      '取消出口逐条登记未读编号（设计 §2.1「逐行登记未读编号」）');
+    assert.match(outcome.note, /async_wait|继续读取/, '注记指路按编号零等待重查');
   } finally {
     await rig.dispose();
   }

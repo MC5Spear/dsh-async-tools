@@ -4059,9 +4059,11 @@ function collectAskNotes(state, now) {
     (Array.isArray(list) ? list : []).forEach(function (entry) {
       var key = entry.batchId + "/" + entry.questionId;
       finish(entry.settled === true ? "settled" : kind, {
-        action: entry.action === "ignore" ? "ignore" : "answer", opId: null, at: listTimes[key] ?? 0,
+        action: entry.action === "ignore" ? "ignore" : entry.action === "answer" ? "answer" : null,
+        opId: null, at: listTimes[key] ?? 0,
         sessionId: typeof entry.sessionId === "string" ? entry.sessionId : null,
         batchId: entry.batchId, questionId: entry.questionId, question: entry.question,
+        unknown: entry.unknown === true,
         locked: false, reasonKey: null, dismiss: { method: method, args: [entry.batchId, entry.questionId] }
       });
     });
@@ -4191,8 +4193,18 @@ function askNoteText(t, note, state) {
     case "rejected": return t(notDone) + askRejectReason(t, note, state);
     case "notEffective":
     case "notSent": return t(notDone);
-    case "failed":
-    case "lost": return askUndeliveredText(t, note, state);
+    case "failed": return askUndeliveredText(t, note, state);
+    case "lost":
+      // 投递状态无法确认（交还补投路径）：只说无法确认，不说未送达，也不给
+      // 重试指引（题已离场；该路径没有可安全重试的通道）。
+      if (note.unknown === true) {
+        return t(skip ? "ask.skipUnconfirmed" : "ask.submitUnconfirmed");
+      }
+      // 旧服务端条目缺动作：5.7.7 只批准了按动作区分的两句「无法确认」，没有
+      // 动作中性的未确认句；不拿作答句冒充，退回中性的「已无法在面板里处理」，
+      // 既不声称送达，也不声称回答未送达。
+      if (note.action !== "answer" && note.action !== "ignore") return t("ask.gone");
+      return askUndeliveredText(t, note, state);
     case "missing": return t(skip ? "ask.undeliveredSkipFinal" : "ask.undeliveredFinal");
     case "undelivered": return t("ask.undeliveredFinal") + " " + t("ask.goneHint");
     case "settled": return t("ask.gone") + " " + t("ask.goneHint");
@@ -4528,8 +4540,10 @@ function createAskModel(ctx, remote) {
     state.lostAnswers = [...state.lostAnswers.slice(-19), {
       batchId: item.batchId, questionId: item.questionId, question: item.question,
       // 动作随条目保存：丢失的是作答还是「不答」，决定未送达行说「回答」还是
-      // 「「不答」」（需求 5.7.7 按动作分句；旧服务端无此字段按作答）。
-      action: item.action === "ignore" ? "ignore" : "answer",
+      // 「「不答」」（需求 5.7.7 按动作分句）。旧服务端缺动作时保留 null，
+      // 渲染走中性的「已无法在面板里处理」，不默认成作答。
+      action: item.action === "ignore" ? "ignore" : item.action === "answer" ? "answer" : null,
+      ...(item.unknown === true ? { unknown: true } : {}),
       ...(typeof item.sessionId === "string" ? { sessionId: item.sessionId } : {})
     }];
     noteListTime(key);
@@ -5301,7 +5315,8 @@ function createAskModel(ctx, remote) {
       if (state.lostAnswers.some(function (item) { return item.batchId + "/" + item.questionId === key; })) return;
       state.lostAnswers = [...state.lostAnswers.slice(-19), {
         batchId: lost.batchId, questionId: lost.questionId, question: lost.question,
-        action: lost.action === "ignore" ? "ignore" : "answer",
+        action: lost.action === "ignore" ? "ignore" : lost.action === "answer" ? "answer" : null,
+        ...(lost.unknown === true ? { unknown: true } : {}),
         ...(typeof lost.sessionId === "string" ? { sessionId: lost.sessionId } : {})
       }];
       noteListTime(key);
@@ -6251,10 +6266,21 @@ function createAskModel(ctx, remote) {
         if (onDone) onDone(false);
         return;
       }
-      // 点击时刻（ASK-EXTEND-TARGET-TIME-021）：同机同钟，随请求带给服务端作为
-      // 「点击时仍在内」的权威按接单时刻判据——面板快照可能因轮询迟滞漏掉已在
-      // 等待的批，只靠快照会把它们漏在本次加时之外。
-      var clickedAt = Date.now();
+      // 点击时刻（ASK-EXTEND-TARGET-TIME-021）：随请求带给服务端作为「点击时仍在
+      // 等待」的权威按接单时刻判据——面板快照可能因轮询迟滞漏掉已在等待的批。
+      // 时刻必须按服务端钟表达：客户端钟快时直接用 `Date.now()` 会被当成未来时刻，
+      // 点击后 60 秒内新接单的批（接单时刻 ≤ 那个未来值）就会被误算进本次加时。
+      // 已有 state 读数时按 `serverNow + 本地经过时间` 估算——本地钟的固定偏差在
+      // 差值里抵消，只有本机走时快慢影响估算；没有服务端读数（旧服务端/首读未完）
+      // 才退回本地钟，服务端仍会按 60 秒容忍窗与接单时刻判。
+      var localNow = Date.now();
+      var clickedAt = localNow;
+      if (typeof state.serverNow === "number" && Number.isFinite(state.serverNow) && state.serverNow > 0
+        && typeof state.fetchedAt === "number" && Number.isFinite(state.fetchedAt) && state.fetchedAt > 0) {
+        var elapsedSinceFetch = Math.max(0, localNow - state.fetchedAt);
+        var estimated = state.serverNow + elapsedSinceFetch;
+        if (Number.isSafeInteger(estimated) && estimated > 0) clickedAt = estimated;
+      }
       // 点击时刻的批次身份快照（ASK-EXTEND-TARGET-TIME-021，需求 §4.3 第 471 行）：
       // 只把面板此刻显示为仍在等待（phase==='open'）的该会话批次带给服务端——新
       // 服务端优先用 clickedAt，快照供旧服务端求交。重复题按 batchId 去重；空快照
@@ -6279,7 +6305,9 @@ function createAskModel(ctx, remote) {
         lifecycle: lifecycle, sessionGeneration: sessionScopes.get(sessionId),
         generation: state.generation, sessionId: sessionId,
         scope: { scope: "session" },
-        at: clickedAt, question: null, state: 'unconfirmed'
+        // 本地账本时刻仍用点击时的本地钟（7 秒提示按它计时）；与随请求发送的
+        // 服务端钟估算值 `clickedAt` 分开，避免两套时钟混用。
+        at: localNow, question: null, state: 'unconfirmed'
       };
       if (!recordUnconfirmedOp(record)) {
         fail('extendRefused', { refused: true });
