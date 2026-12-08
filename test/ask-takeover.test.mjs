@@ -71,15 +71,16 @@ const hostTest = await hostTestFor('../lib/ask-takeover.js', '../lib/host.js');
 
 const ROOT = resolve(import.meta.dirname, '..');
 
-// 与运行时词典独立：逐字检查通知原文，防止待批措辞漂移。
+// 独立转录的已核准原文：逐字检查通知正文，防止措辞漂移。夹具不取自运行时词典，
+// 也不随实现追加句子；改动须先经需求原文核准。
 const STATUS_TEXT = {
   en: {
-    skip: (id) => `[Question status] The user chose to skip this question while the pending window was open.\nThis is not permission.\nQuestion id: ${id}\nQuestion: 问题文本 ${id}`,
-    timeout: (id) => `[Question status] The pending window ended without an answer to this question.\nThis is not the user choosing to skip, and it is not permission.\nQuestion id: ${id}\nQuestion: 问题文本 ${id}\nYou can still answer in the original session while the question is marked “Can still answer”. The agent gets a separate notice. Records more than 24 hours past the deadline are cleared only when the plugin handles a new batch of questions.`
+    skip: (id) => `[Question status] The user chose to skip this question while the pending window was open.\nQuestion id: ${id}\nQuestion: 问题文本 ${id}`,
+    timeout: (id) => `[Question status] The pending window ended without an answer to this question.\nQuestion id: ${id}\nQuestion: 问题文本 ${id}\nYou can still answer in the original session while the question is marked “Can still answer”. The agent gets a separate notice. Records more than 24 hours past the deadline are cleared only when the plugin handles a new batch of questions.`
   },
   zh: {
-    skip: (id) => `［提问状态］用户在等待窗口内选择不答本题。\n这不是许可。\n问题 id：${id}\n题干：问题文本 ${id}`,
-    timeout: (id) => `［提问状态］等待窗口已结束，本题未获作答。\n这不是用户选择不答，也不是许可。\n问题 id：${id}\n题干：问题文本 ${id}\n仍标为「可补答」时，可在原会话回答，答案会另行通知 Agent。下一批提问出现时，才会清除逾期超过 24 小时的记录。`
+    skip: (id) => `［提问状态］用户在等待窗口内选择不答本题。\n问题 id：${id}\n题干：问题文本 ${id}`,
+    timeout: (id) => `［提问状态］等待窗口已结束，本题未获作答。\n问题 id：${id}\n题干：问题文本 ${id}\n仍标为「可补答」时，可在原会话回答，答案会另行通知 Agent。下一批提问出现时，才会清除逾期超过 24 小时的记录。`
   }
 };
 
@@ -602,7 +603,7 @@ hostTest('J7：超时 → answers 只含真实作答（en/zh 两档；未答题�
   }
 });
 
-hostTest('J7b（ASK-TRANSCRIPT-STATUS-01）：到期与不答各恰一条可辨认状态、先于工具结果可观察、不算用户答案或许可——同批「已答＋不答＋到期」只发一条状态通知且三种题各有归属；到期句明写不是用户选择不答、两句都明写不是许可；通知在任何 await 之前已在收件箱；到期后补选不答只按 4.4 发迟到通知、不重发初次状态；只读读取能区分到期（留列、phase=expired）与不答（离场）', async () => {
+hostTest('J7b（ASK-TRANSCRIPT-STATUS-01）：到期与不答各恰一条可辨认状态、先于工具结果可观察、不算用户答案或许可——同批「已答＋不答＋到期」只发一条状态通知且三种题各有归属；通知在任何 await 之前已在收件箱；到期后补选不答只按 4.4 发迟到通知、不重发初次状态；只读读取能区分到期（留列、phase=expired）与不答（离场）', async () => {
   for (const agentLang of ['en', 'zh']) {
     const agent = fakeAgent();
     const { registry, timer } = makeRegistry({ agentLang });
@@ -621,13 +622,18 @@ hostTest('J7b（ASK-TRANSCRIPT-STATUS-01）：到期与不答各恰一条可辨�
     const text = notices[0].content[0].text;
     const lines = text.split('\n\n');
     assert.equal(lines.length, 2, `${agentLang}：逐题两行（q2 不答、q3 到期），已答的 q1 不出行`);
-    assert.equal(lines[0], STATUS_TEXT[agentLang].skip('q2'), `${agentLang}：不答行＝词典原文`);
-    assert.equal(lines[1], STATUS_TEXT[agentLang].timeout('q3'), `${agentLang}：到期行＝词典原文`);
-    const notSkip = agentLang === 'zh' ? '不是用户选择不答' : 'not the user choosing to skip';
-    const notPermission = agentLang === 'zh' ? '不是许可' : 'not permission';
-    assert.ok(lines[1].includes(notSkip), `${agentLang}：到期句明写不是用户选择不答`);
-    for (const line of lines) {
-      assert.ok(line.includes(notPermission), `${agentLang}：每个状态都明写不是许可`);
+    assert.equal(lines[0], STATUS_TEXT[agentLang].skip('q2'), `${agentLang}：不答行＝独立转录的已核准原文`);
+    assert.equal(lines[1], STATUS_TEXT[agentLang].timeout('q3'), `${agentLang}：到期行＝独立转录的已核准原文`);
+    // 已核准原文用第一行区分不答与到期（到期是等待窗口结束，不是用户选择不答），
+    // 不追加表外边界句；来源标记与 answers 为空共同承担「不算用户发言或许可」。
+    assert.notEqual(lines[0].split('\n')[0], lines[1].split('\n')[0],
+      `${agentLang}：两种状态的定性句不同`);
+    if (agentLang === 'zh') {
+      assert.ok(!text.includes('这不是许可') && !text.includes('这不是用户选择不答'),
+        '中文状态通知不得追加未获核准的边界句');
+    } else {
+      assert.ok(!/not permission|not the user choosing to skip/i.test(text),
+        '英文状态通知不得追加未获核准的边界句');
     }
     assert.ok(!/grants? permission|授予许可|视为许可|构成许可/i.test(text), `${agentLang}：不授予许可`);
     assert.equal(notices[0].source.system, true, `${agentLang}：source 标系统`);
@@ -890,7 +896,7 @@ hostTest('J11-d：空闲但自家 followup 尚未开跑（收件箱有未领取�
     '闩住回合顺走滞留件后转空闲：观察对账为空，不叠加第二条提醒（每消息恰一次）');
 });
 
-hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两通道同步抛错 → failed 且题回滚可再投', async () => {
+hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两通道同步抛错且无在册证据 → 接受未知、题不回滚、不重试', async () => {
   const agent = fakeAgent();
   const { registry, timer } = makeRegistry({ agentLang: 'en' });
   const pending = registry.take(makeRequest(agent, [Q('q1'), Q('q2')]), agent);
@@ -907,8 +913,8 @@ hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两�
     qid: 'q1', question: '问题文本 q1', options: '选项一, 选项二', multiSelect: 'false', delay: 5
   }), '迟到忽略正文 = 词典模板逐字（自含题目内容：id/题干/选项/multiSelect/时延——自走钟下时延=窗口 5 s）');
 
-  // inject 抛错（运行中通道，agent 引用失效的最坏形态）：审计 + 回滚为 open +
-  // failed（ASK-LATE-FAILED-RETRY：未送达的题保持可再投，不伪装成「已有答案」）。
+  // inject 抛错（运行中通道）且收件箱无在册证据：接受未知——消息可能已入箱后
+  // 被领取，缺席不能证明没收下；不回滚、不提供重试，避免重复通知。
   const broken = fakeAgent('s-broken');
   broken.inject = () => { throw new Error('agent gone'); };
   const pending2 = registry.take(makeRequest(broken, [Q('q3')]), broken);
@@ -918,14 +924,14 @@ hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两�
   await pending2;
   assert.equal(
     registry.submitLate({ batchId: q3Item.batchId, questionId: 'q3', kind: 'answer', selected: [0] }),
-    'failed', 'inject 失败返回 failed（调用方可上屏重试语义——重试即重新投递，设计 §4.4）'
+    'unconfirmed', 'inject 抛错且无在册证据返回 unconfirmed（接受未知）'
   );
-  assert.ok(
-    registry.stateItems().items.some((item) => item.questionId === 'q3'),
-    'failed 后 q3 仍 open（回轮询列表——失败不等于出列）'
+  assert.equal(
+    registry.stateItems().items.some((item) => item.questionId === 'q3'), false,
+    'unconfirmed 后 q3 按已落定出列（不回滚，避免重复投递）'
   );
 
-  // followup 抛错（空闲通道）同样 failed：
+  // followup 抛错（空闲通道）同判：接受未知、不回滚。
   const broken2 = fakeAgent('s-broken2', { status: 'idle' });
   broken2.followup = () => { throw new Error('agent gone idle'); };
   const pending3 = registry.take(makeRequest(broken2, [Q('q4')]), broken2);
@@ -934,11 +940,11 @@ hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两�
   await pending3;
   assert.equal(
     registry.submitLate({ batchId: q4Item.batchId, questionId: 'q4', kind: 'answer', selected: [0] }),
-    'failed', 'followup 失败返回 failed（设计 §4.4：任一通道同步抛错）'
+    'unconfirmed', 'followup 抛错且无在册证据返回 unconfirmed（两通道一个口径）'
   );
-  assert.ok(
-    registry.stateItems().items.some((item) => item.questionId === 'q4'),
-    'failed 后 q4 仍 open（两通道同一回滚口径）'
+  assert.equal(
+    registry.stateItems().items.some((item) => item.questionId === 'q4'), false,
+    'unconfirmed 后 q4 同样按已落定出列'
   );
 });
 
@@ -3798,7 +3804,7 @@ function makeDockRigCtx(cleanups) {
   };
 }
 
-test('DOCK-REG-a：dock entry 登记合约——id／order／locale／组件／inject，无诊断行（修前红：登记被拒、entry 不在）', async () => {
+test('DOCK-REG-a：dock entry 登记合约——id／order／locale／组件／inject，无诊断行', async () => {
   const errors = []; // window.console.error 捕获（每项为实参数组）
   const react = makeMiniReact();
   const product = await loadClientProduct(react, {
@@ -3831,7 +3837,7 @@ test('DOCK-REG-a：dock entry 登记合约——id／order／locale／组件／i
   }
 });
 
-test('DOCK-REG-b：dock 行序——本包面板在宿主四条之后且 order 不与任何条目并列（修前红：entry 缺席）', async () => {
+test('DOCK-REG-b：dock 行序——本包面板在宿主四条之后且 order 不与任何条目并列', async () => {
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
   const cleanups = [];
@@ -3855,7 +3861,7 @@ test('DOCK-REG-b：dock 行序——本包面板在宿主四条之后且 order �
   }
 });
 
-test('DOCK-REG-c：bundle 卡 keyed 登记载置一照常通过（对照，修前亦绿）', async () => {
+test('DOCK-REG-c：bundle 卡 keyed 登记载置一照常通过', async () => {
   const react = makeMiniReact();
   const product = await loadClientProduct(react, { setInterval: () => 0, clearInterval: () => {} });
   const cleanups = [];
@@ -3877,7 +3883,7 @@ test('DOCK-REG-c：bundle 卡 keyed 登记载置一照常通过（对照，修�
   }
 });
 
-test('DOCK-REG-d：装置自检——宿主错误原文、选项只复制已知键、并列保持登记先后（修前亦绿）', () => {
+test('DOCK-REG-d：装置自检——宿主错误原文、选项只复制已知键、并列保持登记先后', () => {
   const slots = makeHostSlotRegistry();
   assert.throws(() => slots.register({ name: 'conversation.input.dock', key: 'x', order: 30 }, function X() { return null; }),
     (error) => error.message === 'list slot "conversation.input.dock" requires options.id',
@@ -3910,7 +3916,7 @@ test('DOCK-REG-d：装置自检——宿主错误原文、选项只复制已知�
 
 // ── 两个状态模型的诊断行（NS-MOUNT-e）───────────────────────────────────────
 
-test('NS-MOUNT-e：诊断行三处（两个模型）——unavailable／read failed／read rejected 各一行，第二参只带标签或原错误（修前红）', async () => {
+test('NS-MOUNT-e：诊断行三处（两个模型）——unavailable／read failed／read rejected 各一行，第二参只带标签或原错误', async () => {
   const react = makeMiniReact();
   const errors = []; // window.console.error 捕获（每项为实参数组）
   const all = [];    // 全程累计（第 (7) 项逐行核对）
@@ -4286,12 +4292,11 @@ hostTest('J22-⑧：补醒观察期 inbox 不可读 → 观察失败防护（不
   }
 });
 
-hostTest('J25（A-F08）：投递次序先于唤醒判定——投递抛错不制造到达事实，等待方按原预算继续；成功投递恰一次事件+账本在册+等待方唤醒', async () => {
-  // 反例形态（sol core-probes「late delivery rejection still wakes an active
-  // wait」）：合法超时题迟到提交、主体 inject 抛错、outcome=failed——旧次序先发
-  // 事件，活动等待在数毫秒内被「答案已到」唤醒，收件箱却为空。等待方用真实的
-  // watchLateAnswer（async_wait_* 的迟到唤醒信号源）模拟；注册表的 emit 同步
-  // 转发进 fakeCtx 的 ctx.emit，事件侧与起始检查侧两路命中口径都真实可观察。
+hostTest('J25（A-F08）：投递次序先于唤醒判定——投递抛错不制造到达事实，接受未知不回滚、不重试，等待方按原预算继续；明确拒收才回滚可重试；成功投递恰一次事件+账本在册+等待方唤醒', async () => {
+  // 反例形态：合法超时题迟到提交，主体 inject 抛错后旧次序先发事件，活动等待在
+  // 数毫秒内被「答案已到」唤醒，收件箱却为空。等待方用真实的 watchLateAnswer
+  //（async_wait_* 的迟到唤醒信号源）模拟；注册表的 emit 同步转发进 fakeCtx 的
+  // ctx.emit，事件侧与起始检查侧两路命中口径都真实可观察。
   const { ctx } = fakeCtx();
   const emitted = [];
   let clockNow = 1_000_000;
@@ -4302,55 +4307,75 @@ hostTest('J25（A-F08）：投递次序先于唤醒判定——投递抛错不�
     now: () => clockNow
   });
 
-  // ── 反例组：运行中（走 inject）+ inject 同步抛错 ──
-  const broken = fakeAgent('s-latefail'); // 默认 running → inject 通道
-  const pendingBad = registry.take(makeRequest(broken, [Q('q1')]), broken);
-  const badItem = registry.stateItems().items[0];
+  // ── 接受未知组：运行中（走 inject），宿主先入箱、随后被领取，再抛错 ──
+  const claimed = fakeAgent('s-lateclaimed'); // 默认 running → inject 通道
+  const pendingClaimed = registry.take(makeRequest(claimed, [Q('q1')]), claimed);
+  const claimedItem = registry.stateItems().items[0];
   clockNow += 5000;
   registry.timer.fire(0);
-  await pendingBad;
-  broken.inject = () => { throw new Error('agent gone'); };
-  // 等待方先挂（收件箱为空——起始检查不命中），再迟到提交：
-  const waiting = watchLateAnswer(ctx, broken);
+  await pendingClaimed;
+  // 模拟 rc.5 的「先持久入箱、后唤醒」：入箱后在同一个调用里被领取（列表清空），
+  // 最后才向调用方抛错。catch 里读到的收件箱为空，但这不是拒收证据。
+  claimed.inject = (message) => {
+    claimed.inbox.nextStep.push(message);
+    claimed.inbox.nextStep.length = 0;
+    throw new Error('claimed then failed');
+  };
+  const waitingClaimed = watchLateAnswer(ctx, claimed);
   assert.equal(
-    registry.submitLate({ batchId: badItem.batchId, questionId: 'q1', kind: 'answer', selected: [0] }),
-    'failed', '投递抛错 → outcome=failed（既有回执路径）'
+    registry.submitLate({ batchId: claimedItem.batchId, questionId: 'q1', kind: 'answer', selected: [0] }),
+    'unconfirmed', '入箱后被领取、列表为空 ⇒ 接受未知，不判拒收'
   );
-  assert.equal(emitted.length, 0, '零 LATE_ANSWER_EVENT——宿主没收下，不制造到达事实');
-  assert.equal(registry.lateLedger.length, 0, '待领账本零登记');
-  assert.equal(registry.sweeps.size, 1, '仅状态通知（先投、正常接受）在观察；迟到投递失败不新增武装');
-  assert.equal(registry.stateItems().lost.length, 0, '投递失败不进 lost（那是补醒失败名单）');
-  assert.equal(registry.batches.size, 1, 'failed 回滚为 open——题保持可再投、批次留驻（ASK-LATE-FAILED-RETRY，替代旧「仍出列」口径）');
-  // 等待方不被「答案已到」打断：事件没发、收件箱为空（事件与起始检查两路都
-  // 不命中），等待保持原预算继续、到期照常交回。已 resolve 的 promise 在微任务
-  // 里先于 flush（宏任务）胜出——quiet ＝ 确实没醒（旧次序此处必得 woken）。
-  const raceBad = await Promise.race([
-    waiting.promise.then(() => 'woken'),
+  assert.equal(emitted.length, 0, '接受未知不制造「答案已到」事件');
+  assert.equal(registry.lateLedger.length, 0, '接受未知不写待领账本');
+  assert.equal(registry.stateItems().lost.length, 0, '接受未知不进 lost（不是已知失败）');
+  assert.deepEqual(registry.stateItems().items, [], '题目按已落定出列，不回滚、不提供重试');
+  assert.equal(
+    registry.submitLate({ batchId: claimedItem.batchId, questionId: 'q1', kind: 'answer', selected: [0] }),
+    'gone', '再次提交不会重复投递（题已落定）'
+  );
+  const raceClaimed = await Promise.race([
+    waitingClaimed.promise.then(() => 'woken'),
     flush().then(() => 'quiet')
   ]);
-  assert.equal(raceBad, 'quiet', '等待方未被唤醒（收件箱为空的「答案已到」不出现）');
-  waiting.dispose();
+  assert.equal(raceClaimed, 'quiet', '等待方未被「收件箱为空的答案已到」唤醒');
+  waitingClaimed.dispose();
 
-  // ── followup 通道（空闲）抛错同判：事件同样不发 ──
+  // ── 明确拒收组：通道不存在（调用前即确定没收下）⇒ failed、可重试 ──
+  const broken = fakeAgent('s-latefail'); // 默认 running → inject 通道
+  const pendingBad = registry.take(makeRequest(broken, [Q('q9')]), broken);
+  const badItem = registry.stateItems().items.find((item) => item.questionId === 'q9');
+  clockNow += 5000;
+  registry.timer.fire(registry.timer.armed.length - 1);
+  await pendingBad;
+  broken.inject = undefined;
+  assert.equal(
+    registry.submitLate({ batchId: badItem.batchId, questionId: 'q9', kind: 'answer', selected: [0] }),
+    'failed', '通道不存在＝明确拒收 → failed（已知失败、可重试）'
+  );
+  assert.equal(registry.stateItems().lost.length, 0, '已知失败不进 lost（那是补醒失败名单）');
+  assert.equal(registry.batches.size, 1, 'failed 回滚为 open——题保持可再投、批次留驻（ASK-LATE-FAILED-RETRY）');
+
+  // ── followup 通道（空闲）抛错、列表为空同样只是接受未知 ──
   const brokenIdle = fakeAgent('s-latefail-idle', { status: 'idle' });
   const pendingIdle = registry.take(makeRequest(brokenIdle, [Q('q2')]), brokenIdle);
   const idleItem = registry.stateItems().items.find((item) => item.questionId === 'q2');
   clockNow += 5000;
   // followup 先坏：超时结算的状态通知（空闲、可读、无未领取 → followup 通道）
-  // 与随后的迟到忽略同走该通道、同判抛错——否则状态通知先把 agent 转运行中，
-  // 迟到忽略会改走 inject、测不到 followup 抛错路径。
+  // 与随后的迟到忽略同走该通道——否则状态通知先把 agent 转运行中，迟到忽略会改走
+  // inject，测不到 followup 抛错路径。
   brokenIdle.followup = () => { throw new Error('agent gone idle'); };
   registry.timer.fire(registry.timer.armed.length - 1);
   await pendingIdle;
   const waitingIdle = watchLateAnswer(ctx, brokenIdle);
   assert.equal(
     registry.submitLate({ batchId: idleItem.batchId, questionId: 'q2', kind: 'ignore' }),
-    'failed', 'followup 抛错 → failed（两通道一个口径）'
+    'unconfirmed', 'followup 抛错且无在册证据 → 接受未知（两通道一个口径）'
   );
-  assert.equal(emitted.length, 0, 'followup 失败同样零事件');
+  assert.equal(emitted.length, 0, '接受未知同样零事件');
   assert.equal(
     (await Promise.race([waitingIdle.promise.then(() => 'woken'), flush().then(() => 'quiet')])),
-    'quiet', '空闲通道失败同样不唤醒等待方'
+    'quiet', '空闲通道接受未知同样不唤醒等待方'
   );
   waitingIdle.dispose();
 
@@ -4379,31 +4404,31 @@ hostTest('J25（A-F08）：投递次序先于唤醒判定——投递抛错不�
   assert.equal(signal.qid, 'q3', '唤醒信号透传题号');
   waitingOk.dispose();
 
-  // ── ASK-LATE-FAILED-RETRY（探针 M1 双故障形态回归）：q1 首投 failed（回执可
+  // ── ASK-LATE-FAILED-RETRY（探针 M1 双故障形态回归）：q9 首投 failed（回执可
   // 能丢失——主体侧只看到题仍在列表）后，通道恢复、重试同一提交＝重新投递，
   // 不落进「已有答案」的无说明 gone。
   assert.ok(
-    registry.stateItems().items.some((item) => item.questionId === 'q1'),
-    'q1 投递失败后回滚为 open——仍在轮询列表（「从未投出」与「已投递」可区分）'
+    registry.stateItems().items.some((item) => item.questionId === 'q9'),
+    'q9 投递失败后回滚为 open——仍在轮询列表（「从未投出」与「已投递」可区分）'
   );
   const healedDeliveries = [];
-  broken.inject = (message) => { healedDeliveries.push(message); };
+  broken.inject = (message) => { healedDeliveries.push(message); broken.inbox.nextStep.push(message); };
   assert.equal(
-    registry.submitLate({ batchId: badItem.batchId, questionId: 'q1', kind: 'answer', selected: [0] }),
+    registry.submitLate({ batchId: badItem.batchId, questionId: 'q9', kind: 'answer', selected: [0] }),
     'late', '通道恢复后重试同一提交 → 重新投递成功（不是 gone）'
   );
   assert.equal(healedDeliveries.length, 1, '重试真投递恰一次');
   assert.equal(
-    emitted.filter((e) => e.name === LATE_ANSWER_EVENT && e.payload.questionId === 'q1').length, 1,
-    '重试成功后 q1 事件恰一次'
+    emitted.filter((e) => e.name === LATE_ANSWER_EVENT && e.payload.questionId === 'q9').length, 1,
+    '重试成功后 q9 事件恰一次'
   );
   assert.ok(
-    !registry.stateItems().items.some((item) => item.questionId === 'q1'),
-    '重试成功后 q1 正常出列'
+    !registry.stateItems().items.some((item) => item.questionId === 'q9'),
+    '重试成功后 q9 正常出列'
   );
 });
 
-hostTest('J25b（ASK-LATE-DELIVERY-RECEIPT-01）：迟到投递三对照——接收后报错按已到达处理（重试不重复通知）；拒收落已知失败终局（直接回执、同 ID 重放、只读重查同一结果），新 ID 重试可恢复；接收后报错的只读重查得到送达', async () => {
+hostTest('J25b（ASK-LATE-DELIVERY-RECEIPT-01）：迟到投递四对照——接收后报错按已到达处理（重试不重复通知）；通道缺失的明确拒收落已知失败终局（直接回执、同 ID 重放、只读重查同一结果），新 ID 重试可恢复；抛错但无在册证据（含已入箱后被领取、列表为空）按接受未知，不回滚、不重试、同 ID 只读为 unconfirmed 终局；接收后报错的只读重查得到送达', async () => {
   let now = 1_000_000;
   const { registry } = makeRegistry({ clock: () => now });
   const service = new AskTakeoverService({ reflect: { provide() {} } }, registry);
@@ -4441,11 +4466,11 @@ hostTest('J25b（ASK-LATE-DELIVERY-RECEIPT-01）：迟到投递三对照——�
   '① 新 ID 再答已落定（批已出列）的题 → 记录缺席');
   assert.equal(injectAttempts, 1, '① 已收进收件箱的答复不重复通知 Agent');
 
-  // ── ② 拒收：抛错且收件箱里没有本批本题的通知 ──
+  // ── ② 明确拒收：投递通道不存在（调用前即确定没收下） ──
   const refused = fakeAgent('s-late-refused');
   const batchB = await expire(refused, Q('q2'));
   const injectCalls = [];
-  refused.inject = (message) => { injectCalls.push(message); throw new Error('agent gone'); };
+  refused.inject = undefined;
   const opB = envelope('answer', refused.id, registry, { batchId: batchB, questionId: 'q2', selected: [1] });
   assert.deepEqual(await service.answer(opB), { outcome: 'failed' }, '② 直接回执＝未送达');
   assert.ok(registry.stateItems(refused.id).items.some((item) => item.questionId === 'q2'),
@@ -4455,14 +4480,38 @@ hostTest('J25b（ASK-LATE-DELIVERY-RECEIPT-01）：迟到投递三对照——�
   assert.deepEqual(recheck.receipt, { state: 'undelivered', receipt: { outcome: 'failed' } },
     '② 只读重查与直接回执同一结果');
   assert.deepEqual(await service.answer(opB), { outcome: 'failed' }, '② 同 ID 重放回同一失败回执');
-  assert.equal(injectCalls.length, 1, '② 重放不重复投递');
-  // 通道恢复：新操作 ID 重试 → 重新投递成功（已入箱的答复不会因此重复：上一条
-  // 从未入箱）。
+  assert.equal(injectCalls.length, 0, '② 重放不重复投递（通道缺失时调用前即失败）');
+  // 通道恢复：新操作 ID 重试 → 重新投递成功（上一条从未入箱）。
   refused.inject = (message) => { injectCalls.push(message); refused.inbox.nextStep.push(message); };
   assert.deepEqual(await service.answer(envelope('answer', refused.id, registry,
     { batchId: batchB, questionId: 'q2', selected: [1] })), { outcome: 'late' }, '② 恢复后新 ID 重试 → 送达');
-  assert.equal(injectCalls.length, 2, '② 重试真投递恰一次');
+  assert.equal(injectCalls.length, 1, '② 重试真投递恰一次');
   assert.equal(registry.stateItems(refused.id).items.length, 0, '② 重试成功后出列');
+
+  // ── ②b 接受未知：抛错前通知已入箱、随后被领取，catch 时列表为空 ──
+  const ambiguous = fakeAgent('s-late-ambiguous');
+  const batchD = await expire(ambiguous, Q('q4'));
+  let ambiguousAttempts = 0;
+  ambiguous.inject = (message) => {
+    ambiguousAttempts += 1;
+    ambiguous.inbox.nextStep.push(message);
+    ambiguous.inbox.nextStep.length = 0; // 宿主在同一调用里领取
+    throw new Error('claimed before wake failed');
+  };
+  const opD = envelope('answer', ambiguous.id, registry, { batchId: batchD, questionId: 'q4', selected: [0] });
+  assert.deepEqual(await service.answer(opD), { outcome: 'unconfirmed' },
+    '②b 无在册证据 ⇒ 接受未知（不冒称送达，也不判拒收）');
+  assert.ok(!registry.stateItems(ambiguous.id).items.some((item) => item.questionId === 'q4'),
+    '②b 题目不回滚（可能已送达，回滚会允许重复投递）');
+  assert.deepEqual((await service.state({ action: 'state', sessionId: ambiguous.id, operationId: opD.operationId })).receipt,
+    { state: 'unconfirmed', receipt: { outcome: 'unconfirmed' } },
+    '②b 操作落 unconfirmed 终局，客户端据此立即显示结果、结清在途');
+  assert.deepEqual(await service.answer(opD), { outcome: 'unconfirmed' },
+    '②b 同 ID 重放回原终局（不再投递）');
+  assert.deepEqual(await service.answer(envelope('answer', ambiguous.id, registry,
+    { batchId: batchD, questionId: 'q4', selected: [1] })), { outcome: 'gone', undelivered: true },
+  '②b 新 ID 再答已落定的题 → 记录缺席（不重复投递）');
+  assert.equal(ambiguousAttempts, 1, '②b 不自动重发');
 
   // ── ③ 「不答」同一口径：接收后报错按已到达；拒收落已知失败 ──
   const idle = fakeAgent('s-late-idle-throws', { status: 'idle' });
@@ -6772,7 +6821,7 @@ test('J65：探针证据纪律自检——同标签 fault 只留本次记录、�
 // 成功零动作（瞬态闪断自愈）、其余未决（下次重探）。装置＝J55 骨架＋
 // `ctx.on` 捕获 connection/reset 监听＋`lastNs.state()` 探测回执由用例手工
 // 编排（回执形态与时点全部受控——三态分判必须精确编排探测回执）。
-test('J59：依赖撤下承接——reset 探测三态分判＋证实回收幂等＋恢复经既有装配路径重建（§4.3，修前红）', async () => {
+test('J59：依赖撤下承接——reset 探测三态分判＋证实回收幂等＋恢复经既有装配路径重建', async () => {
   const react = makeMiniReact();
   const armed = [];
   const cleared = [];
@@ -6914,7 +6963,7 @@ test('J59：依赖撤下承接——reset 探测三态分判＋证实回收幂�
   }
 });
 
-test('J60：面板摘要计数三态（按会话分册）——首读失败无缓存不以 0 冒充确证零题；成功后失败摘要位＝countStale 不摆缓存计数；恢复后计数回真、确无题不摆摘要（UI-STATE-04-B，修前红）', async () => {
+test('J60：面板摘要计数三态（按会话分册）——首读失败无缓存不以 0 冒充确证零题；成功后失败摘要位＝countStale 不摆缓存计数；恢复后计数回真、确无题不摆摘要', async () => {
   const react = makeMiniReact();
   const intervals = [];
   const pendingTimers = new Map();
@@ -8344,7 +8393,7 @@ async function makeAskPanelRig(options = {}) {
   return rig;
 }
 
-test('J-EMPTY-1：冷启动、无题、空读成功 → 无面板、只留播报区；面板渲染函数仍登记观察会话并发起来读（ASK-PANEL-EMPTY-01，修前红）', async () => {
+test('J-EMPTY-1：冷启动、无题、空读成功 → 无面板、只留播报区；面板渲染函数仍登记观察会话并发起来读', async () => {
   const rig = await makeAskPanelRig();
   // 首读在途（尚无任何成功读取）：面板不渲染（需求 5.7.7「正在读取」限定已打开的面板）。
   rig.assertAnnouncerOnly(rig.renderPanel('s1'), '首读在途');
@@ -8361,7 +8410,7 @@ test('J-EMPTY-1：冷启动、无题、空读成功 → 无面板、只留播报
   rig.model.dispose();
 });
 
-test('J-EMPTY-2：延迟撤下窗口——窗口内仍渲染空态、窗口内再空读不截断、到期自行 notify 后只剩播报区、窗口内关闭开关复位（ASK-PANEL-EMPTY-01，修前红）', async () => {
+test('J-EMPTY-2：延迟撤下窗口——窗口内仍渲染空态、窗口内再空读不截断、到期自行 notify 后只剩播报区、窗口内关闭开关复位', async () => {
   const rig = await makeAskPanelRig();
   rig.renderPanel('s1');
   await rig.resolve({ ok: true, value: { serverNow: 5000, items: [rig.it('b1', 'q1', 's1', 9000)] } });
@@ -8414,7 +8463,7 @@ test('J-EMPTY-2：延迟撤下窗口——窗口内仍渲染空态、窗口内�
   rig.model.dispose();
 });
 
-test('J-EMPTY-3：窗口过后再出新题 → 面板重挂、载体重发、草稿由模型还原；窗口内再出新题 → 定时器取消、载体不撤不重发（ASK-PANEL-EMPTY-01，修前红）', async () => {
+test('J-EMPTY-3：窗口过后再出新题 → 面板重挂、载体重发、草稿由模型还原；窗口内再出新题 → 定时器取消、载体不撤不重发', async () => {
   const rig = await makeAskPanelRig();
   rig.renderPanel('s1');
   await rig.resolve({ ok: true, value: { serverNow: 5000, items: [rig.it('b1', 'q1', 's1', 9000)] } });
@@ -8463,7 +8512,7 @@ test('J-EMPTY-3：窗口过后再出新题 → 面板重挂、载体重发、草
   rig.model.dispose();
 });
 
-test('J-EMPTY-4：故障档不消隐——有过成功读取后的读取失败、服务缺席、加时无在窗批、所属会话的动作失败照常渲染；首读失败且从未成功读过 → 仅播报区（ASK-PANEL-EMPTY-01 不变式；对照项修前红）', async () => {
+test('J-EMPTY-4：故障档不消隐——有过成功读取后的读取失败、服务缺席、加时无在窗批、所属会话的动作失败照常渲染；首读失败且从未成功读过 → 仅播报区', async () => {
   const rig = await makeAskPanelRig();
   // 对照：首次读取失败且从未成功读过（readBySession 缺席）→ 仅播报区（与 J-EMPTY-1／J60 一致）。
   rig.renderPanel('s1');
@@ -8513,7 +8562,7 @@ test('J-EMPTY-4：故障档不消隐——有过成功读取后的读取失败�
   rig.model.dispose();
 });
 
-test('J-EMPTY-5：面板收起时全清 → 立即撤下、无窗口、只剩播报区（ASK-PANEL-EMPTY-01，修前红）', async () => {
+test('J-EMPTY-5：面板收起时全清 → 立即撤下、无窗口、只剩播报区', async () => {
   const rig = await makeAskPanelRig();
   rig.renderPanel('s1');
   await rig.resolve({ ok: true, value: { serverNow: 5000, items: [rig.it('b1', 'q1', 's1', 9000)] } });
@@ -8613,7 +8662,7 @@ async function recheck(rig, expectedOpId, receipt, items) {
 }
 const deliveredFrame = (items) => ({ ok: true, value: { serverNow: 5000, items } });
 
-test('J70：首看引导非错误——原因行 data-tone=guide、aria-describedby 关联、aria-invalid 缺席；按下禁用提交（含按钮内子孙）才转错误色；选择变化复位（ASK-PANEL-READABILITY-022，修前红）', async () => {
+test('J70：首看引导非错误——原因行 data-tone=guide、aria-describedby 关联、aria-invalid 缺席；按下禁用提交（含按钮内子孙）才转错误色；选择变化复位', async () => {
   // 修前：首帧原因行即错误色且无 data-tone；行上无 onPointerDown；选项组无 aria-describedby。
   const rig = await makeAskPanelRig();
   await rig.withDocument(async (doc) => {
@@ -8670,7 +8719,7 @@ test('J70：首看引导非错误——原因行 data-tone=guide、aria-describe
   });
 });
 
-test('J70b：组合期引导色——组合中原因行为中性引导且提交禁用；组合结束按 attempted 与有效性复位（设计 §5.3，修前红）', async () => {
+test('J70b：组合期引导色——组合中原因行为中性引导且提交禁用；组合结束按 attempted 与有效性复位', async () => {
   const rig = await makeAskPanelRig();
   await rig.withDocument(async (doc) => {
     const single = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
@@ -8726,7 +8775,7 @@ function domIdAudit(tree) {
   return { ids, refs };
 }
 
-test('J70c：含空白题号的 id 合法——题干 id 未被二次编码、原因行／输入框 id 用独立前缀且对题号编码；全部 IDREF 在树内可解析（设计 §4.1／§6，修前红）', async () => {
+test('J70c：含空白题号的 id 合法——题干 id 未被二次编码、原因行／输入框 id 用独立前缀且对题号编码；全部 IDREF 在树内可解析', async () => {
   const rig = await makeAskPanelRig();
   const q = rig.it('ask-1-ab', 'q 1\tb', 's1', 9000, [{ label: 'a' }]);
   rig.renderPanel('s1');
@@ -8752,7 +8801,7 @@ test('J70c：含空白题号的 id 合法——题干 id 未被二次编码、�
   rig.model.dispose();
 });
 
-test('J70d：跨题不撞 id——同批 q1="q"、q2="q-reason" 时原因行／输入框 id 与任一题干 id 不同；两题 IDREF 各自解析到本题（设计 §4.1／§6，修前红）', async () => {
+test('J70d：跨题不撞 id——同批 q1="q"、q2="q-reason" 时原因行／输入框 id 与任一题干 id 不同；两题 IDREF 各自解析到本题', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('ask-2-cd', 'q', 's1', 9000, [{ label: 'a' }]);
   const q2 = rig.it('ask-2-cd', 'q-reason', 's1', 9000, [{ label: 'b' }]);
@@ -8783,7 +8832,7 @@ test('J70d：跨题不撞 id——同批 q1="q"、q2="q-reason" 时原因行／�
   rig.model.dispose();
 });
 
-test('J71：自定义项收起／展开——无草稿时只一行选择项；选中或有草稿时展开三行输入框；可聚焦站点数随之增减（设计 §4.2，修前红）', async () => {
+test('J71：自定义项收起／展开——无草稿时只一行选择项；选中或有草稿时展开三行输入框；可聚焦站点数随之增减', async () => {
   // 修前：首帧恒有 textarea。
   const rig = await makeAskPanelRig();
   const opts2 = [{ label: 'a' }, { label: 'b' }];
@@ -8824,7 +8873,7 @@ test('J71：自定义项收起／展开——无草稿时只一行选择项；�
   rig.model.dispose();
 });
 
-test('J72：无内滚动与题组属性——每题 role=group＋aria-posinset／aria-setsize／aria-labelledby；无可见题位行；.ats-ask-panel 不再内滚、题间分隔线在场（设计 §4.2/§4.3，修前红）', async () => {
+test('J72：无内滚动与题组属性——每题 role=group＋aria-posinset／aria-setsize／aria-labelledby；无可见题位行；.ats-ask-panel 不再内滚、题间分隔线在场', async () => {
   const rig = await makeAskPanelRig();
   const items = [rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]), rig.it('b1', 'q2', 's1', 9000), rig.it('b2', 'q3', 's1', 9000, [{ label: 'x' }, { label: 'y' }])];
   rig.renderPanel('s1');
@@ -8855,7 +8904,7 @@ test('J72：无内滚动与题组属性——每题 role=group＋aria-posinset�
   rig.model.dispose();
 });
 
-test('J72b：提交后焦点——题落定卸载时焦点到下一题第一个选项；无下一题到面板标题；题仍在场（收起／切换）不动焦点；窗口失焦不算离开本题（设计 §6／§8.0，修前红）', async () => {
+test('J72b：提交后焦点——题落定卸载时焦点到下一题第一个选项；无下一题到面板标题；题仍在场（收起／切换）不动焦点；窗口失焦不算离开本题', async () => {
   // 修前：焦点落 body（无落定逻辑，替身记 null）。装置按设计 §8.0：AskItem 卸载由
   // unmountItem() 模拟（activeElement 先复位到 body、再跑 effect 清理 → 上报
   // onFocusLostOnUnmount），父级 AskPanel 持久渲染（renderPanel 复用 hooks）在
@@ -8988,7 +9037,7 @@ const askSummaries = (rig, sid) => rig.allByClass(rig.renderPanel(sid), 'ats-ask
   .map((node) => String(node.children));
 const askRecord = (storage) => JSON.parse(storage.get('dsh-async-tools:ask:v1'));
 
-test('J73：两会话一成一败保草稿——S2 失败后条目仍在且标 stale、草稿/收起保留、摘要位 countStale 不摆缓存计数、期限显示上次确认、S2 载体撤下且名单也不重发（设计 §4.4／§5.1，修前红）', async () => {
+test('J73：两会话一成一败保草稿——S2 失败后条目仍在且标 stale、草稿/收起保留、摘要位 countStale 不摆缓存计数、期限显示上次确认、S2 载体撤下且名单也不重发', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
   const q2 = rig.it('b2', 'q2', 's2', 90_000);
@@ -9035,7 +9084,7 @@ test('J73：两会话一成一败保草稿——S2 失败后条目仍在且标 s
   rig.model.dispose();
 });
 
-test('J73a：读零题后失败保留面板＋只报 stateFailed（不用 countUnknown、不摆计数）；从未成功即失败不渲染题目面板（设计 §5.1，修前红）', async () => {
+test('J73a：读零题后失败保留面板＋只报 stateFailed（不用 countUnknown、不摆计数）；从未成功即失败不渲染题目面板', async () => {
   const rig = await makeAskPanelRig();
   rig.renderPanel('s1');
   rig.renderPanel('s3');
@@ -9056,7 +9105,7 @@ test('J73a：读零题后失败保留面板＋只报 stateFailed（不用 countU
   rig.model.dispose();
 });
 
-test('J73b：全部失败不报旧数——摘要位 countStale、无「题待回答」；恢复成功 1 题摘要回真（设计 §4.4，修前红）', async () => {
+test('J73b：全部失败不报旧数——摘要位 countStale、无「题待回答」；恢复成功 1 题摘要回真', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
   const q2 = rig.it('b1', 'q2', 's1', 90_000);
@@ -9072,7 +9121,7 @@ test('J73b：全部失败不报旧数——摘要位 countStale、无「题待�
   rig.model.dispose();
 });
 
-test('J73c：读取失败不盖动作故障——S1 的未确认行仍在 S1 面板；S2 读取失败只在 S2 报 stateFailed（设计 §4.4，修前红）', async () => {
+test('J73c：读取失败不盖动作故障——S1 的未确认行仍在 S1 面板；S2 读取失败只在 S2 报 stateFailed', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
   const q2 = rig.it('b2', 'q2', 's2', 90_000);
@@ -9093,7 +9142,7 @@ test('J73c：读取失败不盖动作故障——S1 的未确认行仍在 S1 面
   rig.model.dispose();
 });
 
-test('J73d：恢复后不重播旧题——S2 断线期间 S1 成功多轮不改变 S2 播报序号；恢复同题不重播、只播新增 1 题（设计 §4.4，修前红）', async () => {
+test('J73d：恢复后不重播旧题——S2 断线期间 S1 成功多轮不改变 S2 播报序号；恢复同题不重播、只播新增 1 题', async () => {
   const rig = await makeAskPanelRig();
   const s1q = rig.it('b1', 'q1', 's1', 90_000);
   const a = rig.it('b2', 'a', 's2', 90_000);
@@ -9124,7 +9173,7 @@ test('J73d：恢复后不重播旧题——S2 断线期间 S1 成功多轮不改
   rig.model.dispose();
 });
 
-test('J73e：倒计时时钟基准按会话——S1 成功帧 serverNow=T1 不覆盖 S2 上一成功帧 T0；S2 条目按 T0 取基准（设计 §4.4，修前红）', async () => {
+test('J73e：倒计时时钟基准按会话——S1 成功帧 serverNow=T1 不覆盖 S2 上一成功帧 T0；S2 条目按 T0 取基准', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
   const q2 = rig.it('b2', 'q2', 's2', 6000); // T0=5000 时在窗；T1=20000 时已过期
@@ -9146,7 +9195,7 @@ test('J73e：倒计时时钟基准按会话——S1 成功帧 serverNow=T1 不�
   rig.model.dispose();
 });
 
-test('J73f：失败期间收起态不自动展开——S2 失败 3 轮（S1 成功帧不包含 S2 批次）后恢复同批，已见集合不丢、收起保持、不重新展开（设计 §4.4，修前红）', async () => {
+test('J73f：失败期间收起态不自动展开——S2 失败 3 轮（S1 成功帧不包含 S2 批次）后恢复同批，已见集合不丢、收起保持、不重新展开', async () => {
   const storage = new Map();
   const rig = await makeAskPanelRig({ storage });
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
@@ -9171,7 +9220,7 @@ test('J73f：失败期间收起态不自动展开——S2 失败 3 轮（S1 成�
   rig.model.dispose();
 });
 
-test('J73f2：修剪按会话分册——S2 失败时 S1 成功帧只修剪 S1 自己的旧草稿；S2 草稿/条目/已见保持；跨会话同批号不互相保留（设计 §4.4，修前红）', async () => {
+test('J73f2：修剪按会话分册——S2 失败时 S1 成功帧只修剪 S1 自己的旧草稿；S2 草稿/条目/已见保持；跨会话同批号不互相保留', async () => {
   // 输入源说明：本用例锁的是**行为结果**（S1 旧草稿按 S1 自己的册修剪、S2 失败
   // 时草稿/条目/已见不丢、跨会话同批号不互相保），不是 `syncCarriers` 实参的
   // 输入源。设计原写「修剪输入取本次成功帧的 batchesBySession」，实现按本轮
@@ -9230,7 +9279,7 @@ test('J73f2：修剪按会话分册——S2 失败时 S1 成功帧只修剪 S1 �
   rig.model.dispose();
 });
 
-test('J73g：加时无在窗批按会话且不与在途同显——S1 的 extendNoWaiting 不被 S2 加时清除；S1 新加时发起即撤旧行、在途行取代；落定后按结果重写（设计 §4.5，修前红）', async () => {
+test('J73g：加时无在窗批按会话且不与在途同显——S1 的 extendNoWaiting 不被 S2 加时清除；S1 新加时发起即撤旧行、在途行取代；落定后按结果重写', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
   const q2 = rig.it('b2', 'q2', 's2', 90_000);
@@ -9286,7 +9335,7 @@ test('J73g：加时无在窗批按会话且不与在途同显——S1 的 extend
   rig.model.dispose();
 });
 
-test('J73h：时钟与标题按会话——S1 成功、S2 失败时 S2 用 T0 判在窗但不发布载体、标题不显示读取中；S3 从未成功即失败不渲染标题/计数（设计 §4.4，修前红）', async () => {
+test('J73h：时钟与标题按会话——S1 成功、S2 失败时 S2 用 T0 判在窗但不发布载体、标题不显示读取中；S3 从未成功即失败不渲染标题/计数', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
   const q2 = rig.it('b2', 'q2', 's2', 6000);
@@ -9310,7 +9359,7 @@ test('J73h：时钟与标题按会话——S1 成功、S2 失败时 S2 用 T0 �
   rig.model.dispose();
 });
 
-test('J73i：unknown 故障壳——从未成功即失败但有动作故障时只渲染故障行，无标题/摘要/加时；无故障时仍只有播报区（设计 §5.1，修前红）', async () => {
+test('J73i：unknown 故障壳——从未成功即失败但有动作故障时只渲染故障行，无标题/摘要/加时；无故障时仍只有播报区', async () => {
   const rig = await makeAskPanelRig();
   rig.renderPanel('s3');
   await pollMixed(rig, { s3: askFail() });
@@ -9332,7 +9381,7 @@ test('J73i：unknown 故障壳——从未成功即失败但有动作故障时�
   rig.model.dispose();
 });
 
-test('J74：未确认期间锁同题——封套不明后在途登记驱动提交／不答的进行中锁（标签仍是「提交」「不答」）；题下在途行满 7 秒才出现（分动作句＋核对句，不足 7 秒不同屏「无法确认」句）；程序化再点不二次提交（ASK-ACTION-RECEIPT-022／ASK-ACTION-FEEDBACK-01，修前红）', async () => {
+test('J74：未确认期间锁同题——封套不明后在途登记驱动提交／不答的进行中锁（标签仍是「提交」「不答」）；题下在途行满 7 秒才出现（分动作句＋核对句，不足 7 秒不同屏「无法确认」句）；程序化再点不二次提交', async () => {
   // 反例都要红：回执不明后按钮解锁、第二次点击被受理；往返期把标签换成「正在提交…」
   // 一类的忙碌文案，在途行立即出现。
   const rig = await makeAskPanelRig();
@@ -9394,7 +9443,7 @@ test('J74：未确认期间锁同题——封套不明后在途登记驱动提�
     'pendingByQuestion 按会话／批次／题身份登记');
   rig.model.dispose();
 });
-test('J74b：回执重查落账——accepted 出确认行、题离场前保持锁定且无故障；rejected 落故障并按作答句报；undelivered 记入未送达名单（设计 §4.5／§3.2，修前红）', async () => {
+test('J74b：回执重查落账——accepted 出确认行、题离场前保持锁定且无故障；rejected 落故障并按作答句报；undelivered 记入未送达名单', async () => {
   // 修前：absorbReceipts 只删键不落账，rejected 后无行。
   const clock = useFakeClock();
   const rig = await makeAskPanelRig();
@@ -9470,7 +9519,7 @@ test('J74b：回执重查落账——accepted 出确认行、题离场前保持�
     clock.restore();
   }
 });
-test('J74b2：直接拒绝带原因——动作 RPC 同步回 ok:false 写 {kind:rejected, reasonKey, reasonText}；已知键经 uiLang 翻译、无键保留服务端原文；题内 aria-invalid 置真（设计 §4.5，修前红）', async () => {
+test('J74b2：直接拒绝带原因——动作 RPC 同步回 ok:false 写 {kind:rejected, reasonKey, reasonText}；已知键经 uiLang 翻译、无键保留服务端原文；题内 aria-invalid 置真', async () => {
   // 修前变异：直接拒绝不带原因（或复用重查路径的 {kind} 形态）→ 面板行无原因句。
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
@@ -9536,7 +9585,7 @@ test('J74b2：直接拒绝带原因——动作 RPC 同步回 ok:false 写 {kind
   rig.model.dispose();
 });
 
-test('J74b3：故障按题键入——题 A 的拒绝行不被题 B 的成功清掉；题 A 再提交成功才清（设计 §4.5「故障键入」，修前红）', async () => {
+test('J74b3：故障按题键入——题 A 的拒绝行不被题 B 的成功清掉；题 A 再提交成功才清', async () => {
   const rig = await makeAskPanelRig();
   const qA = rig.it('b1', 'qa', 's1', 9000, [{ label: 'a' }]);
   const qB = rig.it('b1', 'qb', 's1', 9000, [{ label: 'b' }]);
@@ -9572,7 +9621,7 @@ test('J74b3：故障按题键入——题 A 的拒绝行不被题 B 的成功清
   rig.model.dispose();
 });
 
-test('J74c：不答独立文案——ignore 在途不足 7 秒只有进行中锁（标签仍是「不答」），到提示时点题下出 ask.ignoreFailed＋核对句；rejected 显示 ask.ignoreRejected（重查不附原因）；转档后行只写 ask.ignoreFailed＋「知道了」（非作答句、不拼重试句）并保持锁定（设计 §5.2／§3.3，修前红）', async () => {
+test('J74c：不答独立文案——ignore 在途不足 7 秒只有进行中锁（标签仍是「不答」），到提示时点题下出 ask.ignoreFailed＋核对句；rejected 显示 ask.ignoreRejected（重查不附原因）；转档后行只写 ask.ignoreFailed＋「知道了」（非作答句、不拼重试句）并保持锁定', async () => {
   // 修前：显示作答句 ask.callFailed／ask.answerRejected。
   const clock = useFakeClock();
   const rig = await makeAskPanelRig();
@@ -9650,7 +9699,7 @@ test('J74c：不答独立文案——ignore 在途不足 7 秒只有进行中锁
     clock.restore();
   }
 });
-test('J74d：多条在途轮转核对——同会话两条在途，state 的 operationId 按登记序轮转 A→B→A（设计 §4.5，修前红）', async () => {
+test('J74d：多条在途轮转核对——同会话两条在途，state 的 operationId 按登记序轮转 A→B→A', async () => {
   // 修前：恒为最后一条。
   const rig = await makeAskPanelRig();
   const qA = rig.it('b1', 'qa', 's1', 9000, [{ label: 'a' }]);
@@ -9683,7 +9732,7 @@ test('J74d：多条在途轮转核对——同会话两条在途，state 的 ope
   rig.model.dispose();
 });
 
-test('J74e：转档顺序——先重查再判超时：计时超 5 分钟但不重查不转档；重查回 unconfirmed 且 at 超 5 分钟才转未确认档（行只写分动作句＋「知道了」、保持锁定）；未超 5 分钟重查 unconfirmed 保留；按「知道了」解除后重试用新 operationId（设计 §4.5／§3.3，修前红）', async () => {
+test('J74e：转档顺序——先重查再判超时：计时超 5 分钟但不重查不转档；重查回 unconfirmed 且 at 超 5 分钟才转未确认档（行只写分动作句＋「知道了」、保持锁定）；未超 5 分钟重查 unconfirmed 保留；按「知道了」解除后重试用新 operationId', async () => {
   // 反例：只看计时、不看重查——计时一到即转档。
   const clock = useFakeClock();
   const rig = await makeAskPanelRig();
@@ -9749,7 +9798,7 @@ test('J74e：转档顺序——先重查再判超时：计时超 5 分钟但不�
     clock.restore();
   }
 });
-test('J74f：加时在途行——未兑现时按钮锁定、不足 7 秒无行；回执不明后仍保留在途，到提示时点出 ask.extendFailed＋核对句；假时钟过 5 分钟且重查 unconfirmed 才转档为 ask.extendFailed＋「知道了」、按钮保持锁定，锁定随记录恢复，「知道了」只收起提示——同批仍在等待时锁继续、再点重新显示原因行，锁定的批次不再等待后解除（设计 §4.5／§3.3／§3.4；ASK-ACTION-RECEIPT-022，修前红）', async () => {
+test('J74f：加时在途行——未兑现时按钮锁定、不足 7 秒无行；回执不明后仍保留在途，到提示时点出 ask.extendFailed＋核对句；假时钟过 5 分钟且重查 unconfirmed 才转档为 ask.extendFailed＋「知道了」、按钮保持锁定，锁定随记录恢复，「知道了」只收起提示——同批仍在等待时锁继续、再点重新显示原因行，锁定的批次不再等待后解除', async () => {
   const clock = useFakeClock();
   const storage = new Map();
   const rig = await makeAskPanelRig({ storage });
@@ -9869,7 +9918,7 @@ test('J74f：加时在途行——未兑现时按钮锁定、不足 7 秒无行�
     clock.restore();
   }
 });
-test('J74g：在途锁不置 attempted——未选题点「不答」（不置 attempted）→ ignore 回执不明（在途锁标注两钮）→ 行上按下禁用提交仍 guide、无 aria-invalid；题离场再进场、在途结束后再按下才转 error（设计 §4.1／§5.3，修前红）', async () => {
+test('J74g：在途锁不置 attempted——未选题点「不答」（不置 attempted）→ ignore 回执不明（在途锁标注两钮）→ 行上按下禁用提交仍 guide、无 aria-invalid；题离场再进场、在途结束后再按下才转 error', async () => {
   const rig = await makeAskPanelRig();
   await rig.withDocument(async (doc) => {
     const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
@@ -9913,7 +9962,7 @@ test('J74g：在途锁不置 attempted——未选题点「不答」（不置 at
     rig.model.dispose();
   });
 });
-test('J75：同步抛错释放 busy——answer／ignore 调用同步抛错＝请求未发出：不向调用方抛、onDone 恰一次 false、在途撤销、故障 {not-sent}、面板不显示事实句（D1 待产品决定；不借用「无法确认」句、无重试句／刷新句）、按钮恢复、无未处理拒绝（ASK-SYNC-THROW-01，修前红）', async () => {
+test('J75：同步抛错释放 busy——answer／ignore 调用同步抛错＝请求未发出：不向调用方抛、onDone 恰一次 false、在途撤销、故障 {not-sent}、面板不显示事实句（D1 待产品决定；不借用「无法确认」句、无重试句／刷新句）、按钮恢复、无未处理拒绝', async () => {
   // 修前：异常冒到 onClick，busyRef 卡住，在途登记留着。
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
@@ -10010,7 +10059,7 @@ test('J75：同步抛错释放 busy——answer／ignore 调用同步抛错＝�
   rig.model.dispose();
 });
 
-test('J75b：链末保护——回执处理里的通知抛错：重查照发、onDone 恰一次、无未处理拒绝；同步抛错且通知抛错：复查读取不被跳过（设计 §4.6，与 J23h 同形；修前红）', async () => {
+test('J75b：链末保护——回执处理里的通知抛错：重查照发、onDone 恰一次、无未处理拒绝；同步抛错且通知抛错：复查读取不被跳过', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
   rig.renderPanel('s1');
@@ -10131,7 +10180,7 @@ function actionFaultRow(rig, sid = 's1') {
   return rows.find((row) => Array.isArray(row.children) && row.children.length > 1) ?? rows[0];
 }
 
-test('J76a：在途登记写回记录——提交回执不明后 storage 的 pending 恰七字段、at 取登记时刻（设计 §4.2，修前红）', async () => {
+test('J76a：在途登记写回记录——提交回执不明后 storage 的 pending 恰七字段、at 取登记时刻', async () => {
   const storage = new Map();
   const rig = await makeAskPanelRig({ storage });
   const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
@@ -10157,7 +10206,7 @@ test('J76a：在途登记写回记录——提交回执不明后 storage 的 pen
   rig.model.dispose();
 });
 
-test('J76b：重挂恢复在途锁——记录里的 pending 恢复成 pendingByQuestion（含题干）并锁题（设计 §4.2–§4.3，修前红）', async () => {
+test('J76b：重挂恢复在途锁——记录里的 pending 恢复成 pendingByQuestion（含题干）并锁题', async () => {
   const storage = new Map();
   const at = Date.now();
   seedAskState(storage, { pending: { opA: {
@@ -10187,7 +10236,7 @@ test('J76b：重挂恢复在途锁——记录里的 pending 恢复成 pendingBy
   rig.model.dispose();
 });
 
-test('J76c：恢复后的首次读取携带 operationId 只读核对；inflight 保留、accepted 落账清行（设计 §4.3，修前红）', async () => {
+test('J76c：恢复后的首次读取携带 operationId 只读核对；inflight 保留、accepted 落账清行', async () => {
   const storage = new Map();
   seedAskState(storage, { pending: { opA: {
     action: 'answer', sessionId: 's1', batchId: 'b1', questionId: 'q1',
@@ -10207,7 +10256,7 @@ test('J76c：恢复后的首次读取携带 operationId 只读核对；inflight 
   rig.model.dispose();
 });
 
-test('J76d：计时从登记的 at 起算——刷新前 4 分钟的登记刷新后 1 分钟转档，行＝859＋863＋知道了（设计 §4.4，修前红）', async () => {
+test('J76d：计时从登记的 at 起算——刷新前 4 分钟的登记刷新后 1 分钟转档，行＝859＋863＋知道了', async () => {
   const clock = useFakeClock();
   try {
     const storage = new Map();
@@ -10242,7 +10291,7 @@ test('J76d：计时从登记的 at 起算——刷新前 4 分钟的登记刷新
   }
 });
 
-test('J76e：刷新后首读换代——旧代 pending 转未确认故障、null 代仍交重查、草稿按既有规则清（设计 §4.7，修前红）', async () => {
+test('J76e：刷新后首读换代——旧代 pending 转未确认故障、null 代仍交重查、草稿按既有规则清', async () => {
   const storage = new Map();
   const at = Date.now();
   seedAskState(storage, {
@@ -10272,7 +10321,7 @@ test('J76e：刷新后首读换代——旧代 pending 转未确认故障、null
   rig.model.dispose();
 });
 
-test('J76e2：页面开着时换代立即转档——同一 rig 第二次读取 g2 后旧代在途转档、null 代对照保留（设计 §4.7，修前红）', async () => {
+test('J76e2：页面开着时换代立即转档——同一 rig 第二次读取 g2 后旧代在途转档、null 代对照保留', async () => {
   const storage = new Map();
   const at = Date.now();
   seedAskState(storage, {
@@ -10304,7 +10353,7 @@ test('J76e2：页面开着时换代立即转档——同一 rig 第二次读取 
   rig.model.dispose();
 });
 
-test('J76f：孤儿在途行——题不在列表时满 7 秒出「按动作分句 · 题干＋核对句」；不足 7 秒不成行；核对 accepted 后换成确认行（设计 §4.6／§3.3，修前红）', async () => {
+test('J76f：孤儿在途行——题不在列表时满 7 秒出「按动作分句 · 题干＋核对句」；不足 7 秒不成行；核对 accepted 后换成确认行', async () => {
   const storage = new Map();
   seedAskState(storage, { pending: { opA: {
     action: 'answer', sessionId: 's1', batchId: 'b1', questionId: 'q1',
@@ -10351,7 +10400,7 @@ test('J76f：孤儿在途行——题不在列表时满 7 秒出「按动作分�
   rig2.model.dispose();
   rig.model.dispose();
 });
-test('J76g：孤儿查不清——未满 7 秒不成行、到点出在途行；超窗后转档为分动作句 · 题干＋知道了、不拼重试句（设计 §4.6／§6.3／§3.5，修前红）', async () => {
+test('J76g：孤儿查不清——未满 7 秒不成行、到点出在途行；超窗后转档为分动作句 · 题干＋知道了、不拼重试句', async () => {
   const clock = useFakeClock();
   try {
     const storage = new Map();
@@ -10383,7 +10432,7 @@ test('J76g：孤儿查不清——未满 7 秒不成行、到点出在途行；�
     clock.restore();
   }
 });
-test('J76h：恢复不自动展开——seen/collapsed/pending 恢复后仍收起、不渲染题、不抢焦点（设计 §4.5，修前红）', async () => {
+test('J76h：恢复不自动展开——seen/collapsed/pending 恢复后仍收起、不渲染题、不抢焦点', async () => {
   const storage = new Map();
   seedAskState(storage, {
     seen: { s1: ['b1'] }, collapsed: ['b1'],
@@ -10421,7 +10470,7 @@ test('J76i：无 sessionStorage 降级——提交不明不抛；重建后无在
   next.model.dispose();
 });
 
-test('J76j：坏条目逐条丢弃与同键去重——容器形状、未来 at、非法代、非数组 faults 各自处理（设计 §4.2，修前红）', async () => {
+test('J76j：坏条目逐条丢弃与同键去重——容器形状、未来 at、非法代、非数组 faults 各自处理', async () => {
   const now = Date.now();
   const storage = new Map();
   const draftKey = pendingKey('s1', 'b1', 'q1');
@@ -10472,7 +10521,7 @@ test('J76j：坏条目逐条丢弃与同键去重——容器形状、未来 at�
   rig.model.dispose();
 });
 
-test('J76k：转档后的未确认故障持久化——重挂后行仍在且题保持锁定（题在场也不拼重试句）；「知道了」删记录，随后同题可再提交（设计 §4.2／§3.4，修前红）', async () => {
+test('J76k：转档后的未确认故障持久化——重挂后行仍在且题保持锁定（题在场也不拼重试句）；「知道了」删记录，随后同题可再提交', async () => {
   const clock = useFakeClock();
   try {
     const storage = new Map();
@@ -10526,7 +10575,7 @@ test('J76k：转档后的未确认故障持久化——重挂后行仍在且题�
     clock.restore();
   }
 });
-test('J76l：转档行可消除——「知道了」删记录并落盘、aria-describedby 随 id 消失；在途行无该按钮（设计 §4.11，修前红）', async () => {
+test('J76l：转档行可消除——「知道了」删记录并落盘、aria-describedby 随 id 消失；在途行无该按钮', async () => {
   const clock = useFakeClock();
   try {
     const storage = new Map();
@@ -10669,7 +10718,7 @@ test('J76n：关闭接管不清记录——转档后的 unconfirmed 与 not-sent
     clock.restore();
   }
 });
-test('J76o：首读前落盘保留记录代——点标题不把 generation 写成 null，刷新后首读换代仍重置（设计 §4.2，修前红）', async () => {
+test('J76o：首读前落盘保留记录代——点标题不把 generation 写成 null，刷新后首读换代仍重置', async () => {
   const q1 = { batchId: 'b1', questionId: 'q1', sessionId: 's1', question: '题一', options: [], multiSelect: false, receivedAt: 0, expiresAt: 90_000, phase: 'open' };
   const storage = new Map();
   const draftKey = pendingKey('s1', 'b1', 'q1');
@@ -10698,7 +10747,7 @@ test('J76o：首读前落盘保留记录代——点标题不把 generation 写�
   rig.model.dispose();
 });
 
-test('J76p：题干 200 字符上限——记录与公开快照均为 200＋「…」，孤儿行用截断值且不产生子元素（设计 §4.2／§4.6，修前红）', async () => {
+test('J76p：题干 200 字符上限——记录与公开快照均为 200＋「…」，孤儿行用截断值且不产生子元素', async () => {
   const storage = new Map();
   const rig = await makeAskPanelRig({ storage });
   const long = '题'.repeat(240);
@@ -10731,7 +10780,7 @@ test('J76p：题干 200 字符上限——记录与公开快照均为 200＋「�
   next.model.dispose();
 });
 
-test('J74j：加时点击时目标集合——载荷带点击时在窗批次；空集合不发请求、按 no-waiting 显示（设计 §4.9，修前红）', async () => {
+test('J74j：加时点击时目标集合——载荷带点击时在窗批次；空集合不发请求、按 no-waiting 显示', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
   rig.renderPanel('s1');
@@ -10908,7 +10957,7 @@ test('J74k（客户端，ASK-EXTEND-TARGET-TIME-022）：加时载荷带点击�
   rig.model.dispose();
 });
 
-test('J77：作答未发出——事实句＋（题仍可处理时）重试句＋「知道了」；不借用无法确认句；按钮立即可用（设计 §6，修前红）', async () => {
+test('J77：作答未发出——事实句＋（题仍可处理时）重试句＋「知道了」；不借用无法确认句；按钮立即可用', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
   rig.renderPanel('s1');
@@ -10938,7 +10987,7 @@ test('J77：作答未发出——事实句＋（题仍可处理时）重试句�
   rig.model.dispose();
 });
 
-test('J77b：题离场保留事实句、只隐重试句；读取失败同样隐；恢复题在场重试句回来；「知道了」删该条（设计 §6.4，修前红）', async () => {
+test('J77b：题离场保留事实句、只隐重试句；读取失败同样隐；恢复题在场重试句回来；「知道了」删该条', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
   rig.renderPanel('s1');
@@ -10982,7 +11031,7 @@ test('J77b：题离场保留事实句、只隐重试句；读取失败同样隐�
   rig.model.dispose();
 });
 
-test('J77c：新尝试在途时未发出行不同显（在途行满 7 秒才出）；回执不明先保留在途，转档后同题换成未确认行、不拼重试句（设计 §6.4／§6.5／§3.3，修前红）', async () => {
+test('J77c：新尝试在途时未发出行不同显（在途行满 7 秒才出）；回执不明先保留在途，转档后同题换成未确认行、不拼重试句', async () => {
   const clock = useFakeClock();
   try {
     const rig = await makeAskPanelRig();
@@ -11034,7 +11083,7 @@ test('J77c：新尝试在途时未发出行不同显（在途行满 7 秒才出�
     clock.restore();
   }
 });
-test('J77d：不答未发出——事实句＋重试句，不置 attempted（设计 §6，修前红）', async () => {
+test('J77d：不答未发出——事实句＋重试句，不置 attempted', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
   rig.renderPanel('s1');
@@ -11054,7 +11103,7 @@ test('J77d：不答未发出——事实句＋重试句，不置 attempted（设
   rig.model.dispose();
 });
 
-test('J77e：加时未发出——有在窗批次附重试句；无在窗批／读取失败只留事实句（设计 §6.3／§6.6，修前红）', async () => {
+test('J77e：加时未发出——有在窗批次附重试句；无在窗批／读取失败只留事实句', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
   rig.renderPanel('s1');
@@ -11134,7 +11183,7 @@ test('J77g：未发出行可消除——「知道了」删条目并通知；题�
   rig.model.dispose();
 });
 
-test('J78：无预设题首帧直显输入框——textarea 在场、aria-controls 指向它、未选中、提交禁用、引导色原因行（设计 §7.5，修前红）', async () => {
+test('J78：无预设题首帧直显输入框——textarea 在场、aria-controls 指向它、未选中、提交禁用、引导色原因行', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
   rig.renderPanel('s1');
@@ -11170,7 +11219,7 @@ test('J78：无预设题首帧直显输入框——textarea 在场、aria-contro
   rig.model.dispose();
 });
 
-test('J78b：展开不选中——焦点/渲染不选中；点击控件或输入非空白才选中；取消后输入框仍在、草稿不变（设计 §7.3，修前红）', async () => {
+test('J78b：展开不选中——焦点/渲染不选中；点击控件或输入非空白才选中；取消后输入框仍在、草稿不变', async () => {
   const rig = await makeAskPanelRig();
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
   rig.renderPanel('s1');
@@ -11208,7 +11257,7 @@ test('J78c：有预设维持收起——两预设题首帧无 textarea；点开�
   rig.model.dispose();
 });
 
-test('J78d：无预设草稿往返——键入草稿写记录；重挂后输入框仍在、文本与选中位按记录恢复（设计 §7.4，修前红）', async () => {
+test('J78d：无预设草稿往返——键入草稿写记录；重挂后输入框仍在、文本与选中位按记录恢复', async () => {
   const storage = new Map();
   const rig = await makeAskPanelRig({ storage });
   const q1 = rig.it('b1', 'q1', 's1', 90_000);
@@ -11262,7 +11311,7 @@ async function captureErrors(fn) {
   }
 }
 
-hostTest('J79a：发现读取逐会话过滤——判可见替身对 B 返回 false 时只列 A；条目只有会话与两个计数，不含题干、选项、题号、批号（设计 §4.1，修前红）', async () => {
+hostTest('J79a：发现读取逐会话过滤——判可见替身对 B 返回 false 时只列 A；条目只有会话与两个计数，不含题干、选项、题号、批号', async () => {
   const agentA = fakeAgent('s-alpha');
   const agentB = fakeAgent('s-beta');
   const { registry } = makeRegistry();
@@ -11294,7 +11343,7 @@ hostTest('J79a：发现读取逐会话过滤——判可见替身对 B 返回 fa
   assert.throws(() => registry.discoverItems(), TypeError, '无判可见函数不默认放行');
 });
 
-hostTest('J79b：列入口径——在窗批次只数 open 题计 waiting、到期批次不计、结清出列不计、lost 按会话计数；按 sessionId 排序（设计 §4.1，修前红）', async () => {
+hostTest('J79b：列入口径——在窗批次只数 open 题计 waiting、到期批次不计、结清出列不计、lost 按会话计数；按 sessionId 排序', async () => {
   const expired = fakeAgent('s-expired');
   const live = fakeAgent('s-live');
   const done = fakeAgent('s-done');
@@ -11327,7 +11376,7 @@ hostTest('J79b：列入口径——在窗批次只数 open 题计 waiting、到�
   ], '只有到期未答题的会话不列；waiting 不计到期批次；lost 按会话计数；按 sessionId 排序');
 });
 
-hostTest('J79c：发现 envelope——{action:"discover"} 放行；非对象、action 不符、带 sessionId 或 operationId 等其余字段、action 只在原型链上，一律 bad-envelope 且零副作用；原型标记不带资源（设计 §4.1，修前红）', async () => {
+hostTest('J79c：发现 envelope——{action:"discover"} 放行；非对象、action 不符、带 sessionId 或 operationId 等其余字段、action 只在原型链上，一律 bad-envelope 且零副作用；原型标记不带资源', async () => {
   const { registry } = makeRegistry();
   const agent = fakeAgent('s-env');
   registry.take(makeRequest(agent, [Q('q1')]), agent);
@@ -11423,7 +11472,7 @@ discoverHostTest('J79d：过滤读取携带调用身份——真实 Context＋�
     '复验：现读路径不受对照腿影响');
 });
 
-test('J79e：冷发现——只挂载 A 的面板、B 有在窗题：两个周期内 B 的「待回答」载体发布，A 无题不发布（设计 §4.3／§4.6，修前红）', async () => {
+test('J79e：冷发现——只挂载 A 的面板、B 有在窗题：两个周期内 B 的「待回答」载体发布，A 无题不发布', async () => {
   const rig = await makeAskPanelRig({ discover: true });
   try {
     rig.renderPanel('s-a');
@@ -11555,7 +11604,7 @@ test('J79h：播报只对挂载过面板的会话结算——B 被发现并后�
   }
 });
 
-test('J79i：在途登记跨会话核对——页签记录含未打开会话 B 的 pending、只挂载 A：第一周期即发 B 的 state 并携原 operationId，没有第二条动作请求；accepted 回执清 B 的在途（设计 §4.3，修前红）', async () => {
+test('J79i：在途登记跨会话核对——页签记录含未打开会话 B 的 pending、只挂载 A：第一周期即发 B 的 state 并携原 operationId，没有第二条动作请求；accepted 回执清 B 的在途', async () => {
   const storage = new Map();
   seedAskState(storage, { pending: { opB: {
     action: 'answer', sessionId: 's-b', batchId: 'b-b1', questionId: 'q1', question: '题一', at: Date.now(), generation: 'g1'
@@ -11593,7 +11642,7 @@ test('J79i：在途登记跨会话核对——页签记录含未打开会话 B �
   }
 });
 
-test('J79j：代变化对未打开会话生效——记录含 B 的旧代 pending，B 的会话域帧带回新代 → 转未确认故障；故障行只在 B 的面板且不拼重试句（设计 §4.7，修前红）', async () => {
+test('J79j：代变化对未打开会话生效——记录含 B 的旧代 pending，B 的会话域帧带回新代 → 转未确认故障；故障行只在 B 的面板且不拼重试句', async () => {
   const storage = new Map();
   seedAskState(storage, { pending: { opB: {
     action: 'answer', sessionId: 's-b', batchId: 'b-b1', questionId: 'q1', question: '题一', at: Date.now(), generation: 'g1'
@@ -11784,7 +11833,7 @@ test('J79l：发现失败帧——拒绝、传输失败、授权服务缺席、�
   }
 });
 
-test('J79m：观察集为空仍发发现读取——未挂载任何面板时 discover 请求发出、会话域读取为零；发现帧带入的首个会话下一周期被读取（设计 §4.3／§4.6，修前红）', async () => {
+test('J79m：观察集为空仍发发现读取——未挂载任何面板时 discover 请求发出、会话域读取为零；发现帧带入的首个会话下一周期被读取', async () => {
   const rig = await makeAskPanelRig({ discover: true });
   try {
     assert.deepEqual(rig.discoverLog, [{ action: 'discover' }], '构造首查即发一次发现读取');
@@ -12288,7 +12337,7 @@ test('J80i（ASK-ACTION-FEEDBACK-01，守卫）：加时的可靠结果不出等
   rig.model.dispose();
 });
 
-test('J80j（ASK-SESSION-DISCOVERY-022）：末题确认后——会话列表的「待回答」提醒在收尾窗口结束时撤下，不再等确认行；确认行照常保留到时限，期间面板不撤、确认行离场即撤（修前红）', async () => {
+test('J80j（ASK-SESSION-DISCOVERY-022）：末题确认后——会话列表的「待回答」提醒在收尾窗口结束时撤下，不再等确认行；确认行照常保留到时限，期间面板不撤、确认行离场即撤', async () => {
   // 反例：载体保持到确认行离场——唯一待答题已答完、模型已在继续回答，会话列表还
   // 标着「待回答」最长 5 秒。提醒随实际待答状态更新；结果（确认行）可以短暂保留。
   const clock = useFakeClock();
@@ -12885,6 +12934,70 @@ test('J80t（ASK-ACTION-FEEDBACK-01）：同一道题先未送达、后成功—
     assert.equal(hasGoneRow(), false, '重查已接受：未送达名单行退场');
     rig.renderItem(rig.itemEl('q2').props);
     assert.equal(itemParts(rig).note()?.props['data-note-kind'], 'submitted', '重查已接受：确认行挂在题卡内');
+  } finally {
+    rig.model.dispose();
+  }
+});
+
+test('J80v（ASK-ACTION-RECEIPT-022）：服务端回 unconfirmed＝终局——作答与不答都立即结清在途、题卡内出可关闭的未确认行，不补读、不派生核对行、不持续重查；重查带终局标记同样收尾', async () => {
+  const rig = await makeAskPanelRig();
+  try {
+    const q1 = rig.it('b1', 'q1', 's1', 90_000, [{ label: 'a' }]);
+    const q2 = rig.it('b1', 'q2', 's1', 90_000, [{ label: 'a' }]);
+    rig.renderPanel('s1');
+    await rig.resolve(deliveredFrame([q1, q2]));
+    const submitUnconfirmed = async (questionId, method) => {
+      rig.plan(method, { resolve: { ok: true, value: { outcome: 'unconfirmed' } } });
+      rig.renderItem(rig.itemEl(questionId).props);
+      const parts = itemParts(rig);
+      if (method === 'answer') parts.pickFirst();
+      (method === 'answer' ? parts.submit() : parts.skip()).props.onClick();
+      await rig.flush();
+      return rig.actionLog[method].at(-1).operationId;
+    };
+    const snapshot = () => rig.model.store.getSnapshot();
+    const faultOf = (action, questionId) => snapshot().actionFaults.find((fault) =>
+      fault.action === action && fault.questionId === questionId);
+    const panelText = () => rig.textsOf(rig.renderPanel('s1'));
+
+    // 作答：结清在途、出 ask.callFailed，不排 7 秒核对行定时器。
+    const answerOp = await submitUnconfirmed('q1', 'answer');
+    assert.deepEqual(snapshot().pendingByQuestion, {}, '作答 unconfirmed：在途索引清空');
+    assert.equal(snapshot().pendingAtByOp[answerOp], undefined, '作答 unconfirmed：在途时刻清空');
+    const answerFault = faultOf('answer', 'q1');
+    assert.equal(answerFault?.kind, 'unconfirmed', '作答 unconfirmed：落同键未确认故障');
+    assert.equal(answerFault?.locked, undefined, '作答 unconfirmed：不再保持锁定（服务端已终局）');
+    assert.ok(panelText().includes(rig.en['ask.callFailed']), '作答 unconfirmed：显示未确认句');
+    assert.equal(panelText().includes(rig.en['ask.checking']), false, '作答 unconfirmed：不派生核对句');
+    assert.equal([...rig.timerDelays.values()].includes(7000), false,
+      '作答 unconfirmed：不排 7 秒核对行定时器（不持续重查）');
+    const dismiss = rig.allByClass(rig.renderPanel('s1'), 'ats-ask-dismiss');
+    assert.ok(dismiss.length >= 1, '作答 unconfirmed：结果行带「知道了」可关闭');
+    dismiss[0].props.onClick({});
+    await rig.flush();
+    assert.equal(faultOf('answer', 'q1'), undefined, '点「知道了」后未确认行清掉');
+
+    // 不答：同一终局口径，事实句换 ask.ignoreFailed。
+    const ignoreOp = await submitUnconfirmed('q2', 'ignore');
+    assert.deepEqual(snapshot().pendingByQuestion, {}, '不答 unconfirmed：在途索引清空');
+    assert.equal(snapshot().pendingAtByOp[ignoreOp], undefined, '不答 unconfirmed：在途时刻清空');
+    assert.equal(faultOf('ignore', 'q2')?.kind, 'unconfirmed', '不答 unconfirmed：落同键未确认故障');
+    assert.ok(panelText().includes(rig.en['ask.ignoreFailed']), '不答 unconfirmed：显示不答未确认句');
+    assert.equal(panelText().includes(rig.en['ask.checking']), false, '不答 unconfirmed：不派生核对句');
+
+    // 回执不明后的只读重查带回终局标记：与直接回执同款立即收尾，不等受理窗。
+    rig.plan('answer', {});
+    rig.renderItem(rig.itemEl('q2').props);
+    const parts = itemParts(rig);
+    parts.pickFirst();
+    parts.submit().props.onClick();
+    await rig.flush();
+    const pendingOp = rig.actionLog.answer.at(-1).operationId;
+    assert.ok(snapshot().pendingAtByOp[pendingOp] !== undefined, '前置：回执不明保留在途');
+    await recheck(rig, pendingOp, { state: 'unconfirmed', receipt: { outcome: 'unconfirmed' } }, [q2]);
+    assert.equal(snapshot().pendingAtByOp[pendingOp], undefined, '重查终局：在途结清');
+    assert.equal(faultOf('answer', 'q2')?.kind, 'unconfirmed', '重查终局：落未确认行');
+    assert.equal(faultOf('answer', 'q2')?.locked, undefined, '重查终局：不保持锁定');
   } finally {
     rig.model.dispose();
   }
@@ -13871,7 +13984,7 @@ test('J82d（ASK-ACTION-FEEDBACK-01）：题在途期间离场、回执 gone—�
   }
 });
 
-test('J82e（ASK-ACTION-FEEDBACK-01）：重查得到 gone——已接受而结局是 gone、未送达而回执是 gone 两种口径都不出成功确认行、不播报「回答已提交。」，与直接回执同款记未送达名单、播报结果行，并立即补读（题卡随补读离场，结果行留在面板级、不重播）；结局 delivered 的 accepted 照常出确认行且不补读（设计 §4.5，修前红）', async () => {
+test('J82e（ASK-ACTION-FEEDBACK-01）：重查得到 gone——已接受而结局是 gone、未送达而回执是 gone 两种口径都不出成功确认行、不播报「回答已提交。」，与直接回执同款记未送达名单、播报结果行，并立即补读（题卡随补读离场，结果行留在面板级、不重播）；结局 delivered 的 accepted 照常出确认行且不补读', async () => {
   // 反例：重查只看终局状态——服务端把 gone 也记为 accepted，另一页签答掉的题在本
   // 页签被报成「回答已提交。」，而直接回执对同一事实却什么都不显示；重查分支还
   // 漏了补读，题卡留在列表里直到下一次定时轮询。
@@ -13987,7 +14100,7 @@ test('J82f（ASK-ACTION-FEEDBACK-01）：丢失名单行进结果播报——回
   }
 });
 
-test('J82g（ASK-ACTION-FEEDBACK-01）：同一道题只留一行——先 failed 后 gone 时未送达行替换丢失行，该题的键进已消除集，服务端丢失名单随后仍列出该题也不并回（未送达行在场时与「知道了」消除之后都一样）；未送达行在场时本地 failed 不再给这道题记丢失行（设计 §4.3 一道题一行，修前红）', async () => {
+test('J82g（ASK-ACTION-FEEDBACK-01）：同一道题只留一行——先 failed 后 gone 时未送达行替换丢失行，该题的键进已消除集，服务端丢失名单随后仍列出该题也不并回（未送达行在场时与「知道了」消除之后都一样）；未送达行在场时本地 failed 不再给这道题记丢失行', async () => {
   // 反例：两个名单各记各的——同一道题先出「回答未送达。」，重试遇到 gone 又出
   // 「这道题已无法在面板里处理。」，两行各带「知道了」；下一轮轮询还把丢失行并回来。
   const rig = await makeAskPanelRig();
@@ -14164,7 +14277,7 @@ test('J83a（ASK-ACTION-RECEIPT-022）：加时的只读重查与直接回执同
   }
 });
 
-test('J83b（ASK-FEEDBACK-ACCESS-01／ASK-CONNECTION-LOCK-022）：深色主题 12px 错误文字提亮到 4.5:1 以上而弱化出路行不跟着提亮；等待阶段锁住的按钮外观可辨；键盘关闭「知道了」把焦点交给面板标题、触摸式关闭不抢焦点；读取失败时核对句写明连接恢复后自动核对并说明仍可填写', async () => {
+test('J83b（ASK-FEEDBACK-ACCESS-01／ASK-CONNECTION-LOCK-022）：深色主题 12px 错误文字提亮到 4.5:1 以上而弱化出路行不跟着提亮；等待阶段锁住的按钮外观可辨；键盘关闭「知道了」把焦点交给面板标题、触摸式关闭不抢焦点；读取失败时提示行只保留已核准的未确认句，不另造离线核对句', async () => {
   // 反例：深色主题照用宿主错误色（约 3.68:1）；被互斥锁住的另一个按钮外观与可用态
   // 相同；关闭结果后焦点落回页面；读取已失败仍写「正在核对结果。」
   const clock = useFakeClock();
@@ -14182,6 +14295,21 @@ test('J83b（ASK-FEEDBACK-ACCESS-01／ASK-CONNECTION-LOCK-022）：深色主题 
     assert.match(css,
       /\.ats-ask-submit\[data-locked='waiting'\],\.ats-ask-skip\[data-locked='waiting'\],\.ats-ask-extend\[data-locked\]\{opacity:\.5;cursor:not-allowed\}/,
       '等待阶段与转档后的锁定都降不透明度并显示禁用光标');
+    // 12px 普通文字统一用次要文字色（VIS-CONTRAST-01）：出路行、到期／补答说明、
+    // 空态与选项说明都不再使用浅底约 3.7:1 的 tertiary。
+    for (const [selector, label] of [
+      ['.ats-ask-howto', '出路行'],
+      ['.ats-ask-left', '期限行'],
+      ['.ats-ask-latenote', '补答说明'],
+      ['.ats-ask-empty', '空态行'],
+      ['.ats-ask-optdesc', '选项说明']
+    ]) {
+      const escaped = selector.replace(/\./g, '\\.');
+      assert.match(css, new RegExp(`${escaped}\\{[^}]*color:var\\(--dsw-alias-label-secondary\\)`),
+        `${label}用次要文字色（12px 达到 4.5:1）`);
+      assert.doesNotMatch(css, new RegExp(`${escaped}\\{[^}]*color:var\\(--dsw-alias-label-tertiary\\)`),
+        `${label}不得回退到 tertiary`);
+    }
     // 两道题各留一条「未发出」结果（请求同步拒绝＝确定没发出）。
     const q1 = rig.it('b1', 'q1', 's1', 90_000, [{ label: 'a' }]);
     const q2 = rig.it('b1', 'q2', 's1', 90_000, [{ label: 'a' }]);
@@ -14224,16 +14352,26 @@ test('J83b（ASK-FEEDBACK-ACCESS-01／ASK-CONNECTION-LOCK-022）：深色主题 
       assert.equal(doc.activeElement, title, '焦点落在面板标题替身上');
     });
     assert.deepEqual(rig.allByClass(rig.renderPanel('s1'), 'ats-ask-failed'), [], '两条结果都被「知道了」收起');
-    // 读取失败：核对句不再声称正在核对，并说明填写不受影响。
+    // 读取失败：提示行只保留需求 5.7.7 行 863 的未确认句；行 864 的核对句只在确有
+    // 只读核对进行时出现，离线状态由面板行 842 的读取失败句承担。下面的期望值按
+    // 需求原文独立转录，不读产品词典，避免用实现证明实现。
+    const approvedCallFailed = 'Couldn’t confirm whether the answer was delivered.';
+    const approvedChecking = 'Checking the result.';
+    const approvedStateFailed = 'Couldn’t refresh pending questions.';
+    const approvedSubmitBlocked = 'Answers can’t be submitted right now.';
     const { key } = await holdAction(rig);
     await rig.pollAndResolve({ ok: false, error: { code: 'gateway/internal', message: 'boom' } });
     const aged = await agedCard(rig, key, rig.product.ASK_UNCONFIRMED_HINT_MS);
     const noteText = rig.textsOf(aged.note());
-    assert.ok(noteText.includes(rig.en['ask.checkingOffline']), `读取失败：提示行写连接恢复后自动核对（实得：${noteText}）`);
-    assert.equal(noteText.includes(rig.en['ask.checking']), false, '读取失败：不再写「正在核对结果」');
+    assert.ok(noteText.includes(approvedCallFailed), `读取失败：提示行保留未确认句（实得：${noteText}）`);
+    assert.equal(noteText.includes(approvedChecking), false, '读取失败：没有核对在进行，不写「正在核对结果」');
+    assert.equal(noteText.includes('once the connection is back'), false,
+      '读取失败：不得自拟「连接恢复后自动核对」句（需求表无此原文）');
     const panelText = rig.textsOf(rig.renderPanel('s1'));
-    assert.ok(panelText.includes(rig.en['ask.submitBlocked'] + ' ' + rig.en['ask.submitBlockedStill']),
-      '读取失败：提交关闭句一并说明仍可先选择或填写');
+    assert.ok(panelText.includes(approvedStateFailed), '读取失败：面板用需求行 842 的读取失败句');
+    assert.ok(panelText.includes(approvedSubmitBlocked), '读取失败：提交关闭句用需求行 844 原文');
+    assert.equal(panelText.includes('You can still choose or write an answer now and submit it later.'), false,
+      '读取失败：不得追加需求表外的仍可填写句');
     rig.renderItem(rig.itemEl('q1').props);
     assert.equal(itemParts(rig).submit().props.disabled, true, '读取失败：提交仍原生禁用');
   } finally {

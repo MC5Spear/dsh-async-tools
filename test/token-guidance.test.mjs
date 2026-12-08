@@ -1000,6 +1000,12 @@ test('G7：Token 块结构——选择器/16 开关/原文预览/停用缺口行
     '联动行列出 convert/recalculate 两个受影响入口（候选条目用既有标签）');
   assert.ok(!realAlso.includes('office_render'),
     'office_render 状态未知（服务端目录不跟踪）⇒ 不列入联动（不冒称受影响）');
+  // 多受影响项：英文列表用「, 」连接，不得出现中文顿号（语言档分隔符各按本档）。
+  const realOfficeRow = collect(realRegion, (n) => n.type === 'li' && n.props.key === 'tool-office')[0];
+  const realOfficeText = JSON.stringify(realOfficeRow);
+  assert.ok(realOfficeText.includes(`Also turns off: ${officeConvertLabel}, ${officeRecalcLabel}`),
+    '英文联动行多受影响项用逗号加空格连接');
+  assert.ok(!realOfficeText.includes('、'), '英文联动行不得出现中文顿号');
 
   // TOKEN-STOP-VIEWER-022 新旧会话并存腿（查看者身份不可得）：驻留旧会话与新挂
   // 会话同时在场、residentOldForViewer 缺席（rc.5 设置状态请求不带会话身份）⇒
@@ -1099,6 +1105,17 @@ test('G7：Token 块结构——选择器/16 开关/原文预览/停用缺口行
   const stoppedRowText = JSON.stringify(rowOf(checkedRegion, 'tool-office'));
   assert.ok(stoppedRowText.includes('token.effect.alsoTurnsOff|'),
     '服务端取证 stopped 的行照发联动（对照）');
+  // 中文预览档的多受影响项：顿号连接，不得混入英文「, 」分隔。
+  const realZhOfficeRender = render({ state: makeState(residentDraft, {}, 'zh', 'zh'), model, catalog,
+    tokenStop: residentModel, t: (key) => (product.DICTIONARIES.zh[key] ?? `${key}|`) });
+  const realZhOfficeRow = JSON.stringify(rowOf(findNode(realZhOfficeRender,
+    (n) => n.props.id === 'plugin-config-tokenPresetChoices-stop'), 'tool-office'));
+  const zhConvert = product.DICTIONARIES.zh['token.item.office_convert.label'];
+  const zhRecalc = product.DICTIONARIES.zh['token.item.office_recalculate.label'];
+  assert.ok(realZhOfficeRow.includes(`一并关闭：${zhConvert}、${zhRecalc}`),
+    '中文联动行多受影响项用顿号连接');
+  assert.ok(!realZhOfficeRow.includes(`${zhConvert}, ${zhRecalc}`),
+    '中文联动行不得混入英文逗号分隔');
   // (b) hostVersion 下发 ⇒ 缺口明细补版本段（需求 :1288「须标明版本」）。
   const versionedModel = {
     store: {
@@ -1596,6 +1613,13 @@ test('G7b：停用状态存储保留 RPC 顶层 hostVersion——缺口明细补
   assert.equal(idDecls['white-space'], 'normal', 'ID 不再禁止换行（去掉 nowrap）');
   assert.equal(idDecls['text-overflow'], undefined, 'ID 不再用省略号截断');
   assert.equal(idDecls['overflow'], undefined, 'ID 不再用 overflow:hidden 裁切');
+  // 目录读取失败的原因行：只补断行，字号／颜色继承 .ats-enum-message（12px
+  // secondary），不落入 .ats-preset-id 的 11px 等宽 tertiary。
+  const reasonDecls = declsOf('.ats-preset-reason');
+  assert.equal(reasonDecls['overflow-wrap'], 'anywhere', '原因行中的长诊断可就地断行');
+  assert.equal(reasonDecls['font-size'], undefined, '原因行不覆盖 12px 字号');
+  assert.equal(reasonDecls['font-family'], undefined, '原因行不用 ID 的等宽字体');
+  assert.equal(reasonDecls['color'], undefined, '原因行不覆盖次要文字色');
   const noteDecls = declsOf('.ats-preset-note');
   assert.equal(noteDecls.flex, '1 1 100%', '每条说明独占整行、可收缩');
   assert.equal(noteDecls['overflow-wrap'], 'anywhere', '说明中的长标识可断行，不撑破容器');

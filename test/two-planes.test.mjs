@@ -3060,6 +3060,11 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   diagnosisText = textOf(tree).join('');
   assert.ok(diagnosisText.includes('preset.failed|') && diagnosisText.includes('preset.reason|')
     && diagnosisText.includes('boom'), '一般读取失败 ⇒ 原因行保留原始原因');
+  const reasonNode = findNode(tree, (node) => node.type === 'p'
+    && String(node.props.className ?? '').split(' ').includes('ats-preset-reason'));
+  assert.ok(reasonNode !== undefined, '原因行带专用类名（不与 ID 小字共用）');
+  assert.ok(!String(reasonNode.props.className).includes('ats-preset-id'),
+    '原因行不得套用 .ats-preset-id（避免 11px 等宽 tertiary 覆盖 12px secondary）');
 
   // ── F04（§10.1）：loading/error 态行集合＝已存绑定∪草稿勾选的**并集**——
   //    新勾选未保存的草稿条目不因读取失败/装载中从界面消失（可取消、可保存）；
@@ -3640,6 +3645,9 @@ test('T18c（R24/R25·设计 §5.6·需求 5.7.4–5.7.7）：设置文案对账
     // ASK-ACTION-FEEDBACK-01：忙碌标签、面板核对句与转档后的原会话记录句退役——
     // 按钮保留动作名，核对与结果改由「正在核对结果。」与结果行表达。
     'ask.submitting', 'ask.skipping', 'ask.pendingCheck', 'ask.recordsSession',
+    // 未获需求 5.7.7 核准的自拟边界句：提交关闭句的第二句、读取失败时另造的核对句。
+    // 两语词典不得残留，代码零引用；离线语义由行 842 的读取失败句承担。
+    'ask.submitBlockedStill', 'ask.checkingOffline',
     // D4：停用侧缺口行的两句原因说明撤下（需求 5.7.13 表无此二键，违 5.7.1
     // 开发不自行补句）——两语不得残留、代码零引用；原因两语待需求核准。
     'token.stopReason.versionRelease', 'token.stopReason.singleTool'
@@ -3647,6 +3655,16 @@ test('T18c（R24/R25·设计 §5.6·需求 5.7.4–5.7.7）：设置文案对账
   for (const key of RETIRED) {
     assert.ok(!(key in DICT.zh), `zh 不得残留退役键 ${key}（残留即红）`);
     assert.ok(!(key in DICT.en), `en 不得残留退役键 ${key}（残留即红）`);
+  }
+  // 反向覆盖：需求表之外不得出现新的 ask.* 键。正向 176 键只能证明表内行都在，
+  // 不能发现实现自拟的额外句子；这里按键空间反查，新键要么进需求表（先改需求），
+  // 要么进 RETIRED（证明是已决定退役的键）。
+  const tableKeys = new Set(ROWS.flatMap((row) => row.keys));
+  const retiredKeys = new Set(RETIRED);
+  for (const key of Object.keys(DICT.zh)) {
+    if (!key.startsWith('ask.')) continue;
+    assert.ok(tableKeys.has(key) || retiredKeys.has(key),
+      `ask 键 ${key} 不在需求 5.7.4–5.7.7 表中，也未登记退役（不得自拟界面文案）`);
   }
   // UI-HELP-EMPTY-01（需求 5.6）：普通设置说明与问号帮助不显示配置键或只含键名的
   // 技术行。逐键扫两语词典——`help.*` 与 `hint.*` 都不得再含配置键模板或值类型行。
@@ -3668,7 +3686,8 @@ test('T18c（R24/R25·设计 §5.6·需求 5.7.4–5.7.7）：设置文案对账
     'configKey', 'groupNote.yieldRange', 'groupNote.waitRange', 'help.groupRanges',
     'ask.pendingUnconfirmed', 'ask.pendingCheckSession', 'ask.callFailedRefresh',
     'ask.extendFailedRefresh', 'ask.lostRetryPanel', 'ask.undelivered', 'ask.undeliveredIgnore',
-    'ask.submitting', 'ask.skipping', 'ask.pendingCheck', 'ask.recordsSession']) {
+    'ask.submitting', 'ask.skipping', 'ask.pendingCheck', 'ask.recordsSession',
+    'ask.submitBlockedStill', 'ask.checkingOffline']) {
     assert.ok(!bare.includes(`"${key}"`) && !bare.includes(`'${key}'`),
       `client.js 不得再引用退役键 ${key}`);
   }
@@ -4370,7 +4389,7 @@ function makeGatedService() {
  * 每一跳都要等微任务队列排空（setTimeout(0) 在全部微任务之后）。 */
 const settle = () => new Promise((resolveFn) => { setTimeout(resolveFn, 0); });
 
-test('PCAT-A：在途通知合并为恰一次补读——回执到达后按新读取取新快照（修前红）', async (t) => {
+test('PCAT-A：在途通知合并为恰一次补读——回执到达后按新读取取新快照', async (t) => {
   const product = await loadClientProduct();
   if (product === undefined) { t.skip(HOST_SKIP_REASON); return; }
   const catalog = product.createPresetCatalog();
@@ -4397,7 +4416,7 @@ test('PCAT-A：在途通知合并为恰一次补读——回执到达后按新�
   catalog.detach();
 });
 
-test('PCAT-B：attach 重入隔离旧代理在途回执；detach 后旧凭据零写、items 内部保留（修前红）', async (t) => {
+test('PCAT-B：attach 重入隔离旧代理在途回执；detach 后旧凭据零写、items 内部保留', async (t) => {
   const product = await loadClientProduct();
   if (product === undefined) { t.skip(HOST_SKIP_REASON); return; }
   const catalog = product.createPresetCatalog();
@@ -4460,7 +4479,7 @@ test('PCAT-C：补读与重读只换目录快照——不触碰草稿与已存�
   catalog.detach();
 });
 
-test('CHN：链式比较三方取值——合法草稿、清空草稿按官方快照 base、未改动按生效值（修前红＋UI-CLEAR-03）', async (t) => {
+test('CHN：链式比较三方取值——合法草稿、清空草稿按官方快照 base、未改动按生效值', async (t) => {
   const product = await loadClientProduct();
   if (product === undefined) { t.skip(HOST_SKIP_REASON); return; }
   // 官方原语前提（§5.4 三方判定的第二档依赖）：数字字段空草稿 parse 得
@@ -4897,7 +4916,7 @@ function goalNoteOf(tree) {
     && node.props.className === 'ats-group-note' && node.props.role === 'status');
 }
 
-test('NS-MOUNT-a：贡献含四命名空间，goal／token-stop／settings 描述符镜像宿主服务（修前红：描述符缺席）', async () => {
+test('NS-MOUNT-a：贡献含四命名空间，goal／token-stop／settings 描述符镜像宿主服务', async () => {
   const { react } = makeReactShim();
   const product = await loadProductWithWindow(react, {});
   const descriptors = product.ASK_REMOTE.descriptors;
@@ -4942,7 +4961,7 @@ test('NS-MOUNT-a：贡献含四命名空间，goal／token-stop／settings 描�
   assert.equal(descriptors.filter((descriptor) => descriptor.method === 'trial').length, 0, '不挂 trial（客户端不调用）');
 });
 
-test('NS-MOUNT-b：挂载落定后 inject 才触发，两个模型经服务到 ready；goal unknown 出提示行、off 退场（修前红：注入从未触发）', async () => {
+test('NS-MOUNT-b：挂载落定后 inject 才触发，两个模型经服务到 ready；goal unknown 出提示行、off 退场', async () => {
   const { react, begin, flush } = makeReactShim();
   let goalState = 'unknown'; // 第二轮改回 off（经设置通知触发重读）
   const rig = makeMountRig({
@@ -5011,7 +5030,7 @@ test('NS-MOUNT-b：挂载落定后 inject 才触发，两个模型经服务到 r
   }
 });
 
-test('NS-MOUNT-c：同步 whileServed 路径卡片拿到真实模型（修前红：描述符缺席且创建未前移；只补描述符仍红）', async () => {
+test('NS-MOUNT-c：同步 whileServed 路径卡片拿到真实模型', async () => {
   const { react, begin, flush } = makeReactShim();
   const rig = makeMountRig({
     'async-tools-goal/state': () => ({ ok: true, value: { state: 'unknown', generation: 1, revision: 0 } }),
@@ -5049,7 +5068,7 @@ test('NS-MOUNT-c：同步 whileServed 路径卡片拿到真实模型（修前红
   }
 });
 
-test('NS-MOUNT-d：只挂载一次——apply 恰一次 $mount；装置自检：同包第二次 $mount 被拒并带宿主原文（修前亦绿）', async () => {
+test('NS-MOUNT-d：只挂载一次——apply 恰一次 $mount；装置自检：同包第二次 $mount 被拒并带宿主原文', async () => {
   const { react } = makeReactShim();
   const rig = makeMountRig({});
   const product = await loadProductWithWindow(react, {});

@@ -1081,6 +1081,10 @@ var ENUM_CSS = ""
   + ".ats-preset-id{font-family:ui-monospace,Consolas,monospace;font-size:11px;"
   + "line-height:1.5;color:var(--dsw-alias-label-tertiary);min-width:0;"
   + "overflow-wrap:anywhere;white-space:normal}"
+  // 目录读取失败的原因行：字号与文字色继承 .ats-enum-message（12px secondary），
+  // 这里只补长诊断的断行；不复用 .ats-preset-id 的 11px 等宽 tertiary（那会把
+  // 常驻说明降成小号弱化字，浅底对比不足）。
+  + ".ats-preset-reason{overflow-wrap:anywhere}"
   + ".ats-preset-note{flex:1 1 100%;min-width:0;font-size:12px;line-height:1.5;"
   + "color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}"
   // 设置卡分组的折叠视觉（设计「设置卡折叠交互」§4.2）：组卡＝宿主插件卡的折叠
@@ -2878,7 +2882,7 @@ function PresetBindingBlock(props) {
         catalogState.unavailable === true
           || typeof catalogState.error !== "string" || catalogState.error === ""
           ? null
-          : React.createElement("p", { className: "ats-enum-message ats-preset-id" },
+          : React.createElement("p", { className: "ats-enum-message ats-preset-reason" },
             t("preset.reason").replace("{原因}", catalogState.error)))
       : null,
     catalogState.status !== "ready" && rows.length > 0
@@ -3167,7 +3171,9 @@ function TokenChoicesBlock(props) {
       var affectId = String(row.id);
       names.push(DICTIONARIES[previewLang]["token.item." + affectId + ".label"] || affectId);
     }
-    return names.length > 0 ? t("token.effect.alsoTurnsOff").replace("{工具列表}", names.join("、")) : null;
+    // 列表分隔符按预览语言取：中文用顿号，英文用逗号加空格（英文档不得出现「、」）。
+    var separator = previewLang === "zh" ? "、" : ", ";
+    return names.length > 0 ? t("token.effect.alsoTurnsOff").replace("{工具列表}", names.join(separator)) : null;
   }
   function effectNotesOf(item, state) {
     if (state !== "stopped" && state !== "parent-disabled") return null;
@@ -4692,10 +4698,6 @@ var DICTIONARIES = {
     "ask.stateFailed": "暂时无法刷新待答问题。",
     "ask.stateRetrying": "正在自动重试。",
     "ask.submitBlocked": "暂时无法提交回答。",
-    // 读取未核实期间仍可做的事（ASK-CONNECTION-LOCK-022）：接在提交关闭句后。
-    "ask.submitBlockedStill": "仍可先选择或填写，恢复后再提交。",
-    // 读取失败期间的核对句（ASK-CONNECTION-LOCK-022）：没有核对在进行，如实说明。
-    "ask.checkingOffline": "连接恢复后自动核对。",
     // 新题播报（需求 5.7.7）：只播实际新增数量、不读题干；单复数变体键同上。
     "ask.announce": "新增 {题数} 个待答问题",
     "ask.announceOne": "新增 1 个待答问题",
@@ -5016,10 +5018,6 @@ var DICTIONARIES = {
     "ask.stateFailed": "Couldn’t refresh pending questions.",
     "ask.stateRetrying": "Retrying automatically.",
     "ask.submitBlocked": "Answers can’t be submitted right now.",
-    // What still works while the state is unverified (ASK-CONNECTION-LOCK-022).
-    "ask.submitBlockedStill": "You can still choose or write an answer now and submit it later.",
-    // Checking sentence while reads are failing (ASK-CONNECTION-LOCK-022).
-    "ask.checkingOffline": "The result will be checked once the connection is back.",
     // New-question announcement (req. 5.7.7): count only, never the question
     // text; singular/plural variant keys as above.
     "ask.announce": "{题数} new questions",
@@ -7166,9 +7164,18 @@ function createAskModel(ctx, remote) {
           clearPendingOp(entry.opId);
           clearFaults(target);
         } else if (receiptState === "unconfirmed"
+          && entry.receipt.receipt !== null && typeof entry.receipt.receipt === "object"
+          && entry.receipt.receipt.outcome === "unconfirmed") {
+          // 服务端终局（直接回执丢失后经只读重查得到）：删在途、写同四元组
+          // unconfirmed 故障；与直接回执同款不保持锁定——服务端不再接受该题重投。
+          if (transferPendingToFault(entry.opId, false)) {
+            persistAskState();
+            notify();
+          }
+        } else if (receiptState === "unconfirmed"
           && Date.now() - pending.at > ASK_RECEIPT_TIMEOUT_MS) {
-          // 转档（设计 §4.2）：删在途、写同四元组 unconfirmed 故障（带 operationId）、
-          // 重算索引；一次落盘后通知一次（不做「先删后写」两次落盘）。
+          // 通用未确认（没有终局标记）：转档（设计 §4.2）：删在途、写同四元组
+          // unconfirmed 故障（带 operationId）、重算索引；一次落盘后通知一次。
           if (transferPendingToFault(entry.opId, true)) {
             persistAskState();
             notify();
@@ -7628,8 +7635,19 @@ function createAskModel(ctx, remote) {
             return;
           }
           var outcome = result.value !== undefined && result.value !== null ? result.value.outcome : undefined;
-          // 载荷形状（返修八②）：outcome ∈ 四值枚举；其余＝无有效确认——保留在途、
-          // 立即刷新，不按失败路径清在途。
+          // 服务端明确回「接受未知」（迟到投递抛错后收件箱既不能证明送达也不能证明
+          // 拒收）：服务端已按终局落定，客户端立即结清在途、落同键未确认故障行
+          //（可关闭），不补读、不派生核对行、不持续重查；重试只会得到记录缺席。
+          if (outcome === "unconfirmed") {
+            if (transferPendingToFault(operationId, false)) {
+              persistAskState();
+              notify();
+            }
+            release(false);
+            return;
+          }
+          // 载荷形状：outcome ∈ delivered／late／gone／failed；其余＝无有效确认——
+          // 保留在途、立即刷新，不按失败路径清在途。
           if (outcome !== "delivered" && outcome !== "late"
             && outcome !== "gone" && outcome !== "failed") {
             poll();
@@ -8101,7 +8119,7 @@ var ASK_CSS = ""
   + "min-height:24px;box-sizing:border-box}"
   + ".ats-ask-summary{font-size:12px;color:var(--dsw-alias-label-secondary)}"
   + ".ats-ask-summary[data-late='true']{color:var(--dsw-alias-state-warn-primary)}"
-  + ".ats-ask-empty{margin:0;color:var(--dsw-alias-label-tertiary);font-size:12px}"
+  + ".ats-ask-empty{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px}"
   + ".ats-ask-extend{position:relative;background:none;border:.5px solid "
   + "var(--dsw-alias-border-l4);border-radius:8px;cursor:pointer;"
   + "color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;"
@@ -8138,7 +8156,7 @@ var ASK_CSS = ""
   + "box-shadow:inset 0 0 0 2.5px var(--dsw-alias-bg-layer-3)}"
   + ".ats-ask-optbody{display:flex;flex-direction:column;gap:2px;min-width:0}"
   + ".ats-ask-optlabel{color:var(--dsw-alias-label-primary)}"
-  + ".ats-ask-optdesc{color:var(--dsw-alias-label-tertiary);font-size:12px}"
+  + ".ats-ask-optdesc{color:var(--dsw-alias-label-secondary);font-size:12px}"
   + ".ats-ask-custom{display:flex;flex-direction:column;align-items:stretch;gap:6px;"
   + "border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;background:none;"
   + "padding:6px 8px}"
@@ -8209,13 +8227,13 @@ var ASK_CSS = ""
   + "@media (prefers-reduced-motion:no-preference){.ats-ask-wait{"
   + "animation:ats-ask-wait-spin .8s linear infinite}}"
   + "@keyframes ats-ask-wait-spin{to{transform:rotate(360deg)}}"
-  + ".ats-ask-left{margin-left:auto;color:var(--dsw-alias-label-tertiary);font-size:12px;"
+  + ".ats-ask-left{margin-left:auto;color:var(--dsw-alias-label-secondary);font-size:12px;"
   + "display:inline-flex;align-items:center;gap:8px}"
   + ".ats-ask-expired{color:var(--dsw-alias-state-warn-primary);font-size:12px}"
   // 可补答标记（需求 5.7.7）：文字徽标＋说明行——区分不靠唯一颜色（文字自足）。
   + ".ats-ask-late{border:.5px solid var(--dsw-alias-border-l4);border-radius:6px;"
   + "padding:1px 6px;font-size:12px;color:var(--dsw-alias-label-secondary)}"
-  + ".ats-ask-latenote{color:var(--dsw-alias-label-tertiary);font-size:12px}"
+  + ".ats-ask-latenote{color:var(--dsw-alias-label-secondary);font-size:12px}"
   + ".ats-ask-failed{color:var(--dsw-alias-state-error-primary);font-size:12px;margin:4px 0}"
   // 12 px 错误文字在深色主题的对比度（ASK-FEEDBACK-ACCESS-01）：宿主错误色在深色主题
   // 下是 #f25a5a，在深色背景 rgb(53,54,56) 上只有 3.68:1，低于小字要求的 4.5:1。
@@ -8240,7 +8258,9 @@ var ASK_CSS = ""
   + ".ats-ask-slotbody>*{margin:4px 0 0}"
   + ".ats-ask-slotbody>*+*{margin-top:4px}"
   // 丢失名单的出路行（需求 5.7.7 lostRetryPanel 等）：从属其报错行的弱化行。
-  + ".ats-ask-howto{color:var(--dsw-alias-label-tertiary)}"
+  // 12px 普通文字用次要文字色（VIS-CONTRAST-01：tertiary 在浅底约 3.7:1，不足
+  // 4.5:1；深色主题下也不参与错误色提亮，设计 §4.3）。
+  + ".ats-ask-howto{color:var(--dsw-alias-label-secondary)}"
   + ".ats-ask-dismiss{margin-left:8px;padding:0 8px;font-size:13px;"
   + "min-height:24px;box-sizing:border-box;"
   + "border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;"
@@ -8291,11 +8311,17 @@ function askStageOf(at, now) {
   return elapsed < ASK_UNCONFIRMED_HINT_MS ? "waiting" : "hint";
 }
 
-/** 核对句（设计 §3.3；ASK-CONNECTION-LOCK-022）：该会话的读取正在失败时没有核对在
- *  进行，提示行如实写「连接恢复后自动核对。」而不是「正在核对结果。」；读取正常时
- *  照常写核对句。 */
+/** 核对句（需求 5.7.7 行 864）：只在读取正常、确有一次只读核对在进行时附上。读取
+ *  正在失败时没有核对在进行，不写这句——面板的读取失败行（行 842）已经说明连接与
+ *  自动重试，不另造「连接恢复后自动核对」的句子。 */
 function askCheckingText(t, readFailed) {
-  return t(readFailed === true ? "ask.checkingOffline" : "ask.checking");
+  return readFailed === true ? null : t("ask.checking");
+}
+
+/** 把可选的核对句接在事实句后：读取失败时不留下多余空格。 */
+function askWithChecking(lead, t, readFailed) {
+  var checking = askCheckingText(t, readFailed);
+  return checking === null ? lead : lead + " " + checking;
 }
 
 /** 「知道了」按钮（名单行与可消除的故障行共用，设计 §4.11）：点击先执行消除，再把
@@ -8389,13 +8415,13 @@ function askSessionResultRows(state, sessionId, t, now) {
       ? " · " + entry.question : "";
     rows.push({
       key: "checking:" + entry.operationId,
-      text: t(askUnconfirmedKey(entry.action)) + question + " " + askCheckingText(t, offline)
+      text: askWithChecking(t(askUnconfirmedKey(entry.action)) + question, t, offline)
     });
   });
   var extendOperationId = (state.pendingExtendBySession ?? {})[sessionId];
   if (typeof extendOperationId === "string"
     && askStageOf((state.pendingAtByOp ?? {})[extendOperationId], now) === "hint") {
-    rows.push({ key: "checking:extend:" + extendOperationId, text: t("ask.extendFailed") + " " + askCheckingText(t, offline) });
+    rows.push({ key: "checking:extend:" + extendOperationId, text: askWithChecking(t("ask.extendFailed"), t, offline) });
   }
   (Array.isArray(state.actionFaults) ? state.actionFaults : []).forEach(function (fault) {
     var sid = typeof fault.sessionId === "string" ? fault.sessionId : "";
@@ -8825,7 +8851,7 @@ function AskItem(props) {
       ...(noteKind === "checking" ? { role: "status" } : {})
     }, noteKind === "submitted"
       ? t(confirmation.action === "ignore" ? "ask.skipped" : "ask.submitted")
-      : t(askUnconfirmedKey(pendingOp.action)) + " " + askCheckingText(t, props.stateUnverified === true));
+      : askWithChecking(t(askUnconfirmedKey(pendingOp.action)), t, props.stateUnverified === true));
   // 等待反馈只带在被点击的那个按钮上（需求 5.7.7「辅助技术能识别当前动作及等待
   // 状态」）：在途登记是哪个按钮的动作，哪个才出图标与等待属性，也只有它带这次
   // 操作编号的 data-pending；同题被互斥锁住的另一个只带 aria-disabled。两个按钮
@@ -9412,8 +9438,7 @@ function AskPanel(props) {
       t("ask.stateFailed") + (retryArmed ? " " + t("ask.stateRetrying") : "")));
     if (items.length > 0) {
       body.push(React.createElement("p", { key: "submit-blocked", className: "ats-ask-failed" },
-        // 仍可做的事一并写明（ASK-CONNECTION-LOCK-022）：选择与填写不受影响。
-        t("ask.submitBlocked") + " " + t("ask.submitBlockedStill")));
+        t("ask.submitBlocked")));
     }
   }
   // 动作故障行（设计 §4.5／§4.6；ASK-ACTION-RECEIPT-022）：每条故障一行，文案按
@@ -9494,7 +9519,7 @@ function AskPanel(props) {
       id: askPendingDomId(extendOperationId),
       className: "ats-ask-note", "data-tone": "neutral", role: "status",
       "data-note-kind": "checking", "data-op": extendOperationId
-    }, t("ask.extendFailed") + " " + askCheckingText(t, readFailed)));
+    }, askWithChecking(t("ask.extendFailed"), t, readFailed)));
   }
   // unknown 故障壳（设计 §5.1）：失败且从未成功、但有动作故障／孤儿在途时只渲染
   // 故障行——不含标题按钮、摘要位与「增加等待时间」。
@@ -9523,7 +9548,7 @@ function AskPanel(props) {
       id: askPendingDomId(indexEntry.operationId),
       className: "ats-ask-note", "data-tone": "neutral", role: "status",
       "data-note-kind": "checking", "data-op": indexEntry.operationId
-    }, t(askUnconfirmedKey(indexEntry.action)) + question + " " + askCheckingText(t, readFailed)));
+    }, askWithChecking(t(askUnconfirmedKey(indexEntry.action)) + question, t, readFailed)));
   });
   // 题已离场的成功确认行（设计 §3.2、§3.5）留在该题的原位：渲染在「该题离场时的
   // 下一题」题卡之前——上一题之后、下一题之前；下一题也离场时沿后继继续后推，其后
