@@ -5278,6 +5278,47 @@ test('T23p（UI-PRESET-CHOOSER-021）：开合 Hook 无条件调用——非页�
   unmount();
 });
 
+test('T23q（UI-PRESET-ERROR-FOCUS-021）：名单坏值时「转到第一个错误」展开预设组与选择入口，并把焦点落到可操作的入口按钮', async () => {
+  // 名单字段本身是容器、不可聚焦；只展开组不够——用户还要点开「选择预设」才能
+  // 取消非法项。修前焦点落在 plugin-config-boundPresets 容器上，focus() 无效果。
+  const badList = ['dsh-async', 'dsh-async'];
+  const rig = await makeBadConfigRig({
+    current: { user: { boundPresets: badList }, overrides: { boundPresets: badList } }
+  });
+  const previousDocument = globalThis.document;
+  const focused = [];
+  try {
+    let tree = rig.render();
+    assert.equal(rig.nodeById(tree, 'plugin-config-boundPresets-entry').props['aria-expanded'], 'false',
+      '前置：选择入口默认收起');
+    tree = rig.setGroupOpen(tree, 'presets', false);
+    assert.equal(rig.nodeById(tree, 'plugin-config-boundPresets-entry'), undefined,
+      '前置：预设组收起后入口不在 DOM');
+    assert.ok(rig.blockedLinesOf(tree).some((line) => line.includes(rig.t('boundPresets'))),
+      '前置：名单坏值进入阻止清单');
+    globalThis.document = {
+      getElementById(id) {
+        focused.push(id);
+        return { focus() {}, scrollIntoView() {} };
+      }
+    };
+    rig.buttonByLabel(tree, rig.t('saveArea.goToFirstError')).props.onClick();
+    tree = rig.render();
+    assert.equal(rig.groupToggleOf(tree, 'presets').props['aria-expanded'], 'true',
+      '定位展开预设组');
+    assert.equal(rig.nodeById(tree, 'plugin-config-boundPresets-entry').props['aria-expanded'], 'true',
+      '定位同时展开「选择预设」入口');
+    assert.ok(rig.nodeById(tree, 'plugin-config-boundPresets-list') !== undefined, '目录区在场、可直接操作');
+    await new Promise((resolveTick) => { setTimeout(resolveTick, 10); });
+    assert.deepEqual(focused, ['plugin-config-boundPresets-entry'],
+      '焦点落在入口按钮上，而不是不可聚焦的名单容器');
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    rig.dispose();
+  }
+});
+
 test('T24（VIS-INPUT-01/VIS-BADGE-01/VIS-ACTION-TIER-01，设计 §8.2.5）：待答面板两档字号、命中区档位与徽标几何', async () => {
   // 布局级判据：从样式表原文解析可计算尺寸（两档字号、命中区档位、槽宽、
   // 面板避让公式）。这不替代真机渲染测量——真实浏览器合成、触屏命中与

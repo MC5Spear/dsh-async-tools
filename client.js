@@ -3232,8 +3232,9 @@ function makeBundleCard(ctx, catalog, goalStatus, settingsRuntime) {
     }
     // 「转到第一个错误」（设计 §5.6）：成员判定与阻止清单同一份（投影
     // `blocking`，`FIELDS` 序——草稿非法与持久坏值未修同列），展开其所在组与
-    // 子组（boundPresets 另展开「选择预设」入口），提交后聚焦控件；没有可去的
-    // 字段（只剩整体损坏）时不动作，按钮本身也不渲染。
+    // 子组（boundPresets 另展开「选择预设」入口），提交后聚焦控件（名单字段本身
+    // 是容器、不可聚焦，聚焦可操作的「选择预设」入口）；没有可去的字段（只剩
+    // 整体损坏）时不动作，按钮本身也不渲染。
     function goToFirstError() {
       var first = blockedKeysOf(state).length > 0 ? blockedKeysOf(state)[0] : null;
       if (first === null) return;
@@ -3248,8 +3249,10 @@ function makeBundleCard(ctx, catalog, goalStatus, settingsRuntime) {
       }
       withOpen(patch);
       window.setTimeout(function () {
+        var focusId = first === "boundPresets"
+          ? "plugin-config-boundPresets-entry" : "plugin-config-" + first;
         var el = typeof document !== "undefined"
-          ? document.getElementById("plugin-config-" + first) : null;
+          ? document.getElementById(focusId) : null;
         if (el !== null && el !== undefined) {
           if (typeof el.focus === "function") el.focus();
           if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center" });
