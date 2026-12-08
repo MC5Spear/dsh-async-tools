@@ -4796,12 +4796,35 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
     && node.props.className === 'ats-preset-id') !== undefined, 'name≠id ⇒ ID 小字在场');
 
   // ── P17·broken（RA-BIND-BROKEN）：宿主真实形状是诊断字符串——truthy 即异常。
-  //    未绑定的 broken 项禁选；注记 = 异常标记 + 诊断原因原文（{reason} 填值）。
+  //    未绑定的 broken 项禁选；注记 = 可操作的「查看详情」入口（UI-PRESET-
+  //    DIAGNOSIS-01：原生按钮、aria 指向详情区），点开在本行下方看诊断原文。
   const brokenBox = checkboxOf(tree, 'rwkv-selfbuilt');
   assert.equal(brokenBox.props.disabled, true, 'broken（诊断字符串）且未绑定 ⇒ 禁选（不给勾一个装不上的预设）');
-  const brokenNote = textOf(noteOf(tree, 'rwkv-selfbuilt')).join('');
-  assert.ok(brokenNote.includes('preset.detailEntry| · preset.reasonLabel|preset row missing required service: workflowEngine'),
-    '诊断字符串原样透传到注记（查看详情 + 原因：{原因} 两分句，5.7.6——不再是仅认布尔 true 的静默放行）');
+  const mutateCallsBeforeDetail = mutateCalls.length;
+  const brokenItem = noteOf(tree, 'rwkv-selfbuilt');
+  const detailToggleOf = (aTree, presetId) => findNode(aTree, (node) => node.type === 'button'
+    && node.props.className === 'ats-enum-reset ats-preset-detail-toggle'
+    && node.props['aria-controls'] === `plugin-config-boundPresets-${presetId}-detail`);
+  const detailToggle = detailToggleOf(brokenItem, 'rwkv-selfbuilt');
+  assert.ok(detailToggle !== undefined, '「查看详情」是原生按钮（修前红：只是拼在原因前的纯文本，无可点入口）');
+  assert.equal(detailToggle.type, 'button', 'Enter/Space 可用');
+  assert.equal(detailToggle.props['aria-expanded'], false, '默认收起');
+  assert.ok(!textOf(brokenItem).join('').includes('preset row missing required service'),
+    '默认不展开时诊断原文不在文本流（入口点开才看）');
+  detailToggle.props.onClick();
+  tree = renderCard();
+  const openedItem = noteOf(tree, 'rwkv-selfbuilt');
+  assert.equal(detailToggleOf(openedItem, 'rwkv-selfbuilt').props['aria-expanded'], true, '点开后 aria-expanded=true');
+  const detailRegion = findNode(openedItem, (node) => node.type === 'span'
+    && node.props.id === 'plugin-config-boundPresets-rwkv-selfbuilt-detail');
+  assert.ok(detailRegion !== undefined, '详情区在场（aria-controls 指向它）');
+  assert.equal(textOf(detailRegion).join(''), 'preset.reasonLabel|preset row missing required service: workflowEngine',
+    '诊断字符串原样透传到详情（原因：{原因}，5.7.6——不再是仅认布尔 true 的静默放行）');
+  detailToggleOf(openedItem, 'rwkv-selfbuilt').props.onClick();
+  tree = renderCard();
+  assert.equal(detailToggleOf(noteOf(tree, 'rwkv-selfbuilt'), 'rwkv-selfbuilt').props['aria-expanded'], false, '再点收起');
+  // 布尔 true 的 broken（无诊断可给）：只显标记行、不出入口。
+  assert.equal(mutateCalls.length, mutateCallsBeforeDetail, '查看详情开合零保存（界面态）');
   // ── P18·缺席：生效名单里、目录外 ⇒ 保留条目 + 注记 + 可取消。
   const ghostBox = checkboxOf(tree, 'ghost-absent');
   assert.ok(ghostBox !== undefined && ghostBox.props.checked === true, '缺席 ID 保留条目且维持勾选');
@@ -4939,6 +4962,21 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   tree = renderCard();
   assert.ok(textOf(tree).join('').includes('preset.unavailable|'),
     '宿主网关不可用 ⇒ preset.unavailable 专属文案');
+  // ── P16·malformed（UI-PRESET-DIAGNOSIS-01）：回执不是预设清单 ⇒ 「目录内容无效」
+  //    与「服务暂不可用」分述；修前两档同显 preset.unavailable，用户分不清是
+  //    服务没起来还是目录坏了。重试按钮照常在场。
+  assert.ok(!textOf(tree).join('').includes('preset.malformed|'), '前置：服务不可用档不出「目录内容无效」');
+  buttonByLabel(tree, 'preset.refresh|').props.onClick();
+  await settle();
+  pendingLists.shift()({ ok: true, value: { notPresets: [] } });
+  await settle();
+  tree = renderCard();
+  assert.ok(textOf(tree).join('').includes('preset.malformed|'),
+    '目录内容无效 ⇒ preset.malformed 专属文案（修前红：同显 preset.unavailable）');
+  assert.ok(!textOf(tree).join('').includes('preset.unavailable|'),
+    '目录内容无效档不再冒称「服务暂不可用」');
+  assert.ok(!textOf(tree).join('').includes('preset.failed|'), '也不落一般读取失败档');
+  assert.ok(buttonByLabel(tree, 'preset.retry|') !== undefined, '目录无效仍可重试');
   // 通知接线在场（宿主无专门预设事件——文档更新/连接重置两通知，设计 §5.5）。
   // 0.2.1 目标继续行与运行时设置状态（READOUT-01）后每事件恰三订阅：预设目录一份
   // ＋目标继续状态流一份＋设置运行时状态一份（失效通知与重连回退）。
@@ -5101,6 +5139,114 @@ test('T-BIND-DRAFT（F04）：目录 loading／error 态条目区＝生效∪草
     '取消后草稿条目行消失（新勾选不经保存即可完全撤回）');
   assert.ok(checkboxOf(tree, 'dsh-async') !== undefined, '生效名单行不受草稿取消影响');
   assert.equal(mutateCalls.length, 0, '全程零保存（可见性是渲染层修复，不是写操作）');
+  unmount();
+});
+
+test('T23p（UI-PRESET-CHOOSER-021）：开合 Hook 无条件调用——非页面视图先渲染再切页面视图，「选择预设」入口仍可开、目录可勾选、重渲染间开合态保持', async () => {
+  // 修前：卡片组件把开合 state 的 useState 放在「非页面视图只回标题」的提前返回
+  // 之后——宿主先以 summary/chip 视图、再以 page 视图渲染同一实例时 Hook 数变化，
+  // 开合槽位错位：入口点开后列表随即收起、目录不出。静态锚钉住 Hook 次序；行为锚
+  // 走同一 shim 实例先非页面再页面渲染。
+  const source = readFileSync(resolve(ROOT, 'client.js'), 'utf8');
+  const cardStart = source.indexOf('function makeBundleCard(ctx, catalog, goalStatus, settingsRuntime) {');
+  const cardEnd = source.indexOf('\n}\n', cardStart);
+  const cardSource = source.slice(cardStart, cardEnd);
+  const hookAt = cardSource.indexOf('React.useState(initialOpenState)');
+  const earlyReturnAt = cardSource.indexOf('if (props.view !== "page") return props.t("title");');
+  assert.ok(hookAt > 0 && earlyReturnAt > 0, '前置：开合 useState 与非页面提前返回都在卡片组件内');
+  assert.ok(hookAt < earlyReturnAt,
+    '开合 useState 必须在非页面提前返回之前（无条件调用 Hook；修前红：在其后）');
+
+  const { react, begin, flush, unmount } = makeReactShim();
+  const { makePrimitivesDouble } = await import('./_primitives-double.mjs');
+  const double = makePrimitivesDouble(react);
+  let loaded;
+  new Function('window', source)({ __ModuleLoader__: { load: (spec) => { loaded = spec; } } });
+  const product = loaded.factory((name) => (name === 'react' ? react : double));
+  const DEFAULTS = {
+    defaultYieldMs: 20000, minYieldMs: 20000, maxYieldMs: 600000,
+    defaultWaitMs: 30000, minWaitMs: 20000, maxWaitMs: 600000,
+    pollIntervalMs: 500, maxResultChars: 12000,
+    jobKind: 'async-command', subagentProvider: '', uiLang: 'auto', agentLang: 'en',
+    silentFailureGuard: false, askTakeover: false, askTimeoutMs: 60000,
+    askExtendMs: 60000, askUiSeat: 'sidebar', boundPresets: ['dsh-async']
+  };
+  let current = {
+    status: 'ready', revision: 7, writable: true, mode: 'host',
+    value: { settings: { ...DEFAULTS } }, base: {}, user: { settings: {} }
+  };
+  const listeners = [];
+  const controller = {
+    getSnapshot: () => current,
+    subscribe: (listener) => { listeners.push(listener); return () => {
+      const at = listeners.indexOf(listener); if (at >= 0) listeners.splice(at, 1);
+    }; },
+    mutate: async () => true
+  };
+  const fakeAgentPresets = {
+    list: async () => ({ ok: true, value: { presets: [
+      { id: 'dsh-async', name: '异步增强（演示）' },
+      { id: 'team-flow', name: 'Team Flow' }
+    ] } })
+  };
+  const registrations = [];
+  product.apply({
+    locale: { register: () => () => {} },
+    configForms: { whileServed: (ids, load) => load(), get: () => controller },
+    remote: { $mount: () => Promise.resolve(() => {}), $on: () => () => {} },
+    on: () => () => {},
+    uiWorkspace: { openSession: () => {} },
+    inject: (list, fn) => fn({ remote: { 'async-tools-ask': {}, agentPresets: fakeAgentPresets } }),
+    slots: { inject: (slotName, load) => load(), register: (options, Component) => { registrations.push(Component); } },
+    effect: (fn) => fn()
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  const Card = registrations[0];
+  const t = (key) => key.endsWith('}') || key.includes('{') ? `${key.split('|')[0]}|` : `${key}|`;
+  const expand = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(expand);
+    if (typeof node.type === 'function') {
+      const component = node.type;
+      begin(component, node.props?.key);
+      const rendered = component(node.props ?? {});
+      flush();
+      return expand(rendered);
+    }
+    const children = node.props?.children;
+    if (children !== undefined) {
+      const expanded = expand(children);
+      if (expanded !== children) return { ...node, props: { ...node.props, children: expanded } };
+    }
+    return node;
+  };
+  const settle = () => new Promise((resolveTick) => { setTimeout(resolveTick, 0); });
+  // ① 先以非页面视图渲染同一实例（宿主列表/摘要位），再切页面视图。
+  const summary = expand({ type: Card, props: { view: 'summary', t } });
+  assert.equal(summary, 'title|', '非页面视图只回设置区标题');
+  let tree = expand({ type: Card, props: { view: 'page', t } });
+  const entryButton = () => findNode(tree, (node) => node.type === 'button'
+    && node.props.id === 'plugin-config-boundPresets-entry');
+  assert.equal(entryButton()?.props['aria-expanded'], 'false', '切到页面视图：入口默认收起、可点');
+  entryButton().props.onClick();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(entryButton().props['aria-expanded'], 'true', '入口点开后保持展开（修前红：随即收起）');
+  await settle();
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  const checkboxOf = (presetId) => findNode(tree, (node) => node.type === 'input' && node.props.type === 'checkbox'
+    && node.props.id === `plugin-config-boundPresets-${presetId}`);
+  assert.ok(checkboxOf('team-flow') !== undefined, '目录就绪后列表条目在场、可勾选');
+  assert.equal(entryButton().props['aria-expanded'], 'true', '目录就绪重渲染后入口仍展开');
+  checkboxOf('team-flow').props.onChange({ target: { checked: true } });
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(checkboxOf('team-flow').props.checked, true, '勾选草稿落地（未保存，不冒充生效）');
+  assert.equal(entryButton().props['aria-expanded'], 'true', '勾选重渲染后入口仍展开');
+  // ② 再切一次非页面视图再切回：开合态与草稿仍在（同一实例、Hook 次序稳定）。
+  expand({ type: Card, props: { view: 'summary', t } });
+  tree = expand({ type: Card, props: { view: 'page', t } });
+  assert.equal(entryButton().props['aria-expanded'], 'true', '往返非页面视图后入口展开态保持');
+  assert.equal(checkboxOf('team-flow').props.checked, true, '勾选草稿保持');
   unmount();
 });
 
@@ -5276,11 +5422,13 @@ test('T24（VIS-INPUT-01/VIS-BADGE-01/VIS-ACTION-TIER-01，设计 §8.2.5）：�
   //    按钮现有的起始内边距里、不占流内宽度；没有随 data-waiting 的声明；减弱
   //    动态效果的环境里图标不转。回归时的表现：.ats-ask-wait 选择器不存在、「增加等待
   //    时间」起始内边距为 8 px。实页三阶段量测另行安排，这里是防回归的代理指标。
-  for (const [selector, baseline] of [['.ats-ask-submit', '4px 12px'], ['.ats-ask-skip', '4px 12px'],
+  //    ASK-FEEDBACK-ACCESS-01：起始内边距改为 20 px——图标右缘 11 px 与文字起点
+  //    之间留 9 px（修前 1 px 贴挤）；基线跨阶段一致，等待图标出现不改尺寸。
+  for (const [selector, baseline] of [['.ats-ask-submit', '4px 12px 4px 20px'], ['.ats-ask-skip', '4px 12px 4px 20px'],
     ['.ats-ask-extend', '2px 12px']]) {
     const box = rule(selector);
     assert.equal(box.padding, baseline,
-      `${selector} 内边距为新基线 ${baseline}（起始 12 px 容纳图标，其余内边距不变）`);
+      `${selector} 内边距为新基线 ${baseline}（起始 20 px 容纳图标并留间距，其余内边距不变）`);
     assert.equal(box.position, 'relative', `${selector} 相对定位（绝对定位图标的定位基准）`);
   }
   assert.equal(rule('.ats-ask-label')['white-space'], 'nowrap', '标签节点 white-space:nowrap（等待不换行）');
@@ -5389,6 +5537,21 @@ test('T18c（R24/R25·设计 §5.6）：界面文案对账——5.7.4–5.7.7 �
   const zhModel = Object.values(TEXT.zh ?? {}).join('\n');
   assert.ok(zhModel.includes('作业编号') || Object.keys(TEXT).length === 0,
     '模型侧 zh 文案统一术语「作业编号」在场（lib/text.js 未随本轮改动）');
+  // ⑦ 帮助不显示配置键（UI-HELP-EMPTY-01，需求 5.6／5.7）：help.*／hint.*／
+  //    groupHelp.* 的正文里不得出现任何字段键名——键名只留在手动配置参考；
+  //    空帮助的问号由 resolveCopy 缺键回退承担（渲染入口 `help === undefined`
+  //    即不出按钮，见 FieldShell）。两语同判。字段键名取 camelCase 形态的词典
+  //    顶层键（排除 save／reset 等普通按钮词）。
+  const fieldKeys = Object.keys(DICT.zh).filter((key) => !key.includes('.') && /[a-z][A-Z]/.test(key));
+  for (const lang of ['zh', 'en']) {
+    for (const [key, text] of Object.entries(DICT[lang])) {
+      if (!/^(help|hint|groupHelp)\./.test(key)) continue;
+      for (const fieldKey of fieldKeys) {
+        assert.ok(!String(text).includes(fieldKey),
+          `${lang} 帮助文案 ${key} 不得出现字段键名「${fieldKey}」（修前红：问号里只显示配置键）`);
+      }
+    }
+  }
 });
 
 test('T18c-g（目标继续文案）：开关标签、常驻说明、已知限制与授权未知行按需求 5.7.4／5.7.5 逐字', async () => {

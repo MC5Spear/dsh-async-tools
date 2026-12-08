@@ -2199,12 +2199,13 @@ function createSettingsRuntime() {
  *   徽标／清除自定义值＋「刷新」（只重读目录，不碰草稿/保存/mutate）＋
  *   「选择预设」入口（`preset.chooseEntry`，aria-expanded/aria-controls 指向
  *   目录区——完整列表默认收起，不让长列表挤走其他首屏操作）；
- * - 目录区（仅入口展开时渲染）：状态行（loading／目录确空／失败＋重试／服务
- *   不可用；读取中或失败且无目录数据时另附「只显示已有选择与未保存的修改」）
+ * - 目录区（仅入口展开时渲染）：状态行（loading／目录确空／失败＋重试——失败
+ *   按服务暂不可用／目录内容无效／其余读取失败三档分述，UI-PRESET-DIAGNOSIS-01；
+ *   读取中或失败且无目录数据时另附「只显示已有选择与未保存的修改」）
  *   ＋条目行（目录项 = 原生 checkbox＋宿主显示名称＋ID 小字；`broken` 项已
- *   绑定可取消、未绑定禁选，诊断经「查看详情＋原因：{原因}」分句呈现（布尔
- *   true 无诊断可给时只显标记行）；已绑定但不在目录的 ID 保留条目、可取消；
- *   失败态退回已保存绑定）。
+ *   绑定可取消、未绑定禁选，诊断经可操作的「查看详情」入口点开在本行下方看
+ *   「原因：{原因}」（布尔 true 无诊断可给时只显标记行）；已绑定但不在目录的
+ *   ID 保留条目、可取消；失败态退回已保存绑定）。
  * 草稿存于设置表单模型（JSON 串经 spec 往返），刷新期间未保存勾选原样。
  *
  * 启动坏值呈现（设计 §5.3）：绑定名单有持久 issue 时（回执就绪＝服务端条目；
@@ -2227,6 +2228,20 @@ function PresetBindingBlock(props) {
   var helpOpenState = React.useState(false);
   var helpOpen = helpOpenState[0];
   var setHelpOpen = helpOpenState[1];
+  // 「查看详情」展开的 broken 行（UI-PRESET-DIAGNOSIS-01）：按预设 ID 记，目录
+  // 刷新后同 ID 保持展开；只是界面态，不碰模型。
+  var detailOpenState = React.useState({});
+  var detailOpen = detailOpenState[0];
+  function toggleDetail(presetId) {
+    detailOpenState[1](function (prev) {
+      var next = {};
+      for (var name in prev) {
+        if (Object.prototype.hasOwnProperty.call(prev, name)) next[name] = prev[name];
+      }
+      next[presetId] = prev[presetId] !== true;
+      return next;
+    });
+  }
   var id = "plugin-config-boundPresets";
   var messageId = id + "-message";
   var helpId = id + "-help";
@@ -2393,9 +2408,12 @@ function PresetBindingBlock(props) {
         ? React.createElement("p", { className: "ats-enum-message" }, t("preset.empty"))
         : catalogState.status === "error"
         ? React.createElement("p", { className: "ats-enum-message", "aria-invalid": true },
-          catalogState.unavailable === true || catalogState.malformed === true
+          // UI-PRESET-DIAGNOSIS-01 三档分述：服务暂不可用（宿主网关拒绝）／目录
+          // 内容无效（回执不是预设清单）／读取失败（其余错误）——单条预设装载
+          // 失败在条目行按 broken 呈现，不混进目录级状态行。
+          catalogState.unavailable === true
             ? t("preset.unavailable")
-            : t("preset.failed"),
+            : catalogState.malformed === true ? t("preset.malformed") : t("preset.failed"),
           " ",
           React.createElement("button", {
             type: "button", className: "ats-enum-reset",
@@ -2432,10 +2450,26 @@ function PresetBindingBlock(props) {
             ? React.createElement("span", { className: "ats-preset-note" }, t("preset.absent"))
             : row.broken !== undefined
             ? React.createElement("span", { className: "ats-preset-note" },
-              // 详情两分句（需求 5.7.6）：入口「查看详情」＋「原因：{原因}」
-              //（诊断原文原样透传；布尔 true 无诊断可给时只显标记行）。
+              // UI-PRESET-DIAGNOSIS-01：「查看详情」是可操作入口（需求 5.7.6 两分句
+              // 原文）——原生按钮，点开在本行下方直接看诊断原文（aria-expanded／
+              // aria-controls 指向详情区）；修前只是拼在原因前的纯文本，出现
+              // 「查看详情」字样却没有任何可点的东西。布尔 true 无诊断可给时
+              // 只显标记行、不出入口。
               typeof row.broken === "string" && row.broken !== ""
-                ? t("preset.detailEntry") + " · " + t("preset.reasonLabel").replace("{原因}", row.broken)
+                ? [
+                  React.createElement("button", {
+                    key: "detail", type: "button", className: "ats-enum-reset ats-preset-detail-toggle",
+                    "aria-expanded": detailOpen[row.id] === true,
+                    "aria-controls": id + "-" + row.id + "-detail",
+                    onClick: function () { toggleDetail(row.id); }
+                  }, t("preset.detailEntry")),
+                  detailOpen[row.id] === true
+                    ? React.createElement("span", {
+                      key: "reason", id: id + "-" + row.id + "-detail",
+                      className: "ats-preset-detail"
+                    }, t("preset.reasonLabel").replace("{原因}", row.broken))
+                    : null
+                ]
                 : t("preset.broken"))
             : null);
       })) : null) : null,
@@ -3164,9 +3198,12 @@ function makeBundleCard(ctx, catalog, goalStatus, settingsRuntime) {
         modelRef.current = null;
       };
     }, [card]);
+    // UI-PRESET-CHOOSER-021：开合 state 的 Hook 必须无条件调用——曾放在非页面
+    // 视图的提前返回之后，宿主先以其他视图再以页面视图渲染同一实例时 Hook 数
+    // 变化，开合槽位错位：「选择预设」入口点开后列表随即收起、或勾选目录不出现。
+    var openState = React.useState(initialOpenState);
     if (props.view !== "page") return props.t("title");
     var t = makeTranslator(state.uiLang, props.t);
-    var openState = React.useState(initialOpenState);
     var open = openState[0];
     var setOpen = openState[1];
     function withOpen(patch) {
@@ -3411,6 +3448,7 @@ var DICTIONARIES = {
     "preset.failed": "无法读取预设列表。",
     "preset.partialOnly": "当前只显示已有选择和未保存的修改。",
     "preset.unavailable": "预设列表服务暂不可用。",
+    "preset.malformed": "预设目录内容无效，无法列出。",
     "preset.refresh": "刷新",
     "preset.retry": "重试",
     "preset.broken": "此预设未能加载。",
@@ -3624,6 +3662,7 @@ var DICTIONARIES = {
     "preset.failed": "Couldn’t load the preset list.",
     "preset.partialOnly": "Only saved selections and unsaved changes are shown.",
     "preset.unavailable": "The preset list service is unavailable.",
+    "preset.malformed": "The preset catalog is malformed and can’t be listed.",
     "preset.refresh": "Refresh",
     "preset.retry": "Retry",
     "preset.broken": "This preset couldn’t load.",
@@ -4114,6 +4153,28 @@ function askRejectReason(t, note, state) {
   return typeof message === "string" && message !== "" ? " " + message : "";
 }
 
+/** 明确未送达的行（需求 5.7.7「明确未送达且题目仍可操作」／「确认未送达但题目
+ *  不能再操作」两行，ASK-ACTION-FEEDBACK-01）：「可以在面板中重试」只在题目仍在
+ *  当前列表里（下一轮读取可再提交）时出现；题已出列或被清扫时换「……未送达，无法
+ *  在面板里重试。」——不说无法兑现的重试。原会话确实可访问（组头能打开）才附
+ *  回复／说明指引：作答→「也可以在原会话直接回复。」，不答→「也可以在原会话
+ *  说明不作答。」。 */
+function askUndeliveredText(t, note, state) {
+  var skip = note.action === "ignore";
+  var inList = (Array.isArray(state.items) ? state.items : []).some(function (item) {
+    return item.batchId === note.batchId && item.questionId === note.questionId;
+  });
+  var openable = typeof note.sessionId === "string" && state.openSessionIds instanceof Set
+    && state.openSessionIds.has(note.sessionId);
+  var lead = inList
+    ? t(skip ? "ask.undeliveredSkip" : "ask.undeliveredPanel")
+    : t(skip ? "ask.undeliveredSkipFinal" : "ask.undeliveredFinal");
+  var parts = [lead];
+  if (inList) parts.push(t("ask.retryInPanel"));
+  if (openable) parts.push(t(skip ? "ask.stateNoAnswerOriginal" : "ask.replyOriginal"));
+  return parts.join(" ");
+}
+
 /** 一行结果的可读文本（文案逐字取自需求 5.7.7 的键，设计 §6）。 */
 function askNoteText(t, note, state) {
   var skip = note.action === "ignore";
@@ -4127,9 +4188,9 @@ function askNoteText(t, note, state) {
     case "rejected": return t(notDone) + askRejectReason(t, note, state);
     case "notEffective":
     case "notSent": return t(notDone);
-    case "failed": return t("ask.undeliveredSkip") + " " + t("ask.retryInPanel") + " " + t("ask.stateNoAnswerOriginal");
+    case "failed":
+    case "lost": return askUndeliveredText(t, note, state);
     case "missing": return t(skip ? "ask.undeliveredSkipFinal" : "ask.undeliveredFinal");
-    case "lost": return t("ask.undeliveredPanel") + " " + t("ask.retryInPanel");
     case "undelivered": return t("ask.undeliveredFinal") + " " + t("ask.goneHint");
     case "settled": return t("ask.gone") + " " + t("ask.goneHint");
     case "gone": return t("ask.gone");
@@ -4226,6 +4287,10 @@ function createAskModel(ctx, remote) {
   // 次请求，所以按钮保持锁定；锁跟题卡走，不跟确认行的停留时长走。加时成功
   // 没有题卡可等，不登记。
   var acceptedLocks = new Map();
+  // 点击「增加等待时间」时随请求带走的加时时长（ASK-EXTEND-TARGET-TIME-021）：
+  // 由 applyConfig 从设置表同步；请求发出时读取——点击与发出之间没有异步步骤，
+  // 读到的就是点击时刻的值。旧服务端忽略该字段。
+  var extendMs = FIELD_DEFAULTS.askExtendMs;
   var state = {
     enabled: false, seat: "sidebar", uiLang: "auto",
     serverNow: 0, fetchedAt: 0, items: [], callFailed: null, answerRejectReason: null, answerRejectReasonKey: null,
@@ -5043,6 +5108,36 @@ function createAskModel(ctx, remote) {
             recordGoneOp(opId, record);
           }
           changed = true;
+        } else if (entry.state === 'failed') {
+          // ASK-LATE-DELIVERY-RECEIPT-01：直回执丢失后，回执重查读到服务端落账
+          // 的 failed 终局（迟到投递被宿主拒收、题已回滚为 open）——按已知失败
+          // 落账：记丢失名单行（「回答未送达。可以在面板中重试。」）、解除防重投
+          // 抑制（题可安全重试）。只有带身份且 outcome 为 failed 的回执才落；
+          // 其余形态不落终局、不解抑制。
+          var failedReceipt = entry.receipt;
+          if (failedReceipt === null || typeof failedReceipt !== "object") return;
+          if (failedReceipt.action !== record.action) return;
+          if (failedReceipt.operationId !== opId) return;
+          if (failedReceipt.sessionId !== pick || failedReceipt.generation !== generation) return;
+          if (record.scope !== null && typeof record.scope === "object") {
+            if (failedReceipt.batchId !== record.scope.batchId) return;
+            if (failedReceipt.questionId !== record.scope.questionId) return;
+          }
+          if (failedReceipt.outcome !== 'failed') return;
+          if (!settleOutcome(record, 'failed')) return;
+          record.state = 'failed';
+          record.receipt = failedReceipt;
+          releaseResendSuppression(opId);
+          if (fromAbsentPool) {
+            absentExtendOps.delete(opId);
+            recordGoneOp(opId, record);
+          }
+          // 名单行需要题身份：记录自带（作答／不答族）；题干已随撤权清空时行只留动作句。
+          if (record.scope !== null && typeof record.scope === "object") {
+            recordLost({ batchId: record.scope.batchId, questionId: record.scope.questionId,
+              question: record.question, sessionId: record.sessionId });
+          }
+          changed = true;
         } else if (entry.state === 'inflight') {
           // 单调：inflight 只从 unconfirmed 升——迟到响应不得把已终局
           //（accepted/undelivered/rejected/stale/failed）的记录改回中间态。
@@ -5239,10 +5334,16 @@ function createAskModel(ctx, remote) {
     var value = settingsLayerOf(snap && snap.value);
     var takeover = user.askTakeover !== undefined ? user.askTakeover : value.askTakeover;
     var seat = user.askUiSeat !== undefined ? user.askUiSeat : value.askUiSeat;
+    var rawExtend = user.askExtendMs !== undefined ? user.askExtendMs : value.askExtendMs;
     return {
       enabled: takeover === true,
       seat: seat === "overlay" ? "overlay" : "sidebar",
-      uiLang: uiLangOf(snap)
+      uiLang: uiLangOf(snap),
+      // 点击「增加等待时间」时随请求带走的加时时长（ASK-EXTEND-TARGET-TIME-021，
+      // 需求 §4.3）：用户层优先、实时解析值其次；不是 [1, 2^31-1] 内的整数时
+      // 带默认值——与设置表同口径，服务端仍逐项校验。
+      askExtendMs: Number.isSafeInteger(rawExtend) && rawExtend >= FIELD_MIN.askExtendMs && rawExtend <= ASK_EXTEND_LIMIT
+        ? rawExtend : FIELD_DEFAULTS.askExtendMs
     };
   }
 
@@ -5250,6 +5351,7 @@ function createAskModel(ctx, remote) {
     state.enabled = config.enabled;
     state.seat = config.seat;
     state.uiLang = config.uiLang;
+    extendMs = config.askExtendMs;
     if (config.enabled && timer === null) {
       // 重新开启推进代数并立即首查（设计 §4.3）：上个开启期的在途回执作废，
       // 新生命周期从当次状态起算，不等到第一个轮询间隔。
@@ -6049,7 +6151,9 @@ function createAskModel(ctx, remote) {
             if (outcome !== "failed" && outcome !== "gone") { unconfirmed(); return; }
             settled = true;
             if (outcome === "failed") {
-              finalizeOp(operationId, 'failed', value, record, { action: 'ignore', failed: true });
+              // 带 sessionId：题已离场时行按会话落组，组头能打开才附「说明不作答」
+              // 指引（ASK-ACTION-FEEDBACK-01）；撤权时 discardSession 照旧去掉身份。
+              finalizeOp(operationId, 'failed', value, record, { action: 'ignore', failed: true, sessionId: item.sessionId });
             }
             // 与作答同口径（§4.1 三态／需求 §4.4）：可证未送达 → 单条动作反馈；
             // 有证终局 → 题已落定、本次没有投递：账本落 accepted，不出「已标记为
@@ -6194,6 +6298,9 @@ function createAskModel(ctx, remote) {
         request = remote.extend(sessionId, {
           action: "extend", protocol: ASK_SESSION_PROTOCOL, sessionGeneration: record.sessionGeneration, sessionId: sessionId, operationId: operationId,
           targetBatchIds: targetBatchIds,
+          // 点击时刻的加时时长（ASK-EXTEND-TARGET-TIME-021）：服务端按它加时，不再
+          // 在处理时读设置——点击后、请求抵达前改设置不影响这一次加时。
+          extendMs: extendMs,
           ...(state.generation !== null ? { generation: state.generation } : {})
         });
       } catch (error) {
@@ -6454,7 +6561,11 @@ var ASK_CSS = ""
   // 可用态相同（避免闪现），等待阶段出图标、提示阶段出提示行，样式表里没有随
   // aria-disabled 的声明；「已停止核对」的锁没有在途记录、也不会自行解除，按钮
   // 降为半透明并显示禁用光标——只改不透明度与光标，不改尺寸。
-  + ".ats-ask-submit[data-locked='stopped'],.ats-ask-skip[data-locked='stopped']"
+  // ASK-FEEDBACK-ACCESS-01：等待阶段被另一个按钮的在途操作锁住的那个按钮
+  //（data-locked='waiting'，没有等待图标）同样可辨认地禁用——它此刻点击无效，
+  // 外观不该与可用态相同；带图标的按钮不着禁用色。
+  + ".ats-ask-submit[data-locked='stopped'],.ats-ask-skip[data-locked='stopped'],"
+  + ".ats-ask-submit[data-locked='waiting'],.ats-ask-skip[data-locked='waiting']"
   + "{opacity:.5;cursor:not-allowed}"
   + ".ats-ask-input{width:100%;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);"
   + "border-radius:8px;background:var(--dsw-alias-bg-layer-3);font:inherit;"
@@ -6470,20 +6581,21 @@ var ASK_CSS = ""
   + "background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-layer-3);"
   // VIS-ACTION-TIER-01：44px 操作档（提交）——与「不答」同排同高；主次差
   // 异只走底色与描边。
-  + "cursor:pointer;font:inherit;font-size:13px;padding:4px 12px;"
+  + "cursor:pointer;font:inherit;font-size:13px;padding:4px 12px 4px 20px;"
   + "min-height:44px;box-sizing:border-box}"
   // VIS-ACTION-TIER-01：44px 操作档（不答）——与提交同排同高，不以缩小提交
   // 点击区换取外观一致（同档抬升）；差异只走底色与描边。
   + ".ats-ask-skip{position:relative;border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;"
   + "background:none;color:var(--dsw-alias-label-secondary);cursor:pointer;"
-  + "font:inherit;font-size:13px;padding:4px 12px;min-height:44px;box-sizing:border-box}"
+  + "font:inherit;font-size:13px;padding:4px 12px 4px 20px;min-height:44px;box-sizing:border-box}"
   // 等待反馈（ASK-ACTION-FEEDBACK-01 设计 §3.8）：三个按钮用相对定位，等待
-  // 图标绝对定位在按钮现有的起始内边距（12 px）里——10 px 环、距内缘 1 px、
-  // 垂直居中，完全不占流内宽度；标签外面包一层不换行的文字节点。静默、等待、
-  // 提示三个阶段之间按钮的宽度、高度、内边距与标签位置都不变（不存在随
-  // data-waiting 改这些尺寸的声明）。图标用当前文字色——在按钮自己的底色上可
-  // 辨，不作错误提示。旋转只在用户没有要求减少动态效果时运行；减弱动态效果
-  // 的环境里是静止的四分之三环。
+  // 图标绝对定位在按钮现有的起始内边距里——10 px 环、距内缘 1 px、垂直居中，
+  // 完全不占流内宽度；标签外面包一层不换行的文字节点。起始内边距取 20 px
+  //（ASK-FEEDBACK-ACCESS-01：图标右缘 11 px 与文字起点之间留 9 px，不贴挤），
+  // 静默、等待、提示三个阶段之间按钮的宽度、高度、内边距与标签位置都不变
+  //（不存在随 data-waiting 改这些尺寸的声明）。图标用当前文字色——在按钮
+  // 自己的底色上可辨，不作错误提示。旋转只在用户没有要求减少动态效果时运行；
+  // 减弱动态效果的环境里是静止的四分之三环。
   + ".ats-ask-label{white-space:nowrap}"
   + ".ats-ask-wait{position:absolute;left:1px;top:50%;width:10px;height:10px;"
   + "margin-top:-5px;box-sizing:border-box;border:1.5px solid currentColor;"
@@ -6494,6 +6606,16 @@ var ASK_CSS = ""
   + ".ats-ask-left{margin-left:auto;color:var(--dsw-alias-label-tertiary);font-size:12px}"
   + ".ats-ask-expired{color:var(--dsw-alias-state-error-primary);font-size:12px}"
   + ".ats-ask-failed{color:var(--dsw-alias-state-error-primary);font-size:12px;margin:4px 0}"
+  // 错误文字对比度（ASK-FEEDBACK-ACCESS-01）：12 px 结果行是普通文字，出厂
+  // error 令牌在面板浮层底上不足 4.5:1——浅色 red-600 #ec1313 在 layer-3 近白底
+  // 4.31–4.50 临界，深色 red-400 #f25a5a 在 layer-3 #353638 上 3.68:1。与徽标
+  // 计数泡同款 color-mix 手法：浅色混黑 8%（实算 ≥4.98:1）、深色混白 30%
+  //（实算 5.21:1，layer-2 底 6.01:1）；颜色仍取主题令牌现值，不写死颜色。
+  // 深色档选择器 body[data-ds-dark-theme] 与宿主 onboarding 同款。
+  + ".ats-ask-failed,.ats-ask-expired,.ats-ask-reason{color:color-mix(in srgb, var(--dsw-alias-state-error-primary) 92%, black)}"
+  + "body[data-ds-dark-theme] .ats-ask-failed,body[data-ds-dark-theme] .ats-ask-expired,"
+  + "body[data-ds-dark-theme] .ats-ask-reason{"
+  + "color:color-mix(in srgb, var(--dsw-alias-state-error-primary) 70%, white)}"
   // 操作结果行（需求 §4.2.5）：流内元素，不用浮层——「不遮挡题目和动作」。
   // 失败类行沿用错误色；核对仍不明、已停止核对、成功确认与零批次是中性提示
   // 或事实说明，用次要文字色。
@@ -6789,6 +6911,12 @@ function AskItem(props) {
   var pendingSkip = pendingOp !== null && pendingOp.action === "ignore";
   var submitWaiting = waiting && !pendingSkip;
   var skipWaiting = waiting && pendingSkip;
+  // 锁的外观（ASK-FEEDBACK-ACCESS-01）：「已停止核对」与「等待阶段被另一个按钮
+  // 的在途操作锁住」都可辨认地禁用（data-locked 供样式表取禁用外观）；静默阶段
+  //（不足 296 ms）不发——避免一点下去按钮先暗一下再恢复的闪现（设计 §3.5）；
+  // 带等待图标的按钮是「进行中」不是「不可用」，不着禁用色；成功锁随题卡出列
+  // 解除、由确认行说明，也不发。
+  var waitingLocked = lockOpId !== null && waiting && !stoppedLocked;
   var notes = Array.isArray(props.notes) ? props.notes : [];
   var noteRowId = notes.length > 0 ? questionDomId + "-note" : undefined;
   var optionRole = multi ? "checkbox" : "radio";
@@ -6887,7 +7015,11 @@ function AskItem(props) {
         "aria-busy": submitWaiting ? "true" : undefined,
         "data-waiting": submitWaiting ? "true" : undefined,
         "data-pending": lockOpId ?? undefined,
-        "data-locked": stoppedLocked ? "stopped" : undefined,
+        // 锁的外观（ASK-FEEDBACK-ACCESS-01）：「已停止核对」与「等待阶段被另一
+        // 个按钮的操作锁住」都可辨认地禁用；静默阶段（不足 296 ms）不发——避免
+        // 一点下去按钮先暗一下再恢复的闪现（设计 §3.5）。带等待图标的按钮是
+        // 「进行中」不是「不可用」，不着禁用色。
+        "data-locked": stoppedLocked ? "stopped" : waitingLocked && !submitWaiting ? "waiting" : undefined,
         "aria-describedby": noteRowId
       }, askWaitIcon(submitWaiting), React.createElement("span", { className: "ats-ask-label" }, t("ask.answer"))),
       React.createElement("button", {
@@ -6897,7 +7029,7 @@ function AskItem(props) {
         "aria-busy": skipWaiting ? "true" : undefined,
         "data-waiting": skipWaiting ? "true" : undefined,
         "data-pending": lockOpId ?? undefined,
-        "data-locked": stoppedLocked ? "stopped" : undefined,
+        "data-locked": stoppedLocked ? "stopped" : waitingLocked && !skipWaiting ? "waiting" : undefined,
         "aria-describedby": noteRowId
       }, askWaitIcon(skipWaiting), React.createElement("span", { className: "ats-ask-label" }, t("ask.ignore"))),
       React.createElement("span", {
@@ -6986,8 +7118,46 @@ function askNoteNode(t, ask, note, options) {
   }, text + " ",
   dismiss === null || typeof dismiss !== "function" ? null : React.createElement("button", {
     type: "button", className: "ats-ask-dismiss",
-    onClick: function () { dismiss.apply(ask.actions, note.dismiss.args); }
+    // 收起后焦点回面板内邻近控件（ASK-FEEDBACK-ACCESS-01）：「知道了」随行一起
+    // 消失，不处理的话焦点落回 body——键盘用户要从头再导航。先把焦点移到面板
+    // 内行外的下一个可聚焦控件（题卡的提交／不答、组头的打开会话／加时），再收起。
+    onClick: function (event) {
+      var next = askNearestFocusable(event && event.currentTarget);
+      if (next !== null) next.focus();
+      dismiss.apply(ask.actions, note.dismiss.args);
+    }
   }, t("ask.dismissLost")));
+}
+
+/** 「知道了」收起结果行后的焦点去处（ASK-FEEDBACK-ACCESS-01）：在所属面板内按
+ *  文档序找该行之后第一个可聚焦的控件（按钮、输入、带 href 的链接；排除本行内
+ *  的节点与禁用件），行后没有时取行前最近的一个；面板外与找不到返回 null。
+ *  目标限行外——行随收起消失，行内任何节点都不是去处。没有 DOM（替身直接调用
+ *  不带事件）或元素不支持 closest 时返回 null、照常收起。 */
+function askNearestFocusable(dismissButton) {
+  if (dismissButton === undefined || dismissButton === null || typeof dismissButton.closest !== "function") return null;
+  var panel = dismissButton.closest(".ats-ask-panel");
+  if (panel === null) return null;
+  var row = dismissButton.closest(".ats-ask-note");
+  row = row !== null ? row : dismissButton.closest(".ats-ask-failed");
+  var focusables = panel.querySelectorAll("button, input, textarea, select, a[href], [tabindex]:not([tabindex='-1'])");
+  // Node.DOCUMENT_POSITION_FOLLOWING 的常量值（不依赖全局 Node——无 DOM 的替身环境）。
+  var FOLLOWING = 4;
+  var after = null;
+  var before = null;
+  for (var index = 0; index < focusables.length; index += 1) {
+    var node = focusables[index];
+    if (node === dismissButton || (row !== null && row.contains(node))) continue;
+    if (node.disabled === true || node.getAttribute("aria-disabled") === "true"
+      || node.closest(".ats-ask-reserve") !== null) continue;
+    // 文档序比较：行在节点之前 → 节点是「行后」候选。
+    var precedes = row === null
+      ? (dismissButton.compareDocumentPosition(node) & FOLLOWING) !== 0
+      : (row.compareDocumentPosition(node) & FOLLOWING) !== 0;
+    if (precedes) { if (after === null) after = node; }
+    else before = node;
+  }
+  return after !== null ? after : before;
 }
 
 /** 读取回执里的会话标题表（需求 5.7.7「{会话名} 取宿主提供的可信可见标题」）：

@@ -136,6 +136,7 @@ export const FIXTURE = {
     'preset.failed': '无法读取预设列表。',
     'preset.partialOnly': '当前只显示已有选择和未保存的修改。',
     'preset.unavailable': '预设列表服务暂不可用。',
+    'preset.malformed': '预设目录内容无效，无法列出。',
     'preset.refresh': '刷新',
     'preset.retry': '重试',
     'preset.broken': '此预设未能加载。',
@@ -335,6 +336,9 @@ export const FIXTURE = {
     'preset.failed': 'Couldn’t load the preset list.',
     'preset.partialOnly': 'Only saved selections and unsaved changes are shown.',
     'preset.unavailable': 'The preset list service is unavailable.',
+    // 需求表外新增键（issues UI-PRESET-DIAGNOSIS-01 完成条件「区分服务暂不可用与
+    // 目录内容无效」）：表内只有「无法读取预设列表」与「服务暂不可用」两档。
+    'preset.malformed': 'The preset catalog is malformed and can’t be listed.',
     'preset.refresh': 'Refresh',
     'preset.retry': 'Retry',
     'preset.broken': 'This preset couldn’t load.',
