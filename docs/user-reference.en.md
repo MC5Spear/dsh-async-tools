@@ -16,7 +16,7 @@ This is an alpha for isolated instances. The table lists which DSH versions can 
 
 | Component | Current applicable version |
 | --- | --- |
-| Plugin version | `0.2.9-alpha.8+dsh.0.2.1-rc` |
+| Plugin version | `0.2.9-alpha.9+dsh.0.2.1-rc` |
 | Supported dsh host versions | `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.4`, `0.2.1-rc.5` |
 
 “Host” means the DSH instance loading the plugin. Only these four versions can load the package, not the final `0.2.1`, `0.2.0`, `0.2.2`, or an unlisted rc.
@@ -141,7 +141,7 @@ Do independent work while the task runs, and wait when its result is needed. Eve
 3. Select **Save** at the bottom. If saving is blocked, use **Go to first error** to open the group and focus the field. A failed save keeps your edits on this page; note anything you need to keep before leaving or reloading.
 4. After **Settings saved**, check the current values and **Customized** indicators. Ordinary settings apply to later actions without a restart.
 
-Writes are allowed only through the host's local loopback address. If the page is read-only or uses another address, follow its guidance to a writable entry.
+Writes are allowed only through the host’s local loopback address. If the page is read-only or uses another address, follow its guidance to a writable entry. A launch patch can fix a setting at a higher priority than the settings page. If a valid edit still will not save, ask the instance maintainer to check the launch patch and correct or remove that setting there first.
 
 Settings can come from three places, in descending priority: **user overrides** saved through the form, preset values in DSH composition files, and plugin factory defaults. A field present in the user layer is an override even if it equals the default.
 
@@ -202,21 +202,23 @@ A minimum is not a mandatory delay. Completion or an eligible message still retu
 
 | Field | Type | Default | Saved range | Unit | Purpose and effective time |
 | --- | --- | --- | --- | --- | --- |
-| `agentManageGoal` | boolean | `false` | true / false | — | Setting retained; even when on, this candidate does not provide `async_goal`; see [Goal continuation](<#resume-a-stopped-goal>) |
+| `agentManageGoal` | boolean | `false` | true / false | — | Lets eligible agents resume a paused goal in its original session; see [Goal continuation](<#resume-a-stopped-goal>) |
 
 ### Applicable presets and the two switches
 
-**Presets** (`boundPresets`) selects the two bundled presets by default. Selected presets get instructions on using async tools. If you also turn on **Warn when a command may not have run**, those presets get that warning. To use the plugin panel for ordinary questions from the main agent, also turn on **Handle questions in the pending panel** and save.
+**Presets** (`boundPresets`) selects the two bundled presets by default. Sessions using a selected preset get instructions on using async tools. Command diagnostics and the pending question panel each have a separate switch.
 
 Clear all selections and save to stop adding these instructions for every preset. Running jobs continue. Selecting a preset does not install tools; [add the tools](<#7-advanced-composition>) separately to a custom preset.
 
 Candidates come from the DSH preset registry; Refresh reads them again. Bound IDs that are currently absent remain available for removal. Failed-to-load entries show the host's reason and cannot be newly selected, but existing bindings can be removed. A failed registry read preserves saved bindings instead of displaying the failure as an empty list; while a read is in progress or has failed, unsaved checked drafts likewise stay visible and can be unchecked, and the candidate list is never shown as empty.
 
-Select Refresh to update the candidate list without saving settings or discarding selection drafts. Refreshing during a read schedules an update after that read finishes. Retry as prompted if an error appears. If loading persists or retries fail, keep the error details and ask the instance maintainer to check the preset directory service. Record unsaved drafts before reopening or reloading the page, because reloading discards them.
+Select Refresh to update the candidate list without saving settings or discarding selection drafts. If a read is in progress, wait for it to finish before trying again. Retry as prompted if an error appears. If loading persists or retries fail, keep the error details and ask the instance maintainer to check the preset directory service. Record unsaved drafts before reopening or reloading the page, because reloading discards them.
 
 ### Resume a stopped goal
 
-**This candidate does not provide the plugin’s `async_goal` tool.** The setting remains off by default, and turning it on does not add the tool. If an old call reports that it is unsupported, use the DSH goal bar or native commands. The plugin does not start a new turn, schedule a reminder, or replace native goal operations. See the [current issues (Chinese)](<issues.md>).
+In the plugin settings, turn on **Let the agent resume a paused goal** and save. In a session with DSH’s built-in goal tools, the original session’s main agent can use `async_goal` when it calls tools directly. The session does not need to be selected under **Presets**. The goal must show as **Paused** in DSH and have rounds left. The original session must run after saving; the switch does not start work or reset rounds.
+
+This also applies to goals you paused yourself. If you want to decide when to resume, leave the switch off and use DSH’s goal bar. Turning it off prevents new model requests from using the feature; a request already granted permission can still finish. If the agent cannot confirm a resume, check the goal status in the original session.
 
 ### Configuration warnings and recovery
 
@@ -522,9 +524,15 @@ For custom presets that supply child-model defaults, see [child defaults and sel
 
 ### Find and answer questions
 
-Select the presets in the plugin settings, then turn on **Handle questions in the pending panel**. When the main agent of a selected preset asks an ordinary question, open the pending count in the sidebar or answer directly in the bottom-right panel. Questions are grouped by session. **Extend wait** applies only to the selected session. Questions the plugin does not handle, approvals, and plan reviews still use DSH’s own controls in the original session.
+In the plugin settings, open **Choose presets** under **Presets** and select the preset your session uses. Turn on **Handle questions in the pending panel** and save. When the main agent asks an ordinary question, select the count at the bottom of the sidebar. To answer in the bottom-right panel instead, change **Where questions appear**. Approvals and plan reviews still use DSH’s own controls in the original session.
 
-The question tool returns only answers the user actually submitted. A timeout or skip is neither an answer nor permission. You can answer after the deadline while the question is still in the panel. Once a question has been expired for more than 24 hours, the plugin removes it the next time it takes over a batch. If the question is gone or the panel confirms that the answer was not delivered, reply in the original session. Do not assume pending questions from before a restart are still available in the panel.
+Choose an answer or enter a custom answer, then select **Submit**. To leave the question unanswered, select **Skip**. Single-choice questions accept one answer; multiple-choice questions can combine options and a custom answer. For more time, select **Extend wait** in the group for the session that asked the question.
+
+After **Submit** or **Skip**, a quick result appears right away. If it takes longer, the button shows a waiting icon. A successful extension updates the countdown. When the panel says it is checking the result, it checks the same action without sending it again. If the question leaves the list while the check is in progress, look in its session group for the result.
+
+An unconfirmed result does not mean delivery failed. Refreshing or dismissing the notice does not settle it. Retry only if you know the original action did not take effect and the question is still available. A connection error on a late answer can produce an incorrect failure notice. If you need to reply right away and can still open the original session, send a message there and say that the earlier delivery is uncertain. You can answer after the deadline while the question remains in the panel. The tool returns only the answers the user submitted. A timeout or skip does not grant permission. Questions still unanswered more than 24 hours after their actual deadline, including extensions, are cleared when the plugin takes over another batch.
+
+Refreshing the page can discard local drafts and unconfirmed notices; it does not resubmit an answer. Restarting DSH clears the questions the plugin kept in memory. If possible, handle pending questions before switching off takeover or restarting.
 
 ### A command should have produced output, but did not
 
@@ -616,7 +624,7 @@ The first four rows each mount a tool; the final group puts the workflow tool be
 
 The engine also needs DSH's subagents, ptcRuntime, sandboxPolicy, and workingDirectory services. Use composition and engine load logs to locate missing provider rows rather than removing dependency checks to force startup. If the engine cannot execute the current sandbox policy, choose an engine and host configuration supporting that policy or stop the workflow, without automatic escalation.
 
-After a safe reload, create a session with the custom preset and confirm all five tools are visible. Add its ID to boundPresets and save if asynchronous instructions are wanted. Enable silentFailureGuard for command warnings. To answer ordinary questions in the plugin panel, also turn on **Handle questions in the pending panel**. **Mounting is not binding, and binding does not mount tools.** Model discovery can coexist with native discovery.
+After reloading, create a session with the custom preset and make sure all five tools are available. To receive async tool guidance, add the preset ID under **Presets** and save. Command diagnostics and the pending question panel have separate switches. Selecting a preset does not add or remove tools, and the plugin’s model lookup can coexist with DSH’s own lookup.
 
 ### Child defaults and selectable presets
 

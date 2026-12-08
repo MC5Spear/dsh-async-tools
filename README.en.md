@@ -10,13 +10,13 @@ Run long commands and start subagents in the background so the DSH agent can mov
 
 | Component | Version declared by the package |
 | --- | --- |
-| Plugin version | `0.2.9-alpha.8+dsh.0.2.1-rc` |
+| Plugin version | `0.2.9-alpha.9+dsh.0.2.1-rc` |
 | Supported dsh host versions | `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.4`, `0.2.1-rc.5` |
 
 This alpha is for use in an isolated DSH instance, not a stable release. The host is the DSH instance that loads the plugin. Only the four listed versions can load this package; final `0.2.1` is not one of them. Node.js 24 is recommended. This round’s main real-host checks were on `0.2.1-rc.5`; those results do not cover all other versions. See [known issues (Chinese)](<docs/issues.md>) and [runtime prerequisites](<docs/user-reference.en.md#1-installation-identity-and-prerequisites>) for what has been tested and limits on Linux and other environments.
 
-- **The pending questions panel is back.** Select the session’s preset under **Presets**, turn on **Handle questions in the pending panel**, and save. Answer ordinary questions from the main agent in the sidebar footer or the bottom-right panel. DSH still handles approvals and plan reviews.
-- **Resume goals from DSH’s goal bar.** This version does not offer `async_goal`, even with the plugin’s goal continuation setting on.
+- **The pending panel is off by default.** Select the session’s preset under **Presets** and turn on **Handle questions in the pending panel**. Ordinary questions from the main agent then appear in the sidebar or bottom-right panel. Approvals and plan reviews still use DSH’s own controls. See [Find and answer questions](<docs/user-reference.en.md#find-and-answer-questions>).
+- **Let the agent resume paused goals.** This is off by default. When enabled, eligible agents can also resume goals you paused yourself. To resume goals only by hand, leave it off and use DSH’s goal bar. See [Resume a stopped goal](<docs/user-reference.en.md#resume-a-stopped-goal>).
 
 ## Install and confirm loading
 
