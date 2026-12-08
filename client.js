@@ -2068,7 +2068,10 @@ function createPresetCatalog() {
         unavailable: unavailable
       };
     } else {
-      snapshot = { status: "error", items: [], error: undefined, malformed: true };
+      // 读取成功但载荷形状无效（目录内容无效，不是服务缺席——UI-PRESET-DIAGNOSIS-01）：
+      // 归入一般的「无法读取预设列表」并保留稳定技术码作原因详情，维护者可据此
+      // 查到应检查目录内容；服务缺席另有 unavailable 档，不把未知错误归入此项。
+      snapshot = { status: "error", items: [], error: "preset-catalog/malformed", malformed: true };
     }
     publish();
   }
@@ -2842,15 +2845,24 @@ function PresetBindingBlock(props) {
       : catalogState.status === "ready" && rows.length === 0
       ? React.createElement("p", { className: "ats-enum-message" }, t("preset.empty"))
       : catalogState.status === "error"
-      ? React.createElement("p", { className: "ats-enum-message", "aria-invalid": true },
-        catalogState.unavailable === true || catalogState.malformed === true
-          ? t("preset.unavailable")
-          : t("preset.failed"),
-        " ",
-        React.createElement("button", {
-          type: "button", className: "ats-enum-reset",
-          onClick: function () { props.catalog.load(); }
-        }, t("preset.retry")))
+      ? React.createElement(React.Fragment, null,
+        React.createElement("p", { className: "ats-enum-message", "aria-invalid": true },
+          catalogState.unavailable === true
+            ? t("preset.unavailable")
+            : t("preset.failed"),
+          " ",
+          React.createElement("button", {
+            type: "button", className: "ats-enum-reset",
+            onClick: function () { props.catalog.load(); }
+          }, t("preset.retry"))),
+        // 读取失败的原因详情（需求 5.4「读取失败说明原因」；UI-PRESET-DIAGNOSIS-01）：
+        // 一般失败与目录内容无效都给出原始原因或稳定技术码；确知服务缺席时上面
+        // 已有专属原文，不再重复原因行。
+        catalogState.unavailable === true
+          || typeof catalogState.error !== "string" || catalogState.error === ""
+          ? null
+          : React.createElement("p", { className: "ats-enum-message ats-preset-id" },
+            t("preset.reason").replace("{原因}", catalogState.error)))
       : null,
     catalogState.status !== "ready" && rows.length > 0
       ? React.createElement("p", { className: "ats-enum-message" }, t("preset.partial"))

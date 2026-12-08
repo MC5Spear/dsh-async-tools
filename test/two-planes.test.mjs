@@ -3039,6 +3039,28 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   assert.ok(textOf(tree).join('').includes('preset.unavailable|'),
     '宿主网关不可用 ⇒ preset.unavailable 专属文案');
 
+  // ── UI-PRESET-DIAGNOSIS-01：目录内容无效（读取成功但载荷形状不明）归入一般
+  //    读取失败并留稳定技术码作原因详情，不冒称「服务暂不可用」，也不是空目录；
+  //    一般读取失败同样保留原始原因（需求 5.4「读取失败说明原因」）。
+  buttonByLabel(tree, 'preset.refresh|').props.onClick();
+  await settle();
+  pendingLists.shift()({ ok: true, value: { presets: 'not-an-array' } });
+  await settle();
+  tree = renderCard();
+  let diagnosisText = textOf(tree).join('');
+  assert.ok(diagnosisText.includes('preset.failed|'), '目录内容无效 ⇒ 一般失败文案');
+  assert.ok(!diagnosisText.includes('preset.unavailable|'), '目录内容无效不冒称服务暂不可用');
+  assert.ok(diagnosisText.includes('preset.reason|') && diagnosisText.includes('preset-catalog/malformed'),
+    '目录内容无效 ⇒ 原因行带稳定技术码（维护者据此检查目录内容）');
+  buttonByLabel(tree, 'preset.refresh|').props.onClick();
+  await settle();
+  pendingLists.shift()({ ok: false, error: { code: 'registry/broken', message: 'boom' } });
+  await settle();
+  tree = renderCard();
+  diagnosisText = textOf(tree).join('');
+  assert.ok(diagnosisText.includes('preset.failed|') && diagnosisText.includes('preset.reason|')
+    && diagnosisText.includes('boom'), '一般读取失败 ⇒ 原因行保留原始原因');
+
   // ── F04（§10.1）：loading/error 态行集合＝已存绑定∪草稿勾选的**并集**——
   //    新勾选未保存的草稿条目不因读取失败/装载中从界面消失（可取消、可保存）；
   //    已保存但草稿已取消的条目仍显示、可再勾回；读取状态由状态行标注
