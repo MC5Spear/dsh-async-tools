@@ -2122,6 +2122,132 @@ hostTest('W-READ-BUDGET（WAIT-READ-DEADLINE-01）：到期出口里同时完成
   }
 });
 
+hostTest('W-READ-BUDGET-ZERO-SYNC（WAIT-READ-DEADLINE-01）：零等待多行同步慢读共用检查窗一个总预算——过截止不再发起新读，注记列未读编号', async () => {
+  const busyWait = (ms) => { const until = Date.now() + ms; while (Date.now() < until) { /* 同步读：不可抢占 */ } };
+  const rig = await buildRig('read-budget-zero-sync', [], { pollIntervalMs: 20 });
+  const realList = rig.ctx.jobs.list.bind(rig.ctx.jobs);
+  const realRead = rig.ctx.jobs.read.bind(rig.ctx.jobs);
+  // 五个账本外已终态行：每次读取同步忙等 300 ms（rc.5 公开接口的同步形态）。
+  // 每行各 1500 ms 的旧口径会把零等待拖过数秒；共用检查窗剩余则只允许前几行
+  // 读完，超截止的行不再发起。
+  const foreign = Array.from({ length: 5 }, (_, i) => ({
+    id: `ext-rbz-${i}`, status: 'completed', exitCode: 0
+  }));
+  const foreignIds = new Set(foreign.map((row) => row.id));
+  const foreignCalls = [];
+  rig.ctx.jobs.list = (owner) => [...realList(owner), ...foreign];
+  rig.ctx.jobs.read = (jobId, owner) => {
+    if (foreignIds.has(jobId)) {
+      foreignCalls.push(jobId);
+      busyWait(300);
+      return { chunks: [{ channel: 'stdout', text: `RBZ-BODY-${jobId}` }] };
+    }
+    return realRead(jobId, owner);
+  };
+  try {
+    const wf = await rig.workflow.execute(WF_ARGS, rig.exec());
+    assert.equal(wf.status, 'running');
+    const startedAt = Date.now();
+    const outcome = await rig.waiter.execute(
+      { wait_ms: 0, targets: [{ kind: 'job', id: wf.job_id }] }, rig.exec()
+    );
+    const elapsed = Date.now() - startedAt;
+    assert.equal(outcome.status, 'running');
+    // 同步段不可抢占：总量上界＝检查窗＋至多一段同步读＋调度余量；旧每行
+    // 1500 ms 口径在五行下会到 7 秒以上。
+    assert.ok(elapsed < 2000, `零等待总耗时受共用检查窗约束（修前红：多行各 1500ms 叠加）——实际 ${elapsed}ms`);
+    assert.ok(foreignCalls.length <= 4, `过截止不再发起新读（实际发起 ${foreignCalls.length} 行）`);
+    const missed = foreign.map((row) => row.id).filter((id) => !foreignCalls.includes(id));
+    assert.ok(missed.length > 0, '同步读占满预算后，剩余行未读');
+    assert.ok(outcome.note.includes(missed[0]),
+      `注记如实列出未读完的编号（实际注记 ${JSON.stringify(outcome.note)}）`);
+    assert.ok(outcome.note.includes('call async_wait(targets=[{kind:"job", id:"..."}], wait_ms=0) to read them'),
+      '指路按编号零等待重查');
+    // 已读部分随批交付；未读行不按空结果混入。
+    const deliveredIds = (outcome.delivered ?? []).map((row) => row.job_id);
+    for (const id of foreignCalls) assert.ok(deliveredIds.includes(id), `已读行随批交付：${id}`);
+    for (const id of missed) assert.ok(!deliveredIds.includes(id), `未读行不按空结果入批：${id}`);
+  } finally {
+    await rig.dispose();
+  }
+});
+
+hostTest('W-READ-BUDGET-EXPIRE-SYNC（WAIT-READ-DEADLINE-01）：到期后多行同步慢读共用一段总预算——超预算行记编号、不叠成 N×预算', async () => {
+  const busyWait = (ms) => { const until = Date.now() + ms; while (Date.now() < until) { /* 同步读：不可抢占 */ } };
+  const rig = await buildRig('read-budget-expire-sync', [], { pollIntervalMs: 20 });
+  const realList = rig.ctx.jobs.list.bind(rig.ctx.jobs);
+  const realRead = rig.ctx.jobs.read.bind(rig.ctx.jobs);
+  const foreign = Array.from({ length: 6 }, (_, i) => ({
+    id: `ext-rbe-${i}`, status: 'completed', exitCode: 0
+  }));
+  const foreignIds = new Set(foreign.map((row) => row.id));
+  const foreignCalls = [];
+  rig.ctx.jobs.list = (owner) => [...realList(owner), ...foreign];
+  rig.ctx.jobs.read = (jobId, owner) => {
+    if (foreignIds.has(jobId)) {
+      foreignCalls.push(jobId);
+      busyWait(600);
+      return { chunks: [{ channel: 'stdout', text: `RBE-BODY-${jobId}` }] };
+    }
+    return realRead(jobId, owner);
+  };
+  try {
+    const wf = await rig.workflow.execute(WF_ARGS, rig.exec());
+    const startedAt = Date.now();
+    const outcome = await rig.waiter.execute(
+      { wait_ms: 100, targets: [{ kind: 'job', id: wf.job_id }] }, rig.exec()
+    );
+    const elapsed = Date.now() - startedAt;
+    assert.equal(outcome.status, 'running', '到期按目标仍在运行交回');
+    assert.ok(elapsed < 100 + 1500 + 800,
+      `到期读取共用一段 1500ms 总预算（加一段同步读不可抢占；修前红：六行各一份）——实际 ${elapsed}ms`);
+    assert.ok(foreignCalls.length < foreign.length, `未读完全部行（发起 ${foreignCalls.length}／${foreign.length}）`);
+    const missed = foreign.map((row) => row.id).filter((id) => !foreignCalls.includes(id));
+    assert.ok(missed.length > 0);
+    assert.ok(missed.every((id) => outcome.note.includes(id)),
+      `注记列出全部未读完编号（实际 ${JSON.stringify(outcome.note)}）`);
+  } finally {
+    await rig.dispose();
+  }
+});
+
+hostTest('W-READ-BUDGET-CANCEL（WAIT-READ-DEADLINE-01）：取消出口不为出口读取另起新读——及时交回', async () => {
+  const busyWait = (ms) => { const until = Date.now() + ms; while (Date.now() < until) { /* 同步读：不可抢占 */ } };
+  const rig = await buildRig('read-budget-cancel', [], { pollIntervalMs: 20 });
+  const realList = rig.ctx.jobs.list.bind(rig.ctx.jobs);
+  const realRead = rig.ctx.jobs.read.bind(rig.ctx.jobs);
+  const foreign = Array.from({ length: 3 }, (_, i) => ({
+    id: `ext-rbc-${i}`, status: 'completed', exitCode: 0
+  }));
+  const foreignIds = new Set(foreign.map((row) => row.id));
+  const foreignCalls = [];
+  rig.ctx.jobs.list = (owner) => [...realList(owner), ...foreign];
+  rig.ctx.jobs.read = (jobId, owner) => {
+    if (foreignIds.has(jobId)) {
+      foreignCalls.push(jobId);
+      busyWait(400);
+      return { chunks: [{ channel: 'stdout', text: `RBC-BODY-${jobId}` }] };
+    }
+    return realRead(jobId, owner);
+  };
+  try {
+    const wf = await rig.workflow.execute(WF_ARGS, rig.exec());
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error('tool call aborted')), 100);
+    const startedAt = Date.now();
+    const outcome = await rig.waiter.execute(
+      { wait_ms: 5000, targets: [{ kind: 'job', id: wf.job_id }] },
+      { agent: rig.parent, signal: controller.signal }
+    );
+    const elapsed = Date.now() - startedAt;
+    assert.equal(outcome.status, 'cancelled', '取消出口');
+    assert.ok(elapsed < 800, `取消不等出口读取（修前红：被同步慢读拖住）——实际 ${elapsed}ms`);
+    assert.equal(foreignCalls.length, 0, '取消出口不另起新读');
+  } finally {
+    await rig.dispose();
+  }
+});
+
 hostTest('W-MIX-A：终态作业＋查无子代理的混合目标 → 全部资格校验先于终态读取（拒绝）', async () => {
   // RA-AGENT-RECHECK：查无先经三周期短暂不可见重查（10ms 轮询）再拒绝——
   // 判据不变：校验遍拒绝先于终态作业的读取交付。
