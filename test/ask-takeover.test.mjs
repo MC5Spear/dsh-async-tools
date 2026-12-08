@@ -4398,6 +4398,83 @@ hostTest('J25（A-F08）：投递次序先于唤醒判定——投递抛错不�
   );
 });
 
+hostTest('J25b（ASK-LATE-DELIVERY-RECEIPT-01）：迟到投递三对照——接收后报错按已到达处理（重试不重复通知）；拒收落已知失败终局（直接回执、同 ID 重放、只读重查同一结果），新 ID 重试可恢复；接收后报错的只读重查得到送达', async () => {
+  let now = 1_000_000;
+  const { registry } = makeRegistry({ clock: () => now });
+  const service = new AskTakeoverService({ reflect: { provide() {} } }, registry);
+  const tag = () => String(registry.serviceGeneration).replace(/[^0-9a-zA-Z]/g, '').slice(0, 8);
+  const expire = async (agent, ...questions) => {
+    const pending = registry.take(makeRequest(agent, questions), agent);
+    now += 5000;
+    registry.timer.fire(registry.timer.armed.length - 1);
+    await pending;
+    return registry.stateItems(agent.id).items[0].batchId;
+  };
+
+  // ── ① 接收后报错：宿主把通知收进收件箱之后才抛错 ──
+  const lateThrow = fakeAgent('s-late-throws');
+  const batchA = await expire(lateThrow, Q('q1'));
+  let injectAttempts = 0;
+  lateThrow.inject = (message) => {
+    injectAttempts += 1;
+    lateThrow.inbox.nextStep.push(message);
+    throw new Error('wake driver exploded after splice');
+  };
+  const opA = envelope('answer', lateThrow.id, registry, { batchId: batchA, questionId: 'q1', selected: [0] });
+  assert.deepEqual(await service.answer(opA), { outcome: 'late' },
+    '① 通知已在收件箱：按已到达回执（不报未送达）');
+  assert.equal(registry.stateItems(lateThrow.id).items.length, 0, '① 题目不回滚（已落定，出列）');
+  assert.equal(registry.lateLedger.length, 1, '① 待领账本登记（补醒观察照常）');
+  const accepted = await service.state({ action: 'state', sessionId: lateThrow.id, operationId: opA.operationId });
+  assert.deepEqual(accepted.receipt, { state: 'accepted', receipt: { outcome: 'late' } },
+    '① 直接回执丢失时，只读重查得到送达');
+  // 同 ID 重放＝只读原回执；换新 ID 再答同一题：批已结清出列，按记录缺席回执
+  // （gone＋undelivered，既有口径）；两次都不再投递。
+  assert.deepEqual(await service.answer(opA), { outcome: 'late' }, '① 同 ID 重放回原回执');
+  assert.deepEqual(await service.answer(envelope('answer', lateThrow.id, registry,
+    { batchId: batchA, questionId: 'q1', selected: [1] })), { outcome: 'gone', undelivered: true },
+  '① 新 ID 再答已落定（批已出列）的题 → 记录缺席');
+  assert.equal(injectAttempts, 1, '① 已收进收件箱的答复不重复通知 Agent');
+
+  // ── ② 拒收：抛错且收件箱里没有本批本题的通知 ──
+  const refused = fakeAgent('s-late-refused');
+  const batchB = await expire(refused, Q('q2'));
+  const injectCalls = [];
+  refused.inject = (message) => { injectCalls.push(message); throw new Error('agent gone'); };
+  const opB = envelope('answer', refused.id, registry, { batchId: batchB, questionId: 'q2', selected: [1] });
+  assert.deepEqual(await service.answer(opB), { outcome: 'failed' }, '② 直接回执＝未送达');
+  assert.ok(registry.stateItems(refused.id).items.some((item) => item.questionId === 'q2'),
+    '② 题目回滚为 open——仍可重试');
+  // 直接回执丢失后的只读重查：得到已知失败（不再读成无法确认）。
+  const recheck = await service.state({ action: 'state', sessionId: refused.id, operationId: opB.operationId });
+  assert.deepEqual(recheck.receipt, { state: 'undelivered', receipt: { outcome: 'failed' } },
+    '② 只读重查与直接回执同一结果');
+  assert.deepEqual(await service.answer(opB), { outcome: 'failed' }, '② 同 ID 重放回同一失败回执');
+  assert.equal(injectCalls.length, 1, '② 重放不重复投递');
+  // 通道恢复：新操作 ID 重试 → 重新投递成功（已入箱的答复不会因此重复：上一条
+  // 从未入箱）。
+  refused.inject = (message) => { injectCalls.push(message); refused.inbox.nextStep.push(message); };
+  assert.deepEqual(await service.answer(envelope('answer', refused.id, registry,
+    { batchId: batchB, questionId: 'q2', selected: [1] })), { outcome: 'late' }, '② 恢复后新 ID 重试 → 送达');
+  assert.equal(injectCalls.length, 2, '② 重试真投递恰一次');
+  assert.equal(registry.stateItems(refused.id).items.length, 0, '② 重试成功后出列');
+
+  // ── ③ 「不答」同一口径：接收后报错按已到达；拒收落已知失败 ──
+  const idle = fakeAgent('s-late-idle-throws', { status: 'idle' });
+  const batchC = await expire(idle, Q('q3'));
+  // 超时状态通知走默认 followup（主体转运行中、通知留在 next-turn）；回合收尾领取
+  // 并转回空闲后，迟到忽略走 followup 通道。
+  idle.finishTurn();
+  idle.followup = (message) => {
+    idle.inbox.nextTurn.push(message);
+    throw new Error('followup wake failed after splice');
+  };
+  const opC = envelope('ignore', idle.id, registry, { batchId: batchC, questionId: 'q3' });
+  assert.deepEqual(await service.ignore(opC), { outcome: 'late' }, '③ followup 接收后报错 → 已到达');
+  assert.deepEqual((await service.state({ action: 'state', sessionId: idle.id, operationId: opC.operationId })).receipt,
+    { state: 'accepted', receipt: { outcome: 'late' } }, '③ 只读重查得到送达');
+});
+
 hostTest('J26（ASK-PENDING-IDENTITY）：待领账本按批次＋题号对账——同摘要不同批次领取其一后，账本只留未领取项', async () => {
   // 同批题号、同答案的两条迟到通知 summary 逐字相同：按字符串相等推定身份时，
   // 领取其一后收件箱仍留同串摘要，两条都判「未领取」——已领取项滞留账本，
@@ -13954,5 +14031,48 @@ test('J82h（ASK-ACTION-FEEDBACK-01）：重查得到未送达而没有 gone 标
     assert.equal(rig.stateSubmissions.length, readsBefore + 1, '核对那次读取之外不补读——补读只在两种 gone 口径发生');
   } finally {
     rig.model.dispose();
+  }
+});
+
+test('J82i（ASK-LATE-DELIVERY-RECEIPT-01）：直接回执丢失后重查得到「未送达＋投递失败」回执——与直接回执同款记丢失行、撤销在途、不出确认行也不转无法确认，题卡留在列表可重试', async () => {
+  // 服务端对确定没送达的迟到投递落 undelivered 终局并带 {outcome:'failed'}；面板
+  // 读到这一形态时须给出可重试的未送达结果，不能继续显示「正在核对结果。」。
+  const clock = useFakeClock();
+  try {
+    const rig = await makeAskPanelRig();
+    try {
+      const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
+      rig.renderPanel('s1');
+      await rig.resolve(deliveredFrame([q1]));
+      rig.plan('answer', {});
+      rig.renderItem(rig.itemEl('q1').props);
+      const p = itemParts(rig);
+      p.pickFirst();
+      p.submit().props.onClick();
+      await rig.flush();
+      const opId = rig.actionLog.answer.at(-1).operationId;
+      // 直接回执迟迟不到：在途保留，满提示时点题下出中性的核对行。
+      clock.advance(rig.product.ASK_UNCONFIRMED_HINT_MS + 1);
+      await rig.fireAllTimers();
+      assert.equal(String(itemParts(rig).note(rig.renderItem(rig.itemEl('q1').props)).children), hintText(rig, 'answer'),
+        '前置：题下出现「正在核对结果。」提示行');
+      await recheck(rig, opId, { state: 'undelivered', receipt: { outcome: 'failed' } }, [q1]);
+      const snapshot = rig.model.store.getSnapshot();
+      assert.deepEqual(snapshot.lostAnswers.map((lost) => lost.questionId), ['q1'], '记入丢失名单（可重试的未送达）');
+      assert.equal(snapshot.undelivered.length, 0, '不记未送达名单（那是一道题一行里「无法处理」的口径）');
+      assert.equal(snapshot.askConfirmations.length, 0, '不出确认行');
+      assert.equal(snapshot.pendingByQuestion[pendingKey('s1', 'b1', 'q1')], undefined, '在途撤销');
+      assert.deepEqual(faultsOf(snapshot, 'answer', 'b1', 'q1'), [], '无故障——不转「无法确认」，已知失败就按已知失败处理');
+      assert.equal(itemParts(rig).note(rig.renderItem(rig.itemEl('q1').props)), undefined, '核对提示行撤下');
+      const row = rig.findByClass(rig.renderPanel('s1'), 'ats-ask-failed');
+      assert.ok(row !== undefined && row !== null, '丢失行在场');
+      assert.equal(rowText(row), rig.en['ask.lostAnswer'] + ' · 题 q1 ', '行＝事实句＋题干');
+      assert.ok(rig.itemEl('q1') !== undefined, '题卡仍在列表');
+      assert.notEqual(itemParts(rig).submit(rig.renderItem(rig.itemEl('q1').props)).props.disabled, true, '提交按钮可重试');
+    } finally {
+      rig.model.dispose();
+    }
+  } finally {
+    clock.restore();
   }
 });
