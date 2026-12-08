@@ -74,12 +74,12 @@ const ROOT = resolve(import.meta.dirname, '..');
 // 与运行时词典独立：逐字检查通知原文，防止待批措辞漂移。
 const STATUS_TEXT = {
   en: {
-    skip: (id) => `[Question status] The user chose to skip this question while the pending window was open.\nQuestion id: ${id}\nQuestion: 问题文本 ${id}`,
-    timeout: (id) => `[Question status] The pending window ended without an answer to this question.\nQuestion id: ${id}\nQuestion: 问题文本 ${id}\nYou can still answer in the original session while the question is marked “Can still answer”. The agent gets a separate notice. Records more than 24 hours past the deadline are cleared only when the plugin handles a new batch of questions.`
+    skip: (id) => `[Question status] The user chose to skip this question while the pending window was open.\nThis is not permission.\nQuestion id: ${id}\nQuestion: 问题文本 ${id}`,
+    timeout: (id) => `[Question status] The pending window ended without an answer to this question.\nThis is not the user choosing to skip, and it is not permission.\nQuestion id: ${id}\nQuestion: 问题文本 ${id}\nYou can still answer in the original session while the question is marked “Can still answer”. The agent gets a separate notice. Records more than 24 hours past the deadline are cleared only when the plugin handles a new batch of questions.`
   },
   zh: {
-    skip: (id) => `［提问状态］用户在等待窗口内选择不答本题。\n问题 id：${id}\n题干：问题文本 ${id}`,
-    timeout: (id) => `［提问状态］等待窗口已结束，本题未获作答。\n问题 id：${id}\n题干：问题文本 ${id}\n仍标为「可补答」时，可在原会话回答，答案会另行通知 Agent。下一批提问出现时，才会清除逾期超过 24 小时的记录。`
+    skip: (id) => `［提问状态］用户在等待窗口内选择不答本题。\n这不是许可。\n问题 id：${id}\n题干：问题文本 ${id}`,
+    timeout: (id) => `［提问状态］等待窗口已结束，本题未获作答。\n这不是用户选择不答，也不是许可。\n问题 id：${id}\n题干：问题文本 ${id}\n仍标为「可补答」时，可在原会话回答，答案会另行通知 Agent。下一批提问出现时，才会清除逾期超过 24 小时的记录。`
   }
 };
 
@@ -599,6 +599,56 @@ hostTest('J7：超时 → answers 只含真实作答（en/zh 两档；未答题�
     assert.equal(notice.source.system, true, `${agentLang}：source 标系统（非用户发言形态）`);
     assert.ok(notice.content[0].text.includes(agentLang === 'zh' ? '超过 24 小时' : 'more than 24 hours'),
       `${agentLang}：超时通知写明只清超时超过 24 小时的记录（惰性清扫条件，防再省略）`);
+  }
+});
+
+hostTest('J7b（ASK-TRANSCRIPT-STATUS-01）：到期与不答各恰一条可辨认状态、先于工具结果可观察、不算用户答案或许可——同批「已答＋不答＋到期」只发一条状态通知且三种题各有归属；到期句明写不是用户选择不答、两句都明写不是许可；通知在任何 await 之前已在收件箱；到期后补选不答只按 4.4 发迟到通知、不重发初次状态；只读读取能区分到期（留列、phase=expired）与不答（离场）', async () => {
+  for (const agentLang of ['en', 'zh']) {
+    const agent = fakeAgent();
+    const { registry, timer } = makeRegistry({ agentLang });
+    const pending = registry.take(makeRequest(agent, [Q('q1'), Q('q2'), Q('q3')]), agent);
+    const { items } = registry.stateItems();
+    const batchId = items[0].batchId;
+    registry.submitAnswer({ batchId, questionId: 'q1', selected: [1] });
+    registry.submitIgnore({ batchId, questionId: 'q2' });
+    assert.equal(agent.injectCalls.length, 0, `${agentLang}：未到期不发状态通知`);
+    timer.fire(0);
+    // 同步核对：定时器回调返回时（任何 await 之前）通知已在收件箱——它先于工具
+    // 结果的结算进入宿主通道；首个实际模型输入里状态与空答案结果同批到场。
+    const notices = agent.injectCalls.filter((m) => m.source?.kind === ASK_STATUS_SOURCE);
+    assert.equal(notices.length, 1, `${agentLang}：恰一条状态通知（按批聚合）`);
+    assert.ok(agent.inbox.nextStep.includes(notices[0]), `${agentLang}：通知已在收件箱（先于结果可观察）`);
+    const text = notices[0].content[0].text;
+    const lines = text.split('\n\n');
+    assert.equal(lines.length, 2, `${agentLang}：逐题两行（q2 不答、q3 到期），已答的 q1 不出行`);
+    assert.equal(lines[0], STATUS_TEXT[agentLang].skip('q2'), `${agentLang}：不答行＝词典原文`);
+    assert.equal(lines[1], STATUS_TEXT[agentLang].timeout('q3'), `${agentLang}：到期行＝词典原文`);
+    const notSkip = agentLang === 'zh' ? '不是用户选择不答' : 'not the user choosing to skip';
+    const notPermission = agentLang === 'zh' ? '不是许可' : 'not permission';
+    assert.ok(lines[1].includes(notSkip), `${agentLang}：到期句明写不是用户选择不答`);
+    for (const line of lines) {
+      assert.ok(line.includes(notPermission), `${agentLang}：每个状态都明写不是许可`);
+    }
+    assert.ok(!/grants? permission|授予许可|视为许可|构成许可/i.test(text), `${agentLang}：不授予许可`);
+    assert.equal(notices[0].source.system, true, `${agentLang}：source 标系统`);
+    assert.equal(notices[0].source.form, 'system-notice', `${agentLang}：form=system-notice`);
+    assert.notEqual(notices[0].source.kind, USER_MESSAGE_SOURCE, `${agentLang}：与用户发言来源互斥`);
+    const settled = await pending;
+    assert.deepEqual(settled.answers, [{ id: 'q1', selected: ['选项二'], custom: undefined }],
+      `${agentLang}：answers 只有真实作答——不答与到期不出答案项、不写 custom`);
+    // 只读读取：到期题留列（phase=expired、仍可补答）；不答题离场——两类可区分。
+    const after = registry.stateItems();
+    assert.deepEqual(after.items.map((it) => it.questionId), ['q3'], `${agentLang}：到期题留列、不答题离场`);
+    assert.equal(after.items[0].phase, 'expired', `${agentLang}：到期题标 expired`);
+    assert.equal(registry.submitLate({ batchId, questionId: 'q2', kind: 'ignore' }), 'gone',
+      `${agentLang}：不答题没有补答入口`);
+    // 到期后补选不答：只发迟到通知（4.4），不重发初次状态；最后一道未定题落定后批次出列。
+    assert.equal(registry.submitLate({ batchId, questionId: 'q3', kind: 'ignore' }), 'late');
+    assert.equal(agent.injectCalls.filter((m) => m.source?.kind === ASK_STATUS_SOURCE).length, 1,
+      `${agentLang}：初次状态不重复发送`);
+    assert.equal(agent.injectCalls[agent.injectCalls.length - 1].source.kind, LATE_ANSWER_SOURCE,
+      `${agentLang}：到期后不答走迟到作答通知`);
+    assert.deepEqual(registry.stateItems().items, [], `${agentLang}：全部落定后批次出列`);
   }
 });
 
