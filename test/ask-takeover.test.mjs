@@ -4488,6 +4488,32 @@ hostTest('J25b（ASK-LATE-DELIVERY-RECEIPT-01）：迟到投递四对照——�
   assert.equal(injectCalls.length, 1, '② 重试真投递恰一次');
   assert.equal(registry.stateItems(refused.id).items.length, 0, '② 重试成功后出列');
 
+  // ── ②c 明确拒收的另一通道：空闲态走 followup，缺少 followup 同样是调用前
+  //    可确定的拒收（与 inject 缺失同构）——回滚可重试、终局 undelivered。
+  const idleRefused = fakeAgent('s-late-followup-refused', { status: 'idle' });
+  const batchFollowup = await expire(idleRefused, Q('q3'));
+  idleRefused.finishTurn();
+  idleRefused.followup = undefined;
+  const opFollowup = envelope('answer', idleRefused.id, registry,
+    { batchId: batchFollowup, questionId: 'q3', selected: [0] });
+  assert.deepEqual(await service.answer(opFollowup), { outcome: 'failed' }, '②c 空闲态缺 followup：直接回执＝未送达');
+  assert.ok(registry.stateItems(idleRefused.id).items.some((item) => item.questionId === 'q3'),
+    '②c 题目回滚为 open——仍可重试');
+  assert.deepEqual((await service.state({ action: 'state', sessionId: idleRefused.id, operationId: opFollowup.operationId })).receipt,
+    { state: 'undelivered', receipt: { outcome: 'failed' } }, '②c 只读重查与直接回执同一结果');
+  assert.deepEqual(await service.answer(opFollowup), { outcome: 'failed' }, '②c 同 ID 重放回同一失败回执');
+  assert.equal(idleRefused.injectCalls.length, 0, '②c 走 followup 分支，未回落到 inject');
+  const refusedFollowupCalls = [];
+  idleRefused.followup = (message) => {
+    refusedFollowupCalls.push(message);
+    idleRefused.inbox.nextTurn.push(message);
+    idleRefused.status = 'running';
+  };
+  assert.deepEqual(await service.answer(envelope('answer', idleRefused.id, registry,
+    { batchId: batchFollowup, questionId: 'q3', selected: [0] })), { outcome: 'late' }, '②c 恢复 followup 后新 ID 重试 → 送达');
+  assert.equal(refusedFollowupCalls.length, 1, '②c 重试真投递恰一次');
+  assert.equal(registry.stateItems(idleRefused.id).items.length, 0, '②c 重试成功后出列');
+
   // ── ②b 接受未知：抛错前通知已入箱、随后被领取，catch 时列表为空 ──
   const ambiguous = fakeAgent('s-late-ambiguous');
   const batchD = await expire(ambiguous, Q('q4'));
@@ -11918,7 +11944,7 @@ test('J79n：中间态——同一周期的发现回执（不含 X）先于 X �
   }
 });
 
-discoverHostTest('J79o：授权服务缺席——真实 Context 不提供 remoteAccess 时 discover 拒绝 async-tools/discovery-unavailable，不遍历注册表，不返回会话（设计 §4.1，修前红）', async () => {
+discoverHostTest('J79o：授权服务缺席——真实 Context 不提供 remoteAccess 时 discover 拒绝 async-tools/discovery-unavailable，不遍历注册表，不返回会话（设计 §4.1）', async () => {
   const { Context } = await import('@deepseek-ai/cordis');
   const agent = fakeAgent('s-alpha');
   const { registry } = makeRegistry();
@@ -14250,18 +14276,31 @@ test('J82g（ASK-ACTION-FEEDBACK-01）：同一道题只留一行——先 faile
     assert.deepEqual(undeliveredIds(), ['q1'], '未送达行保持');
     // ④ 先 gone 的 q3：服务端丢失名单（另一页签的补醒失败账）随后列出它，不并入；q2 的照常并入。
     await submit('q3', { outcome: 'gone' });
-    await rig.pollAndResolve({ ok: true, value: { serverNow: 5000, items: [q2], lost: [serverLost(q3), serverLost(q2)] } });
+    await rig.pollAndResolve({ ok: true, value: { serverNow: 5000, items: [q2],
+      lost: [serverLost(q3), serverLost(q2), { batchId: 'b1', questionId: 'q4', question: '题 q4', sessionId: 's1' }] } });
     assert.deepEqual(undeliveredIds(), ['q1', 'q3'], '两道题各一条未送达');
-    assert.deepEqual(lostIds(), ['q2'], '服务端名单：q3 不并入，q2 照常并入');
+    assert.deepEqual(lostIds(), ['q2', 'q4'], '服务端名单：q3 不并入，q2 与不在列表的 q4 照常并入');
+    // 离场名单行同属 detachedRows：q2 仍在线（丢失行落在它自己的状态格），q1、q3
+    // 的未送达行与 q4 的丢失行都已离场——三行都排在 q2 题卡之后，不插到仍在场的
+    // 题之前。两个名单、两个分支（undelivered／lost）都走同一末尾目标。
+    const listBody = panelBodyOf(rig.assertPanelWithAnnouncer(rig.renderPanel('s1'), '离场名单行'));
+    const listCardAt = listBody.children.findIndex((child) => child?.type === rig.product.AskItem
+      && child.props.item.questionId === 'q2');
+    const listRowAts = listBody.children
+      .map((child, index) => (child?.props?.className === 'ats-ask-failed' ? index : -1))
+      .filter((index) => index >= 0);
+    assert.ok(listCardAt >= 0, '前置：q2 题卡仍在场');
+    assert.equal(listRowAts.length, 3, '前置：两条离场未送达行与一条离场丢失行都在面板级');
+    assert.ok(listRowAts.every((index) => index > listCardAt), '两个名单的离场行都排在仍在场的题卡之后');
     // ⑤ 「知道了」消除未送达行之后：这道题的丢失行不回弹（两道题都是）。
     rig.model.actions.dismissUndelivered('b1', 'q3');
     await rig.pollAndResolve({ ok: true, value: { serverNow: 5000, items: [q2], lost: [serverLost(q3)] } });
     assert.deepEqual(undeliveredIds(), ['q1'], 'q3 的未送达行已消除');
-    assert.deepEqual(lostIds(), ['q2'], '消除后 q3 的丢失行不回弹');
+    assert.deepEqual(lostIds(), ['q2', 'q4'], '消除后 q3 的丢失行不回弹（q4 的丢失行保留）');
     rig.model.actions.dismissUndelivered('b1', 'q1');
     await rig.pollAndResolve({ ok: true, value: { serverNow: 5000, items: [q2], lost: [serverLost(q1)] } });
     assert.deepEqual(undeliveredIds(), [], 'q1 的未送达行已消除');
-    assert.deepEqual(lostIds(), ['q2'], '消除后 q1 的丢失行不回弹');
+    assert.deepEqual(lostIds(), ['q2', 'q4'], '消除后 q1 的丢失行不回弹（q4 的丢失行保留）');
   } finally {
     rig.model.dispose();
   }

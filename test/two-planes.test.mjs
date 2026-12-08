@@ -3063,6 +3063,8 @@ test('T23（PRESET-BIND-01·需求 9.4.2）：预设绑定块——目录四态/
   const reasonNode = findNode(tree, (node) => node.type === 'p'
     && String(node.props.className ?? '').split(' ').includes('ats-preset-reason'));
   assert.ok(reasonNode !== undefined, '原因行带专用类名（不与 ID 小字共用）');
+  assert.ok(String(reasonNode.props.className).split(' ').includes('ats-enum-message'),
+    '原因行同时保留 .ats-enum-message 基类');
   assert.ok(!String(reasonNode.props.className).includes('ats-preset-id'),
     '原因行不得套用 .ats-preset-id（避免 11px 等宽 tertiary 覆盖 12px secondary）');
 

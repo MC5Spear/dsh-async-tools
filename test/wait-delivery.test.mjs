@@ -10719,7 +10719,7 @@ hostTest('PRESTEP-CHAIN-01a：黑盒直调 waterfall——续接恰一次、下�
   }
 });
 
-agentEventsTest('PRESTEP-CHAIN-01b：载体路径腿——经行 ctx 注册的监听器由 agent 作用域载体分派（agentEvents 真实路径）同款断言（修前红＝续接 0 次、返回 undefined）', async () => {
+agentEventsTest('PRESTEP-CHAIN-01b：载体路径腿——经行 ctx 注册的监听器由 agent 作用域载体分派（agentEvents 真实路径）同款断言', async () => {
   // 宿主真实分派路径：dsh-agent 的 agentEvents(ctx, agent) 把主体 agent 融合
   // 进载荷并经 scopeTarget 作用域载体（Context.filter 过滤的 thisArg）分派
   // waterfall——行 ctx 注册的未打标签监听器照常收到 (payload, next)。直调腿
