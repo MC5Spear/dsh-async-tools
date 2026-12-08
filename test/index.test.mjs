@@ -1103,13 +1103,125 @@ test('RT-3（READOUT-01·设计 §9.1）：SettingsStateService 形状与隔离�
       '回执是深复制：改回执不得污染模块快照');
     settings.seedDegraded('startup detail', 'startup');
     assert.equal((await service.state()).degraded, 'startup', 'startup 模式');
+    // issues（UI-SETTINGS-STARTUP-RECOVERY-01）：只在 startup 时非空；条目只带
+    // 约定键；rawReadable 为假时省略 raw（非有限数不跨 RPC）；raw 深复制。
+    assert.deepEqual((await service.state()).issues, [], '不带问题条目的登记：issues 为空数组');
+    const seeded = [
+      { key: 'pollIntervalMs', kind: 'range', raw: -5, rawReadable: true, message: 'pollIntervalMs=-5 is outside the allowed range [1, 2147483647]' },
+      { key: 'defaultWaitMs', kind: 'conflict', raw: 20000, rawReadable: true, peers: ['minWaitMs'], message: 'defaultWaitMs=20000 outside [minWaitMs=30000, maxWaitMs=600000]' },
+      { key: 'pollIntervalMs', kind: 'type', raw: Infinity, rawReadable: false, message: 'pollIntervalMs must be a finite number, got Infinity' },
+      { key: null, kind: 'corrupt', raw: { a: [1, { b: 2 }] }, rawReadable: true, message: 'settings must be an object, got "foo"' }
+    ];
+    settings.seedDegraded('startup detail', 'startup', seeded);
+    value = await service.state();
+    assert.deepEqual(value.issues, [
+      { key: 'pollIntervalMs', kind: 'range', raw: -5, rawReadable: true, message: 'pollIntervalMs=-5 is outside the allowed range [1, 2147483647]' },
+      { key: 'defaultWaitMs', kind: 'conflict', raw: 20000, rawReadable: true, peers: ['minWaitMs'], message: 'defaultWaitMs=20000 outside [minWaitMs=30000, maxWaitMs=600000]' },
+      { key: 'pollIntervalMs', kind: 'type', rawReadable: false, message: 'pollIntervalMs must be a finite number, got Infinity' },
+      { key: null, kind: 'corrupt', raw: { a: [1, { b: 2 }] }, rawReadable: true, message: 'settings must be an object, got "foo"' }
+    ], 'startup：问题条目按约定形状下发，key:null 表示整体损坏');
+    assert.equal(Object.hasOwn(value.issues[2], 'raw'), false, '非有限数原值不跨 RPC：rawReadable 为假时没有 raw 键（不会以 null 的形态出现）');
+    assert.notEqual(value.issues[3].raw, seeded[3].raw, 'raw 是深复制（外层）');
+    assert.notEqual(value.issues[3].raw.a[1], seeded[3].raw.a[1], 'raw 是深复制（内层）');
     settings.seedDegraded('runtime detail', 'runtime');
-    assert.equal((await service.state()).degraded, 'runtime', 'runtime 模式');
+    value = await service.state();
+    assert.equal(value.degraded, 'runtime', 'runtime 模式');
+    assert.deepEqual(value.issues, [], 'runtime 模式 issues 恒为空');
+    settings.seedDegraded('startup detail', 'startup');
+    assert.deepEqual((await service.state()).issues, [], 'startup 模式下未登记问题条目时为空数组');
     settings.clearDegraded();
     assert.equal((await service.state()).degraded, 'none', '清空后回 none');
+    assert.deepEqual((await service.state()).issues, [], '无降级 issues 为空');
+    // 真实登记路径：启动首播自检失败写入的问题条目进回执；自愈后清空。
+    const wiring = settings.attachSnapshotSource(
+      { on: () => () => {}, logger: { warn: () => {} } },
+      { settings: { minWaitMs: 30000, defaultWaitMs: 20000, pollIntervalMs: Infinity } }
+    );
+    try {
+      assert.equal(settings.readDegradedMode(), 'startup', '前置：启动降级');
+      value = await service.state();
+      assert.deepEqual(value.issues.map((issue) => [issue.key, issue.kind, issue.raw, issue.rawReadable, issue.peers]),
+        [['defaultWaitMs', 'conflict', 20000, true, ['minWaitMs']], ['pollIntervalMs', 'type', undefined, false, undefined]],
+        '首播自检的问题条目进回执（非有限数那条不带 raw）');
+      assert.deepEqual(Object.keys(value.issues[0]).sort(), ['key', 'kind', 'message', 'peers', 'raw', 'rawReadable'], '条目只带约定的六个键');
+      settings.clearDegraded();
+      assert.deepEqual((await service.state()).issues, [], '自愈后 issues 清空');
+    } finally {
+      wiring.dispose();
+    }
     const { remoteMethods } = await import('@deepseek-ai/dsh-typert-protocol');
     assert.ok(remoteMethods(service).some((marker) => marker.method === 'state'),
       'state 必须带 Remote 标记（与 GoalStatusService 同款）');
+  } finally {
+    settings.clearSnapshot();
+    settings.clearDegraded();
+  }
+});
+
+test('RT-3b（UI-SETTINGS-STARTUP-RECOVERY-01·设计 §4.5）：readFixLocations——三项来源、--patch 两种写法按 cwd 解析成绝对路径、取不到的项缺席；服务构造第二参进回执且与降级无关', async (t) => {
+  const host = await loadOfflineSafe('../lib/host.js');
+  const settings = await loadOfflineSafe('../lib/settings.js');
+  const config = await loadOfflineSafe('../lib/config.js');
+  const cordis = await loadOfflineSafe('@deepseek-ai/cordis');
+  if (host === undefined || settings === undefined || config === undefined || cordis === undefined) {
+    t.skip(HOST_SKIP_REASON);
+    return;
+  }
+  const { resolve } = await import('node:path');
+  const profileDir = resolve('rt3b-profile');
+  const home = resolve('rt3b-home');
+  const cwd = resolve('rt3b-cwd');
+  const profileContext = { name: 'rt3b', home, dir: profileDir, cwd, patchPath: join(profileDir, 'cordis.patch.yml') };
+  const argvBefore = process.argv;
+  try {
+    // ① 三项齐全：--patch 空格写法与等号写法都收，按 profileContext.cwd 解析成
+    //    绝对路径并保持出现顺序；homePatch＝home 目录下的 cordis.patch.yml。
+    process.argv = ['node', 'dsh', '--patch', 'a.yml', '--verbose', '--patch=b/c.yml'];
+    const full = settings.readFixLocations({ get: (name) => (name === 'profileContext' ? profileContext : undefined) });
+    assert.deepEqual(full, {
+      profilePatch: join(profileDir, 'cordis.patch.yml'),
+      homePatch: join(home, 'cordis.patch.yml'),
+      cliPatches: [join(cwd, 'a.yml'), join(cwd, 'b', 'c.yml')]
+    }, '三项来源与解析规则');
+    assert.ok(Object.values(full).flat().every((path) => path.includes('rt3b') && !path.startsWith('.')), '全部是绝对路径');
+    // ② 无 --patch：cliPatches 缺席；profileContext 缺 home：homePatch 缺席。
+    process.argv = ['node', 'dsh', '--patch-file', 'not-a-patch.yml'];
+    assert.deepEqual(settings.readFixLocations({ get: (name) => (name === 'profileContext' ? profileContext : undefined) }),
+      { profilePatch: join(profileDir, 'cordis.patch.yml'), homePatch: join(home, 'cordis.patch.yml') },
+      '没有 --patch 参数时 cliPatches 缺席（--patch-file 不算）');
+    assert.deepEqual(settings.readFixLocations({ get: (name) => (name === 'profileContext' ? { cwd, patchPath: 'p.yml' } : undefined) }),
+      { profilePatch: 'p.yml' }, '缺 home 时 homePatch 缺席；patchPath 原样取用（宿主给的是绝对路径）');
+    // ③ profileContext 整体缺席或读取抛错：fixLocations 整体缺席，不抛。
+    assert.equal(settings.readFixLocations({ get: () => undefined }), undefined, 'ctx.get 返回 undefined：整体缺席');
+    assert.equal(settings.readFixLocations({ get: () => { throw new Error('no inject'); } }), undefined, 'ctx.get 抛错：整体缺席，不向外抛');
+    assert.equal(settings.readFixLocations({}), undefined, '没有 get 方法：整体缺席');
+  } finally {
+    process.argv = argvBefore;
+  }
+  // ④ 服务构造第二参：进回执，与降级模式无关（合法覆盖被拒时页面不降级，
+  //    同样要指出修复位置）；只收字符串与字符串数组，没有可用项时不带该键。
+  settings.clearSnapshot();
+  settings.clearDegraded();
+  const ctx = new cordis.Context();
+  try {
+    const withPaths = new host.SettingsStateService(ctx, { fixLocations: { profilePatch: 'P', homePatch: 'H', cliPatches: ['C1', 'C2'] } });
+    let value = await withPaths.state();
+    assert.equal(value.degraded, 'none', '前置：无降级');
+    assert.deepEqual(value.fixLocations, { profilePatch: 'P', homePatch: 'H', cliPatches: ['C1', 'C2'] },
+      'degraded === none 时 fixLocations 照常在场');
+    settings.seedSnapshot(config.resolveConfig({}));
+    settings.seedDegraded('startup detail', 'startup', [{ key: 'pollIntervalMs', kind: 'range', raw: -5, rawReadable: true, message: 'm' }]);
+    value = await withPaths.state();
+    assert.equal(value.degraded, 'startup', 'startup 模式');
+    assert.deepEqual(value.fixLocations, { profilePatch: 'P', homePatch: 'H', cliPatches: ['C1', 'C2'] }, 'startup 时同样在场');
+    // 同一 ctx 上同名服务只能注册一次：后面三个实例各挂一个独立 Context。
+    const filtered = new host.SettingsStateService(new cordis.Context(), { fixLocations: { profilePatch: 5, homePatch: 'H', cliPatches: ['ok', 7] } });
+    assert.deepEqual((await filtered.state()).fixLocations, { homePatch: 'H', cliPatches: ['ok'] }, '非字符串项被丢弃');
+    const empty = new host.SettingsStateService(new cordis.Context(), { fixLocations: { profilePatch: 5, cliPatches: [] } });
+    assert.equal(Object.hasOwn(await empty.state(), 'fixLocations'), false, '没有可用项时不带 fixLocations');
+    const single = new host.SettingsStateService(new cordis.Context());
+    assert.equal(Object.hasOwn(await single.state(), 'fixLocations'), false, '单参构造（既有形态）不带 fixLocations');
+    assert.deepEqual((await single.state()).issues.map((issue) => issue.key), ['pollIntervalMs'], '单参构造照常给出 issues');
   } finally {
     settings.clearSnapshot();
     settings.clearDegraded();
@@ -1132,7 +1244,7 @@ test('RT-4（READOUT-01·设计 §9.1）：回调切换不改模式——启动�
     assert.equal(settings.readDegradedMode(), 'startup', '前置：启动降级');
     listeners.get('internal/config').call({ runtime: { name: 'dsh-async-tools' } },
       { minWaitMs: 30000, defaultWaitMs: 20000 }, () => {});
-    assert.equal(settings.readDegradedMode(), 'startup', '基线等值候选（放行但重解析抛错）不改成 runtime');
+    assert.equal(settings.readDegradedMode(), 'startup', '基线等值候选走等值跳过分支（不改成 runtime、不另记失败）');
     live.settings.minWaitMs = 20000;
     live.settings.defaultWaitMs = 30000;
     listeners.get('loader/volatile-update')();

@@ -5,7 +5,7 @@
  *
  * 阶段（--phase）：
  * - `setup`：mock 模型路由经 settings RPC 配置（llm-pi-ai＋agent-default-model，
- *   上轮 fix-021 已验证的配置路径）；默认关 roster（默认预设与 dsh-async 预设对照）、
+ *   已验证可行的配置路径）；默认关 roster（默认预设与 dsh-async 预设对照）、
  *   开启后 roster 有 `async_goal`（既有会话回填＋新会话）、描述/指引两语与候选
  *   包逐字一致（lib/text.js 自候选 tgz 提取）、状态流 RPC、`probe-nogoal` 无目标
  *   工具对照会话（无 async_goal 且无原生目标工具）。
@@ -430,16 +430,18 @@ try {
   // ── pause-forms ──────────────────────────────────────────────────────────
   else if (PHASE === 'pause-forms') {
     // 形态一：目标栏（goals/pause RPC＝无 source 的 goal/change(pause)）。
+    // 现行需求 3.5：只认 paused、不分暂停来源；继续后已用轮次保留（回执 rounds used
+    // ＝暂停时的 roundsStarted），修订恰 +1，不重置轮次上限。
     const a = await makePausedGoal('pause-form: panel', 8);
     evidence.panel = { sessionId: a.sessionId, created: a.created, paused: a.paused };
     const wA = await runTurn(a.sessionId, { script: 'RESUME', id: a.ref.id, rev: a.ref.revision });
     evidence.panel.window = { goalChanges: wA.goalChanges, result: textOf(wA.results, 'async_goal') };
-    await expectResumed('4-a 目标栏暂停后新回合继续成功', a.sessionId, a.ref.id, a.ref.revision + 1, wA, { expectedRounds: a.paused?.roundsStarted ?? null });
+    await expectResumed('4-a 目标栏暂停后新回合继续成功（paused、轮次保留）', a.sessionId, a.ref.id, a.ref.revision + 1, wA, { expectedRounds: a.paused?.roundsStarted ?? null });
     await stopCycling(a.sessionId, a.ref.id);
 
     // 形态二：命令（/goal pause）。目标创建即武装、驱动器开始续轮——立即发命令
     // 暂停（落在第一轮进行中、修订仍 1、phase 仍 active），构造「命令暂停 from
-    // active」；随后原会话新回合经 async_goal 继续成功。
+    // active」；随后原会话新回合经 async_goal 继续成功，轮次保留。
     const b = await client.newSession(undefined, CWD);
     const bGoal = await client.goalCreate(b, { objective: 'pause-form: command', maxGoalRounds: 8 });
     const baseCmd = await lastSeq(b);
@@ -452,7 +454,7 @@ try {
       gB1?.value?.phase === 'paused' && cmdTranscript !== null,
       JSON.stringify({ phase: gB1?.value?.phase, activation: gB1?.value?.activation, rounds: gB1?.value?.roundsStarted }));
     const wB = await runTurn(b, { script: 'RESUME', id: bGoal.ref.id, rev: gB1.value.revision });
-    await expectResumed('4-c 命令形态暂停后新回合继续成功', b, bGoal.ref.id, gB1.value.revision + 1, wB, { expectedRounds: gB1.value.roundsStarted });
+    await expectResumed('4-c 命令形态暂停后新回合继续成功（paused、轮次保留）', b, bGoal.ref.id, gB1.value.revision + 1, wB, { expectedRounds: gB1.value.roundsStarted });
     await stopCycling(b, bGoal.ref.id);
   }
 
@@ -586,13 +588,20 @@ try {
     judge('9-b 原会话在场（同一隔离 HOME 重启）', row !== undefined);
     const g = await client.goalGet(sessionId);
     evidence.goalAfterRestart = g;
-    judge('9-c 目标为活动但已停止续轮（重启解除武装；轮次与修订链保留不重置）',
+    judge('9-c 重启后目标仍活动且解除武装（宿主行为；轮次与修订链保留不重置）',
       g?.ok === true && g.value.phase === 'active' && g.value.activation === 'disarmed'
       && g.value.roundsStarted >= (prep.stateAtPrep?.value?.roundsStarted ?? 0)
       && g.value.revision === (prep.stateAtPrep?.value?.revision ?? g.value.revision),
       JSON.stringify({ phase: g?.value?.phase, activation: g?.value?.activation, roundsStarted: g?.value?.roundsStarted, prepRounds: prep.stateAtPrep?.value?.roundsStarted, revision: g?.value?.revision, prepRevision: prep.stateAtPrep?.value?.revision }));
+    // 需求 3.5：只认 paused——「活动但已停止续轮」不是可继续形态，必须被拒绝且零写入。
     const w = await runTurn(sessionId, { script: 'RESUME', id: goalId, rev: g.value.revision });
-    await expectResumed('9-d 重启后原会话新回合继续成功（活动但停续轮形态）', sessionId, goalId, g.value.revision + 1, w);
+    await expectRejected('9-d 重启后「活动但已停止续轮」目标被拒绝继续（notResumable）', sessionId, w, { expectText: ['not resumable'] });
+    // 继续需要 paused：经目标栏暂停后同一会话新回合继续成功（轮次保留）。
+    await client.goalPause(sessionId, { id: goalId, revision: g.value.revision });
+    const gP = await client.goalGet(sessionId);
+    evidence.pausedAfterRestart = gP;
+    const w2 = await runTurn(sessionId, { script: 'RESUME', id: goalId, rev: gP.value.revision });
+    await expectResumed('9-d3 重启后经暂停的原会话新回合继续成功（paused、轮次保留）', sessionId, goalId, gP.value.revision + 1, w2, { expectedRounds: g.value.roundsStarted });
     await stopCycling(sessionId, goalId);
 
     // 终端共存（围栏在场：terminal/create → 继续成功；close → 继续成功）。

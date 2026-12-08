@@ -272,12 +272,19 @@ test('T6（R10）：浏览器半边不引入会被打包器执行不到的 ESM �
   assert.doesNotMatch(client, /<[A-Za-z][A-Za-z0-9]*(\s[^<>]*)?\/?>/, '不得出现 JSX 标签');
 });
 
-test('T7（R10）：校验只有一套判据 —— 非法值必须在 schema 层被拒', () => {
+test('T7（R10）：校验只有一套判据 —— 非法值必须在 schema 层被拒', async () => {
   // 缺陷形态：`Config` 的数值字段若没有下界约束，则
   // ① 设置页放行 `-1` / `0` / 空串；② 运行时 `resolveConfig` 才抛错并被吞掉。
   // 修法是把约束放进 schema —— 它同时就是设置页逐字段校验用的那份 schema
   //（字段校验住进 settings 子树，设计 §5.1）。
-  return import('../lib/config.js').then(({ Config }) => {
+  // 启动坏值恢复（设计 §4.4）之后字段层放宽到 `z.any()`，schema 节点的拒绝只
+  // 发生在**武装态**（装配自检通过之后；冷启动首播未武装、降级态放行基线）。
+  // 本用例自带武装前置、结束时复原原状态位——不依赖同进程里先跑的别的测试
+  // 文件留下什么状态（`--test-isolation=none` 下按文件名序共享模块实例）。
+  const { Config, setConfigValidationArmed, isConfigValidationArmed } = await import('../lib/config.js');
+  const wasArmed = isConfigValidationArmed();
+  setConfigValidationArmed(true);
+  try {
     // 值字段判据挂在 **settings 子树**上；身份字段（toolName）在根上单独测。
     // 子树基底带 `toolName`：否则宿主行缺省语义混进判据；恒真检查在最后
     //（"基底本身必须通过"——不通过则"必须被拒"那组没有区分力）。
@@ -315,7 +322,9 @@ test('T7（R10）：校验只有一套判据 —— 非法值必须在 schema �
     const empty = Config({});
     assert.equal(empty.toolName, undefined,
       '缺省 toolName 必须保持缺省（= 宿主角色），不得回填任何默认值');
-  });
+  } finally {
+    setConfigValidationArmed(wasArmed);
+  }
 });
 
 test('T7b（R10）：跨字段约束必须覆盖**每一个**默认值字段（活路径直测）', async () => {
@@ -2063,10 +2072,9 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   const askGroupHelp = findNode(tree, (node) => node.type === 'button'
     && node.props.id === 'plugin-config-group-ask-help');
   assert.ok(askGroupHelp !== undefined, '待答组展开：组级帮助按钮在场（设计 §5.6 五组设帮助）');
-  // 折叠返修 D1（设计 §4.1／§4.2／§4.3）：组说明常驻组头行下方、组体之外——
-  // 收起态也在场，不落进仅在展开时渲染的组体；budget 组两条说明按定义序排列，
-  // 12/18 与 34px 左内距由 .ats-group-subtitle 承担（不挂在全局 .ats-group-note 上）。
-  // 修前（02a4c09）说明行随组体渲染、budget 默认收起 ⇒ 下面第一条即红。
+  // 需求 5.5（UI-WAIT-HELP-01）：组级常驻说明退场——「命令与等待」组只有问号
+  // 帮助（默认展开，四段原文：首次等待 → 示例 → 每次等待 → 上下限），位置在组头
+  // 行之后、组体之前；问号收起后同屏不再有同一组说明。设置项默认收起不变。
   const sectionChildNodes = (section) => {
     const children = section.props.children;
     return (Array.isArray(children) ? children : [children]).flat(Infinity);
@@ -2076,16 +2084,27 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
     && node.props.className.split(' ').includes('ats-group-note')
     && node.props.className.split(' ').includes('ats-group-subtitle');
   const budgetSection = groupSectionOf(tree, 'budget');
-  const budgetSubtitles = collectByType(budgetSection, 'p').filter(subtitleOf);
-  assert.deepEqual(budgetSubtitles.map((node) => textOf(node).join('')),
-    ['groupHint.budget.firstWait|', 'groupHint.budget.singleWait|'],
-    '命令与等待组的组说明必须常驻（默认收起态仍在，两条按定义序）');
+  assert.deepEqual(collectByType(budgetSection, 'p').filter(subtitleOf), [],
+    '命令与等待组不再渲染常驻组说明（需求 5.5：问号收起后无重复说明）');
+  const budgetHelpRegion = findNode(budgetSection, (node) => node.type === 'div'
+    && node.props.role === 'region' && node.props.id === 'plugin-config-group-budget-help-body');
+  assert.ok(budgetHelpRegion !== undefined, '命令与等待组问号帮助默认展开（需求 5.5）');
+  assert.deepEqual(collectByType(budgetHelpRegion, 'p').map((node) => textOf(node).join('')),
+    ['groupHelp.budget.firstWait|', 'groupHelp.budget.firstWaitExample|',
+      'groupHelp.budget.singleWait|', 'groupHelp.budget.ranges|'],
+  '组帮助四段顺序＝需求 5.7.5 第 728→729→730→731 行原文');
+  const budgetHelpButton = findNode(budgetSection, (node) => node.type === 'button'
+    && node.props.id === 'plugin-config-group-budget-help');
+  assert.equal(budgetHelpButton.props['aria-expanded'], true, '默认展开态的 aria-expanded 同步为 true');
+  assert.equal(groupToggleOf(tree, 'budget').props['aria-expanded'], 'false',
+    '组帮助默认展开不改变设置项默认收起（需求 5.5）');
   const budgetHeadIndex = sectionChildNodes(budgetSection).findIndex((node) => node !== null
     && node.type === 'div' && typeof node.props.className === 'string'
     && node.props.className.split(' ').includes('ats-group-headrow'));
-  const budgetSubtitleIndex = sectionChildNodes(budgetSection).findIndex(subtitleOf);
-  assert.ok(budgetHeadIndex >= 0 && budgetSubtitleIndex > budgetHeadIndex,
-    '组说明必须渲染在组头行之后（不是组体之内）');
+  const budgetHelpIndex = sectionChildNodes(budgetSection).findIndex((node) => node !== null
+    && node.type === 'div' && node.props.id === 'plugin-config-group-budget-help-body');
+  assert.ok(budgetHeadIndex >= 0 && budgetHelpIndex > budgetHeadIndex,
+    '组帮助必须渲染在组头行之后（显示在组标题下方）');
 
   // ①-b 撑开全部组与子组/入口（六组结构的全部字段控件在场），再做清单核对。
   //     开合状态存在卡片组件的 shim 槽里（真 React 的 useState），点击组头按钮
@@ -2107,23 +2126,73 @@ test('T18（R24/R27）：官方表单形态——字段集合/说明行/准入�
   assert.ok(inputById(tree, 'plugin-config-defaultYieldMs') !== undefined, '展开后 defaultYieldMs 控件在场');
   assert.ok(findNode(tree, (node) => node.type === 'div' && node.props.id === 'plugin-config-boundPresets-list') !== undefined,
     '展开「选择预设」入口后目录区在场（div#boundPresets-list）');
-  // D1（续）：展开后组说明仍在组头之后、组体之前，且不落进组体。
+  // UI-PRESET-CHOOSER-021：入口是可辨控件——开合态可视（前导箭头随
+  // aria-expanded 旋转）、aria 同步、键盘走原生 button 的 Enter/Space。
+  const expandedEntry = findNode(tree, (node) => node.type === 'button'
+    && node.props.id === 'plugin-config-boundPresets-entry');
+  assert.equal(expandedEntry.props['aria-expanded'], 'true', '展开后入口 aria-expanded=true');
+  assert.equal(expandedEntry.props['aria-controls'], 'plugin-config-boundPresets-list',
+    '入口 aria-controls 指向目录列表');
+  assert.equal(expandedEntry.props.type, 'button', '入口是原生 button（Enter/Space 可用）');
+  assert.ok(String(expandedEntry.props.className).split(' ').includes('ats-preset-entry'),
+    '入口带可辨控件类（箭头＋文字同排）');
+  assert.ok(findNode(expandedEntry, (node) => node.type === 'span'
+    && String(node.props.className).split(' ').includes('ats-group-chevron')) !== undefined,
+  '入口有可视展开箭头（aria-hidden，语义由 aria-expanded 承担）');
+  // 列表打开后刷新目录不收起（刷新只重读，不碰入口开合）。
+  const refreshButton = findNode(tree, (node) => node.type === 'button'
+    && textOf(node).join('') === 'preset.refresh|');
+  assert.ok(refreshButton !== undefined, '目录刷新按钮在场');
+  refreshButton.props.onClick();
+  tree = renderCard();
+  assert.equal(findNode(tree, (node) => node.type === 'button'
+    && node.props.id === 'plugin-config-boundPresets-entry').props['aria-expanded'], 'true',
+  '刷新目录后入口保持展开（不收起）');
+  assert.ok(findNode(tree, (node) => node.type === 'div' && node.props.id === 'plugin-config-boundPresets-list') !== undefined,
+    '刷新目录后列表仍在');
+  // idle 态（目录服务未注入/未响应）：展开区不得空白——按读取中状态行显示；
+  // 主动读取在服务缺席时进入可重试错误态（需求 5.4.1）。
+  const idleCatalog = product.createPresetCatalog();
+  const idleState = {
+    shell: { writable: true },
+    planEntries: {},
+    fields: { boundPresets: { text: '', overridden: false } },
+    effective: { boundPresets: [] }
+  };
+  const idleProps = {
+    state: idleState, actions: { edit() {}, resetField() {} }, t,
+    catalog: idleCatalog, entryOpen: true, onToggleEntry() {}
+  };
+  let idleTree = expand({ type: product.PresetBindingBlock, props: idleProps });
+  assert.ok(textOf(idleTree).join('').includes('preset.loading|'),
+    'idle 态展开区显示读取中状态行（不是空白）');
+  assert.ok(!textOf(idleTree).join('').includes('preset.empty|'),
+    'idle 态不得冒充「没有可供选择的预设」');
+  idleCatalog.load();
+  idleTree = expand({ type: product.PresetBindingBlock, props: idleProps });
+  assert.ok(textOf(idleTree).join('').includes('preset.unavailable|'),
+    '服务缺席时读取进入可读错误态');
+  assert.ok(findNode(idleTree, (node) => node.type === 'button'
+    && textOf(node).join('') === 'preset.retry|') !== undefined,
+  '服务缺席态提供重试入口（不空白）');
+  // D1（续）：展开后组内仍无常驻说明；组帮助仍在组头之后、组体之前，不落进组体。
   const openBudgetSection = groupSectionOf(tree, 'budget');
   const openBudgetBody = findNode(openBudgetSection, (node) => node.type === 'div'
     && node.props.id === 'plugin-config-group-budget-body');
   assert.ok(openBudgetBody !== undefined, 'budget 展开后组体在场');
   assert.deepEqual(collectByType(openBudgetBody, 'p').filter(subtitleOf), [],
-    '组说明不得落在组体之内（常驻在组头行下方、组体之外）');
+    '组说明不得落在组体之内（本线已无常驻组说明）');
   const openSectionNodes = sectionChildNodes(openBudgetSection);
   const openBudgetHeadIndex = openSectionNodes.findIndex((node) => node !== null
     && node.type === 'div' && typeof node.props.className === 'string'
     && node.props.className.split(' ').includes('ats-group-headrow'));
-  const openBudgetSubtitleIndex = openSectionNodes.findIndex(subtitleOf);
+  const openBudgetHelpIndex = openSectionNodes.findIndex((node) => node !== null
+    && node.type === 'div' && node.props.id === 'plugin-config-group-budget-help-body');
   const openBudgetBodyIndex = openSectionNodes.findIndex((node) => node !== null
     && node.type === 'div' && node.props.id === 'plugin-config-group-budget-body');
-  assert.ok(openBudgetSubtitleIndex > openBudgetHeadIndex
-    && openBudgetBodyIndex > openBudgetSubtitleIndex,
-  '展开后组说明仍在组头之后、组体之前（组体之外）');
+  assert.ok(openBudgetHelpIndex > openBudgetHeadIndex
+    && openBudgetBodyIndex > openBudgetHelpIndex,
+  '展开后组帮助仍在组头之后、组体之前（组体之外）');
   // S2 同套（022 5549b7e）：解析 ENUM_CSS 的规则声明表，按「特异度优先、同特异度
   // 源序在后」挑出组体的生效 padding，锚住左右 ≥14px 不退化（021 的组体只挂
   // ats-group-body，当前已成立；纯文本版面由 .ats-group-subtitle 承担）。
@@ -3186,7 +3255,9 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
     assert.ok(typeof button.props['aria-controls'] === 'string'
       && (button.props['aria-controls'].endsWith('-help') || button.props['aria-controls'].endsWith('-help-body')),
       'aria-controls 必须指向帮助区 id');
-    assert.equal(button.props['aria-expanded'], false, '初始收起');
+    // 需求 5.5：命令与等待组帮助默认展开；其余帮助默认收起。
+    const expected = button.props.id === 'plugin-config-group-budget-help' ? true : false;
+    assert.equal(button.props['aria-expanded'], expected, '帮助默认开合（budget 组默认展开）');
     assert.ok(button.props['aria-label'].endsWith('的说明'),
       `可访问名必须来自 help.a11yName 模板（实得 ${String(button.props['aria-label'])}）`);
     assert.ok(findNode(button, (node) => node.type === 'svg'
@@ -3209,10 +3280,10 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
   assert.equal(region.props['aria-label'], '命令作业类型标识的说明',
     '展开区 aria-label 与按钮可访问名同名');
   const paragraphs = (region.props.children || []).filter((child) => child.type === 'p');
-  assert.equal(paragraphs.length, 2, `有实质帮助的字段＝用途段＋配置键段两段（实得 ${String(paragraphs.length)} 段）`);
+  assert.equal(paragraphs.length, 1, `普通帮助只有原文一段、不含配置键行（实得 ${String(paragraphs.length)} 段）`);
   assert.deepEqual(paragraphs.map((paragraph) => textOf(paragraph).join('')),
     product.DICTIONARIES.zh['help.jobKind'].split('\n\n'),
-    '字段级帮助逐段等于词典 help.<键>（用途段＋配置键段）');
+    '字段级帮助逐段等于词典 help.<键>（需求 5.7.5 原文，普通帮助不显示配置键）');
   assert.equal(helpButtonOf(tree, 'jobKind').props['aria-expanded'], true, '展开后 aria-expanded=true');
   assert.ok(regionOf(tree, 'maxResultChars') === undefined,
     '开合只影响本字段——同函数其他实例的帮助区不得跟着出现（组件＋key 分槽的红判据）');
@@ -3231,16 +3302,33 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
   assert.ok(groupRegion !== undefined, '点击后必须渲染组级展开区 div#<组>-help-body');
   assert.equal(groupRegion.props['aria-label'], '待答问题的说明', '组级展开区 aria-label 与按钮可访问名同名');
   const groupHelpText = textOf(groupRegion).join('');
+  // 需求 5.5：命令与等待组帮助默认展开；待答组的开合不影响它（各组件局部 state）。
+  const budgetRegionOf = (aTree) => findNode(aTree, (node) => node.type === 'div'
+    && node.props.role === 'region' && node.props.id === 'plugin-config-group-budget-help-body');
+  const budgetSectionOf = (aTree) => findNode(aTree,
+    (node) => node.type === 'section' && node.props.id === 'plugin-config-group-budget');
+  const budgetToggleOf = (aTree) => findNode(aTree,
+    (node) => node.type === 'button' && node.props.id === 'plugin-config-group-budget-toggle');
+  assert.ok(budgetRegionOf(tree) !== undefined, '命令与等待组帮助默认展开，不因开合他组而收起');
   assert.equal(groupHelpText, product.DICTIONARIES.zh['groupHelp.ask.lateAnswer'],
     '组级帮助正文逐字来自词典 groupHelp.<组>.<条目>（5.7.5 第二表原文）');
-  assert.ok(findNode(tree, (node) => node.type === 'div' && node.props.role === 'region'
-    && node.props.id === 'plugin-config-group-budget-help-body') === undefined,
-    '开合只影响本组——他组的帮助区不得跟着出现');
   findNode(tree, (node) => node.type === 'button' && node.props.id === 'plugin-config-group-ask-help')
     .props.onClick();
   tree = renderCard();
   assert.ok(findNode(tree, (node) => node.type === 'div' && node.props.role === 'region'
     && node.props.id === 'plugin-config-group-ask-help-body') === undefined, '再点收起——组级展开区不渲染');
+  assert.ok(budgetRegionOf(tree) !== undefined, '收起待答组帮助不影响命令与等待组的默认展开');
+  // 问号收起后同屏无重复说明：收掉 budget 组自己的帮助 → 该组内不再有任何
+  // 「同一组说明」文本（常驻 groupHint.* 已退场，需求 5.5）。
+  const budgetOpenBeforeHelp = budgetToggleOf(tree).props['aria-expanded'];
+  findNode(tree, (node) => node.type === 'button' && node.props.id === 'plugin-config-group-budget-help')
+    .props.onClick();
+  tree = renderCard();
+  assert.ok(budgetRegionOf(tree) === undefined, '再点收起——budget 组帮助区不渲染');
+  assert.ok(!textOf(budgetSectionOf(tree)).join('').includes('groupHint.'),
+    '问号收起后组内不再显示常驻的同一组说明');
+  assert.equal(budgetToggleOf(tree).props['aria-expanded'], budgetOpenBeforeHelp,
+    '问号开合不改变设置项开合（组仍保持原开合态）');
 
   // ③ aria-describedby：展开时并入帮助区 id（官方控件同形），收起时只有说明行。
   helpButtonOf(tree, 'defaultWaitMs').props.onClick();
@@ -3367,6 +3455,984 @@ test('T18h（R24/R27·设计 §5.5）：字段帮助——问号按钮、开合�
   unmount();
 });
 
+/**
+ * 启动坏值呈现装置（T18t 系列，设计 §5.1–§5.8）。与 T18r 同形的控制器与运行时
+ * 状态服务替身，差别有三：回执可控 `issues`／`fixLocations`；`mutate` 可注入拒绝
+ * 原因对象；文案取真实 zh 词典（批准原文按字面断言，词典外键回 `键|`）。另建一个
+ * 与卡片共用控制器和运行时状态的探针模型，直接读投影（`blocking`／`nextValue`）。
+ * @param {object} [options] - `{ runtime, current, service }`：`runtime` 是首读的
+ *   运行时状态（`degraded`／`issues`／`fixLocations`，`settings` 缺省为出厂默认）；
+ *   `current` 是 describe 快照参数；`service === false` 时不注入运行时状态服务。
+ * @returns {Promise<object>} 装置句柄。
+ */
+async function makeBadConfigRig(options = {}) {
+  const { react, begin, flush, unmount } = makeReactShim();
+  const { makePrimitivesDouble } = await import('./_primitives-double.mjs');
+  const double = makePrimitivesDouble(react);
+  const errors = [];
+  let loaded;
+  new Function('window', readFileSync(resolve(ROOT, 'client.js'), 'utf8'))({
+    __ModuleLoader__: { load: (spec) => { loaded = spec; } },
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    console: { error: (...args) => errors.push(args) }
+  });
+  const product = loaded.factory((name) => (name === 'react' ? react : double));
+  const { resolveConfig } = await import('../lib/config.js');
+  const defaults = resolveConfig({});
+  const runtime = { settings: { ...defaults }, degraded: 'none', ...(options.runtime ?? {}) };
+  /** describe 快照：`settings` 给值层整体（整体损坏用），缺省＝出厂默认＋`overrides`。 */
+  const snapshot = (revision, { user = {}, overrides = {}, base = {}, settings } = {}) => ({
+    status: 'ready', revision, writable: true, mode: 'host',
+    value: { settings: settings === undefined ? { ...defaults, ...overrides } : settings },
+    user: { settings: user },
+    base
+  });
+  let current = snapshot(7, options.current ?? {});
+  const listeners = [];
+  const mutateCalls = [];
+  let mutateImpl = async () => true;
+  let runtimeCalls = 0;
+  const controller = {
+    getSnapshot: () => current,
+    subscribe: (listener) => {
+      listeners.push(listener);
+      return () => {
+        const at = listeners.indexOf(listener);
+        if (at >= 0) listeners.splice(at, 1);
+      };
+    },
+    mutate: async (ops, rev) => { mutateCalls.push({ ops, rev }); return mutateImpl(ops, rev); }
+  };
+  const settingsService = {
+    state: () => {
+      runtimeCalls += 1;
+      const value = { settings: { ...runtime.settings }, degraded: runtime.degraded };
+      if (runtime.issues !== undefined) value.issues = runtime.issues.map((issue) => ({ ...issue }));
+      if (runtime.fixLocations !== undefined) value.fixLocations = JSON.parse(JSON.stringify(runtime.fixLocations));
+      return Promise.resolve({ ok: true, value });
+    }
+  };
+  const remote = {
+    'async-tools-ask': {},
+    'async-tools-goal': { state: () => Promise.resolve({ ok: true, value: { status: 'disabled', generation: 1, revision: 1 } }) },
+    agentPresets: { list: () => Promise.resolve({ ok: true, value: { presets: [
+      { id: 'dsh-async', name: '异步工具' }, { id: 'dsh-async-create', name: '异步工具（新建会话）' }
+    ] } }) }
+  };
+  if (options.service !== false) remote['async-tools-settings'] = settingsService;
+  const noticeSubs = [];
+  const registrations = [];
+  product.apply({
+    locale: { register: () => () => {} },
+    configForms: { whileServed: (ids, load) => load(), get: () => controller },
+    remote: {
+      $mount: () => Promise.resolve(() => {}),
+      $on: (event, listener) => { noticeSubs.push({ event, listener }); return () => {}; }
+    },
+    on: (event, listener) => { noticeSubs.push({ event, listener }); return () => {}; },
+    uiWorkspace: { openSession: () => {} },
+    inject: (list, fn) => fn({ remote }),
+    slots: { inject: (slotName, load) => load(), register: (o, Component) => { registrations.push(Component); } },
+    effect: (fn) => fn()
+  });
+  const probeRuntime = product.createSettingsRuntime();
+  if (options.service !== false) probeRuntime.attach(settingsService);
+  const probe = product.createCardModel({ configForms: { get: () => controller } }, probeRuntime);
+  await new Promise((resolveTick) => { setTimeout(resolveTick, 0); });
+  const Card = registrations[0];
+  const t = product.makeTranslator('zh', (key) => `${key}|`);
+  const expand = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(expand);
+    if (typeof node.type === 'function') {
+      const component = node.type;
+      begin(component, node.props?.key);
+      const rendered = component(node.props ?? {});
+      flush();
+      return expand(rendered);
+    }
+    const children = node.props?.children;
+    if (children !== undefined) {
+      const expanded = expand(children);
+      if (expanded !== children) return { ...node, props: { ...node.props, children: expanded } };
+    }
+    return node;
+  };
+  const settle = () => new Promise((resolveTick) => { setTimeout(resolveTick, 0); });
+  let tree = expand({ type: Card, props: { view: 'page', t } });
+  const render = () => { tree = expand({ type: Card, props: { view: 'page', t } }); return tree; };
+  /** 卸载后重挂（官方表单在卸载时丢弃草稿；开合状态回到默认）。 */
+  const remount = () => { unmount(); return render(); };
+  const fire = (event, ...args) => {
+    for (const entry of noticeSubs) if (entry.event === event) entry.listener(...args);
+  };
+  const replace = (next) => { current = next; for (const listener of listeners) listener(); };
+  /** 换运行时状态后让卡片与探针各重读一次（真机上由文档事件与保存结局触发）。 */
+  const reload = async () => { probeRuntime.load(); fire('settings/document-updated', 'async-tools-host'); await settle(); };
+  const groupToggleOf = (aTree, groupId) => findNode(aTree,
+    (node) => node.type === 'button' && node.props.id === `plugin-config-group-${groupId}-toggle`);
+  const nodeById = (aTree, id) => findNode(aTree,
+    (node) => node.props !== null && node.props !== undefined && node.props.id === id);
+  const saveBlockedNodesOf = (aTree) => collectByType(aTree, 'p')
+    .filter((node) => typeof node.props.className === 'string'
+      && node.props.className.split(' ').includes('ats-save-blocked'));
+  const blockedLinesOf = (aTree) => saveBlockedNodesOf(aTree).map((node) => textOf(node).join(''));
+  const codesOf = (node) => (node === undefined ? undefined
+    : collectByType(node, 'code').map((code) => textOf(code).join('')));
+  const formKidsOf = (aTree) => {
+    const form = findNode(aTree, (node) => node.type === 'div' && node.props.className === 'form');
+    return form === undefined ? [] : (Array.isArray(form.props.children) ? form.props.children : [form.props.children]);
+  };
+  const buttonByLabel = (aTree, label) => findNode(aTree,
+    (node) => node.type === 'button' && textOf(node).join('') === label);
+  /** 把组开合拨到目标态（必要时点一次折叠按钮并重渲）。 */
+  const setGroupOpen = (aTree, groupId, open) => {
+    const toggle = groupToggleOf(aTree, groupId);
+    if (toggle !== undefined && (toggle.props['aria-expanded'] === 'true') !== open) {
+      toggle.props.onClick();
+      return render();
+    }
+    return aTree;
+  };
+  const readoutOf = (aTree, key) => {
+    const message = nodeById(aTree, `plugin-config-${key}-message`);
+    const children = Array.isArray(message.props.children) ? message.props.children : [message.props.children];
+    const spans = children.filter((child) => child !== null && typeof child === 'object' && child.type === 'span');
+    const textIn = (span) => (Array.isArray(span.props.children) ? span.props.children.join('') : String(span.props.children));
+    return {
+      eff: spans[0] === undefined ? undefined : textIn(spans[0]),
+      input: spans[1] === undefined ? undefined : textIn(spans[1]),
+      dot: children.includes(' · ')
+    };
+  };
+  const degradedNodes = (aTree) => collectByType(aTree, 'p')
+    .filter((node) => node.props && node.props.role === 'status'
+      && typeof node.props.className === 'string'
+      && node.props.className.split(' ').includes('ats-group-note'));
+  return {
+    product, defaults, runtime, errors, t, snapshot, mutateCalls,
+    probe, render, remount, settle, replace, reload,
+    runtimeCalls: () => runtimeCalls,
+    setMutate: (impl) => { mutateImpl = impl; },
+    groupToggleOf, nodeById, buttonByLabel, setGroupOpen, readoutOf, degradedNodes,
+    saveBlockedNodesOf, blockedLinesOf, codesOf, formKidsOf,
+    dispose: () => { probe.dispose(); unmount(); }
+  };
+}
+
+test('T18t（UI-SETTINGS-STARTUP-RECOVERY-01·设计 §5.2–§5.4）：启动坏值呈现——服务端 issue 驱动的字段标记、批准原因、技术事实行与降级期读数；双坏值时草稿原因优先；修复保存后自愈', async () => {
+  const rig = await makeBadConfigRig({
+    runtime: {
+      degraded: 'startup',
+      issues: [{ key: 'pollIntervalMs', kind: 'range', raw: -5, rawReadable: true,
+        message: 'pollIntervalMs=-5 is outside the allowed range [1, 2147483647]' }]
+    },
+    current: { user: { pollIntervalMs: -5 }, overrides: { pollIntervalMs: -5 } }
+  });
+  const { t, defaults, runtime } = rig;
+  const pollId = 'plugin-config-pollIntervalMs';
+  let tree = rig.setGroupOpen(rig.render(), 'budget', true);
+
+  // ① 未编辑的持久坏值：字段标出、批准原因、技术事实行、读数、清单与保存禁用。
+  assert.equal(rig.degradedNodes(tree).length, 1, '启动降级：全局说明行在场');
+  assert.equal(rig.nodeById(tree, pollId).props.value, '-5', '原值保留在输入框供修复');
+  assert.equal(rig.nodeById(tree, pollId).props['aria-invalid'], true, '未编辑的持久坏值同样标出');
+  assert.equal(rig.nodeById(tree, pollId).props['aria-describedby'],
+    `${pollId}-invalid ${pollId}-message ${pollId}-fact`,
+    'described 顺序：错误行 → 说明行 → 技术事实行');
+  assert.equal(textOf(rig.nodeById(tree, `${pollId}-invalid`)).join(''), '不能小于 1 毫秒。',
+    '原因行＝范围下界的批准原文（边界值带输入单位）');
+  const fact = rig.nodeById(tree, `${pollId}-fact`);
+  assert.ok(fact !== undefined && fact.props.className === 'ats-field-fact', '技术事实行在场');
+  assert.deepEqual(rig.codesOf(fact), ['-5'], '事实行的原值段＝JSON 原文');
+  assert.ok(textOf(fact).join('').includes(t('pollIntervalMs')), '事实行带字段显示名');
+  assert.ok(textOf(fact).join('').includes('生效：0.5 秒'), '事实行带运行时实际采用值');
+  const readout = rig.readoutOf(tree, 'pollIntervalMs');
+  assert.equal(readout.eff, '生效：0.5 秒', '读数只取运行时实际采用值（出厂默认），不取 describe 的 -5');
+  assert.equal(readout.input, undefined, '原值不是草稿：不显示「待保存」段');
+  assert.deepEqual(rig.blockedLinesOf(tree), [`${t('pollIntervalMs')}：不能小于 1 毫秒。`],
+    '保存区清单＝字段显示名＋冒号＋与字段行逐字一致的原因');
+  assert.ok(textOf(tree).join('').includes(t('saveArea.fixFirst')), '清单前有「请先修正这些设置。」');
+  assert.equal(rig.buttonByLabel(tree, t('save')).props.disabled, true, '持久坏值未修：保存禁用');
+  const budgetHead = rig.groupToggleOf(tree, 'budget');
+  assert.ok(findNode(budgetHead, (node) => node.type === 'span' && node.props['data-tone'] === 'warning') !== undefined,
+    '所在组标「有设置需要修正」');
+
+  // ② 双坏值：持久 -5 之上键入非法草稿 abc——草稿原因优先，清单同步；事实行仍在。
+  rig.nodeById(tree, pollId).props.onChange({ target: { value: 'abc' } });
+  tree = rig.render();
+  assert.equal(textOf(rig.nodeById(tree, `${pollId}-invalid`)).join(''), '请输入有效数字。',
+    '双坏值：原因行是草稿的「请输入有效数字。」，不是持久原因');
+  assert.deepEqual(rig.blockedLinesOf(tree), [`${t('pollIntervalMs')}：请输入有效数字。`],
+    '清单与字段行逐字一致');
+  assert.equal(rig.buttonByLabel(tree, t('save')).props.disabled, true, '草稿非法：保存禁用');
+  assert.deepEqual(rig.codesOf(rig.nodeById(tree, `${pollId}-fact`)), ['-5'], '技术事实行继续给出持久原值');
+
+  // ③ 草稿改成合法值 500：原因行退场、字段不再标出、保存启用；保存前事实行仍在。
+  rig.nodeById(tree, pollId).props.onChange({ target: { value: '500' } });
+  tree = rig.render();
+  assert.equal(rig.nodeById(tree, `${pollId}-invalid`), undefined, '合法草稿：原因行退场');
+  assert.equal(rig.nodeById(tree, pollId).props['aria-invalid'], undefined, '合法草稿：字段不再标出');
+  assert.equal(rig.nodeById(tree, pollId).props['aria-describedby'], `${pollId}-message ${pollId}-fact`,
+    'described 不再引用已退场的原因行');
+  assert.deepEqual(rig.codesOf(rig.nodeById(tree, `${pollId}-fact`)), ['-5'], '保存前技术事实行仍在');
+  assert.deepEqual(rig.blockedLinesOf(tree), [], '清单清空');
+  assert.ok(!textOf(tree).join('').includes(t('saveArea.fixFirst')), '清单前的提示随清单退场');
+  assert.equal(rig.buttonByLabel(tree, t('save')).props.disabled, false, '保存启用');
+
+  // ④ 保存落定：文档换新、服务端自愈（degraded none、issues 清空）→ 全局行与事实行退场。
+  rig.setMutate(async () => {
+    rig.replace(rig.snapshot(9, { overrides: { pollIntervalMs: 500 } }));
+    Object.assign(runtime, { settings: { ...defaults, pollIntervalMs: 500 }, degraded: 'none', issues: [] });
+    return true;
+  });
+  const callsBefore = rig.runtimeCalls();
+  await rig.buttonByLabel(tree, t('save')).props.onClick();
+  await rig.settle();
+  assert.equal(rig.runtimeCalls(), callsBefore + 1, '保存结局：恰重读一次运行时状态');
+  tree = rig.render();
+  assert.deepEqual(rig.degradedNodes(tree), [], '自愈：全局行退场');
+  assert.equal(rig.nodeById(tree, `${pollId}-fact`), undefined, '自愈：技术事实行随 issue 退场');
+  assert.equal(rig.nodeById(tree, pollId).props.value, '500', '保存后输入框读回新值');
+  assert.equal(rig.readoutOf(tree, 'pollIntervalMs').eff, '生效：0.5 秒', '读数读回新保存的值');
+  assert.ok(textOf(tree).join('').includes(t('saveArea.saved')), '保存成功回执行在场');
+  rig.dispose();
+});
+
+test('T18t-b（设计 §5.2／§5.6）：阻止清单＝草稿非法 ∪ 持久坏值（FIELDS 序，「转到第一个错误」同序）＋清除锚——下一值按层位回退', async () => {
+  const rig = await makeBadConfigRig({
+    runtime: { degraded: 'startup', issues: [
+      { key: 'pollIntervalMs', kind: 'range', raw: -5, rawReadable: true, message: 'range' },
+      { key: 'askTakeover', kind: 'type', raw: 'not-a-boolean', rawReadable: true, message: 'type' }
+    ] },
+    current: {
+      user: { pollIntervalMs: -5, askTakeover: 'not-a-boolean' },
+      overrides: { pollIntervalMs: -5, askTakeover: 'not-a-boolean' }
+    }
+  });
+  const { product, t, defaults } = rig;
+  const fieldOf = (key) => product.FIELDS.find((field) => field.key === key);
+  const probe = () => rig.probe.store.getSnapshot();
+  const groupIdOf = (key) => product.GROUPS.find((group) => group.fields.includes(key)).id;
+  const resetButtonsOf = (aTree) => collectByType(aTree, 'button')
+    .filter((node) => textOf(node).join('') === t('reset'));
+
+  // ① 两个持久坏值同时列出（FIELDS 序）；条目取自服务端回执，成员判定取自页面侧
+  //    对下一值的判定（修好字段后清单才会清空）。
+  let state = probe();
+  assert.deepEqual(state.blocking, ['askTakeover', 'pollIntervalMs'], '清单按 FIELDS 序列出两个持久坏值');
+  assert.equal(state.issuesSource, 'server', '回执就绪：条目以服务端为准');
+  assert.deepEqual(state.issues.map((issue) => [issue.key, issue.kind]),
+    [['pollIntervalMs', 'range'], ['askTakeover', 'type']], '服务端条目原样进投影');
+  assert.deepEqual(state.clientIssues.map((issue) => [issue.key, issue.kind]),
+    [['pollIntervalMs', 'range'], ['askTakeover', 'type']], '页面侧对下一值同判');
+  // 并集：另一个字段的非法草稿插入 FIELDS 序的对应位置，同一字段只列一次。
+  rig.probe.actions.edit('maxResultChars', 'abc');
+  assert.deepEqual(probe().blocking, ['askTakeover', 'pollIntervalMs', 'maxResultChars'],
+    '草稿非法与持久坏值并集，FIELDS 序');
+  assert.equal(probe().blocking.filter((key) => key === 'maxResultChars').length, 1, '同一字段只列一次');
+  rig.probe.actions.edit('maxResultChars', '12000');
+  assert.deepEqual(probe().blocking, ['askTakeover', 'pollIntervalMs'], '草稿修好即退出，持久坏值仍在');
+  rig.probe.actions.discard();
+
+  // 渲染侧：没有批准原文的布尔坏值只列字段名；「转到第一个错误」定位 FIELDS 序第一个。
+  let tree = rig.render();
+  tree = rig.setGroupOpen(tree, groupIdOf('askTakeover'), false);
+  tree = rig.setGroupOpen(tree, groupIdOf('pollIntervalMs'), false);
+  assert.deepEqual(rig.blockedLinesOf(tree), [t('askTakeover'), `${t('pollIntervalMs')}：不能小于 1 毫秒。`],
+    '布尔坏值无批准原文：只列字段名，不带冒号');
+  rig.buttonByLabel(tree, t('saveArea.goToFirstError')).props.onClick();
+  tree = rig.render();
+  assert.equal(rig.groupToggleOf(tree, groupIdOf('askTakeover')).props['aria-expanded'], 'true',
+    '定位 FIELDS 序第一个（askTakeover 所在组展开）');
+  assert.equal(rig.groupToggleOf(tree, groupIdOf('pollIntervalMs')).props['aria-expanded'], 'false',
+    '其后的坏字段所在组不展开');
+  // ② 修好 pollIntervalMs：立即退出清单，另一持久坏值仍在，定位随之转移。
+  tree = rig.setGroupOpen(tree, groupIdOf('pollIntervalMs'), true);
+  rig.nodeById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '500' } });
+  tree = rig.render();
+  assert.deepEqual(rig.blockedLinesOf(tree), [t('askTakeover')], '修好的字段立即退出清单');
+  tree = rig.setGroupOpen(tree, groupIdOf('pollIntervalMs'), false);
+  tree = rig.setGroupOpen(tree, groupIdOf('askTakeover'), false);
+  rig.buttonByLabel(tree, t('saveArea.goToFirstError')).props.onClick();
+  tree = rig.render();
+  assert.equal(rig.groupToggleOf(tree, groupIdOf('askTakeover')).props['aria-expanded'], 'true',
+    '定位转移到仍在清单里的字段');
+  assert.equal(rig.groupToggleOf(tree, groupIdOf('pollIntervalMs')).props['aria-expanded'], 'false',
+    '已修好的字段所在组不再被定位');
+  // 卡片草稿经卸载丢弃（官方表单语义）；以下各腿都从「未编辑」起步。
+  rig.remount();
+
+  // ③-a 继承层坏＋用户层坏：清除自定义值 → unset → 下一值取继承层的坏值 → 仍阻止。
+  const baseWith = (overrides) => ({ settings: { ...defaults, ...overrides } });
+  rig.replace(rig.snapshot(10, { user: { pollIntervalMs: -5 }, overrides: { pollIntervalMs: -5 }, base: baseWith({ pollIntervalMs: -5 }) }));
+  tree = rig.setGroupOpen(rig.render(), groupIdOf('pollIntervalMs'), true);
+  assert.equal(resetButtonsOf(tree).length, 1, '用户层有该键：「清除自定义值」按钮在场');
+  state = probe();
+  assert.deepEqual(state.blocking, ['pollIntervalMs'], '未改即阻止');
+  assert.equal(state.fields.pollIntervalMs.overridden, true, '覆盖徽标的判据＝用户层有该键');
+  rig.probe.actions.resetField('pollIntervalMs');
+  state = probe();
+  assert.deepEqual(state.planOps.pollIntervalMs, { op: 'unset', path: ['pollIntervalMs'] }, 'resetField 产生 unset');
+  assert.equal(state.nextValue.pollIntervalMs, -5, '下一值回退到继承层的坏值');
+  assert.deepEqual(state.blocking, ['pollIntervalMs'], '回退到坏值：仍阻止保存');
+  assert.equal(product.invalidLabelOf(state, fieldOf('pollIntervalMs'), t), '不能小于 1 毫秒。', '空草稿回退到坏值：给出持久原因');
+  rig.probe.actions.discard();
+
+  // ③-b 仅继承层坏（用户层无该键）：无清除按钮、未修即阻止；resetField 不产生条目。
+  rig.replace(rig.snapshot(11, { overrides: { pollIntervalMs: -5 }, base: baseWith({ pollIntervalMs: -5 }) }));
+  tree = rig.setGroupOpen(rig.render(), groupIdOf('pollIntervalMs'), true);
+  assert.equal(resetButtonsOf(tree).length, 0, '用户层无该键：没有「清除自定义值」按钮');
+  state = probe();
+  assert.equal(state.userHas.pollIntervalMs, false, 'userHas 记用户层键存在性');
+  assert.deepEqual(state.blocking, ['pollIntervalMs'], '未修即阻止');
+  rig.probe.actions.resetField('pollIntervalMs');
+  state = probe();
+  assert.equal(state.planOps.pollIntervalMs, undefined, '用户层无键：resetField 不产生 unset');
+  assert.equal(state.fields.pollIntervalMs.text, '-5', '草稿回填继承层的原值');
+  assert.deepEqual(state.blocking, ['pollIntervalMs'], '仍阻止');
+  rig.probe.actions.discard();
+
+  // ③-c 键入空文本：无条件 unset。继承层坏 → 回到坏值仍阻止；坏值在用户层 →
+  //      回到继承层的合法值，退出清单且无原因（两腿分别断言，不混判层位）。
+  rig.probe.actions.edit('pollIntervalMs', '');
+  state = probe();
+  assert.deepEqual(state.planOps.pollIntervalMs, { op: 'unset', path: ['pollIntervalMs'] }, '键入空文本产生 unset');
+  assert.equal(state.nextValue.pollIntervalMs, -5, '下一值回到继承层的坏值');
+  assert.deepEqual(state.blocking, ['pollIntervalMs'], '仍阻止');
+  assert.equal(product.invalidLabelOf(state, fieldOf('pollIntervalMs'), t), '不能小于 1 毫秒。', '持久原因照给');
+  rig.probe.actions.discard();
+  rig.replace(rig.snapshot(12, { user: { pollIntervalMs: -5 }, overrides: { pollIntervalMs: -5 } }));
+  state = probe();
+  assert.deepEqual(state.blocking, ['pollIntervalMs'], '对照腿前置：坏值在用户层、未改即阻止');
+  rig.probe.actions.edit('pollIntervalMs', '');
+  state = probe();
+  assert.deepEqual(state.planOps.pollIntervalMs, { op: 'unset', path: ['pollIntervalMs'] }, '同样产生 unset');
+  assert.equal(state.nextValue.pollIntervalMs, 500, '下一值回到继承层（缺键＝出厂默认）');
+  assert.deepEqual(state.blocking, [], '对照腿：清空后退出清单');
+  assert.equal(product.invalidLabelOf(state, fieldOf('pollIntervalMs'), t), undefined, '对照腿：没有原因可给');
+  rig.probe.actions.discard();
+
+  // ③-d 继承层是合法的非默认值：清除后放行。
+  rig.replace(rig.snapshot(13, { user: { pollIntervalMs: -5 }, overrides: { pollIntervalMs: -5 }, base: baseWith({ pollIntervalMs: 700 }) }));
+  state = probe();
+  assert.deepEqual(state.blocking, ['pollIntervalMs'], '前置：用户层坏值未改即阻止');
+  rig.probe.actions.resetField('pollIntervalMs');
+  state = probe();
+  assert.equal(state.nextValue.pollIntervalMs, 700, '下一值取继承层的合法值');
+  assert.deepEqual(state.blocking, [], 'base 合法时清除后放行');
+  rig.probe.actions.discard();
+
+  // ③-e 继承层同键为 null：按坏值参与判定（不是「缺键取默认」）。
+  rig.replace(rig.snapshot(14, { user: { pollIntervalMs: 500 }, overrides: { pollIntervalMs: 500 }, base: baseWith({ pollIntervalMs: null }) }));
+  state = probe();
+  assert.equal(state.base.pollIntervalMs, null, 'base 的 null 原样进投影');
+  assert.deepEqual(state.blocking, [], '用户层合法值仍在：不阻止');
+  rig.probe.actions.resetField('pollIntervalMs');
+  state = probe();
+  assert.equal(state.fields.pollIntervalMs.text, '', '回填继承层的 null 得到空文本');
+  assert.equal(state.nextValue.pollIntervalMs, null, '下一值取继承层的 null');
+  assert.deepEqual(state.blocking, ['pollIntervalMs'], 'null 按坏值阻止');
+  assert.equal(product.invalidLabelOf(state, fieldOf('pollIntervalMs'), t), '请输入有效数字。', '原因＝数值类型档');
+  rig.dispose();
+});
+
+test('T18t-c（设计 §5.3／§5.5／§5.6／§5.8）：整体损坏的卡级事实行与整份重建；布尔坏值态；名单块与枚举原值选项；无回执时的页面侧检测', async () => {
+  const corruptIssue = (raw) => ({ key: null, kind: 'corrupt', raw, rawReadable: true, message: 'settings must be an object' });
+  const rig = await makeBadConfigRig({
+    runtime: { degraded: 'startup', issues: [corruptIssue('foo')] },
+    current: { user: 'foo', settings: 'foo' }
+  });
+  const { product, t, defaults, runtime } = rig;
+  const groupIdOf = (key) => product.GROUPS.find((group) => group.fields.includes(key)).id;
+
+  // ① 整体损坏（字符串）：卡级事实行在全局行之后、首组之前；每组都标需修正；
+  //    没有字段阻止项、「转到第一个错误」缺席；字段空值、读数为出厂值。
+  let tree = rig.render();
+  const cardFact = rig.nodeById(tree, 'plugin-config-settings-fact');
+  assert.ok(cardFact !== undefined && cardFact.props.className === 'ats-card-fact', '卡级技术事实行在场');
+  assert.deepEqual(rig.codesOf(cardFact), ['"foo"'], '整份原文（JSON，字符串带引号）');
+  assert.ok(textOf(cardFact).join('').startsWith(t('title')), '卡片显示名打头');
+  const kids = rig.formKidsOf(tree);
+  const degradedAt = kids.findIndex((node) => node !== null && node !== undefined && node.type === 'p' && node.props.role === 'status');
+  const factAt = kids.indexOf(cardFact);
+  const firstGroupAt = kids.findIndex((node) => node !== null && node !== undefined && node.type === 'section');
+  assert.ok(degradedAt >= 0 && degradedAt < factAt && factAt < firstGroupAt,
+    '位置：全局降级行之后、第一个分组之前');
+  assert.equal(collectByType(tree, 'span').filter((node) => node.props['data-tone'] === 'warning').length,
+    product.GROUPS.length, '每一组都标「有设置需要修正」（整体损坏没有字段可挂）');
+  assert.equal(rig.buttonByLabel(tree, t('saveArea.goToFirstError')), undefined, '无字段可定位：「转到第一个错误」缺席');
+  assert.deepEqual(rig.blockedLinesOf(tree), [], '保存区没有字段阻止项');
+  assert.equal(rig.buttonByLabel(tree, t('save')).props.disabled, true, '没有草稿：保存仍禁用');
+  tree = rig.setGroupOpen(tree, groupIdOf('pollIntervalMs'), true);
+  assert.equal(rig.nodeById(tree, 'plugin-config-pollIntervalMs').props.value, '', '值层没有可取的字段：输入框为空');
+  assert.equal(rig.nodeById(tree, 'plugin-config-pollIntervalMs').props['aria-invalid'], undefined,
+    '没有字段被阻止：不逐字段标 aria-invalid');
+  assert.equal(rig.readoutOf(tree, 'pollIntervalMs').eff, '生效：0.5 秒', '读数为出厂值');
+  let state = rig.probe.store.getSnapshot();
+  assert.equal(state.corrupt, true, '投影按原始值层判整体损坏');
+  assert.equal(state.issuesSource, 'server', '回执就绪：整体损坏条目取自服务端');
+  assert.deepEqual(state.issues.map((issue) => [issue.key, issue.kind]), [[null, 'corrupt']], '恰一条 key:null');
+  assert.deepEqual(product.clientIssues(state.nextValue), [], '下一值＝出厂默认→继承层→草稿，全部合法');
+  assert.equal(Object.keys(state.nextValue).length, product.FIELDS.length, '下一值是完整的 21 键对象');
+  assert.ok(Object.values(state.nextValue).every((value) => value !== undefined), '未编辑字段不得是 undefined');
+  assert.deepEqual(state.blocking, [], 'blocking 为空');
+
+  // ② 编辑任一字段 → 保存启用；mutate 恰收到一次 `set ['settings']`，值＝继承层＋草稿。
+  rig.nodeById(tree, 'plugin-config-askTakeover').props.onClick();
+  tree = rig.render();
+  assert.equal(rig.buttonByLabel(tree, t('save')).props.disabled, false, '编辑任一字段后保存启用');
+  await rig.buttonByLabel(tree, t('save')).props.onClick();
+  await rig.settle();
+  assert.equal(rig.mutateCalls.length, 1, '恰一次 mutate');
+  assert.deepEqual(rig.mutateCalls[0].ops,
+    [{ op: 'set', path: ['settings'], value: { ...defaults, askTakeover: true } }],
+    'op 是一次整份 set（路径不再加 settings 前缀），值为完整对象');
+
+  // ③ 数组形态＋继承层：整份值＝出厂默认→继承层→草稿，继承值不丢。
+  rig.replace(rig.snapshot(20, {
+    user: [1, 2], settings: [1, 2], base: { settings: { ...defaults, maxResultChars: 50000 } }
+  }));
+  Object.assign(runtime, { issues: [corruptIssue([1, 2])] });
+  await rig.reload();
+  tree = rig.render();
+  assert.deepEqual(rig.codesOf(rig.nodeById(tree, 'plugin-config-settings-fact')), ['[1,2]'], '数组形态同样给整份原文');
+  state = rig.probe.store.getSnapshot();
+  assert.equal(state.nextValue.maxResultChars, 50000, '整体损坏的下一值取继承层值');
+  assert.deepEqual(product.corruptSettingsValue({ settings: { jobKind: 'base-kind' } },
+    [{ op: 'set', path: ['askTakeover'], value: true }, { op: 'unset', path: ['maxResultChars'] }]),
+  { ...defaults, jobKind: 'base-kind', askTakeover: true }, '整份重写＝出厂默认→继承层→草稿（unset 取继承层）');
+  assert.deepEqual(product.corruptSettingsValue(null, []), { ...defaults }, '继承层不可得时为出厂默认全表');
+  rig.nodeById(tree, 'plugin-config-askTakeover').props.onClick();
+  tree = rig.render();
+  await rig.buttonByLabel(tree, t('save')).props.onClick();
+  await rig.settle();
+  assert.deepEqual(rig.mutateCalls.at(-1).ops,
+    [{ op: 'set', path: ['settings'], value: { ...defaults, maxResultChars: 50000, askTakeover: true } }],
+    '数组形态同样一次整份 set，继承值不丢');
+  rig.dispose();
+
+  // ④ 布尔坏值态：aria-checked 取生效值、不出现 mixed、从生效值出发切换；format 三态。
+  const badBoolean = {
+    runtime: { degraded: 'startup', issues: [{ key: 'askTakeover', kind: 'type', raw: 'not-a-boolean', rawReadable: true, message: 'type' }] },
+    current: { user: { askTakeover: 'not-a-boolean' }, overrides: { askTakeover: 'not-a-boolean' } }
+  };
+  const rig2 = await makeBadConfigRig(badBoolean);
+  const switchId = 'plugin-config-askTakeover';
+  let tree2 = rig2.render();
+  const switchNode = () => rig2.nodeById(tree2, switchId);
+  assert.equal(switchNode().props.role, 'switch', '角色不变');
+  assert.equal(switchNode().props['aria-checked'], false, 'aria-checked＝生效值（出厂默认 false）');
+  assert.notEqual(switchNode().props['aria-checked'], 'mixed', 'ARIA 1.2 的 switch 不用 mixed');
+  assert.equal(switchNode().props['data-bad'], 'true', '坏值态样式钩子');
+  assert.equal(switchNode().props['aria-invalid'], true, '布尔坏值同样标出');
+  assert.equal(switchNode().props['aria-describedby'], `${switchId}-message ${switchId}-fact`,
+    '没有批准原文：无原因行，described＝说明行＋事实行');
+  const fact2 = rig2.nodeById(tree2, `${switchId}-fact`);
+  assert.deepEqual(rig2.codesOf(fact2), ['"not-a-boolean"'], '事实行带原值');
+  assert.ok(textOf(fact2).join('').includes('生效：false'), '事实行带生效值');
+  assert.equal(rig2.nodeById(tree2, `${switchId}-invalid`), undefined, '布尔坏值没有批准原文：不出原因行');
+  assert.equal(rig2.readoutOf(tree2, 'askTakeover').eff, '生效：false', '降级期非毫秒字段同样带读数行');
+  assert.deepEqual(rig2.blockedLinesOf(tree2), [t('askTakeover')], '清单只列字段名');
+  switchNode().props.onClick();
+  tree2 = rig2.render();
+  assert.equal(switchNode().props['aria-checked'], true, '点击后草稿为开');
+  assert.equal(switchNode().props['data-bad'], undefined, '有草稿后不再是坏值态');
+  assert.equal(rig2.buttonByLabel(tree2, t('save')).props.disabled, false, '保存启用');
+  await rig2.buttonByLabel(tree2, t('save')).props.onClick();
+  await rig2.settle();
+  assert.deepEqual(rig2.mutateCalls.at(-1).ops, [{ op: 'set', path: ['settings', 'askTakeover'], value: true }],
+    '坏值态的第一次点击写 true（基线文本为空，与基线不同）');
+  // 装置不改值层：保存后仍是坏值态。再点两次＝先开后关——修复到「关」同样可保存。
+  tree2 = rig2.render();
+  assert.equal(switchNode().props['data-bad'], 'true', '保存没有改变值层：仍是坏值态');
+  switchNode().props.onClick();
+  tree2 = rig2.render();
+  switchNode().props.onClick();
+  tree2 = rig2.render();
+  assert.equal(switchNode().props['aria-checked'], false, '第二次点击：草稿为关');
+  assert.equal(rig2.buttonByLabel(tree2, t('save')).props.disabled, false, '修复到「关」也可保存');
+  await rig2.buttonByLabel(tree2, t('save')).props.onClick();
+  await rig2.settle();
+  assert.deepEqual(rig2.mutateCalls.at(-1).ops, [{ op: 'set', path: ['settings', 'askTakeover'], value: false }],
+    '两次点击落到 false');
+  rig2.dispose();
+  const rig3 = await makeBadConfigRig({
+    ...badBoolean,
+    runtime: { ...badBoolean.runtime, settings: { ...defaults, askTakeover: true } }
+  });
+  let tree3 = rig3.render();
+  assert.equal(rig3.nodeById(tree3, switchId).props['aria-checked'], true, '生效值为 true 时 aria-checked 跟随');
+  rig3.nodeById(tree3, switchId).props.onClick();
+  tree3 = rig3.render();
+  assert.equal(rig3.nodeById(tree3, switchId).props['aria-checked'], false, '生效 true → 草稿为 false');
+  await rig3.buttonByLabel(tree3, t('save')).props.onClick();
+  await rig3.settle();
+  assert.deepEqual(rig3.mutateCalls.at(-1).ops, [{ op: 'set', path: ['settings', 'askTakeover'], value: false }],
+    '生效 true → 写 false');
+  rig3.dispose();
+  const flagSpec = product.makeSpecs().find((spec) => spec.field === 'askTakeover');
+  assert.deepEqual([true, false, 'not-a-boolean', null, undefined].map((value) => flagSpec.format(value)),
+    ['true', 'false', '', '', ''], '布尔 format 三态：true／false／其余为空');
+
+  // ⑤ 名单块与枚举坏值；非有限数（经网关后为 null）的事实行没有原值段。
+  const rig5 = await makeBadConfigRig({
+    runtime: { degraded: 'startup', issues: [
+      { key: 'boundPresets', kind: 'list', raw: 'oops', rawReadable: true, message: 'list' },
+      { key: 'maxWaitMs', kind: 'type', rawReadable: false, message: 'type' },
+      { key: 'uiLang', kind: 'type', raw: 'fr', rawReadable: true, message: 'type' }
+    ] },
+    current: {
+      user: { boundPresets: 'oops', maxWaitMs: null, uiLang: 'fr' },
+      overrides: { boundPresets: 'oops', maxWaitMs: null, uiLang: 'fr' }
+    }
+  });
+  let tree5 = rig5.render();
+  const blockId = 'plugin-config-boundPresets';
+  const block = rig5.nodeById(tree5, blockId);
+  assert.equal(block.props['aria-invalid'], true, '名单块容器挂 aria-invalid');
+  assert.equal(block.props['aria-describedby'], `${blockId}-invalid ${blockId}-message ${blockId}-fact`,
+    '块容器的 described 并入原因行与事实行');
+  assert.equal(textOf(rig5.nodeById(tree5, `${blockId}-invalid`)).join(''), '此设置需要一份预设 ID 列表。', '非数组名单有批准原文');
+  const listFact = rig5.nodeById(tree5, `${blockId}-fact`);
+  assert.deepEqual(rig5.codesOf(listFact), ['"oops"'], '事实行带原值 JSON');
+  assert.ok(textOf(listFact).join('').includes('生效：["dsh-async","dsh-async-create"]'), '生效名单取运行时快照');
+  assert.equal(rig5.nodeById(tree5, `${blockId}-entry`).props['aria-expanded'], 'false', '「选择预设」入口契约不变（默认收起）');
+  rig5.nodeById(tree5, `${blockId}-entry`).props.onClick();
+  tree5 = rig5.render();
+  assert.equal(rig5.nodeById(tree5, `${blockId}-entry`).props['aria-expanded'], 'true', '入口照常展开');
+  assert.ok(rig5.nodeById(tree5, `${blockId}-list`) !== undefined, '目录区在场（UI-PRESET-CHOOSER-021 不回归）');
+  const select = rig5.nodeById(tree5, 'plugin-config-uiLang');
+  assert.equal(select.props.value, '', '枚举坏值的基线文本为空');
+  assert.equal(select.props['aria-invalid'], true, '枚举坏值同样标出');
+  assert.deepEqual(select.props.children.slice(0, 1).map((option) => [option.props.value, option.props.disabled, textOf(option).join('')]),
+    [['', true, 'fr']], '下拉追加禁用选项（value=""）显示原值');
+  const langFact = rig5.nodeById(tree5, 'plugin-config-uiLang-fact');
+  assert.deepEqual(rig5.codesOf(langFact), ['"fr"'], '枚举事实行带原值');
+  assert.ok(textOf(langFact).join('').includes('生效：跟随 DSH'), '生效值取选项文案');
+  assert.equal(rig5.nodeById(tree5, 'plugin-config-uiLang-invalid'), undefined, '枚举坏值没有批准原文：不出原因行');
+  tree5 = rig5.setGroupOpen(tree5, groupIdOf('maxWaitMs'), true);
+  const maxFact = rig5.nodeById(tree5, 'plugin-config-maxWaitMs-fact');
+  assert.deepEqual(rig5.codesOf(maxFact), [], '原值不可读：事实行没有原值段');
+  assert.ok(textOf(maxFact).join('').includes(`${t('maxWaitMs')}生效：600 秒`), '只留显示名与生效段');
+  assert.equal(rig5.nodeById(tree5, 'plugin-config-maxWaitMs').props.value, '', '输入框为空');
+  assert.equal(textOf(rig5.nodeById(tree5, 'plugin-config-maxWaitMs-invalid')).join(''), '请输入有效数字。', '数值类型档的原因');
+  assert.deepEqual(rig5.blockedLinesOf(tree5), [
+    `${t('boundPresets')}：此设置需要一份预设 ID 列表。`,
+    `${t('maxWaitMs')}：请输入有效数字。`,
+    t('uiLang')
+  ], '清单按 FIELDS 序；有原文的带原因、没有的只列字段名');
+  rig5.dispose();
+
+  // ⑥ 无运行时回执（服务缺席）：页面侧按值层检出，事实行生效段为「未知」。
+  const rig6 = await makeBadConfigRig({
+    service: false,
+    current: {
+      user: { askTakeover: 'not-a-boolean', uiLang: 'fr' },
+      overrides: { askTakeover: 'not-a-boolean', uiLang: 'fr' }
+    }
+  });
+  let tree6 = rig6.render();
+  const state6 = rig6.probe.store.getSnapshot();
+  assert.equal(state6.issuesSource, 'page', '无回执：页面侧检测');
+  assert.deepEqual(state6.issues.map((issue) => [issue.key, issue.kind]), [['uiLang', 'type'], ['askTakeover', 'type']],
+    '页面侧检出两个坏值');
+  assert.deepEqual(state6.blocking, ['askTakeover', 'uiLang'], '清单照常');
+  assert.equal(rig6.nodeById(tree6, 'plugin-config-askTakeover').props['aria-invalid'], true, '无回执时同样标出');
+  const fact6 = rig6.nodeById(tree6, 'plugin-config-askTakeover-fact');
+  assert.deepEqual(rig6.codesOf(fact6), ['"not-a-boolean"'], '事实行带原值');
+  assert.ok(textOf(fact6).join('').includes('生效：未知'), '运行值无法核实：生效段为未知');
+  assert.deepEqual(rig6.degradedNodes(tree6), [], '无降级证明：不出全局降级行');
+  rig6.dispose();
+});
+
+test('T18t-g（BLIND-SETTINGS-021 (b)·设计 §5.7）：保存失败详情＝说明位在前、修复位置行成组在后——路径行不先于人读行', async () => {
+  // 形态：启动降级态下坏值来自更高优先级的补丁层，页面改好再保存被挡回，
+  // 保存区只有 profilePatch／homePatch／cliPatches 三行技术路径。「保存被更高优先级
+  // 层挡回」的用户可读说明行尚无批准原文（交需求负责人）；本锚只固定结构：修复
+  // 位置行成组排在说明行之后，核准后的说明行落进前面的说明位。
+  const locations = { profilePatch: '/p/cordis.patch.yml', homePatch: '/h/cordis.patch.yml', cliPatches: ['/c/a.yml'] };
+  const rig = await makeBadConfigRig({
+    runtime: {
+      degraded: 'startup',
+      issues: [{ key: 'pollIntervalMs', kind: 'range', raw: -5, rawReadable: true, message: 'range' }],
+      fixLocations: locations
+    },
+    current: { user: { pollIntervalMs: -5 }, overrides: { pollIntervalMs: -5 } }
+  });
+  const { product, t } = rig;
+  const paths = [locations.profilePatch, locations.homePatch, ...locations.cliPatches];
+  const saveArea = (aTree) => findNode(aTree, (node) => node.type === 'div' && node.props.className === 'ats-save-area');
+  /** 保存区里保存失败详情的子节点（到「有未保存修改」提示为止）：人读行记文本，位置组记组内路径。 */
+  const failureShape = (aTree) => {
+    const kids = (Array.isArray(saveArea(aTree).props.children) ? saveArea(aTree).props.children : [saveArea(aTree).props.children])
+      .filter((child) => child !== null && child !== undefined);
+    const warnAt = kids.findIndex((child) => child.type === 'p'
+      && String(child.props.className).split(' ').includes('ats-save-warn'));
+    return kids.slice(0, warnAt === -1 ? kids.length : warnAt).map((child) => (
+      child.type === 'div' && child.props.className === 'ats-save-detail'
+        ? { detail: collectByType(child, 'code').map((code) => textOf(code).join('')) }
+        : { note: textOf(child).join('') }));
+  };
+  const stageJob = (aTree, value) => {
+    rig.nodeById(aTree, 'plugin-config-jobKind').props.onChange({ target: { value } });
+    return rig.render();
+  };
+  const saveWith = async (aTree, impl) => {
+    rig.setMutate(impl);
+    await rig.buttonByLabel(aTree, t('save')).props.onClick();
+    await rig.settle();
+    return rig.render();
+  };
+  try {
+    let tree = rig.setGroupOpen(rig.setGroupOpen(rig.render(), 'budget', true), 'advanced', true);
+    // 把持久坏值改合法，留一处草稿让保存可点。
+    rig.nodeById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '500' } });
+    tree = stageJob(tree, 'slow-kind');
+    // ① 确认拒绝（宿主只回 false，原因对象缺席）：位置组成组；说明位在其前，没有批准原文时不渲染。
+    tree = await saveWith(tree, async () => false);
+    assert.ok(textOf(tree).join('').includes(t('saveFailed')), '通用失败行仍是需求 5.7.4 的原文');
+    assert.deepEqual(failureShape(tree), [{ detail: paths }],
+      '确认拒绝：路径行成组（ats-save-detail）；说明位在其前，没有批准原文时不渲染');
+    // ② 宿主拒绝原文在场：说明行在前，位置组在后。
+    tree = stageJob(tree, 'slow-kind-2');
+    tree = await saveWith(tree, async () => {
+      throw Object.assign(
+        new Error('Configuration for "async-tools-host" is overridden by a home patch or command-line overlay'),
+        { code: 'CONFIG_OVERRIDDEN' });
+    });
+    assert.deepEqual(failureShape(tree), [
+      { note: 'Configuration for "async-tools-host" is overridden by a home patch or command-line overlay' },
+      { detail: paths }
+    ], '宿主原文行在前，路径组在后');
+    // ③ 组件层同一结构；没有修复位置就没有位置组。
+    const grouped = product.saveFailureNodesOf(
+      { nextValue: { pollIntervalMs: -5 }, runtime: { fixLocations: locations } }, new Error('host text'), t);
+    assert.deepEqual(grouped.map((node) => node.type === 'div' && node.props.className === 'ats-save-detail'),
+      [true], '下一值不合法却没有 issues：只有位置组，不冒充宿主原文');
+    assert.deepEqual(collectByType(grouped[0], 'code').map((code) => textOf(code).join('')), paths, '组内路径用 code 元素');
+    assert.deepEqual(product.saveFailureNodesOf(
+      { nextValue: { pollIntervalMs: 5 }, runtime: { fixLocations: undefined } }, null, t), [],
+      '没有原因也没有修复位置：不编造任何行');
+    // ④ 位置组内的行距与成组前相同（保存区行距 4px）。
+    const rule = /([^{}]+)\{([^{}]*)\}/g;
+    let decls;
+    for (let match = rule.exec(product.ENUM_CSS); match !== null; match = rule.exec(product.ENUM_CSS)) {
+      if (match[1].trim() === '.ats-save-detail') decls = match[2];
+    }
+    assert.equal(decls, 'display:flex;flex-direction:column;gap:4px', '位置组沿用保存区的行距');
+  } finally {
+    rig.dispose();
+  }
+});
+
+test('T18t-h（BLIND-SETTINGS-021 (a) 复核·需求 5.7.6）：页面默认态的范围摘要用目录显示名——不写预设 ID', async () => {
+  // 摘要按目录显示名渲染（P20）：这里用
+  // 整卡（apply → inject 接线 → 目录就绪）与真实中文词典原文核一次默认态——
+  // 不需要用户先展开「选择预设」；该口径已有实现，本锚只做复核。
+  const rig = await makeBadConfigRig();
+  const zh = rig.product.DICTIONARIES.zh;
+  try {
+    const text = textOf(rig.render()).join('');
+    assert.ok(text.includes(zh['preset.effectiveList'].replace('{预设列表}', '异步工具, 异步工具（新建会话）')),
+      '「当前适用」写宿主目录的显示名');
+    assert.equal(text.includes(zh['preset.effectiveList'].replace('{预设列表}', 'dsh-async, dsh-async-create')), false,
+      '「当前适用」不写预设 ID');
+  } finally {
+    rig.dispose();
+  }
+});
+
+test('T18t-d（设计 §5.7／§4.5／§5.6）：保存失败三档与修复位置（不依赖启动降级）＋回执缺省规则＋页面侧判据名单四档＋默认表与常量三方对账', async () => {
+  const locations = {
+    profilePatch: '/home/ws/profiles/default/cordis.patch.yml',
+    homePatch: '/home/ws/cordis.patch.yml',
+    cliPatches: ['/tmp/one.patch.yml', '/tmp/two.patch.yml']
+  };
+  const rig = await makeBadConfigRig({ runtime: { degraded: 'none', fixLocations: locations } });
+  const { product, t, runtime } = rig;
+  const jobId = 'plugin-config-jobKind';
+  let tree = rig.setGroupOpen(rig.render(), 'advanced', true);
+  const stageJob = (aTree, value) => {
+    rig.nodeById(aTree, jobId).props.onChange({ target: { value } });
+    return rig.render();
+  };
+  const saveWith = async (aTree, impl) => {
+    rig.setMutate(impl);
+    await rig.buttonByLabel(aTree, t('save')).props.onClick();
+    await rig.settle();
+    return rig.render();
+  };
+  // 页面未降级：第③档照样成立（fixLocations 随回执常驻）。
+  assert.deepEqual(rig.degradedNodes(tree), [], '前置：页面未降级');
+
+  // ① 修订冲突（code 或消息任一命中）：只留通用失败行；下一次编辑清掉失败态。
+  tree = stageJob(tree, 'slow-kind');
+  tree = await saveWith(tree, async () => {
+    throw Object.assign(new Error('settings namespace "async-tools-host" changed since it was read (expected revision 7, now 8)'),
+      { code: 'SETTINGS_CONFLICT' });
+  });
+  assert.ok(textOf(tree).join('').includes(t('saveFailed')), '通用失败行由官方页脚显示');
+  assert.deepEqual(rig.blockedLinesOf(tree), [], '修订冲突：不列原因、不列路径');
+  tree = stageJob(tree, 'slow-kind-2');
+  assert.ok(!textOf(tree).join('').includes(t('saveFailed')), '新的暂存清掉失败态');
+  tree = await saveWith(tree, async () => {
+    throw new Error('settings namespace "async-tools-host" changed since it was read (expected revision 8, now 9)');
+  });
+  assert.deepEqual(rig.blockedLinesOf(tree), [], '只有消息命中修订冲突：同样只留通用失败行');
+
+  // ② 判据拒绝（error.issues）：按批准原文列原因；没有原文的只列字段名；key:null 不列。
+  tree = stageJob(tree, 'slow-kind-3');
+  tree = await saveWith(tree, async () => {
+    throw Object.assign(new Error('[async-tools] type violation: …'), { issues: [
+      { key: 'pollIntervalMs', kind: 'range', raw: 0, rawReadable: true, message: 'range' },
+      { key: 'maxWaitMs', kind: 'range', raw: 2147483648, rawReadable: true, message: 'range' },
+      { key: 'maxResultChars', kind: 'type', raw: 1.5, rawReadable: true, message: 'type' },
+      { key: 'uiLang', kind: 'type', raw: 'fr', rawReadable: true, message: 'type' },
+      { key: null, kind: 'corrupt', raw: 'x', rawReadable: true, message: 'corrupt' }
+    ] });
+  });
+  assert.deepEqual(rig.blockedLinesOf(tree), [
+    `${t('pollIntervalMs')}：不能小于 1 毫秒。`,
+    `${t('maxWaitMs')}：不能大于 2147483647 毫秒。`,
+    `${t('maxResultChars')}：请输入正整数。`,
+    t('uiLang')
+  ], '原因行按条目顺序；范围两端、整数性与字段名各自对上批准原文');
+
+  // ③ 宿主拒绝且下一值合法：宿主原文＋修复位置（技术键名作前导、路径用 code）。
+  const hostError = () => Object.assign(
+    new Error('Configuration for "async-tools-host" is overridden by a home patch or command-line overlay'),
+    { code: 'CONFIG_OVERRIDDEN' });
+  tree = stageJob(tree, 'slow-kind-4');
+  tree = await saveWith(tree, async () => { throw hostError(); });
+  assert.deepEqual(rig.blockedLinesOf(tree), [
+    'Configuration for "async-tools-host" is overridden by a home patch or command-line overlay',
+    `profilePatch ${locations.profilePatch}`,
+    `homePatch ${locations.homePatch}`,
+    `cliPatches ${locations.cliPatches[0]}`,
+    `cliPatches ${locations.cliPatches[1]}`
+  ], '宿主拒绝原文原样显示，后随三项修复位置');
+  const pathNodes = rig.saveBlockedNodesOf(tree).slice(1);
+  assert.deepEqual(pathNodes.map((node) => node.props.children[0]), ['profilePatch ', 'homePatch ', 'cliPatches ', 'cliPatches '],
+    '技术键名作前导');
+  assert.deepEqual(pathNodes.map((node) => textOf(node.props.children[1]).join('')),
+    [locations.profilePatch, locations.homePatch, ...locations.cliPatches], '路径用 code 元素');
+  assert.deepEqual(rig.degradedNodes(tree), [], '第③档不以启动降级为前提');
+
+  // ④ fixLocations 缺席：只显示宿主原文；原因对象缺席：只有通用失败行；同步抛错同路。
+  delete runtime.fixLocations;
+  await rig.reload();
+  tree = rig.render();
+  assert.deepEqual(rig.blockedLinesOf(tree),
+    ['Configuration for "async-tools-host" is overridden by a home patch or command-line overlay'],
+    'fixLocations 缺席：只显示宿主原文');
+  tree = stageJob(tree, 'slow-kind-5');
+  tree = await saveWith(tree, async () => false);
+  assert.ok(textOf(tree).join('').includes(t('saveFailed')), '确认拒绝：通用失败行在场');
+  assert.deepEqual(rig.blockedLinesOf(tree), [], '原因对象缺席（折成布尔）：不猜测原因，也不编造路径');
+  tree = stageJob(tree, 'slow-kind-6');
+  tree = await saveWith(tree, () => { throw hostError(); });
+  assert.deepEqual(rig.blockedLinesOf(tree),
+    ['Configuration for "async-tools-host" is overridden by a home patch or command-line overlay'],
+    'mutate 同步抛错同样转交原因对象');
+  const strayHost = product.saveFailureNodesOf(
+    { nextValue: { pollIntervalMs: -5 }, runtime: { fixLocations: locations } }, new Error('host text'), t);
+  assert.deepEqual(strayHost.map((node) => textOf(node).join('')),
+    [`profilePatch ${locations.profilePatch}homePatch ${locations.homePatch}`
+      + `cliPatches ${locations.cliPatches[0]}cliPatches ${locations.cliPatches[1]}`],
+    '下一值不合法却没有 issues（两份判据分叉的信号）：不冒充宿主原文，只给路径（四行成一组，排在说明位之后——结构见 T18t-g）');
+  rig.dispose();
+
+  // ⑤ 回执缺省规则：issues 缺席按 []、在场则校验（不合法归形状错）；fixLocations 同理。
+  const runtimeModel = product.createSettingsRuntime();
+  let receipt = { ok: true, value: { settings: {}, degraded: 'none' } };
+  runtimeModel.attach({ state: () => Promise.resolve(receipt) });
+  await new Promise((resolveTick) => { setTimeout(resolveTick, 0); });
+  assert.equal(runtimeModel.store.getSnapshot().status, 'ready', '旧回执（无 issues／fixLocations）照常就绪');
+  assert.deepEqual(runtimeModel.store.getSnapshot().issues, [], 'issues 缺席按 []');
+  assert.equal('fixLocations' in runtimeModel.store.getSnapshot(), false, 'fixLocations 缺席即不带键');
+  const readAgain = async (value) => {
+    receipt = { ok: true, value };
+    runtimeModel.load();
+    await new Promise((resolveTick) => { setTimeout(resolveTick, 0); });
+    return runtimeModel.store.getSnapshot();
+  };
+  let snap = await readAgain({ settings: {}, degraded: 'startup', issues: [
+    { key: 'pollIntervalMs', kind: 'range', raw: -5, rawReadable: true, message: 'm', extra: 'dropped' },
+    { key: null, kind: 'corrupt', rawReadable: false, message: 'm', raw: 'not copied' }
+  ], fixLocations: { profilePatch: '/p', homePatch: '/h', cliPatches: ['/c'], futureKey: 'not shown' } });
+  assert.deepEqual(snap.issues, [
+    { key: 'pollIntervalMs', kind: 'range', rawReadable: true, message: 'm', raw: -5 },
+    { key: null, kind: 'corrupt', rawReadable: false, message: 'm' }
+  ], '条目按白名单复制，raw 只在可读时带');
+  assert.deepEqual(snap.fixLocations, { profilePatch: '/p', homePatch: '/h', cliPatches: ['/c'] },
+    '修复位置只收已知三项（未知键不透传）');
+  const badShapes = [
+    ['issues 非数组', { issues: 'x' }],
+    ['条目缺 rawReadable', { issues: [{ key: 'a', kind: 'type', message: 'm' }] }],
+    ['key 既非字符串也非 null', { issues: [{ key: 5, kind: 'type', rawReadable: true, message: 'm' }] }],
+    ['peers 非字符串数组', { issues: [{ key: 'a', kind: 'conflict', rawReadable: true, message: 'm', peers: [1] }] }],
+    ['fixLocations 值类型错', { fixLocations: 5 }],
+    ['fixLocations 路径非字符串', { fixLocations: { profilePatch: 7 } }],
+    ['fixLocations 未知键的值不是字符串', { fixLocations: { profilePatch: '/p', futureKey: 5 } }]
+  ];
+  for (const [label, patch] of badShapes) {
+    snap = await readAgain({ settings: {}, degraded: 'none', ...patch });
+    assert.equal(snap.status, 'error', `${label}：在场但不合法归形状错`);
+    assert.deepEqual(snap.issues, [], '错误档不带条目');
+  }
+  runtimeModel.detach();
+
+  // ⑥ 页面侧名单四档（直接传数组，不抛错）。
+  const listIssues = (boundPresets) => product.clientIssues({ ...rig.defaults, boundPresets });
+  assert.deepEqual(listIssues('oops').map((issue) => issue.kind), ['list'], '非数组 → list');
+  assert.deepEqual(listIssues(['a', '']).map((issue) => issue.kind), ['emptyId'], '含空 ID → emptyId');
+  assert.deepEqual(listIssues(['a', 'a']).map((issue) => issue.kind), ['duplicateId'], '重复 → duplicateId');
+  assert.deepEqual(listIssues([]), [], '空数组合法');
+  assert.deepEqual(product.clientIssues([1, 2]), [{ key: null, kind: 'corrupt', raw: [1, 2], rawReadable: true }],
+    '直接传数组：整体损坏一条，不抛错');
+  for (const [label, odd] of [['undefined', undefined], ['null', null], ['数字', 5], ['字符串', 'x'],
+    ['空数组', []], ['函数', () => {}], ['无原型对象', Object.create(null)]]) {
+    assert.doesNotThrow(() => product.clientIssues(odd), `clientIssues 对任意形态不抛错（${label}）`);
+  }
+
+  // ⑦ 默认表与常量三方对账（直接读判据源文本里的内联值，不调用模块函数）。
+  assert.deepEqual({ ...product.FIELD_DEFAULTS }, { ...rig.defaults }, 'FIELD_DEFAULTS 与 resolveConfig({}) 逐键相等');
+  assert.deepEqual(Object.keys(product.FIELD_DEFAULTS), product.FIELDS.map((field) => field.key), '默认表的键序＝FIELDS');
+  const { SETTINGS_CHECK_SOURCE } = await import('../lib/config.js');
+  const inline = (name) => {
+    const head = `var ${name} = `;
+    const start = SETTINGS_CHECK_SOURCE.indexOf(head) + head.length;
+    return Function(`return ${SETTINGS_CHECK_SOURCE.slice(start, SETTINGS_CHECK_SOURCE.indexOf(';', start))}`)();
+  };
+  assert.deepEqual(inline('CONFLICT_SPECS'), product.CONFLICT_SPECS, '跨字段不等式表：判据源＝页面内联');
+  assert.deepEqual(inline('NUMERIC_SPECS'),
+    product.NUMERIC_KEYS.map((key) => [key, product.FIELD_MIN[key], product.FIELD_MAX[key], product.INTEGER_FIELDS[key] === true]),
+    '数值字段的上下界与整数性：判据源＝页面内联');
+  assert.deepEqual(inline('ENUM_SPECS'), product.ENUM_KEYS.map((key) => [key, product.FIELD_BY_KEY[key].options]),
+    '枚举值域：判据源＝字段表');
+  assert.deepEqual(inline('BOOL_KEYS'), product.FLAG_KEYS, '布尔键：判据源＝页面内联');
+  // 下一值的取值规则（直接调用）。
+  const full = product.FIELD_DEFAULTS;
+  let next = product.nextValueOf({ pollIntervalMs: -5, jobKind: 'k' }, full,
+    { pollIntervalMs: { op: 'unset', path: ['pollIntervalMs'] }, maxResultChars: { op: 'set', path: ['maxResultChars'], value: 50 } }, false);
+  assert.deepEqual([next.pollIntervalMs, next.maxResultChars, next.jobKind, next.uiLang], [500, 50, 'k', 'auto'],
+    'set 取操作值、unset 取继承层（缺键取默认）、无条目取值层');
+  next = product.nextValueOf({}, { pollIntervalMs: 'x' }, { pollIntervalMs: { op: 'unset', path: ['pollIntervalMs'] } }, false);
+  assert.equal(next.pollIntervalMs, 'x', '继承层的坏值原样成为下一值（不被默认掩盖）');
+  next = product.nextValueOf({}, { pollIntervalMs: null }, { pollIntervalMs: { op: 'unset', path: ['pollIntervalMs'] } }, false);
+  assert.equal(next.pollIntervalMs, null, '继承层的 null 同样原样');
+  next = product.nextValueOf({ pollIntervalMs: -5 }, { ...full, pollIntervalMs: 700 }, {}, true);
+  assert.equal(next.pollIntervalMs, 700, '整体损坏：值层不可取，改走继承层');
+  assert.ok(Object.values(next).every((value) => value !== undefined), '整体损坏的下一值没有 undefined');
+
+  // ⑧ 两份判据不分叉：同一输入下「页面判为合法」⇒「服务端放行」（设计 §8.1 的守卫
+  //    方向）；对象里的 null 经 schema 物化成出厂默认（真实链的值层与继承层都是
+  //    schema 之后的值，页面见不到 null，见 config.test.mjs 的进程内用例），按同一
+  //    物化对账后两侧条目逐条一致。
+  const { resolveConfig } = await import('../lib/config.js');
+  const signatureOf = (issues) => issues.map((issue) => `${String(issue.key)}:${issue.kind}`
+    + (Array.isArray(issue.peers) ? `[${[...issue.peers].sort()}]` : '')).sort();
+  const poolOf = (field) => {
+    if (field.binding === true) return [[], ['dsh-async'], ['a', ''], ['a', 'a'], 'oops', null, [1], ['a', 1]];
+    if (field.flag === true) return [true, false, 'true', null, 0];
+    if (field.options !== undefined) return [...field.options, 'fr', '', null, 5];
+    if (field.key === 'maxResultChars') return [null, 0, 1, 12000, 1000000, 1000001, 1.5, 2147483648, 'x'];
+    if (field.key === 'jobKind') return ['async-command', '', ' ', null, 5];
+    if (field.key === 'subagentProvider') return ['spawn', '', ' ', null, 5];
+    return [null, -5, 0, 1, 250, 20000, 30000, 60000, 600000, 2147483647, 2147483648, 1.5, NaN, Infinity, '500'];
+  };
+  let seed = 20261204;
+  const nextRandom = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  let disagreements = 0;
+  for (let round = 0; round < 400; round += 1) {
+    const value = {};
+    for (const field of product.FIELDS) value[field.key] = poolOf(field)[Math.floor(nextRandom() * poolOf(field).length)];
+    let thrown = null;
+    try { resolveConfig(value); } catch (error) { thrown = error; }
+    const pageIssues = product.clientIssues(value);
+    assert.ok(pageIssues.length > 0 || thrown === null,
+      `第 ${round} 轮：页面判为合法、服务端却拒绝（两份判据分叉）：${JSON.stringify(value)}`);
+    const materialized = { ...value };
+    for (const field of product.FIELDS) {
+      if (materialized[field.key] === null) materialized[field.key] = product.FIELD_DEFAULTS[field.key];
+    }
+    const aligned = product.clientIssues(materialized);
+    if (aligned.length !== pageIssues.length) disagreements += 1;
+    assert.equal(aligned.length > 0, thrown !== null,
+      `第 ${round} 轮（null 物化后）：页面判为${aligned.length ? '非法' : '合法'}，服务端却${thrown ? '拒绝' : '放行'}（${JSON.stringify(value)}）`);
+    if (thrown !== null) {
+      assert.deepEqual(signatureOf(aligned), signatureOf(thrown.issues), `第 ${round} 轮：两侧条目不一致（${JSON.stringify(value)}）`);
+    }
+  }
+  assert.ok(disagreements > 0, '样本里有「原始 null 被页面按坏值报、物化后不报」的轮次（上面的物化对账不是空转）');
+});
+
+test('T18t-e（设计 §5.4／需求 5.7.5）：说明行的空行分段在非降级、启动降级与运行中降级下一致——目标继续的「已知限制」独占一行，降级期读数接在其后', async () => {
+  // `hint.agentManageGoal` 是唯一含空行分段的两段说明。降级期非毫秒字段的说明以
+  // children 数组交给字段壳（说明、换行、生效段），分段必须在三种状态下同样成立——
+  // 否则两段并成一个文本节点，HTML 把空行折叠成空格，已知限制失去独立段落。
+  const goalId = 'plugin-config-agentManageGoal';
+  const shapeOf = (aTree, key = 'agentManageGoal') => {
+    const message = rig.nodeById(aTree, `plugin-config-${key}-message`);
+    const children = Array.isArray(message.props.children) ? message.props.children : [message.props.children];
+    return children.map((child) => {
+      if (typeof child === 'string') return { text: child };
+      const shape = { type: child.type };
+      if (child.props.className !== undefined) shape.className = child.props.className;
+      const text = textOf(child).join('');
+      if (text !== '') shape.text = text;
+      return shape;
+    });
+  };
+  const rig = await makeBadConfigRig();
+  const [first, limitation] = rig.t('hint.agentManageGoal').split('\n\n');
+  assert.ok(first !== undefined && limitation.startsWith('已知限制：'), '夹具：说明确为两段');
+  const plain = [{ text: first }, { type: 'br' }, { text: limitation }];
+  const withReadout = (value) => plain.concat([
+    { type: 'br' }, { type: 'span', className: 'ats-sec-effective', text: `生效：${value}` }
+  ]);
+  const noRawNewline = (shape) => shape.every((part) => part.text === undefined || !part.text.includes('\n'));
+  const describedHasMessage = (aTree) => rig.nodeById(aTree, goalId).props['aria-describedby']
+    .split(' ').includes(`${goalId}-message`);
+
+  // ① 非降级：首段、换行、已知限制。
+  let tree = rig.render();
+  assert.deepEqual(rig.degradedNodes(tree), [], '夹具：非降级态');
+  assert.deepEqual(shapeOf(tree), plain, '非降级：已知限制独占一行');
+  assert.ok(describedHasMessage(tree), '非降级：开关的 described 指向说明行');
+
+  // ② 启动降级（坏值在别的字段）：首段、换行、已知限制、换行、生效段。
+  Object.assign(rig.runtime, {
+    degraded: 'startup',
+    issues: [{ key: 'pollIntervalMs', kind: 'range', raw: -5, rawReadable: true, message: 'pollIntervalMs=-5' }]
+  });
+  await rig.reload();
+  tree = rig.render();
+  assert.equal(rig.degradedNodes(tree).length, 1, '夹具：启动降级态');
+  assert.deepEqual(shapeOf(tree), withReadout('false'),
+    '启动降级：说明两段各自独立，读数段接在已知限制之后');
+  assert.ok(describedHasMessage(tree), '启动降级：开关的 described 仍指向说明行');
+  // ②-b 同一状态下的对照：单段说明的毫秒字段仍是「说明、换行、生效段」。
+  //     没有字段说明的纯读数行（换行在首）由 T18h 的真实词典装置覆盖。
+  tree = rig.setGroupOpen(tree, 'budget', true);
+  const singleHint = shapeOf(tree, 'defaultYieldMs');
+  assert.equal(singleHint[0].text, rig.t('hint.defaultYieldMs'), '单段说明仍是首个文本节点');
+  assert.deepEqual(singleHint.slice(1).map((part) => part.type), ['br', 'span'], '单段说明后依次是换行与生效段');
+
+  // ③ 运行中降级（保留上一合法快照）：同一结构，读数取上一合法值。
+  Object.assign(rig.runtime, { degraded: 'runtime', issues: undefined, settings: { ...rig.defaults, agentManageGoal: true } });
+  await rig.reload();
+  tree = rig.render();
+  assert.equal(rig.degradedNodes(tree).length, 1, '夹具：运行中降级态');
+  const runtimeShape = shapeOf(tree);
+  assert.deepEqual(runtimeShape, withReadout('true'),
+    '运行中降级：说明两段各自独立，读数段接在已知限制之后');
+  assert.ok(noRawNewline(runtimeShape), '任何文本节点里都不残留换行');
+  assert.ok(describedHasMessage(tree), '运行中降级：开关的 described 仍指向说明行');
+  rig.dispose();
+});
+
 test('T18i（R24·设计 §5.3/§5.4）：保存区清单与字段行逐字一致＋纯浏览动作零模型写入＋收起重开草稿保留', async () => {
   const { react, begin, flush, unmount } = makeReactShim();
   const { makePrimitivesDouble } = await import('./_primitives-double.mjs');
@@ -3461,23 +4527,24 @@ test('T18i（R24·设计 §5.3/§5.4）：保存区清单与字段行逐字一�
   // 在场，默认收起的组点「?」也必须渲染出 aria-controls 指向的区域。修前门控
   // 多一个 props.open ⇒ 收起组里 aria-expanded=true 却没有任何节点（死按钮）。
   const collapsedHelpButton = findNode(tree, (node) => node.type === 'button'
-    && node.props.id === 'plugin-config-group-budget-help');
+    && node.props.id === 'plugin-config-group-advanced-help');
   assert.ok(collapsedHelpButton !== undefined, '收起组的组级帮助按钮必须在场');
-  assert.equal(collapsedHelpButton.props['aria-controls'], 'plugin-config-group-budget-help-body',
+  assert.equal(collapsedHelpButton.props['aria-controls'], 'plugin-config-group-advanced-help-body',
     '组级帮助按钮 aria-controls 指向帮助区 id');
+  assert.equal(collapsedHelpButton.props['aria-expanded'], false, '默认收起的组帮助初始收起');
   collapsedHelpButton.props.onClick();
   tree = renderCard();
   const collapsedHelpRegion = findNode(tree, (node) => node.type === 'div'
-    && node.props.id === 'plugin-config-group-budget-help-body');
+    && node.props.id === 'plugin-config-group-advanced-help-body');
   assert.ok(collapsedHelpRegion !== undefined,
     '收起组点「?」必须渲染帮助区（aria-controls 指向的节点真实存在）');
   assert.equal(collapsedHelpRegion.props.role, 'region', '组级帮助区必须是 role=region');
   assert.equal(findNode(tree, (node) => node.type === 'button'
-    && node.props.id === 'plugin-config-group-budget-help').props['aria-expanded'], true,
+    && node.props.id === 'plugin-config-group-advanced-help').props['aria-expanded'], true,
   '收起组点「?」后 aria-expanded=true 且区域在场（不是有 aria 无节点的死按钮）');
   assert.equal(findNode(tree, (node) => node.type === 'div'
-    && node.props.id === 'plugin-config-group-budget-body'), undefined,
-  '此时 budget 组体仍未展开——帮助区不依赖组体渲染');
+    && node.props.id === 'plugin-config-group-advanced-body'), undefined,
+  '此时 advanced 组体仍未展开——帮助区不依赖组体渲染');
   findNode(tree, (node) => node.type === 'button'
     && node.props.id === 'plugin-config-group-budget-help').props.onClick();
   tree = renderCard();
@@ -4110,11 +5177,13 @@ test('T24（VIS-INPUT-01/VIS-BADGE-01/VIS-ACTION-TIER-01，设计 §8.2.5）：�
   const baseInput = rule('.ats-ask-input', null);
   assert.ok(px(baseInput['font-size']) >= 16,
     `基础档（媒体块外）待答输入字号必须 ≥16px（当前 ${String(baseInput['font-size'])}）——VIS-INPUT-01 默认安全档`);
-  // 全表恰一个 @media 块、条件串逐字钉死（防更宽媒体查询绕开安全默认档）。
+  // ASK-ACTION-FEEDBACK-01 起 ASK_CSS 恰两个 @media 块、条件串逐字钉死：字号降
+  // 档一个、等待图标旋转一个（设计 §3.8）。再多一块即是更宽媒体查询绕开安全
+  // 默认档，少一块或条件改动则两档机制或减弱动态效果的处置失效。
   const mediaSegments = segments.filter((s) => s.media !== null);
-  assert.equal(mediaSegments.length, 1, 'ASK_CSS 恰一个 @media 块（两档机制不允许多媒体块绕档）');
-  assert.equal(mediaSegments[0].media, '(pointer:fine) and (hover:hover)',
-    `媒体块条件必须逐字为 (pointer:fine) and (hover:hover)（当前：${String(mediaSegments[0].media)}）`);
+  assert.deepEqual(mediaSegments.map((s) => s.media),
+    ['(pointer:fine) and (hover:hover)', '(prefers-reduced-motion:no-preference)'],
+    'ASK_CSS 恰两个 @media 块且条件串逐字不变（字号降档在前、等待图标旋转在后）');
   const mediaInput = rule('.ats-ask-input', mediaSegments[0].media);
   assert.equal(mediaInput['font-size'], '13px',
     `降档分区（媒体块内）待答输入字号必须 =13px（当前 ${String(mediaInput['font-size'])}）`);
@@ -4202,6 +5271,54 @@ test('T24（VIS-INPUT-01/VIS-BADGE-01/VIS-ACTION-TIER-01，设计 §8.2.5）：�
   //    的替代手段——代码零残留（注释里说明这两词不算，clientCode() 去注释）。
   assert.doesNotMatch(clientCode(), /maximum-scale|user-scalable/,
     '代码不得出现 maximum-scale / user-scalable 限制（VIS-INPUT-01：页面缩放不设限）');
+
+  // ⑦ ASK-ACTION-FEEDBACK-01 布局不变（设计 §3.8 静态层）：等待图标落在三个
+  //    按钮现有的起始内边距里、不占流内宽度；没有随 data-waiting 的声明；减弱
+  //    动态效果的环境里图标不转。回归时的表现：.ats-ask-wait 选择器不存在、「增加等待
+  //    时间」起始内边距为 8 px。实页三阶段量测另行安排，这里是防回归的代理指标。
+  for (const [selector, baseline] of [['.ats-ask-submit', '4px 12px'], ['.ats-ask-skip', '4px 12px'],
+    ['.ats-ask-extend', '2px 12px']]) {
+    const box = rule(selector);
+    assert.equal(box.padding, baseline,
+      `${selector} 内边距为新基线 ${baseline}（起始 12 px 容纳图标，其余内边距不变）`);
+    assert.equal(box.position, 'relative', `${selector} 相对定位（绝对定位图标的定位基准）`);
+  }
+  assert.equal(rule('.ats-ask-label')['white-space'], 'nowrap', '标签节点 white-space:nowrap（等待不换行）');
+  const waitIcon = rule('.ats-ask-wait', null);
+  assert.equal(waitIcon.position, 'absolute', '.ats-ask-wait 绝对定位（不参与流内宽度）');
+  assert.equal(px(waitIcon.width), 10, '.ats-ask-wait 宽 10px');
+  assert.equal(px(waitIcon.height), 10, '.ats-ask-wait 高 10px');
+  assert.equal(px(waitIcon.left), 1, '.ats-ask-wait 距按钮内缘 1px');
+  assert.equal(waitIcon.animation, undefined, '媒体块外 .ats-ask-wait 没有 animation（减弱动态效果时静止）');
+  const motionRules = allRules.filter((r) => r.selector.split(',').some((item) => item.trim() === '.ats-ask-wait')
+    && Object.prototype.hasOwnProperty.call(r.decls, 'animation'));
+  assert.equal(motionRules.length, 1, '旋转声明只有一处');
+  assert.equal(motionRules[0].media, '(prefers-reduced-motion:no-preference)',
+    '旋转只在未要求减弱动态效果的媒体块内');
+  const waitingRules = allRules.filter((r) => r.selector.includes('data-waiting'));
+  assert.equal(waitingRules.length, 0,
+    '不存在随 data-waiting 的声明（静默、等待、提示三阶段之间按钮宽度、高度、内边距与标签位置不变）');
+
+  // ⑧ ASK-ACTION-FEEDBACK-01 锁定的两种呈现（设计 §3.5）：在途锁在静默阶段外观
+  //    与可用态相同，样式表里没有随 aria-disabled 的声明；「已停止核对」的锁不会
+  //    自行解除，按 data-locked='stopped' 降为半透明并显示禁用光标——只改不透明度
+  //    与光标，不改尺寸。回归时的表现：没有任何 [data-locked] 规则。实页两主题的可辨
+  //    度另行核对，这里是防回归的代理指标。
+  const ariaRules = allRules.filter((r) => r.selector.includes('aria-disabled'));
+  assert.equal(ariaRules.length, 0, '在途锁不随 aria-disabled 改外观（静默阶段与可用态相同）');
+  const stoppedRules = allRules.filter((r) => r.selector.includes('data-locked'));
+  const stoppedSelectors = stoppedRules.flatMap((r) => r.selector.split(',').map((item) => item.trim()));
+  for (const selector of ['.ats-ask-submit', '.ats-ask-skip']) {
+    assert.ok(stoppedSelectors.includes(selector + "[data-locked='stopped']"),
+      `${selector} 的已停止核对锁有视觉表达`);
+  }
+  for (const r of stoppedRules) {
+    assert.equal(r.media, null, '锁定表达不在媒体块内');
+    assert.deepEqual(Object.keys(r.decls).filter((prop) => !['opacity', 'cursor'].includes(prop)), [],
+      '锁定表达只改不透明度与光标，不改布局');
+    assert.ok(px(r.decls.opacity) > 0 && px(r.decls.opacity) < 1, '半透明');
+    assert.equal(r.decls.cursor, 'not-allowed', '禁用光标');
+  }
 });
 
 function badges(nodes) {
@@ -4255,7 +5372,11 @@ test('T18c（R24/R25·设计 §5.6）：界面文案对账——5.7.4–5.7.7 �
 
   // ⑤ 术语不回潮锚：词典里不得再出现旧术语措辞（换血后由新键承接语义）。
   const zhAll = Object.values(DICT.zh).join('\n');
-  const enAll = Object.values(DICT.en).join('\n');
+  // 需求 5.7.5 第 731 行的 en 原文本身含「first-wait request」——旧术语锚只覆盖
+  // 该组帮助以外的键（批准原文优先于旧措辞禁令，不为了过锚改写需求原文）。
+  const enAll = Object.entries(DICT.en)
+    .filter(([key]) => !key.startsWith('groupHelp.budget.'))
+    .map(([, value]) => value).join('\n');
   for (const stale of ['让出', '预算字段', '首等', 'job id', 'yield_ms']) {
     assert.ok(!zhAll.includes(stale), `zh 词典不得残留旧术语「${stale}」`);
   }
@@ -4270,27 +5391,30 @@ test('T18c（R24/R25·设计 §5.6）：界面文案对账——5.7.4–5.7.7 �
     '模型侧 zh 文案统一术语「作业编号」在场（lib/text.js 未随本轮改动）');
 });
 
-test('T18c-g（GOAL-SETTINGS-SUPPLY-COPY）：目标开关说明两语表明本版不提供该工具、开关不改变可用性', async () => {
-  // issues.md GOAL-SETTINGS-SUPPLY-COPY：设置保存成功不得被用户当成工具已可用。
-  // 逐字由 T18c 夹具钉；这里钉语义三要素：①本版不提供插件的目标继续工具；
-  // ②打开开关也不会启用（供给判定不随开关）；③要继续目标改用 DSH 的目标栏；
-  // ④禁句缺席——不写「已证无合规写路」（未验证组合不得说成已证）。
+test('T18c-g（目标继续文案）：开关标签、常驻说明、已知限制与授权未知行按需求 5.7.4／5.7.5 逐字', async () => {
+  // 旧版「本版不提供插件工具、请使用 DSH 目标栏」变体已撤：设置页说明必须与
+  // 已批准原文一致，且已知限制紧跟常驻说明显示（需求 5.7.5 的 agentManageGoal
+  // 两行；授权未知行按 5.7.4）。逐字由 T18c 夹具钉，这里钉两段结构与旧变体缺席。
   const source = readFileSync(resolve(ROOT, 'client.js'), 'utf8');
   let loaded;
   new Function('window', source)({ __ModuleLoader__: { load: (spec) => { loaded = spec; } } });
   const DICT = loaded.factory(() => ({
     createElement: () => undefined, useState: () => [undefined, () => {}], useEffect: () => {}
   })).DICTIONARIES;
+  assert.equal(DICT.zh.agentManageGoal, '允许 Agent 继续已暂停的目标', 'zh 标签逐字');
+  assert.equal(DICT.en.agentManageGoal, 'Let the agent resume a paused goal', 'en 标签逐字');
   const zh = DICT.zh['hint.agentManageGoal'];
   const en = DICT.en['hint.agentManageGoal'];
-  assert.ok(zh.includes('本版不提供插件的目标继续工具') && zh.includes('打开此开关也不会启用它'),
-    'zh：本版不提供、开关不启用');
-  assert.ok(zh.includes('DSH 的目标栏'), 'zh：指向 DSH 目标栏');
-  assert.ok(!/已证|证明|无合规写路/.test(zh), 'zh：不得把未验证组合说成已证无合规写路');
-  assert.ok(en.includes('This version doesn’t offer the plugin’s goal continuation tool')
-    && en.includes('Turning this setting on won’t make it available'), 'en：本版不提供、开关不启用');
-  assert.ok(en.includes('DSH’s goal bar'), 'en：指向 DSH 目标栏');
-  assert.ok(!/proven|compliant/i.test(en), 'en：不得称已证无合规写路');
+  assert.equal(zh, '这个功能默认关闭。打开后，Agent 可以在原来的会话里接着做已经暂停的目标，不用再请用户确认。打开开关不会自动启动任务，已经用掉的轮次也不会清零。Agent 不能用这个功能继续被 DSH 标为「受阻」的目标。\n\n已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。',
+    'zh 常驻说明＋已知限制两段逐字');
+  assert.equal(en, 'This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked.\n\nKnown limitation: With this feature on, the agent can resume a goal even if you paused it yourself.',
+    'en 常驻说明＋已知限制两段逐字');
+  assert.equal(DICT.zh['goal.authorizationUnknown'], '暂时无法确认目标继续设置。现在准备的模型请求不能使用本插件继续目标。DSH 原有权限不变。',
+    'zh 授权无法确认行逐字');
+  assert.equal(DICT.en['goal.authorizationUnknown'], 'The goal continuation setting couldn’t be verified. Model requests prepared now can’t use this plugin to resume a goal. Existing DSH permissions are unchanged.',
+    'en 授权无法确认行逐字');
+  assert.ok(!/本版不提供|不会启用它|请使用 DSH 的目标栏/.test(zh), 'zh 不残留旧停供文案');
+  assert.ok(!/doesn’t offer the plugin|won’t make it available|goal bar/.test(en), 'en 不残留旧停供文案');
 });
 
 test('T18d（ASK-ONE-PLACEHOLDER）：zh 单数计数变体恰 1 题时不渲染字面 {题数} 占位符', async () => {
@@ -4643,10 +5767,17 @@ test('T7c（R29-d·判据 8）：预算上界越界必须被 resolveConfig 拒�
     ['maxResultChars', 1000001]
   ];
   for (const [key, value] of overLimit) {
+    // 启动坏值恢复（设计 §4.2）之后 `resolveConfig` 的拒绝走判据源：抛错按固定
+    // 组序只带**首个非空组**的正文（毫秒字段越 2^31 同时越过链式上界时，先报
+    // 跨字段冲突），上界数字住在结构化条目里——`error.issues` 必含该键的
+    // `range` 条目，条目正文带上界；不参与链式不等式的 maxResultChars 首组即
+    // range，抛错正文本身也带上界。
     assert.throws(
       () => resolveConfig({ ...base, [key]: value }),
-      (error) => /2147483647|1000000/.test(error.message),
-      `${key}=${String(value)} 必须被拒，且报错要带上界数字（schemastery .max 的可读错）`
+      (error) => Array.isArray(error.issues) && error.issues.some((issue) => issue.key === key
+        && issue.kind === 'range' && /2147483647|1000000/.test(issue.message))
+        && (key !== 'maxResultChars' || /2147483647|1000000/.test(error.message)),
+      `${key}=${String(value)} 必须被拒，且报错要带上界数字（range 条目）`
     );
   }
   // 边界内侧必须放行（上界本身合法）。
@@ -4711,12 +5842,16 @@ test('T23d（正整数体系）：maxResultChars 非整数草稿 parse 拒绝＋
   assert.ok(product.DICTIONARIES.en.invalidInteger.length > 0, 'en invalidInteger 在场');
   assert.match(product.DICTIONARIES.zh.invalidInteger, /整数/, 'zh 文案必须说"整数"');
 
-  // ⑤ 服务端第二层：lib/config.js 的 maxResultChars 带 .step(1)（schemastery 的
-  //    整数校验——设置页与 resolveConfig 同走这条），运行时 resolveConfig 对
-  //    小数 fail-fast。
+  // ⑤ 服务端第二层：整数性住在判据源（设计 §4.2）——`SETTINGS_CHECK_SOURCE`
+  //    内联的 maxResultChars 行第四元为 true（下界 1、上界 1000000 同为内联值），
+  //    非整数报 `must be an integer`；武装态 schema 与 resolveConfig 同走这份
+  //    判据，运行时对小数 fail-fast。
   const configCode = readFileSync(resolve(ROOT, 'lib/config.js'), 'utf8');
-  assert.match(configCode, /maxResultChars: z\.number\(\)\.step\(1\)/, '服务端 schema 必须带 .step(1) 整数校验');
-  const { resolveConfig } = await import('../lib/config.js');
+  assert.match(configCode, /const SETTINGS_CHECK_SOURCE = `/, '服务端判据源在场（武装态与 resolveConfig 共用）');
+  const { SETTINGS_CHECK_SOURCE, resolveConfig } = await import('../lib/config.js');
+  assert.match(SETTINGS_CHECK_SOURCE, /\["maxResultChars",1,1000000,true\]/,
+    '判据源的 maxResultChars 行必须登记整数性（第四元 true）并内联上下界');
+  assert.match(SETTINGS_CHECK_SOURCE, /must be an integer/, '判据源对非整数给出整数性报错');
   assert.throws(
     () => resolveConfig({ toolName: 'async_run', maxResultChars: 30000.7 }),
     'resolveConfig 必须拒绝小数 maxResultChars（fail-fast，不夹紧）'
@@ -4743,17 +5878,21 @@ test('T23b（R29-d·判据 14）：卡片层跨字段配对——pollIntervalMs 
 
   // 壳层叠加挂法：配对违例必须叠加进传给 SettingsForm 的 state.invalid，
   // 而不是包 save——这是宿主保存禁用唯一认的因果链。静态钉住（撤掉叠加 → 红）。
+  // 阻止清单（`state.blocking`＝草稿非法 ∪ 持久坏值未修，设计 §5.6）同列：只改
+  // 另一个合法字段不能带着坏值保存。
   const code = clientCode();
-  assert.match(code, /state: \{ \.\.\.state\.shell, invalid: state\.shell\.invalid === true \|\| pairViolated\(state\) \}/,
-    'makeBundleCard 必须把配对违例叠加进 SettingsForm 的 state.invalid');
+  assert.match(code, /state: \{ \.\.\.state\.shell, invalid: state\.shell\.invalid === true \|\| pairViolated\(state\) \|\| state\.blocking\.length > 0 \}/,
+    'makeBundleCard 必须把配对违例与阻止清单叠加进 SettingsForm 的 state.invalid');
   // 字段显示层：pollIntervalMs 的非法原因文案（invalidRange/invalidPair 分档）。
-  // `pairHit !== null` 必须显式归布尔：chainHitOf 命中时返回的是**字符串**（参照
-  // 字段键），而 FieldShell 全部消费点（非法原因行渲染、aria-invalid、
-  // described 顺序）都是
-  // 严格 `=== true` 判定——旧形 `=== true || pairHit` 会把字符串原样传下去，违例
-  // 时红框与原因文案全灭、只剩保存按钮变灰（需求 §5.4 字段原因不可达的失效形态）。
-  assert.match(code, /invalid: fieldState\.invalid === true \|\| pairHit !== null/,
+  // 非法标记统一走 `fieldBlocked`（草稿层问题或下一值仍不合法）：返回值必须
+  // 归一为布尔——`chainHitOf` 命中时返回的是**字符串**（参照字段键），而
+  // FieldShell 全部消费点（非法原因行渲染、aria-invalid、described 顺序）都是
+  // 严格 `=== true` 判定，字符串原样传下去会让红框与原因文案全灭、只剩保存
+  // 按钮变灰（需求 §5.4 字段原因不可达的失效形态）。
+  assert.match(code, /invalid: fieldBlocked\(state, field\)/,
     'pollIntervalMs 字节必须叠加 pairHit 显示，且归一为布尔（字符串 pairHit 过不了 FieldShell 的严格 === true 判定）');
+  assert.match(code, /function fieldBlocked\(state, field\) \{\s*return fieldHasProblem\(state, field\)\s*\|\| \(state\.blockedKeys !== undefined && state\.blockedKeys\[field\.key\] === true\);\s*\}/,
+    'fieldBlocked＝草稿层问题 ∪ 持久坏值未修，两支都归一为布尔');
   assert.match(code, /t\("invalidRange"\)/, '越上界要有带 {最大值} 的原因文案');
   // 配对违例文案按字段键动态拼（五对链式共用一条分档路径），两侧字段显示名经
   // 词典键插值（5.7.4 跨字段行：「{较小字段}」不能大于「{较大字段}」——键名
@@ -4805,7 +5944,7 @@ test('T23c（R29-d）：client 内联上界与 lib/budget-limits.js 逐条比对
   assert.match(clientCode(), /var CHAIN_PAIRS = \[[\s\S]*?pollIntervalMs[\s\S]*?maxWaitMs/, '链式判定常量在场（以 CHAIN_PAIRS 为唯一键源）');
 });
 
-test('T23e（R29-d·判据 14·设计 §5.4／UI-CLEAR-03）：链式候选三档——有效草稿优先、清覆盖按 userHas 位取 base 回退值（base 不可得＝候选未知）、无改动走生效值；判定不经字段级 overridden 预演位（官方完整投影修前红：清 min 并调低 default 的合法保存被旧生效快照误拦）', async () => {
+test('T23e（R29-d·判据 14·设计 §5.4／UI-CLEAR-03）：链式候选三档——有效草稿优先、清覆盖按 userHas 位取 base 回退值（继承层缺键取出厂默认后照常参与比较，回退值不是有限数才不比较）、无改动走生效值；判定不经字段级 overridden 预演位（官方完整投影修前红：清 min 并调低 default 的合法保存被旧生效快照误拦）', async () => {
   const { makePrimitivesDouble } = await import('./_primitives-double.mjs');
   const reactStub = { createElement: () => undefined, useState: () => [undefined, () => {}], useEffect: () => {}, useRef: (v) => ({ current: v }) };
   const double = makePrimitivesDouble(reactStub);
@@ -4836,37 +5975,56 @@ test('T23e（R29-d·判据 14·设计 §5.4／UI-CLEAR-03）：链式候选三�
     state({ defaultWaitMs: { text: '', overridden: false } }, { defaultWaitMs: 900000 },
       { defaultWaitMs: true }, { defaultWaitMs: 30000 }), 'defaultWaitMs'),
     30000, 'userHas ∧ base 在场 ⇒ 候选＝base 回退值（不拿旧生效快照 900000 比较）');
+  // ③-b 清覆盖时继承层缺键：取出厂默认后照常参与比较——unset 的落点就是
+  //     默认，下一值同理，没有「候选未知、交服务端」的缺键档。
   assert.equal(product.chainNumber(
     state({ maxWaitMs: { text: '', overridden: false } }, { maxWaitMs: 900000 },
-      { maxWaitMs: true }, {}), 'maxWaitMs') === product.CHAIN_UNKNOWN, true,
-    'userHas ∧ base 不可得 ⇒ 候选不可知哨兵（交服务端终判）');
+      { maxWaitMs: true }, {}), 'maxWaitMs'), product.FIELD_DEFAULTS.maxWaitMs,
+    'userHas ∧ base 缺键 ⇒ 候选＝出厂默认（不拿旧生效快照 900000 比较）');
+  assert.equal(product.chainNumber(
+    state({ maxWaitMs: { text: '' } }, { maxWaitMs: 900000 }, { maxWaitMs: true }), 'maxWaitMs'),
+    product.FIELD_DEFAULTS.maxWaitMs, '投影整层缺席 base 同样取出厂默认');
+  assert.equal(product.chainNumber(
+    state({ maxWaitMs: { text: '' } }, { maxWaitMs: 900000 }, { maxWaitMs: true },
+      { maxWaitMs: 'oops' }), 'maxWaitMs') === product.CHAIN_UNKNOWN, true,
+    'userHas ∧ 回退值不是有限数 ⇒ 该侧不比较的哨兵（坏值本身由下一值判定报出，见 T18t-b）');
   // ④ 非法草稿 → null（单字段档缺席：非法性由单字段校验报出，链式不叠加）。
   assert.equal(product.chainNumber(state({ defaultWaitMs: { text: 'abc' } }, {}), 'defaultWaitMs'),
     null, '非法草稿 ⇒ 链式候选缺席');
   assert.equal(product.chainComparable(null), false, 'null 不参与链式比较');
   assert.equal(product.chainComparable(product.CHAIN_UNKNOWN), false, 'UNKNOWN 不参与链式比较');
-  // ⑤ UNKNOWN 侧跳过比较：保存不因此禁用（服务端终判）——两侧各验一次。
+  // ⑤ 缺键默认参与比较：两侧各验一次——缺键若按「不可知」跳过该链，会漏判。
   assert.equal(product.pairViolated(state(
     { defaultWaitMs: { text: '' }, maxWaitMs: { text: '1' } },
     { defaultWaitMs: 900000, maxWaitMs: 600000 },
-    { defaultWaitMs: true }, {})), false,
-    '左值 UNKNOWN（userHas ∧ base 缺席）⇒ 跳过该链（不折算成违例）');
+    { defaultWaitMs: true }, {})), true,
+    '左值回退到出厂默认 30000 > 右值草稿 1 ⇒ 违例（修前：缺键跳过 ⇒ 漏判）');
   assert.equal(product.pairViolated(state(
     { defaultWaitMs: { text: '9999999' }, maxWaitMs: { text: '' } },
     { defaultWaitMs: 30000, maxWaitMs: 600000 },
-    { maxWaitMs: true }, {})), false,
-    '右值 UNKNOWN ⇒ 跳过该链（候选不可知不折算成违例）');
+    { maxWaitMs: true }, {})), true,
+    '右值回退到出厂默认 600000 < 左值草稿 ⇒ 违例（修前：缺键跳过 ⇒ 漏判）');
   assert.equal(product.chainHitOf(state(
     { defaultWaitMs: { text: '' }, maxWaitMs: { text: '1' } },
-    { defaultWaitMs: 900000 }, { defaultWaitMs: true }, {}), 'defaultWaitMs'), null,
-    'UNKNOWN 侧不挂链式原因文案（单字段层无跨字段结论可给）');
-  // ⑥ 有效比较照常：纯生效值对（两侧无改动）与双侧草稿对（改小上限的形态）。
+    { defaultWaitMs: 900000 }, { defaultWaitMs: true }, {}), 'defaultWaitMs'), 'maxWaitMs',
+    '缺键默认参与比较后，链式原因挂在左值字段并指明参照字段');
+  // ⑥ 回退值不是有限数的一侧不比较：不折算成违例，也不挂原因（坏值由下一值判定报出）。
+  assert.equal(product.pairViolated(state(
+    { defaultWaitMs: { text: '' }, maxWaitMs: { text: '1' } },
+    { defaultWaitMs: 900000, maxWaitMs: 600000 },
+    { defaultWaitMs: true }, { defaultWaitMs: 'oops' })), false,
+    '左值回退值不可比 ⇒ 跳过该链（不折算成违例）');
+  assert.equal(product.chainHitOf(state(
+    { defaultWaitMs: { text: '' }, maxWaitMs: { text: '1' } },
+    { defaultWaitMs: 900000 }, { defaultWaitMs: true }, { defaultWaitMs: 'oops' }), 'defaultWaitMs'), null,
+    '不可比的一侧不挂链式原因文案');
+  // ⑦ 有效比较照常：纯生效值对（两侧无改动）与双侧草稿对（改小上限的形态）。
   assert.equal(product.pairViolated(state({}, { defaultWaitMs: 700000, maxWaitMs: 600000 })), true,
     '纯生效值对违例照常判出（快照本身越界的可见性不因三档丢失）');
   assert.equal(product.pairViolated(state(
     { defaultWaitMs: { text: '500000' }, maxWaitMs: { text: '400000' } }, {})), true,
     '双侧草稿改到越界 ⇒ 违例（只判一侧草稿会漏「把上限改小」形态）');
-  // ⑦ 官方完整投影下的清覆盖场景（UI-CLEAR-03 修前红，忠实适配器装置）：
+  // ⑧ 官方完整投影下的清覆盖场景（UI-CLEAR-03，忠实适配器装置）：
   //    旧覆盖 minWaitMs=50000／defaultWaitMs=60000（user 层在场），本次保存
   //    清空 minWaitMs 草稿（edit 空串：plan 走 unset → 字段级 overridden 预演
   //    位翻转 false）并把 defaultWaitMs 调至 30000。恢复默认写入的真实值是

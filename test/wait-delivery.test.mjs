@@ -4201,6 +4201,76 @@ hostTest('REC-M：闲通道 followup 失败——注记与正文整队回滚，�
   assert.match(resent, /\[read failed\]|\[读取失败\]/, '注记随重投送达');
 });
 
+hostTest('REC-L2：读取失败完成消息被宿主接受后丢弃——清占位、下一次载体重投（修前红）', async () => {
+  // WAIT-READ-NOTICE-ROLLBACK-01：拒绝路径（inject／followup 抛错）已由 undoClaim
+  // 清位；缺口在 `agent/inbox/discarded`——消息已被宿主接受、随后被丢弃（如用户
+  // 取消回合）时从未进入任何输入，仍按「未送达」清位，下一次载体重投注记。
+  const rig = sRig({});
+  ledger.noteJobStarted(rig.ctx, rig.config, 'job-rec-l2', rig.OWNER);
+  const entry = ledger.jobs.get('job-rec-l2');
+  entry.terminal = { status: 'completed' };
+  rig.ctx.jobs.read = async () => { throw new Error('read fail'); };
+  await ledger.readSettled('job-rec-l2');
+  assert.equal(rig.calls.inject.length, 1, '前置：读取失败注记一条');
+  const message = rig.calls.inject[0];
+  assert.match(textOf(message), /\[read failed\]|\[读取失败\]/, '前置：注记在场');
+  assert.equal(entry.readFailedNoted, true, '前置：占位已置（宿主已接受）');
+  const subject = ledger.subjects.get(rig.OWNER);
+  assert.ok(subject.unclaimedSends.has(message.id), '前置：尾部登记在册（含作业 ID 列表）');
+  assert.deepEqual(subject.unclaimedSends.get(message.id).jobs, ['job-rec-l2'],
+    '尾部登记记录本消息的作业 ID');
+  // 宿主接受后丢弃：尾部出册（既有语义）＋读取失败占位清位（本条新增）。
+  rig.listeners.get('agent/inbox/discarded')({ agent: { id: rig.OWNER }, message: { id: message.id } });
+  assert.equal(subject.unclaimedSends.has(message.id), false, '丢弃出册（既有语义）');
+  assert.equal(entry.readFailedNoted, false, '丢弃清读取失败占位（修前仍为 true）');
+  assert.equal(entry.buffer, '', '丢弃不动正文缓冲（本形态为空）');
+  assert.equal(entry.deliveredFact, null, '丢弃不动交付事实');
+  // 下一次交付尝试：让位终局复查按读取失败注记重投。
+  const token = ledger.claimWait(rig.OWNER);
+  await ledger.releaseWait(token, rig.OWNER);
+  assert.equal(rig.calls.inject.length, 2, '下一次交付尝试重投注记（修前零重投）');
+  assert.match(textOf(rig.calls.inject[1]), /\[read failed\]|\[读取失败\]/, '重投仍是读取失败注记');
+  assert.equal(entry.readFailedNoted, true, '重投送达后占位复位');
+});
+
+hostTest('REC-L3：无关消息丢弃与领取后丢弃——不清读取失败占位、不重投（既有语义保持）', async () => {
+  // 反例：清位只认「本消息的丢弃」。无关消息的丢弃不动占位；同 id 消息已随
+  // 领取事件出册后再丢弃，同样不清位（消息可能已进入输入），不产生重投。
+  // ① 无关消息的丢弃。
+  {
+    const rig = sRig({});
+    ledger.noteJobStarted(rig.ctx, rig.config, 'job-rec-l3a', rig.OWNER);
+    const entry = ledger.jobs.get('job-rec-l3a');
+    entry.terminal = { status: 'completed' };
+    rig.ctx.jobs.read = async () => { throw new Error('read fail'); };
+    await ledger.readSettled('job-rec-l3a');
+    assert.equal(rig.calls.inject.length, 1, '① 前置：注记一条');
+    rig.listeners.get('agent/inbox/discarded')({ agent: { id: rig.OWNER }, message: { id: 'rec-l3-unrelated' } });
+    assert.equal(entry.readFailedNoted, true, '① 无关消息丢弃不清占位');
+    const token = ledger.claimWait(rig.OWNER);
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.inject.length, 1, '① 无关丢弃后不重投');
+  }
+  // ② 消息已被领取（登记出册）后收到同 id 丢弃。
+  {
+    const rig = sRig({});
+    ledger.noteJobStarted(rig.ctx, rig.config, 'job-rec-l3b', rig.OWNER);
+    const entry = ledger.jobs.get('job-rec-l3b');
+    entry.terminal = { status: 'completed' };
+    rig.ctx.jobs.read = async () => { throw new Error('read fail'); };
+    await ledger.readSettled('job-rec-l3b');
+    assert.equal(rig.calls.inject.length, 1, '② 前置：注记一条');
+    const message = rig.calls.inject[0];
+    fireClaimed(rig); // 领取事件：尾部登记按 message.id 出册
+    assert.equal(entry.readFailedNoted, true, '② 领取不清占位');
+    rig.listeners.get('agent/inbox/discarded')({ agent: { id: rig.OWNER }, message: { id: message.id } });
+    assert.equal(entry.readFailedNoted, true, '② 领取后丢弃不清占位（登记已出册）');
+    const token = ledger.claimWait(rig.OWNER);
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.inject.length, 1, '② 领取后丢弃不重投');
+  }
+});
+
 hostTest('REC-N：非零退出码的读取失败注记——真实结局携带退出码行（三要素齐全）', async () => {
   const rig = sRig({});
   ledger.noteJobStarted(rig.ctx, rig.config, 'job-rec-n', rig.OWNER);
@@ -4826,6 +4896,48 @@ hostTest('COPY-S01d：读取失败或仅状态——更新（两语）', async (
     assert.equal(statusOnly.calls.inject.length, 1, `${lang}：仅状态完成消息恰一条`);
     assert.equal(statusOnly.calls.inject[0].source?.summary, COPY_S01_TITLES[lang].update,
       `${lang}：只含状态 → 更新`);
+  }
+});
+
+hostTest('COPY-S01e：一份就绪结果＋一份延后说明——标题仍点名该结果（两语）', async () => {
+  // 需求 5.7.10：只有一份实际呈现且能归属到作业的结果时点名该作业，即使通知
+  // 还含延后说明。首条件若多要求 pending===0，此形态会落「更新」，本用例必红。
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang, status: 'idle', budget: 1 });
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-copy-s01-e1', 'X'); // 恰好耗尽 1 字符批预算
+    await rig.readyJob('job-copy-s01-e2', 'Y'); // 剩余为零 → 整条延后
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, `${lang}：同窗合并一条完成消息`);
+    const text = textOf(rig.calls.followup[0]);
+    assert.match(text, /did not fit this batch|未排进当前交付批次/, `${lang}：延后说明在同一载体内（前置）`);
+    assert.equal(rig.calls.followup[0].source?.summary,
+      COPY_S01_TITLES[lang].single('job-copy-s01-e1'),
+      `${lang}：一份呈现结果即使伴有延后说明仍点名该作业`);
+  }
+});
+
+hostTest('COPY-S01f：一份就绪结果＋一份读取失败说明——标题仍点名该结果（两语）', async () => {
+  // 同需求：读取失败说明不是实际呈现的结果，不改变「一份结果」的点名口径；
+  // 该形态若落「更新」（other>0 触发首条件失败），本用例必红。
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang, status: 'idle' });
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-copy-s01-f1', 'F1-BODY');
+    ledger.noteJobStarted(rig.ctx, rig.config, 'job-copy-s01-f2', rig.OWNER);
+    ledger.jobs.get('job-copy-s01-f2').terminal = { status: 'completed' };
+    rig.ctx.jobs.read = async (jobId) => (jobId === 'job-copy-s01-f2'
+      ? Promise.reject(new Error('copy-s01-f read failed'))
+      : rig.reads.get(jobId));
+    await ledger.readSettled('job-copy-s01-f2');
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, `${lang}：同窗合并一条完成消息`);
+    const text = textOf(rig.calls.followup[0]);
+    assert.match(text, /F1-BODY/, `${lang}：真实结果正文在场（前置）`);
+    assert.match(text, /\[read failed\]|\[读取失败\]/, `${lang}：读取失败说明在同一载体内（前置）`);
+    assert.equal(rig.calls.followup[0].source?.summary,
+      COPY_S01_TITLES[lang].single('job-copy-s01-f1'),
+      `${lang}：一份呈现结果即使伴有读取失败说明仍点名该作业`);
   }
 });
 
@@ -5713,12 +5825,12 @@ hostTest('WB-2：nextTurn 滞留的跨窗压缩——followup 整队按合并消
   assert.equal(rig.calls.followup.length, 1, '前置：A 经合并 followup 投递（落 nextTurn）');
   const merged = rig.calls.followup[0];
   const subject = ledger.subjects.get(rig.OWNER);
-  assert.deepEqual(subject.unclaimedSends.get(merged.id), { chars: 10, items: 1 }, '整队计费字符与条目数之和按合并消息 id 登记一条（WAIT-ITEMS-01 同址双计）');
+  assert.deepEqual(subject.unclaimedSends.get(merged.id), { chars: 10, items: 1, jobs: ['job-wb2-a'] }, '整队计费字符、条目数与作业 ID 列表按合并消息 id 登记一条（WAIT-ITEMS-01 同址双计）');
   firePreStep(rig); // 步边界③关批
   // 中间①领取了**别的**消息：nextTurn 滞留不在本次领取内（E2 事实——
   // claim('next-step') 不取 nextTurn、claim('next-turn') 每次仅取队首 1 条）。
   rig.listeners.get('agent/inbox/claimed')({ agent: { id: rig.OWNER }, message: { id: 'wb2-unrelated' } });
-  assert.deepEqual(subject.unclaimedSends.get(merged.id), { chars: 10, items: 1 }, '无关领取不清滞留条目（份额继续占用）');
+  assert.deepEqual(subject.unclaimedSends.get(merged.id), { chars: 10, items: 1, jobs: ['job-wb2-a'] }, '无关领取不清滞留条目（份额继续占用）');
   await rig.readyJob('job-wb2-c', 'C'.repeat(10)); // 空闲 → 合并 followup（延后说明）
   assert.equal(rig.calls.followup.length, 2, 'C 的载体到达（延后说明，非正文）');
   assert.ok(!textOf(rig.calls.followup[1]).includes('C'.repeat(10)),
@@ -5757,7 +5869,7 @@ hostTest('WB-4：尾部记账口径——领取/丢弃出册、注入失败回�
     await rig.readyJob('job-wb4-a', 'A'.repeat(10));
     const subject = ledger.subjects.get(rig.OWNER);
     const [id] = [...subject.unclaimedSends.keys()];
-    assert.deepEqual(subject.unclaimedSends.get(id), { chars: 10, items: 1 }, '注入登记：载体消息 id → {chars, items}（正文份额＝1 条目，WAIT-ITEMS-01）');
+    assert.deepEqual(subject.unclaimedSends.get(id), { chars: 10, items: 1, jobs: ['job-wb4-a'] }, '注入登记：载体消息 id → {chars, items, jobs}（正文份额＝1 条目，WAIT-ITEMS-01）');
     rig.listeners.get('agent/inbox/discarded')({ agent: { id: rig.OWNER }, message: { id } });
     assert.equal(subject.unclaimedSends.size, 0, '丢弃出册（份额随派生值自然释放）');
   }

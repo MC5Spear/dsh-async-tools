@@ -1189,7 +1189,11 @@ test('R28 判据13：设置界面 21 字段逐项在场 + flag spec 矩阵 + res
   assert.equal(spec.field, 'silentFailureGuard');
   assert.equal(spec.format(true), 'true');
   assert.equal(spec.format(false), 'false');
-  assert.equal(spec.format(undefined), 'false', '无覆盖（undefined）显示生效值 false');
+  // 非布尔一律空串（设计 §5.5）：坏值不冒充「关」——基线文本为空，点击得到
+  // "true"、再点得到 "false"，两次都与基线不同，修复到「关」成为可能。
+  assert.equal(spec.format(undefined), '', '缺键按空基线呈现（真实链的值层经 schema 补默认，见不到缺键）');
+  assert.equal(spec.format('INVALID_BOOLEAN'), '', '启动落盘的非布尔坏值映射成空基线');
+  assert.equal(spec.format(1), '', '数字坏值同样是空基线');
   assert.deepEqual(spec.parse('true'), { kind: 'set', value: true });
   assert.deepEqual(spec.parse(' true '), { kind: 'set', value: true }, '草稿 trim 后判');
   assert.deepEqual(spec.parse('false'), { kind: 'set', value: false }, '显式 false 也是用户覆盖');

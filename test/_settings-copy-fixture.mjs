@@ -1,9 +1,6 @@
 // 设置/待答面板界面文案的**逐字夹具**（需求 5.7.4–5.7.7 表格逐行转写）。
 // 纪律（two-planes T18c 消费）：
 // - 值＝需求表格单元原文，一词之差即红；改需求表必须同步改这里。
-//   （历史分叉已消除：DOC-U02-RUNTIME 与 GOAL-SETTINGS-SUPPLY-COPY 两处
-//   先前分叉的需求原文——含 5.7.5 停供变体行——已由需求负责人核准并同步，
-//   夹具回归与需求表逐字一致，不再登记分叉。）
 // - 同格多句（表内以「；」分句）拆成独立键，JOINED_CELLS 记录拼接复原关系；
 // - en 单复数变体键（ask.countOne 等）在 zh 侧注册同值键保键集相等——夹具
 //   两档都收录（zh 侧收录同值形态）；
@@ -28,7 +25,7 @@ export const FIXTURE = {
     'degraded.startup': '已保存的设置有误。插件暂时使用出厂默认值。请修正标出的设置后保存。',
     'degraded.startupReadonly': '部分设置无效，插件暂时使用默认值。此处只能查看设置。',
     'degraded.runtimeRejected': '新设置无效，插件仍在使用上次生效的值。',
-    'goal.authorizationUnknown': '暂时无法确认目标继续设置。请使用 DSH 的目标栏继续目标。',
+    'goal.authorizationUnknown': '暂时无法确认目标继续设置。现在准备的模型请求不能使用本插件继续目标。DSH 原有权限不变。',
     save: '保存',
     saving: '正在保存…',
     saveFailed: '没有保存设置。修改仍保留在此页。',
@@ -47,7 +44,6 @@ export const FIXTURE = {
     'readout.unknown': '未知',
     'readout.secondsUnit': '{数值} 秒',
     'readout.subSecond': '小于 0.01 秒',
-    configKeyLine: '配置键：{键}',
     'help.a11yName': '{名称}的说明',
     invalidNumber: '请输入有效数字。',
     invalidInteger: '请输入正整数。',
@@ -80,7 +76,7 @@ export const FIXTURE = {
     maxResultChars: '结果字符上限',
     workflowProgressLog: '向 Agent 发送工作流进度',
     fullCommandEcho: '向 Agent 附上命令和脚本原文',
-    agentManageGoal: '允许 Agent 继续已停止的目标',
+    agentManageGoal: '允许 Agent 继续已暂停的目标',
     subagentProvider: '子代理创建后端',
     jobKind: '命令作业类型标识',
     silentFailureGuard: '提醒检查没有输出的命令',
@@ -97,7 +93,7 @@ export const FIXTURE = {
     'hint.maxResultChars': '限制同一次送给 Agent 的结果内容总量。多项结果共用上限；太长时会标明哪些内容被省略。',
     'hint.workflowProgressLog': '开启后，后台作业的结果读取可附阶段进度；首次等待内直接完成的编排只返回完成信息与最终结果，不附这些进度。界面里的原始记录仍可查看。',
     'hint.fullCommandEcho': '开启后，交付后台结果时可附上命令或脚本原文；原文和结果共用字符上限。',
-    'hint.agentManageGoal': '本版不提供插件的目标继续工具。打开此开关也不会启用它。要继续目标，请使用 DSH 的目标栏。',
+    'hint.agentManageGoal': '这个功能默认关闭。打开后，Agent 可以在原来的会话里接着做已经暂停的目标，不用再请用户确认。打开开关不会自动启动任务，已经用掉的轮次也不会清零。Agent 不能用这个功能继续被 DSH 标为「受阻」的目标。\n\n已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。',
     'hint.subagentProvider': '选择由哪项服务创建子代理。此处不选模型。',
     'hint.jobKind': '用于在作业列表和日志中识别命令作业。',
     'hint.silentFailureGuard': '在已选预设中，如果命令没有输出且有迹象表明它可能没运行，会提示 Agent 先检查。',
@@ -111,25 +107,25 @@ export const FIXTURE = {
     'opt.uiLang.en': 'English',
     'opt.agentLang.en': 'English（默认）',
     'opt.agentLang.zh': '中文',
-    'groupHint.budget.firstWait': '启动后先等多久。单次请求短于下限或长于上限时，按相应边界取值。任务先完成就直接返回。',
+    'groupHelp.budget.firstWait': '启动命令或工作流时，Agent 会先等一段时间。如果任务先完成，Agent 就直接收到结果；如果等到时间用完，Agent 会先收到作业编号，任务在后台继续。',
     'groupHelp.budget.firstWaitExample': '例如，首次等待设为 20 秒。命令在 20 秒内完成，就直接拿到结果；没完成就先拿到作业编号，结果随后送达。插话或取消等待也可提前结束等待，后台任务继续运行。',
-    'groupHint.budget.singleWait': '任务启动后，每次最多等多久。上下限约束正时长请求；填 0 只检查当前状态和可用结果。',
-    'groupHelp.budget.ranges': '默认首次等待或示例时长须在各自的上下限内；子代理状态检查间隔不能超过单次等待上限。',
+    'groupHelp.budget.singleWait': '任务启动后，Agent 再来查询时，可以指定这一次最多等多久。填 0 就立即查看当前状态和已有结果，不等待。',
+    'groupHelp.budget.ranges': '两种等待各有上下限。首次等待请求超出范围时，插件按相应的下限或上限等待；任务启动后的查询只对大于 0 的等待时间应用上下限。默认首次等待和等待示例都须在各自的范围内，子代理状态检查间隔不能超过单次等待上限。',
     'groupHelp.agentContent.chars': '超出上限时可能只收到首尾，或稍后再收到剩余内容。按结果提示找回；作业状态与必要诊断另计。这里按字符计数，不是 token 上限。',
     'groupHelp.agentContent.shared': '附加文字也占用结果字符上限。关闭工作流进度或原文，不会隐藏命令输出、最终结果或必要诊断。',
     'groupHelp.advanced.backend': '留空使用默认后端。所填服务必须已安装，并支持继续与子代理协作；否则创建时会说明原因。',
     'groupHelp.presets.emptyList': '取消全部勾选并保存后，这些功能将不再应用于任何预设。已启动的任务和已经出现在面板里的问题不受影响。',
     'groupHelp.ask.lateAnswer': '问题还在面板时，可以补答。找不到题目或面板提示未送达时，请到原会话直接回复。',
-    // ── 字段级帮助：八个字段第一段为用途说明、第二段为「配置键：<键>」；其余字段
-    //    的用途由 hint 与组级帮助承担，不设只有配置键的空帮助 ──
-    'help.boundPresets': '默认选中本插件的两个预设。已选的预设暂时找不到时，也能取消勾选。「刷新」只重新读取名单，不保存修改。\n\n配置键：boundPresets',
-    'help.defaultWaitMs': '示例中的时间必须在「单次等待下限」和「单次等待上限」之间。要修改下限或上限，请先确认这个示例值仍在范围内。\n\n配置键：defaultWaitMs',
-    'help.pollIntervalMs': '此间隔不能超过「单次等待上限」。有状态更新时，不必等到下次检查。\n\n配置键：pollIntervalMs',
-    'help.maxResultChars': '例如，两份结果同时到达会共用上限。如果某份被截短，先按结果提示续取，不必改设置。请填正整数；这里数的是字符，不是 token。\n\n配置键：maxResultChars',
-    'help.workflowProgressLog': '阶段进度也占用结果字符数。想让 Agent 少读一些，但仍能查看界面里的进度，可保持关闭。\n\n配置键：workflowProgressLog',
-    'help.fullCommandEcho': '结果先占用字符数；有余量时才附上命令或脚本。要查看没附上或被截短的原文，请打开界面的调用记录。\n\n配置键：fullCommandEcho',
-    'help.jobKind': '如果留空再保存，会清除自定义值。这个设置不改变命令怎样运行。\n\n配置键：jobKind',
-    'help.silentFailureGuard': '提示出现时，先查退出信息和预期变化。仍不能确定命令是否运行时，再用一条无副作用的命令检查，不要直接重跑。\n\n配置键：silentFailureGuard',
+    // ── 字段级帮助：八个字段为需求 5.7.5 第二表的展开帮助原文；普通帮助不显示
+    //    配置键（需求 5.6）。其余字段的用途由 hint 与组级帮助承担 ──
+    'help.boundPresets': '默认选中本插件的两个预设。已选的预设暂时找不到时，也能取消勾选。「刷新」只重新读取名单，不保存修改。',
+    'help.defaultWaitMs': '示例中的时间必须在「单次等待下限」和「单次等待上限」之间。要修改下限或上限，请先确认这个示例值仍在范围内。',
+    'help.pollIntervalMs': '此间隔不能超过「单次等待上限」。有状态更新时，不必等到下次检查。',
+    'help.maxResultChars': '例如，两份结果同时到达会共用上限。如果某份被截短，先按结果提示续取，不必改设置。请填正整数；这里数的是字符，不是 token。',
+    'help.workflowProgressLog': '阶段进度也占用结果字符数。想让 Agent 少读一些，但仍能查看界面里的进度，可保持关闭。',
+    'help.fullCommandEcho': '结果先占用字符数；有余量时才附上命令或脚本。要查看没附上或被截短的原文，请打开界面的调用记录。',
+    'help.jobKind': '如果留空再保存，会清除自定义值。这个设置不改变命令怎样运行。',
+    'help.silentFailureGuard': '提示出现时，先查退出信息和预期变化。仍不能确定命令是否运行时，再用一条无副作用的命令检查，不要直接重跑。',
     // ── 5.7.6 选择适用预设时的状态 ──
     'preset.effectiveList': '当前适用：{预设列表}',
     'preset.noneBound': '当前不应用于任何预设',
@@ -179,8 +175,8 @@ export const FIXTURE = {
     'ask.selectHint.many': '多选',
     'ask.answer': '提交',
     'ask.ignore': '不答',
-    'ask.submitting': '正在提交…',
-    'ask.skipInProgress': '正在标记为不答…',
+    'ask.submitted': '回答已提交。',
+    'ask.skipped': '已标记为不答。',
     'ask.needSelect.one': '请选择一个选项，或填写自定义回答。',
     'ask.needSelect.many': '请选择一个或多个选项，或填写自定义回答。',
     'ask.customBlankInline': '请填写自定义回答，或取消选择这一项。',
@@ -192,7 +188,7 @@ export const FIXTURE = {
     'ask.rejectNothing': '请选择选项，或填写自定义回答。',
     'ask.submitUnconfirmed': '无法确认回答是否送达。',
     'ask.skipUnconfirmed': '无法确认是否已标记为不答。',
-    'ask.unconfirmedWaitRefresh': '请先等面板刷新，再决定是否重试。',
+    'ask.checking': '正在核对结果。',
     'ask.undeliveredPanel': '回答未送达。',
     'ask.undeliveredSkip': '「不答」未送达。',
     'ask.retryInPanel': '可以在面板中重试。',
@@ -202,12 +198,9 @@ export const FIXTURE = {
     'ask.undeliveredSkipFinal': '「不答」未送达，无法在面板里重试。',
     'ask.gone': '这道题已无法在面板里处理。',
     'ask.goneHint': '如仍需回答，请在原会话回复。',
-    'ask.deliveryUnconfirmed': '尚无法确认这次操作已送达。',
-    'ask.deliveryUnconfirmedHint': '请先到原会话查看。',
     'ask.extendDenied': '未能增加等待时间。',
     'ask.extendDeniedHint': '请查看刷新后的剩余时间。',
     'ask.extendUnconfirmed': '无法确认是否已加时。',
-    'ask.extendUnconfirmedHint': '请先等剩余时间刷新，避免重复加时。',
     'ask.noWaiting': '本会话没有还在等待回答的问题。',
     'ask.noWaitingHint': '仍可回答面板中已超时的问题。',
     'ask.dismissLost': '知道了'
@@ -230,7 +223,7 @@ export const FIXTURE = {
     'degraded.startup': 'Saved settings are invalid. The plugin is using factory defaults for now. Fix the marked settings and save.',
     'degraded.startupReadonly': 'Some settings are invalid, so the plugin is using defaults for now. Settings are read-only here.',
     'degraded.runtimeRejected': 'The new settings are invalid. The plugin is still using the last valid values.',
-    'goal.authorizationUnknown': 'Couldn’t check the goal continuation setting. Use DSH’s goal bar to resume the goal.',
+    'goal.authorizationUnknown': 'The goal continuation setting couldn’t be verified. Model requests prepared now can’t use this plugin to resume a goal. Existing DSH permissions are unchanged.',
     save: 'Save',
     saving: 'Saving…',
     saveFailed: 'Settings weren’t saved. Your edits are still on this page.',
@@ -249,7 +242,6 @@ export const FIXTURE = {
     'readout.unknown': 'Unknown',
     'readout.secondsUnit': '{数值} s',
     'readout.subSecond': 'Less than 0.01 s',
-    configKeyLine: 'Config key: {键}',
     'help.a11yName': 'Help for {名称}',
     invalidNumber: 'Enter a valid number.',
     invalidInteger: 'Enter a positive whole number.',
@@ -282,7 +274,7 @@ export const FIXTURE = {
     maxResultChars: 'Result character limit',
     workflowProgressLog: 'Send workflow progress to the agent',
     fullCommandEcho: 'Attach the original command or script for the agent',
-    agentManageGoal: 'Let the agent resume a stopped goal',
+    agentManageGoal: 'Let the agent resume a paused goal',
     subagentProvider: 'Subagent backend',
     jobKind: 'Command job type',
     silentFailureGuard: 'Warn when a command may not have run',
@@ -299,7 +291,7 @@ export const FIXTURE = {
     'hint.maxResultChars': 'Limits how much result text is sent to the agent at once. Results delivered together share the limit, and shortened results show what was omitted.',
     'hint.workflowProgressLog': 'When on, reading a background job\'s result may include phase progress; a workflow that finishes within the first wait returns only its completion info and final result, without these updates. Original records are still available in the interface.',
     'hint.fullCommandEcho': 'Include the original command or script with background results. It shares the same character limit as the result text.',
-    'hint.agentManageGoal': 'This version doesn’t offer the plugin’s goal continuation tool. Turning this setting on won’t make it available. To resume a goal, use DSH’s goal bar.',
+    'hint.agentManageGoal': 'This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked.\n\nKnown limitation: With this feature on, the agent can resume a goal even if you paused it yourself.',
     'hint.subagentProvider': 'Choose the service that starts subagents. This does not select a model.',
     'hint.jobKind': 'Identifies command jobs in job lists and logs.',
     'hint.silentFailureGuard': 'For selected presets, tell the agent to check when a command has no output and may not have run.',
@@ -313,26 +305,26 @@ export const FIXTURE = {
     'opt.uiLang.en': 'English',
     'opt.agentLang.en': 'English (default)',
     'opt.agentLang.zh': '中文',
-    'groupHint.budget.firstWait': 'How long to wait after starting. If a request falls outside the range, the nearer limit applies. If the work finishes sooner, the result returns right away.',
+    'groupHelp.budget.firstWait': 'When a command or workflow starts, the agent waits for a set amount of time. If the work finishes first, the agent gets the result right away. If the wait ends first, the agent gets a job ID and the work keeps running in the background.',
     'groupHelp.budget.firstWaitExample': 'For example, with a 20-second first wait, a command that finishes in time returns its result right away. Otherwise, the job ID comes first and the result follows later. If you interrupt the conversation or cancel the wait, the job keeps running.',
-    'groupHint.budget.singleWait': 'How long to wait on work that has already started. The range applies to positive durations. Use 0 to check the current status and available results without waiting.',
-    'groupHelp.budget.ranges': 'Keep the default first wait and the example duration within their own ranges. The subagent check interval can’t exceed the maximum wait per call.',
+    'groupHelp.budget.singleWait': 'After work has started, the agent can choose how long to wait each time it checks. Use 0 to see the current status and available results without waiting.',
+    'groupHelp.budget.ranges': 'The two waits have separate limits. If a first-wait request is outside its range, the plugin uses the corresponding limit. For later checks, the limits apply only to waits greater than 0. The default first wait and the example duration must each be within its own range. The subagent status check interval can’t exceed the maximum wait per call.',
     'groupHelp.agentContent.chars': 'Results over the limit may show only the start and end, or arrive in parts. Use the directions shown with the result to recover what’s available. Job status and essential diagnostics are counted separately. This is a character limit, not a token limit.',
     'groupHelp.agentContent.shared': 'Extra text also counts toward the result character limit. Turning off progress updates or original text does not hide command output, final results, or essential diagnostics.',
     'groupHelp.advanced.backend': 'Leave blank to use the default backend. A custom backend must be available and support continuing a subagent session. If it can’t, the creation attempt explains why.',
     'groupHelp.presets.emptyList': 'Clear all selections and save to apply these features to no presets. Running jobs and questions already in the panel are not affected.',
     'groupHelp.ask.lateAnswer': 'You can answer later while the question is still in the panel. If it’s gone or the panel says the answer wasn’t delivered, reply in the original session.',
-    // ── field help: eight fields carry a usage paragraph first and the
-    //    “Config key: <key>” line second. The rest rely on hints and group help;
-    //    no config-key-only help region is rendered ──
-    'help.boundPresets': 'The two bundled presets are selected by default. You can uncheck a saved preset even if it no longer appears in the list. Refresh reloads the list without saving edits.\n\nConfig key: boundPresets',
-    'help.defaultWaitMs': 'The example must be between Minimum wait per call and Maximum wait per call. If you change either limit, check that the example still fits.\n\nConfig key: defaultWaitMs',
-    'help.pollIntervalMs': 'This interval can’t exceed Maximum wait per call. An incoming state update doesn’t have to wait for the next check.\n\nConfig key: pollIntervalMs',
-    'help.maxResultChars': 'For example, two results delivered together share the limit. If one is shortened, follow the result’s instructions to read more without changing the setting. Enter a positive whole number. The limit counts characters, not tokens.\n\nConfig key: maxResultChars',
-    'help.workflowProgressLog': 'Progress updates count toward the result character limit. Leave this off to send less text to the agent while keeping progress visible in the interface.\n\nConfig key: workflowProgressLog',
-    'help.fullCommandEcho': 'The result uses the allowance first. The command or script is attached only if there’s room. For missing or shortened original text, open the tool call record in the interface.\n\nConfig key: fullCommandEcho',
-    'help.jobKind': 'Leaving the field blank and saving clears the custom value. It doesn’t change how the command runs.\n\nConfig key: jobKind',
-    'help.silentFailureGuard': 'If this warning appears, first check the exit information and expected changes. If it’s still unclear whether the command ran, use a separate harmless check instead of immediately rerunning it.\n\nConfig key: silentFailureGuard',
+    // ── field help: eight fields render the requirements 5.7.5 expanded-help
+    //    originals; ordinary help never shows a config key (5.6). The rest rely
+    //    on hints and group help; no config-key-only help region is rendered ──
+    'help.boundPresets': 'The two bundled presets are selected by default. You can uncheck a saved preset even if it no longer appears in the list. Refresh reloads the list without saving edits.',
+    'help.defaultWaitMs': 'The example must be between Minimum wait per call and Maximum wait per call. If you change either limit, check that the example still fits.',
+    'help.pollIntervalMs': 'This interval can’t exceed Maximum wait per call. An incoming state update doesn’t have to wait for the next check.',
+    'help.maxResultChars': 'For example, two results delivered together share the limit. If one is shortened, follow the result’s instructions to read more without changing the setting. Enter a positive whole number. The limit counts characters, not tokens.',
+    'help.workflowProgressLog': 'Progress updates count toward the result character limit. Leave this off to send less text to the agent while keeping progress visible in the interface.',
+    'help.fullCommandEcho': 'The result uses the allowance first. The command or script is attached only if there’s room. For missing or shortened original text, open the tool call record in the interface.',
+    'help.jobKind': 'Leaving the field blank and saving clears the custom value. It doesn’t change how the command runs.',
+    'help.silentFailureGuard': 'If this warning appears, first check the exit information and expected changes. If it’s still unclear whether the command ran, use a separate harmless check instead of immediately rerunning it.',
     // ── 5.7.6 (preset selection states) ──
     'preset.effectiveList': 'Applies to: {预设列表}',
     'preset.noneBound': 'No presets selected',
@@ -381,8 +373,8 @@ export const FIXTURE = {
     'ask.selectHint.many': 'Choose one or more',
     'ask.answer': 'Submit',
     'ask.ignore': 'Skip',
-    'ask.submitting': 'Submitting…',
-    'ask.skipInProgress': 'Skipping…',
+    'ask.submitted': 'Answer submitted.',
+    'ask.skipped': 'Question marked as skipped.',
     'ask.needSelect.one': 'Choose one option or enter a custom answer.',
     'ask.needSelect.many': 'Choose one or more options or enter a custom answer.',
     'ask.customBlankInline': 'Enter a custom answer or deselect it.',
@@ -394,7 +386,7 @@ export const FIXTURE = {
     'ask.rejectNothing': 'Choose an option or enter a custom answer.',
     'ask.submitUnconfirmed': 'Couldn’t confirm whether the answer was delivered.',
     'ask.skipUnconfirmed': 'Couldn’t confirm whether the question was skipped.',
-    'ask.unconfirmedWaitRefresh': 'Wait for the panel to refresh before trying again.',
+    'ask.checking': 'Checking the result.',
     'ask.undeliveredPanel': 'The answer wasn’t delivered.',
     'ask.undeliveredSkip': 'The skip wasn’t delivered.',
     'ask.retryInPanel': 'You can try again in the panel.',
@@ -404,12 +396,9 @@ export const FIXTURE = {
     'ask.undeliveredSkipFinal': 'The skip wasn’t delivered and can’t be retried from the panel.',
     'ask.gone': 'This question is no longer available in the panel.',
     'ask.goneHint': 'If you still need to answer, reply in the original session.',
-    'ask.deliveryUnconfirmed': 'Delivery hasn’t been confirmed.',
-    'ask.deliveryUnconfirmedHint': 'Check the original session first.',
     'ask.extendDenied': 'No time was added.',
     'ask.extendDeniedHint': 'Check the remaining time after the panel refreshes.',
     'ask.extendUnconfirmed': 'Couldn’t confirm the extension.',
-    'ask.extendUnconfirmedHint': 'Wait for the remaining time to refresh before extending again.',
     'ask.noWaiting': 'This session has no questions still waiting for an answer.',
     'ask.noWaitingHint': 'You can still answer timed-out questions shown in the panel.',
     'ask.dismissLost': 'Dismiss'
@@ -428,7 +417,12 @@ export const DELETED_KEYS = [
   'ask.countStale', 'ask.callFailed', 'ask.stateFailed', 'ask.answerRejected',
   'ask.undelivered', 'ask.extendFailed', 'ask.extendRejected', 'ask.lostAnswer',
   'ask.composing', 'ask.needAnswer', 'ask.needCustom',
-  'ask.rejectBlankCustom', 'ask.rejectSingleBoth'
+  'configKeyLine', 'groupHint.budget.firstWait', 'groupHint.budget.singleWait',
+  'ask.rejectBlankCustom', 'ask.rejectSingleBoth',
+  // ASK-ACTION-FEEDBACK-01 设计 §4 第 6 条：等待与核对不出按钮进度文案、重试句与
+  // 宽限句；未确认与核对中由各自的单句承担。
+  'ask.submitting', 'ask.skipInProgress', 'ask.unconfirmedWaitRefresh',
+  'ask.deliveryUnconfirmed', 'ask.deliveryUnconfirmedHint', 'ask.extendUnconfirmedHint'
 ];
 
 /** 需求表内同格多句的行：按键序以 sep 拼接必须复原整格（zh 分句符「；」直接

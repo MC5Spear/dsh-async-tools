@@ -61,10 +61,19 @@ const clickBy = (selectorJs, label) => evaluate(page, `(() => {
   target.click();
   return 'clicked';
 })()`);
-/** 期望文案（需求 5.7.5 agentManageGoal 行、5.7.4 组标题行——zh/en 两语逐字）。 */
+/** 期望文案（需求 5.7.5 agentManageGoal 标签行与「紧接开关旁的说明」行——zh/en 两语逐字）。
+ *  目标继续语义只认「已暂停」（paused，含用户手动暂停）。 */
 const COPY = {
-  zh: { group: '目标继续', label: '允许 Agent 继续已停止的目标' },
-  en: { group: 'Goal continuation', label: 'Let the agent resume a stopped goal' }
+  zh: {
+    group: '目标继续',
+    label: '允许 Agent 继续已暂停的目标',
+    limit: '已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。'
+  },
+  en: {
+    group: 'Goal continuation',
+    label: 'Let the agent resume a paused goal',
+    limit: 'Known limitation: With this feature on, the agent can resume a goal even if you paused it yourself.'
+  }
 };
 const expect = COPY[lang] ?? COPY.zh;
 const urlMatch = /^(https?:\/\/[^/?#]+)\/?\?token=(.+)$/.exec(urlArg ?? '');
@@ -76,11 +85,13 @@ async function openGui() {
   await waitFor(page, 'document.querySelectorAll("button,[role=button]").length', (n) => n > 0, 15000);
 }
 async function gotoPluginPage() {
-  const nav1 = await clickBy(`[...document.querySelectorAll('button,[role=button],a')].find((n) => (n.getAttribute('aria-label') || '') === '插件')`, '插件');
+  // 宿主导航的可访问名随浏览器语言：zh「插件」、en「Plugins」（宿主界面，非候选文案）。
+  const navLabel = lang === 'zh' ? '插件' : 'Plugins';
+  const nav1 = await clickBy(`[...document.querySelectorAll('button,[role=button],a')].find((n) => (n.getAttribute('aria-label') || '') === ${JSON.stringify(navLabel)})`, navLabel);
   if (nav1 !== 'clicked') fail(`插件入口未找到（${nav1}）；现场=${await domDump()}`);
   await sleep(2500);
   await ensureNoDialog();
-  const nav2 = await clickBy(`[...document.querySelectorAll('*')].find((n) => /^查看 (异步工具|dsh-async-tools)$/.test((n.getAttribute('aria-label') || '').trim()))`, '查看 异步工具/dsh-async-tools');
+  const nav2 = await clickBy(`[...document.querySelectorAll('*')].find((n) => /^(查看 (异步工具|dsh-async-tools)|View (Async tools|dsh-async-tools))$/.test((n.getAttribute('aria-label') || '').trim()))`, '查看/View 异步工具/dsh-async-tools');
   if (nav2 !== 'clicked') fail(`插件详情入口未找到（${nav2}）；现场=${await domDump()}`);
   await sleep(3000);
   await waitFor(page, 'document.querySelector("[data-plugin-config]") !== null', (v) => v === true, 15000);
@@ -214,6 +225,18 @@ try {
     row0.present === true ? `现场文本片段：${row0.text.slice(0, 160)}` : '行缺席');
   check('GV-2c 默认未勾选（需求 5.2 出厂默认 false）', row0.present === true && row0.checked === false,
     `checked=${String(row0.checked)}`);
+  // GV-2d 需求 5.7.5 L719：手动暂停也可继续的已知限制紧接开关旁显示，无需点问号。
+  // 行容器可能只包开关与标签，说明段落在相邻节点，取开关最近的可滚动祖先整段文本。
+  const limitText = await evaluate(page, `(() => {
+    const el = document.querySelector('#plugin-config-agentManageGoal');
+    if (el === null) return '';
+    let node = el.parentElement;
+    while (node !== null && node !== document.body && node.textContent.trim().length < 120) node = node.parentElement;
+    return node === null ? '' : node.textContent.replace(/\\s+/g, ' ').trim();
+  })()`);
+  check(`GV-2d 开关旁已知限制两语逐字且无需点问号（期望「${expect.limit}」）`,
+    typeof limitText === 'string' && limitText.includes(expect.limit),
+    `现场片段：${String(limitText).slice(0, 240)}`);
   await shot('goal-group-default');
 
   // GV-3 勾选→保存→重载持久
