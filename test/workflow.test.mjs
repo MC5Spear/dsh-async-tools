@@ -707,6 +707,12 @@ hostTest('async_workflow（R34-g·zh）：完成渲染与截断标注随 agentLa
   assert.ok(result.result.includes('"\n}\n'), '中文档同样保首尾');
   assert.ok(result.result.includes('本次结果字符上限：40'), 'zh 档当次上限行逐字（{上限} 占位名按需求表存储）');
   assert.ok(result.result.endsWith('异步工具设置 → 发送给 Agent 的内容 → 结果字符上限'), 'zh 档定位行逐字收尾');
+  // WAIT-S01：编排首等直付被裁剪时同样直接附句柄与续取调用（zh 档），先于上限行。
+  const jobId = f.jobsFake.views()[0].id;
+  const zhContinuation = `作业 ${jobId}：本次输出省略的中段已保留，没有丢失。需要继续读取时调用：\n  async_wait(wait_ms=0, targets=[{kind:"job", id:"${jobId}"}])`;
+  assert.ok(result.result.includes(zhContinuation), 'zh 档续取说明在场、可直接照抄');
+  assert.ok(result.result.indexOf(zhContinuation) < result.result.indexOf('本次结果字符上限：40'),
+    '续取说明先于上限行（需求 5.7.10「先显示该次结果的找回方式」）');
 });
 
 hostTest('async_workflow（R34-h）：首直付预算只限正文——状态头整段保留，头部额度不得流入结果尾部', async () => {
@@ -721,9 +727,14 @@ hostTest('async_workflow（R34-h）：首直付预算只限正文——状态头
   assert.ok(result.result.startsWith(head), '状态头必须整段保留（需求 §2.2.3：状态说明另计、不占内容份额）');
   assert.ok(result.result.includes(`[output truncated: ${String(body.length - 1)} chars omitted]`),
     `省略量必须按正文计算（正文 ${String(body.length)} 字符、份额 1）`);
-  assert.ok(result.result.includes('}\nCharacter limit for this result: 1\nAsync tool settings → What the agent receives → Result character limit'),
-    '正文可见尾恰为份额 1 的最后一个字符；上限行随裁剪事实附在正文尾（D2，说明行不占份额）');
-  const markerless = result.result.slice(head.length).replace(/\[output truncated: \d+ chars omitted\]/, '');
+  const jobId = f.jobsFake.views()[0].id;
+  const limitTail = 'Character limit for this result: 1\nAsync tool settings → What the agent receives → Result character limit';
+  const continuation = `Job ${jobId}: the omitted middle of this output is kept, not lost. To continue reading it, call:\n  async_wait(wait_ms=0, targets=[{kind:"job", id:"${jobId}"}])`;
+  assert.ok(result.result.includes(`}\n${continuation}\n${limitTail}`),
+    '正文可见尾恰为份额 1 的最后一个字符；续取说明（WAIT-S01：直接附句柄与调用）先于上限行随裁剪事实附在正文尾（说明行不占份额）');
+  const markerless = result.result.slice(head.length)
+    .replace(/\[output truncated: \d+ chars omitted\]/, '')
+    .replace(`\n${continuation}\n${limitTail}`, '\n');
   assert.ok(!/x/.test(markerless), '正文可见字符不得超过份额（markerless 段不得含任何 x）');
   // RA-WORKFLOW-BODY-BUDGET 的对象面锚：内部计量 bodyChars 不得
   // 泄漏进返回对象——宿主层 output.schema 对 completed 载体拒额外键，泄漏即整条

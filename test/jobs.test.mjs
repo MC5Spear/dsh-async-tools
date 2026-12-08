@@ -414,6 +414,55 @@ hostTest('async_run：输出超限时标记 truncated', async () => {
   assert.ok(zhResult.note.includes('异步工具设置 → 发送给 Agent 的内容 → 结果字符上限'), 'zh 档定位行逐字');
 });
 
+hostTest('WAIT-S01：首等内完成且直付被份额裁剪 → note 直接附作业句柄与续取调用、排在上限行之前（两语）；未裁剪不附', async () => {
+  // 修前形态：被裁剪的首等直付结果只有上限两行，既没有 job_id 也没有续取
+  // 调用——模型要先去 job_list 找编号才知道省略的中段可取（修前红）。
+  const expectations = [
+    ['en', 'the omitted middle of this output is kept', 'Character limit for this result: 100'],
+    ['zh', '省略的中段已保留', '本次结果字符上限：100']
+  ];
+  let first = true;
+  for (const [lang, keepLine, limitLine] of expectations) {
+    if (!first) {
+      // 同主体串行合计会把后一腿份额清零——按装置约定视为新输入代。
+      const subject = ledger.subjects.get(exec.agent.id);
+      subject.generation.spent = 0;
+      subject.generation.spentItems = 0;
+      subject.batch = null;
+    }
+    first = false;
+    const f = fakeCtx();
+    const { proc } = fakeProc({ text: 'x'.repeat(3000) });
+    f.installShellExecute(() => Promise.resolve(proc));
+    const tool = createRunTool(f.ctx, resolveConfig({ toolName: 'async_run', maxResultChars: 100, agentLang: lang }));
+    const result = await tool.execute({ command: 'x', description: 'x' }, exec);
+    assert.equal(result.status, 'completed', `${lang}：首等内完成、直付`);
+    assert.equal(result.truncated, true, `${lang}：前置——被份额裁剪`);
+    const jobId = f.jobsFake.views()[0].id;
+    const call = `async_wait(wait_ms=0, targets=[{kind:"job", id:"${jobId}"}])`;
+    assert.ok(result.note.includes(jobId), `${lang}：作业句柄在场`);
+    assert.ok(result.note.includes(keepLine), `${lang}：中段已保留的说明在场`);
+    assert.ok(result.note.includes(call), `${lang}：续取调用可直接照抄`);
+    assert.ok(result.note.includes(limitLine), `${lang}：上限行仍在`);
+    assert.ok(result.note.indexOf(call) < result.note.indexOf(limitLine),
+      `${lang}：续取说明先于上限行（需求 5.7.10「先显示该次结果的找回方式」）`);
+    const text = tool.output.render({ command: 'x' }, result).map((part) => part.text).join('\n');
+    assert.ok(text.includes(call), `${lang}：模型可见文本含续取调用`);
+  }
+  // 未裁剪的直付结果不附续取说明。
+  const f = fakeCtx();
+  const subject = ledger.subjects.get(exec.agent.id);
+  subject.generation.spent = 0;
+  subject.generation.spentItems = 0;
+  subject.batch = null;
+  const { proc } = fakeProc({ text: 'short' });
+  f.installShellExecute(() => Promise.resolve(proc));
+  const result = await createRunTool(f.ctx, resolveConfig({ toolName: 'async_run', maxResultChars: 100 }))
+    .execute({ command: 'x', description: 'x' }, exec);
+  assert.equal(result.truncated, false, '前置：未裁剪');
+  assert.ok(!/async_wait/.test(result.note ?? ''), '未裁剪不附续取说明');
+});
+
 // ---------------------------------------------------------------------------
 // 以下用例是缺陷防御组。
 // ---------------------------------------------------------------------------

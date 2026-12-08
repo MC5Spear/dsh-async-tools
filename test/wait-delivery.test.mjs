@@ -4152,6 +4152,70 @@ hostTest('REC-I：注记与正文完成消息同队列部分失败——注记�
   assert.equal(entry.readFailedNoted, true, '送达后占位置位');
 });
 
+hostTest('RR-R10c（WAIT-READ-NOTICE-ROLLBACK-01）：宿主明确拒绝「读取失败」完成通知——退回条目名额并清提示占位，条目不记已送达、不把未知正文当成已交付；读取恢复后同一编号照常投正文、不再投读取失败注记。对照确已送达——占位保持、不重复提示，读取恢复后同一编号同样投正文', async () => {
+  const seedFailed = async (rig, jobId) => {
+    ledger.noteJobStarted(rig.ctx, rig.config, jobId, rig.OWNER);
+    const entry = ledger.jobs.get(jobId);
+    entry.terminal = { status: 'completed' };
+    return entry;
+  };
+  // 拒绝腿：第一条 inject（读取失败注记）被宿主拒绝。
+  {
+    const rig = sRig({ injectFailsAt: 1 });
+    const entry = await seedFailed(rig, 'job-rr10c-a');
+    let failing = true;
+    rig.ctx.jobs.read = async () => {
+      if (failing) throw new Error('rr10c read down');
+      return { chunks: [{ channel: 'stdout', text: 'BODY-RR10C-A' }] };
+    };
+    await ledger.readSettled('job-rr10c-a');
+    assert.equal(entry.readFailed, true, '前置：读取失败');
+    assert.equal(rig.calls.inject.length, 1, '注记尝试投递恰一次（无活等待：定论即投）');
+    assert.equal(entry.readFailedNoted, false, '被拒：提示占位已清（下一次仍会提示）');
+    assert.equal(entry.deliveredFact, null, '被拒：不记已送达');
+    assert.equal(entry.buffer, '', '被拒：未知正文没有进入已交付缓冲');
+    const subject = ledger.subjects.get(rig.OWNER);
+    assert.equal(subject.batch.items, 0, '被拒：条目名额退回');
+    assert.equal(subject.generation.spentItems, 0, '被拒：代内条目计数退回');
+    // 下一次结算：注记重投（被拒不等于提示过）。
+    await ledger.releaseWait(ledger.claimWait(rig.OWNER), rig.OWNER);
+    assert.equal(rig.calls.inject.length, 2, '注记重投恰一条');
+    assert.match(textOf(rig.calls.inject[1]), /\[read failed\]|\[读取失败\]/, '重投的是读取失败注记');
+    assert.equal(entry.readFailedNoted, true, '重投送达后占位置位');
+    // 读取恢复：同一编号重查读到正文——投正文，不再投读取失败注记。
+    failing = false;
+    assert.notEqual(await ledger.readSettled('job-rr10c-a'), null, '同一编号可重查');
+    assert.equal(entry.readFailed, false);
+    await ledger.releaseWait(ledger.claimWait(rig.OWNER), rig.OWNER);
+    assert.equal(rig.calls.inject.length, 3, '重查后恰投一条完成消息');
+    assert.match(textOf(rig.calls.inject[2]), /BODY-RR10C-A/, '投的是正文');
+    assert.ok(!/\[read failed\]|\[读取失败\]/.test(textOf(rig.calls.inject[2])), '不再投读取失败注记');
+    assert.equal(entry.deliveredFact.via, 'message', '正文送达后记事实');
+  }
+  // 对照腿：注记确已送达。
+  {
+    const rig = sRig();
+    const entry = await seedFailed(rig, 'job-rr10c-b');
+    let failing = true;
+    rig.ctx.jobs.read = async () => {
+      if (failing) throw new Error('rr10c read down');
+      return { chunks: [{ channel: 'stdout', text: 'BODY-RR10C-B' }] };
+    };
+    await ledger.readSettled('job-rr10c-b');
+    await ledger.releaseWait(ledger.claimWait(rig.OWNER), rig.OWNER);
+    assert.equal(rig.calls.inject.length, 1, '注记投递恰一次');
+    assert.equal(entry.readFailedNoted, true, '送达：占位保持');
+    assert.equal(entry.deliveredFact, null, '送达注记不等于正文已送达');
+    await ledger.releaseWait(ledger.claimWait(rig.OWNER), rig.OWNER);
+    assert.equal(rig.calls.inject.length, 1, '同一次失败不重复提示');
+    failing = false;
+    assert.notEqual(await ledger.readSettled('job-rr10c-b'), null, '占位不阻止同一编号重查');
+    await ledger.releaseWait(ledger.claimWait(rig.OWNER), rig.OWNER);
+    assert.equal(rig.calls.inject.length, 2);
+    assert.match(textOf(rig.calls.inject[1]), /BODY-RR10C-B/, '重查后投正文');
+  }
+});
+
 hostTest('REC-K：完成消息载体回滚凭据四字段——装配后增量经原路保留（V2 防退化锚，修前红）', async () => {
   // 预算 8 < 正文 32 ⇒ 完成消息按截断形态装配（text≠original）——删凭据的
   // original 走「text 拼接」分支会把截断文本混进缓冲（红），删 remainder 丢
@@ -5148,6 +5212,39 @@ hostTest('COPY-S01i：单个真实结果＋一个读取失败——仍点名该�
     assert.equal(rig.calls.followup[0].source.summary,
       lang === 'en' ? 'Job result: job-copy-s01-i1' : '作业结果：job-copy-s01-i1',
       `${lang}：单个真实结果点名该作业，读错注记不计成「2 份结果」`);
+  }
+});
+
+hostTest('COPY-S01j：读取失败条目超限的延后说明没有确认副本——批满后单独冲刷时标题报更新（两语），不报「待领取」；对照：有留存副本的真实延后同样单独冲刷时报待领取', async () => {
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang });
+    const token = ledger.claimWait(rig.OWNER);
+    for (let i = 1; i <= 10; i += 1) {
+      await rig.readyJob(`job-copy-s01-j${String(i).padStart(2, '0')}`, `J${i}`);
+    }
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.inject.length, 10, `${lang}：前置：10 条正文已冲刷，批未关（未领取）`);
+    assert.equal(ledger.subjects.get(rig.OWNER).batch.items, 10, '前置：批条目仍满');
+    // 第 11 条读取失败：条目上限已满 → 走延后说明；无活等待 → 立即单独冲刷。
+    ledger.noteJobStarted(rig.ctx, rig.config, 'job-copy-s01-j11', rig.OWNER);
+    ledger.jobs.get('job-copy-s01-j11').terminal = { status: 'completed' };
+    rig.ctx.jobs.read = async (jobId) => {
+      if (jobId === 'job-copy-s01-j11') throw new Error('copy-s01-j read failed');
+      return rig.reads.get(jobId);
+    };
+    await ledger.readSettled('job-copy-s01-j11');
+    assert.equal(rig.calls.inject.length, 11, `${lang}：延后说明单独冲刷`);
+    assert.match(textOf(rig.calls.inject[10]), /job-copy-s01-j11/, '前置：延后说明点名该作业');
+    assert.equal(rig.calls.inject[10].source.summary,
+      lang === 'en' ? 'Job result update' : '作业结果更新',
+      `${lang}：没有确认副本的延后不报「待领取」`);
+    // 对照：正文已在缓冲的第 12 条同样超限 → 延后说明单独冲刷 → 待领取。
+    await rig.readyJob('job-copy-s01-j12', 'J12');
+    assert.equal(rig.calls.inject.length, 12, `${lang}：真实延后说明单独冲刷`);
+    assert.match(textOf(rig.calls.inject[11]), /job-copy-s01-j12/, '前置：延后说明点名该作业');
+    assert.equal(rig.calls.inject[11].source.summary,
+      lang === 'en' ? 'Job result pending' : '作业结果待领取',
+      `${lang}：有留存副本的延后报待领取`);
   }
 });
 
