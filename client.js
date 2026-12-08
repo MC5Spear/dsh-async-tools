@@ -4652,6 +4652,10 @@ var DICTIONARIES = {
     "ask.stateFailed": "暂时无法刷新待答问题。",
     "ask.stateRetrying": "正在自动重试。",
     "ask.submitBlocked": "暂时无法提交回答。",
+    // 读取未核实期间仍可做的事（ASK-CONNECTION-LOCK-022）：接在提交关闭句后。
+    "ask.submitBlockedStill": "仍可先选择或填写，恢复后再提交。",
+    // 读取失败期间的核对句（ASK-CONNECTION-LOCK-022）：没有核对在进行，如实说明。
+    "ask.checkingOffline": "连接恢复后自动核对。",
     // 新题播报（需求 5.7.7）：只播实际新增数量、不读题干；单复数变体键同上。
     "ask.announce": "新增 {题数} 个待答问题",
     "ask.announceOne": "新增 1 个待答问题",
@@ -4972,6 +4976,10 @@ var DICTIONARIES = {
     "ask.stateFailed": "Couldn’t refresh pending questions.",
     "ask.stateRetrying": "Retrying automatically.",
     "ask.submitBlocked": "Answers can’t be submitted right now.",
+    // What still works while the state is unverified (ASK-CONNECTION-LOCK-022).
+    "ask.submitBlockedStill": "You can still choose or write an answer now and submit it later.",
+    // Checking sentence while reads are failing (ASK-CONNECTION-LOCK-022).
+    "ask.checkingOffline": "The result will be checked once the connection is back.",
     // New-question announcement (req. 5.7.7): count only, never the question
     // text; singular/plural variant keys as above.
     "ask.announce": "{题数} new questions",
@@ -5558,6 +5566,9 @@ function loadAskStateRecord() {
           pendingEntry.questionId = rawEntry.questionId;
           var question = clipAskQuestion(rawEntry.question);
           if (question !== null) pendingEntry.question = question;
+        } else if (Array.isArray(rawEntry.batchIds)
+          && rawEntry.batchIds.every(function (id) { return typeof id === "string"; })) {
+          pendingEntry.batchIds = rawEntry.batchIds;
         }
         pending[opId] = pendingEntry;
       }
@@ -5592,6 +5603,15 @@ function loadAskStateRecord() {
           // 离场时行靠题干辨认本题；加时没有题干（question 为 null），锁定按会话恢复。
           nextFault.locked = true;
           nextFault.question = typeof rawFault.question === "string" ? clipAskQuestion(rawFault.question) : null;
+          // 加时锁的两个附随字段（ASK-ACTION-RECEIPT-022）：提示行被「知道了」收起
+          // 后锁继续生效（hidden），锁定针对的点击时批次集合（lockBatchIds）。
+          if (rawFault.action === "extend") {
+            if (rawFault.hidden === true) nextFault.hidden = true;
+            if (Array.isArray(rawFault.lockBatchIds)
+              && rawFault.lockBatchIds.every(function (id) { return typeof id === "string"; })) {
+              nextFault.lockBatchIds = rawFault.lockBatchIds;
+            }
+          }
         }
         var existing = faultIndex.get(faultKey);
         if (existing === undefined) { faultIndex.set(faultKey, faults.length); faults.push(nextFault); }
@@ -5747,6 +5767,10 @@ function createAskModel(ctx, remote) {
         if (typeof entry.question === "string" && entry.question !== "") {
           projected.question = clipAskQuestion(entry.question);
         }
+      } else if (Array.isArray(entry.batchIds)) {
+        // 加时在途的点击时目标集合（ASK-ACTION-RECEIPT-022）：转档后的锁按它判
+        // 「同一批批次仍在等待」；没有可证集合时不写（与旧记录同形）。
+        projected.batchIds = entry.batchIds;
       }
       pending[opId] = projected;
     });
@@ -5757,7 +5781,13 @@ function createAskModel(ctx, remote) {
           sessionId: fault.sessionId, action: fault.action,
           batchId: fault.batchId ?? null, questionId: fault.questionId ?? null,
           kind: "unconfirmed", operationId: fault.operationId ?? null,
-          ...(fault.locked === true ? { locked: true, question: fault.question ?? null } : {})
+          ...(fault.locked === true
+            ? {
+              locked: true, question: fault.question ?? null,
+              ...(fault.hidden === true ? { hidden: true } : {}),
+              ...(Array.isArray(fault.lockBatchIds) ? { lockBatchIds: fault.lockBatchIds } : {})
+            }
+            : {})
         };
       });
     persistAskStateRecord({
@@ -6031,9 +6061,9 @@ function createAskModel(ctx, remote) {
     if (typeof window === "undefined" || window === null || typeof window.setTimeout !== "function") return;
     displayTimer = window.setTimeout(function () {
       displayTimer = null;
-      // 到点的簿记先于载体重算：确认行到期会改变会话面貌（载体保持到确认行离场，
-      // 设计 §3.2），按最近一帧的在场批次重算载体——「面板当时打开」也按这一帧判，
-      // 确认行离场即撤、不再顺延。先撤载体后通知（监听器抛错不跳过撤下）。
+      // 到点的簿记先于载体重算：确认行到期会改变会话面貌（名单与条目仍在时），按
+      // 最近一帧的在场批次重算载体——「面板当时打开」也按这一帧判，确认行离场即
+      // 撤、不再顺延。先撤载体后通知（监听器抛错不跳过撤下）。
       pruneResultNotes();
       if (lastCarrierFrames !== null) syncCarriers(lastCarrierFrames.batches, lastCarrierFrames.batches);
       notify();
@@ -6197,6 +6227,9 @@ function createAskModel(ctx, remote) {
     dropNoticesOfQuestion(target);
     registerConfirmationRecords(confirmationEntry);
     reindexPending();
+    // 已送达的题不再计为在等：会话列表的「待回答」提醒按最近一帧重算
+    //（ASK-SESSION-DISCOVERY-022），确认行照常保留。
+    resyncCarriers();
     persistAskState();
     notify();
   }
@@ -6337,7 +6370,10 @@ function createAskModel(ctx, remote) {
       kind: "unconfirmed", operationId: operationId,
       ...(target.action !== "extend"
         ? { question: typeof pending.question === "string" ? pending.question : null } : {}),
-      ...(keepLock === true ? { locked: true } : {})
+      ...(keepLock === true ? { locked: true } : {}),
+      // 加时锁的目标集合（ASK-ACTION-RECEIPT-022）：锁只约束点击时在等待的批次。
+      ...(target.action === "extend" && keepLock === true && Array.isArray(pending.batchIds)
+        ? { lockBatchIds: pending.batchIds } : {})
     }]);
     if (target.action !== "extend") dropConfirmationOfQuestion(target);
     reindexPending();
@@ -6346,17 +6382,31 @@ function createAskModel(ctx, remote) {
 
   /** 换代收尾：已转档的未确认故障去掉锁定，行与「知道了」保留（设计 §3.4：锁到
    *  「知道了」或换代为止）。去掉的锁定随调用方落盘；锁定索引在下次通知前重算。
-   *  返回是否有变化。 */
+   *  返回是否有变化。已收起提示行的加时锁（hidden）没有可保留的行，换代即整条
+   *  移除。 */
   function unlockTransferredFaults() {
     var changed = false;
-    state.actionFaults = state.actionFaults.map(function (fault) {
-      if (fault.locked !== true) return fault;
+    var kept = [];
+    state.actionFaults.forEach(function (fault) {
+      if (fault.locked !== true) { kept.push(fault); return; }
       changed = true;
+      if (fault.hidden === true) return;
       var unlocked = Object.assign({}, fault);
       delete unlocked.locked;
-      return unlocked;
+      kept.push(unlocked);
     });
+    state.actionFaults = kept;
     return changed;
+  }
+
+  /** 加时锁是否仍约束本会话当前在等待的批次（ASK-ACTION-RECEIPT-022）：
+   *  `current` 是点击时在窗集合（null＝没有可证集合）；锁定的批次有一个仍在
+   *  等待就继续锁——同一次加时可能已生效，再点会多加一次。锁没有可证的目标集合
+   *  （旧记录或点击时集合未知）时保守保持。 */
+  function extendLockApplies(lockBatchIds, current) {
+    if (!Array.isArray(lockBatchIds)) return true;
+    if (current === null) return true;
+    return current.some(function (id) { return lockBatchIds.includes(id); });
   }
 
   /** 没送达的迟到答案记进面板（复合键 batchId/questionId——模型自命名
@@ -6442,21 +6492,38 @@ function createAskModel(ctx, remote) {
     var inWindow = readState !== undefined && state.readFailedBySession[sessionId] !== true
       && state.items.some(function (it) {
         return (typeof it.sessionId === "string" ? it.sessionId : "") === sessionId
-          && it.phase !== "expired" && it.expiresAt > readState.serverNow;
+          && it.phase !== "expired" && it.expiresAt > readState.serverNow
+          && !isSettledQuestion(it);
       });
     if (inWindow) return "waiting";
-    // 成功确认行在场时载体保持到确认行离场（ASK-ACTION-FEEDBACK-01 设计 §3.2）。
-    var confirming = (Array.isArray(state.askConfirmations) ? state.askConfirmations : []).some(function (confirmation) {
-      return confirmation.sessionId === sessionId;
-    });
-    if (confirming) return "waiting";
+    // 已送达（或已标记不答）、只等下一帧离场的题不计为在等，也不计为可补答
+    //（ASK-SESSION-DISCOVERY-022）：唯一在等的题答完后，「待回答」提醒随回执落账
+    // 即撤，不再保持到确认行退场；确认行照常保留一段时间。
     var hasItems = state.items.some(function (it) {
-      return (typeof it.sessionId === "string" ? it.sessionId : "") === sessionId;
+      return (typeof it.sessionId === "string" ? it.sessionId : "") === sessionId
+        && !isSettledQuestion(it);
     });
     var hasNotice = state.lostAnswers.concat(state.undelivered).some(function (entry) {
       return (typeof entry.sessionId === "string" ? entry.sessionId : "") === sessionId;
     });
     return hasItems || hasNotice ? "late" : "none";
+  }
+
+  /** 已送达（或已标记不答）、只等下一帧离场的题：成功后保持到题卡离场的 settled
+   *  登记（设计 §3.4）在场。提醒、摘要计数与可加时的批次都按实际待答状态算，不把
+   *  这类题计入（ASK-SESSION-DISCOVERY-022）。 */
+  function isSettledQuestion(item) {
+    var sid = typeof item.sessionId === "string" ? item.sessionId : "";
+    var indexed = (state.pendingByQuestion ?? {})[draftKeyOf(sid, item.batchId, item.questionId)];
+    return indexed !== undefined && indexed !== null && indexed.settled === true;
+  }
+
+  /** 回执落账后按最近一帧在场批次重算载体（ASK-SESSION-DISCOVERY-022）：唯一在等
+   *  的题已送达时会话列表的「待回答」提醒随即撤下（撤下分档照旧），不等下一次
+   *  轮询。没有成功帧可依据（从未读到）或域缺席时不做。 */
+  function resyncCarriers() {
+    if (lastCarrierFrames === null || askDomain === null) return;
+    syncCarriers(lastCarrierFrames.batches, lastCarrierFrames.batches);
   }
 
   /** 载体发布/撤下（设计 §4.3）：同一会话面貌变化时**先撤后发**同键新实例（同域
@@ -6977,6 +7044,8 @@ function createAskModel(ctx, remote) {
       if (sessionOfItem(it) !== sessionId) return;
       if (it.phase === "expired") return;
       if (!(typeof it.expiresAt === "number" && it.expiresAt > serverNow + (now - fetchedAt))) return;
+      // 已答完、只等下一帧离场的题不算在等待（ASK-SESSION-DISCOVERY-022）。
+      if (isSettledQuestion(it)) return;
       if (typeof it.batchId === "string" && it.batchId !== "") ids.add(it.batchId);
     });
     return Array.from(ids).sort().slice(0, ASK_EXTEND_BATCH_LIMIT);
@@ -6986,11 +7055,14 @@ function createAskModel(ctx, remote) {
    * - accepted：撤销在途，清同键故障（动作结果已由服务端落账）；结局是送达
    *   （delivered／late）时题级出确认行；结局是 gone（题已在他处落定——服务端
    *   仍把该操作记为 accepted）时不出确认行，改与直接回执同款记入未送达名单，
-   *   他处的结算不归给本操作；
+   *   他处的结算不归给本操作；加时的延长数为 0 时与直接回执同款显示 no-waiting 行
+   *   （ASK-ACTION-RECEIPT-022）；
    * - rejected：撤销在途，落 rejected 故障——服务端只回终局状态、不带拒绝体，面板
    *   按动作显示拒绝句、不附原因句；
    * - undelivered：撤销在途，清同键故障；回执 outcome:'gone'＋undelivered 时记入
-   *   未送达名单（与直接回执同口径）；
+   *   未送达名单（与直接回执同口径）；其余形态（服务端对确定没送达的迟到投递回
+   *   outcome:'failed'，或回执缺席）按没送达记丢失名单——与直接回执的 failed 同款，
+   *   题卡留在列表可重试（ASK-LATE-DELIVERY-RECEIPT-01）；
    * - inflight（服务端仍占位）：在途保留，下一次读取继续核对；
    * - unconfirmed：在途保留；仅当登记时刻已超受理窗（ASK_RECEIPT_TIMEOUT_MS——
    *   此时服务端必不再受理该 ID）才转档：撤销在途、落 unconfirmed 故障（「无法
@@ -7024,9 +7096,18 @@ function createAskModel(ctx, remote) {
             // 确认行并在题卡离场前保持锁定。
             settleQuestionSuccess(entry.opId, target, { ...pending, operationId: entry.opId });
           } else {
-            // 加时无行。
+            // 加时：与直接回执同一结果（ASK-ACTION-RECEIPT-022）——重查证实的延长
+            // 数为 0（服务端契约 extended:0）时同样显示「本会话没有还在等待回答的
+            // 问题。」行，大于 0 才清行；回执不带延长数（形状不合）按已生效清行。
+            var extendedReceipt = entry.receipt.receipt;
+            var extendedCount = extendedReceipt !== null && typeof extendedReceipt === "object"
+              ? extendedReceipt.extended : undefined;
             clearPendingOp(entry.opId);
-            clearFaults(target);
+            if (Number.isSafeInteger(extendedCount) && extendedCount === 0) {
+              recordFault(target, { kind: "no-waiting" });
+            } else {
+              clearFaults(target);
+            }
             notify();
           }
         } else if (receiptState === "rejected") {
@@ -7621,19 +7702,50 @@ function createAskModel(ctx, remote) {
         action: "extend", batchId: null, questionId: null
       };
       // 转档后保持锁定的未确认加时未解除前不发请求（判据先于下方的结果行撤除，
-      // 否则这一步会先把锁定故障清掉）；「知道了」清掉该故障、或换代收尾解除
-      // 锁定后才可再加时。
-      if (state.actionFaults.some(function (fault) {
+      // 否则这一步会先把锁定故障清掉）；「知道了」只收起提示行、锁继续约束点击时
+      // 在等待的同一批批次（ASK-ACTION-RECEIPT-022）：这些批次有一个仍在等待，
+      // 再点就只重新显示原因行、不发请求；都不再等待时解除锁定，按本次点击继续。
+      var clickedBatchIds = extendBatchIdsAt(sid);
+      var extendLockFault = state.actionFaults.find(function (fault) {
         return fault.action === "extend" && fault.locked === true
           && (typeof fault.sessionId === "string" ? fault.sessionId : "") === sid;
-      })) { if (onDone) onDone(false); return; }
+      });
+      if (extendLockFault !== undefined) {
+        // 锁定状态的改写只改显示与记录：落盘或通知自身出错只记录，不影响这里
+        // 的判定与收尾。
+        var rewriteLock = function (fault) {
+          state.actionFaults = state.actionFaults.map(function (other) {
+            return other === extendLockFault ? fault : other;
+          });
+          try {
+            persistAskState();
+            notify();
+          } catch (error) {
+            logAskHandling("ask extend lock handling failed", error);
+          }
+        };
+        if (extendLockApplies(extendLockFault.lockBatchIds, clickedBatchIds)) {
+          if (extendLockFault.hidden === true) {
+            var shown = Object.assign({}, extendLockFault);
+            delete shown.hidden;
+            rewriteLock(shown);
+          }
+          if (onDone) onDone(false);
+          return;
+        }
+        var unlocked = Object.assign({}, extendLockFault);
+        delete unlocked.locked;
+        delete unlocked.hidden;
+        delete unlocked.lockBatchIds;
+        rewriteLock(unlocked);
+      }
       // 每次新请求先撤本会话上一次的加时结果行（含 no-waiting）：「上次加时结果」
       // 只有一个，由在途登记取代——旧行与在途行同时出现会互相矛盾（设计 §4.5）。
       clearFaults(target);
       // 点击时目标集合（设计 §4.9）：算在点击时刻、随载荷发送；空集合不发请求
       //（渲染与点击之间批次到期），按既有 no-waiting／extended:0 路径显示，不显示
       // 未确认行。服务端只延长集合内仍 open／未过期批次。
-      var batchIds = extendBatchIdsAt(sid);
+      var batchIds = clickedBatchIds;
       if (batchIds !== null && batchIds.length === 0) {
         var emptySettled = false;
         var finishEmpty = function (ok) {
@@ -7655,8 +7767,12 @@ function createAskModel(ctx, remote) {
       // 目标，同 ID 重放只读原回执（不重复累加）；新点击＝新 operationId。
       // `batchIds` 不进入操作身份（目标仍是 {allInWindowBatches:true}）。
       var operationId = newOperationId(state.generation);
+      // 在途登记带点击时目标集合（ASK-ACTION-RECEIPT-022）：转档保持锁定后，锁只
+      // 约束这批仍在等待的批次——「知道了」收起提示行也不放开对同一批次的再点；
+      // 这些批次都不再等待时锁自动解除。
       registerPending(operationId, {
-        action: "extend", sessionId: target.sessionId, at: Date.now(), generation: state.generation
+        action: "extend", sessionId: target.sessionId, at: Date.now(), generation: state.generation,
+        batchIds: batchIds
       });
       var clearPending = function () { clearPendingOp(operationId); };
       // onDone 恰一次（返修八③）：once guard 覆盖所有路径含终端 catch——
@@ -7793,6 +7909,22 @@ function createAskModel(ctx, remote) {
      * 提示，不改变题目、答案或提交状态（需求 5.7.7 行 867）。 */
     dismissFault: function (sessionId, action, batchId, questionId) {
       var key = faultKeyOf(sessionId, action, batchId, questionId);
+      // 保持锁定的加时未确认行（ASK-ACTION-RECEIPT-022）：「知道了」只收起提示，
+      // 不解除对同一批批次的防重复限制——这次加时可能已经生效，同一批仍在等待时
+      // 再点会多加一次。锁随记录保留（hidden），再点加时时重新显示原因行；锁定的
+      // 批次都不再等待或换代收尾时才解除。
+      var lockedExtend = state.actionFaults.find(function (fault) {
+        return fault.action === "extend" && fault.locked === true
+          && faultKeyOf(fault.sessionId, fault.action, fault.batchId, fault.questionId) === key;
+      });
+      if (lockedExtend !== undefined) {
+        state.actionFaults = state.actionFaults.map(function (fault) {
+          return fault === lockedExtend ? Object.assign({}, fault, { hidden: true }) : fault;
+        });
+        persistAskState();
+        notify();
+        return;
+      }
       var kept = state.actionFaults.filter(function (fault) {
         return faultKeyOf(fault.sessionId, fault.action, fault.batchId, fault.questionId) !== key;
       });
@@ -7991,15 +8123,19 @@ var ASK_CSS = ""
   + ".ats-ask-reason[data-tone='error']{color:var(--dsw-alias-state-error-primary)}"
   // 操作结果行（需求 4.2.5；ASK-ACTION-FEEDBACK-01 设计 §3.8）：流内元素，不用浮层。
   // 失败类行沿用错误色；核对仍不明与成功确认是中性提示，经 data-tone='neutral' 用
-  // 次要文字色。锁定的两种呈现：在途锁在静默阶段外观与可用态相同（避免闪现），
-  // 等待阶段只有被点击的按钮出图标、提示阶段出提示行（行落在状态格里，见下），
-  // 样式表里没有随 aria-disabled 的声明；转档后
-  // 保持锁定的行不会自行解除，按钮带 data-locked='stopped'，降为半透明并显示禁用
-  // 光标——只改不透明度与光标，不改尺寸。
+  // 次要文字色。锁定的呈现：在途锁在静默阶段外观与可用态相同（避免闪现）；等待
+  // 阶段起被锁的按钮带 data-locked='waiting'（被点击的那个另出等待图标），提示阶段
+  // 出提示行（行落在状态格里，见下）；转档后保持锁定的行不会自行解除，按钮带
+  // data-locked='stopped'。两种标注同样降为半透明并显示禁用光标——只改不透明度与
+  // 光标，不改尺寸；样式表里没有随 aria-disabled 的声明。
   + ".ats-ask-note{margin:4px 0;font-size:12px}"
   + ".ats-ask-note[data-tone='neutral']{color:var(--dsw-alias-label-secondary)}"
   + ".ats-ask-submit[data-locked='stopped'],.ats-ask-skip[data-locked='stopped']"
   + "{opacity:.5;cursor:not-allowed}"
+  // 在途等待阶段的锁（两个按钮）与加时按钮的两种锁同款外观（ASK-FEEDBACK-ACCESS-01）：
+  // 只改不透明度与光标，不改尺寸；静默阶段不带标注，外观不变。
+  + ".ats-ask-submit[data-locked='waiting'],.ats-ask-skip[data-locked='waiting'],"
+  + ".ats-ask-extend[data-locked]{opacity:.5;cursor:not-allowed}"
   + ".ats-ask-input{width:100%;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);"
   + "border-radius:8px;background:var(--dsw-alias-bg-layer-3);font:inherit;"
   // VIS-INPUT-01 两档机制（默认安全档）：基础档 16px——iOS Safari 对 <16px
@@ -8041,6 +8177,15 @@ var ASK_CSS = ""
   + "padding:1px 6px;font-size:12px;color:var(--dsw-alias-label-secondary)}"
   + ".ats-ask-latenote{color:var(--dsw-alias-label-tertiary);font-size:12px}"
   + ".ats-ask-failed{color:var(--dsw-alias-state-error-primary);font-size:12px;margin:4px 0}"
+  // 12 px 错误文字在深色主题的对比度（ASK-FEEDBACK-ACCESS-01）：宿主错误色在深色主题
+  // 下是 #f25a5a，在深色背景 rgb(53,54,56) 上只有 3.68:1，低于小字要求的 4.5:1。
+  // 深色主题（宿主以 body[data-ds-dark-theme] 标记，与宿主自己的深色规则同一判据）
+  // 下把错误色向白色掺 35%（约 #f79494，对同一背景约 5.5:1）；浅色主题不变。
+  // 弱化的出路行（howto）用次要文字色，不在此列。
+  + "body[data-ds-dark-theme] .ats-ask-failed:not(.ats-ask-howto)"
+  + "{color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 65%,white)}"
+  + "body[data-ds-dark-theme] .ats-ask-reason[data-tone='error']"
+  + "{color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 65%,white)}"
   // 状态格（需求 4.2.5「等待反馈本身不改变按钮尺寸、位置或换行」）：题卡动作行下与
   // 面板标题行下的一层网格，占位与行叠在同一格。占位（.ats-ask-reserve，不带结果行
   // 的类名与行类别）不可见、不收指针，文字取 data-text 的生成内容——与真行同一套
@@ -8106,6 +8251,37 @@ function askStageOf(at, now) {
   return elapsed < ASK_UNCONFIRMED_HINT_MS ? "waiting" : "hint";
 }
 
+/** 核对句（设计 §3.3；ASK-CONNECTION-LOCK-022）：该会话的读取正在失败时没有核对在
+ *  进行，提示行如实写「连接恢复后自动核对。」而不是「正在核对结果。」；读取正常时
+ *  照常写核对句。 */
+function askCheckingText(t, readFailed) {
+  return t(readFailed === true ? "ask.checkingOffline" : "ask.checking");
+}
+
+/** 「知道了」按钮（名单行与可消除的故障行共用，设计 §4.11）：点击先执行消除，再把
+ *  焦点交给面板标题按钮（见 askRefocusPanelTitle）。 */
+function askDismissButton(t, titleId, dismiss) {
+  return React.createElement("button", {
+    type: "button", className: "ats-ask-dismiss",
+    onClick: function (event) {
+      dismiss();
+      askRefocusPanelTitle(titleId, event);
+    }
+  }, t("ask.dismissLost"));
+}
+
+/** 「知道了」关闭结果行后的焦点落位（ASK-FEEDBACK-ACCESS-01）：焦点在这颗按钮上时
+ *  （键盘激活，或点按后浏览器把焦点给了按钮），行随这次点击卸载后焦点会落回页面；
+ *  关闭前先把焦点交给面板标题按钮——仍在面板里，可继续处理其余的题。焦点不在
+ *  按钮上（触屏、不把焦点给按钮的浏览器）时不抢焦点。标题不可聚焦时不动。 */
+function askRefocusPanelTitle(titleId, event) {
+  if (typeof document === "undefined") return;
+  var node = event !== undefined && event !== null ? event.currentTarget : undefined;
+  if (node === undefined || node === null || document.activeElement !== node) return;
+  var title = typeof document.getElementById === "function" ? document.getElementById(titleId) : null;
+  if (title !== null && title !== undefined && typeof title.focus === "function") title.focus();
+}
+
 /** 「无法确认……」句的动作分键。 */
 function askUnconfirmedKey(action) {
   return action === "ignore" ? "ask.ignoreFailed"
@@ -8150,6 +8326,8 @@ function askFaultLeadText(fault, t, orphan) {
 function askSessionResultRows(state, sessionId, t, now) {
   var rows = [];
   var items = Array.isArray(state.items) ? state.items : [];
+  // 该会话读取失败期间的核对句换「连接恢复后自动核对。」（与面板同判）。
+  var offline = ((state.readFailedBySession ?? {})[sessionId]) === true;
   var pendingByQuestion = state.pendingByQuestion ?? {};
   (Array.isArray(state.askConfirmations) ? state.askConfirmations : []).forEach(function (confirmation) {
     if (confirmation.sessionId !== sessionId) return;
@@ -8171,17 +8349,19 @@ function askSessionResultRows(state, sessionId, t, now) {
       ? " · " + entry.question : "";
     rows.push({
       key: "checking:" + entry.operationId,
-      text: t(askUnconfirmedKey(entry.action)) + question + " " + t("ask.checking")
+      text: t(askUnconfirmedKey(entry.action)) + question + " " + askCheckingText(t, offline)
     });
   });
   var extendOperationId = (state.pendingExtendBySession ?? {})[sessionId];
   if (typeof extendOperationId === "string"
     && askStageOf((state.pendingAtByOp ?? {})[extendOperationId], now) === "hint") {
-    rows.push({ key: "checking:extend:" + extendOperationId, text: t("ask.extendFailed") + " " + t("ask.checking") });
+    rows.push({ key: "checking:extend:" + extendOperationId, text: t("ask.extendFailed") + " " + askCheckingText(t, offline) });
   }
   (Array.isArray(state.actionFaults) ? state.actionFaults : []).forEach(function (fault) {
     var sid = typeof fault.sessionId === "string" ? fault.sessionId : "";
     if (sid !== sessionId) return;
+    // 被「知道了」收起的加时锁定行不成行、不播报（ASK-ACTION-RECEIPT-022）。
+    if (fault.hidden === true) return;
     if (fault.action === "extend") {
       if ((fault.kind === "unconfirmed" || fault.kind === "not-sent") && typeof extendOperationId === "string") return;
     } else if (typeof fault.batchId === "string" && typeof fault.questionId === "string") {
@@ -8605,7 +8785,7 @@ function AskItem(props) {
       ...(noteKind === "checking" ? { role: "status" } : {})
     }, noteKind === "submitted"
       ? t(confirmation.action === "ignore" ? "ask.skipped" : "ask.submitted")
-      : t(askUnconfirmedKey(pendingOp.action)) + " " + t("ask.checking"));
+      : t(askUnconfirmedKey(pendingOp.action)) + " " + askCheckingText(t, props.stateUnverified === true));
   // 等待反馈只带在被点击的那个按钮上（需求 5.7.7「辅助技术能识别当前动作及等待
   // 状态」）：在途登记是哪个按钮的动作，哪个才出图标与等待属性，也只有它带这次
   // 操作编号的 data-pending；同题被互斥锁住的另一个只带 aria-disabled。两个按钮
@@ -8613,6 +8793,12 @@ function AskItem(props) {
   var pendingSkip = pendingOp !== undefined && pendingOp !== null && pendingOp.action === "ignore";
   var submitWaiting = waiting && !pendingSkip;
   var skipWaiting = waiting && pendingSkip;
+  // 锁定的外观（ASK-FEEDBACK-ACCESS-01／ASK-CONNECTION-LOCK-022）：在途从等待阶段起，
+  // 被锁的两个按钮都带 data-locked='waiting'——样式表降不透明度并显示禁用光标，
+  // 被互斥锁住的另一个按钮不再「看起来能用、点了没反应」；静默阶段外观不变
+  //（快速往返不闪变）。转档后停止核对的锁定标 'stopped'。
+  var lockMark = stoppedLocked ? "stopped"
+    : lockOpId !== null && pendingHere && stage !== "quiet" ? "waiting" : undefined;
   // 就近原因行只看当前的组合位与有效性，不看本题是否有操作在途：没选选项就点
   //「不答」时它照常留在原位——随在途退场会让题卡矮一行，其上的题面与按钮随之
   // 挪动（需求 4.2.5「等待反馈本身不改变按钮尺寸、位置或换行」）。
@@ -8738,7 +8924,7 @@ function AskItem(props) {
         disabled: !valid || composing || props.stateUnverified === true,
         "aria-disabled": lockOpId !== null ? "true" : undefined,
         "data-pending": submitPending ? props.pendingOp.operationId : undefined,
-        "data-locked": stoppedLocked ? "stopped" : undefined,
+        "data-locked": lockMark,
         "aria-busy": submitWaiting ? "true" : undefined,
         "data-waiting": submitWaiting ? "true" : undefined,
         "aria-describedby": describedBy === "" ? undefined : describedBy
@@ -8748,7 +8934,7 @@ function AskItem(props) {
         disabled: props.stateUnverified === true,
         "aria-disabled": lockOpId !== null ? "true" : undefined,
         "data-pending": skipPending ? props.pendingOp.operationId : undefined,
-        "data-locked": stoppedLocked ? "stopped" : undefined,
+        "data-locked": lockMark,
         "aria-busy": skipWaiting ? "true" : undefined,
         "data-waiting": skipWaiting ? "true" : undefined,
         "aria-describedby": skipDescribedBy === "" ? undefined : skipDescribedBy
@@ -8760,7 +8946,10 @@ function AskItem(props) {
     // 占位是「提交」「不答」各自的未确认提示原文，格高取较高的一份。锁定、等待
     // 图标、满 7 秒的提示都不增减题卡高度；行比占位高时（窄屏折行）才撑高。
     // 同一时刻只一行：本题有新的尝试在途时面板不传旧故障行。
-    askHintSlot([...(Array.isArray(props.faultNodes) ? props.faultNodes : []),
+    // 格内的行依次是：名单行（未送达／丢失，题仍在列表时靠近本题）、故障行、在途
+    // 提示行——同一道题的结果都在这一格。
+    askHintSlot([...(Array.isArray(props.listNodes) ? props.listNodes : []),
+      ...(Array.isArray(props.faultNodes) ? props.faultNodes : []),
       ...(pendingNode === null ? [] : [pendingNode])], [
       t(askUnconfirmedKey("answer")) + " " + t("ask.checking"),
       t(askUnconfirmedKey("ignore")) + " " + t("ask.checking")
@@ -8897,9 +9086,17 @@ function AskPanel(props) {
   // 期限（skew 按会话，§4.4）；可补答＝其余条目（过期题仍在面板）。只显正数——
   // 0 不占位；单复数走变体键。stale 时摘要位由 ask.countStale 替代（见下）。
   var serverNow = readState === undefined ? 0 : readState.serverNow;
+  // 已答完、只等下一帧离场的题不计入两类计数（ASK-SESSION-DISCOVERY-022）：摘要与
+  // 加时按实际待答状态更新，题卡留到下一帧只为承载成功确认行。
+  var settledIndex = state.pendingByQuestion ?? {};
+  var isSettledHere = function (it) {
+    var indexed = settledIndex[draftKeyOf(sessionKey, it.batchId, it.questionId)];
+    return indexed !== undefined && indexed !== null && indexed.settled === true;
+  };
   var waitingCount = 0;
   var lateCount = 0;
   items.forEach(function (it) {
+    if (isSettledHere(it)) return;
     if (it.phase !== "expired" && it.expiresAt > serverNow) waitingCount += 1;
     else lateCount += 1;
   });
@@ -8975,6 +9172,9 @@ function AskPanel(props) {
       typeof fault.sessionId === "string" ? fault.sessionId : "", fault.batchId, fault.questionId)] !== undefined;
   }
   var visibleFaults = actionFaults.filter(function (fault) {
+    // 被「知道了」收起的加时锁定行（ASK-ACTION-RECEIPT-022）：锁继续生效，行不
+    // 显示；再点加时时由模型重新显示。
+    if (fault.hidden === true) return false;
     if (faultInFlight(fault)) return false;
     // 本题有新的尝试在途时旧行让位给等待反馈（一道题同一时刻只出一行）。
     if (fault.action !== "extend" && typeof fault.batchId === "string" && typeof fault.questionId === "string") {
@@ -9107,18 +9307,23 @@ function AskPanel(props) {
   }
   var extendWaiting = extendStage === "waiting";
   // 加时转档后的锁定（设计 §3.4）：锁定索引按会话给出操作编号，对应的未确认故障行
-  //（「未能增加等待时间。」＋「知道了」）在场，按钮经 aria-describedby 指向它。「知道
-  // 了」清掉故障即解锁，换代收尾同样解锁。
+  //（「无法确认是否已加时。」＋「知道了」）在场，按钮经 aria-describedby 指向它。
+  // 「知道了」只收起提示行，锁继续约束同一批仍在等待的批次（ASK-ACTION-RECEIPT-022）
+  // ——收起后按钮仍标注锁定，再点时模型重新显示原因行；换代收尾解锁。
   var extendLocked = (locks.bySession ?? {})[sessionKey] !== undefined;
   var extendLockRowId = null;
   if (extendLocked) {
-    actionFaults.some(function (fault) {
+    visibleFaults.some(function (fault) {
       if (fault.action !== "extend" || fault.locked !== true) return false;
       extendLockRowId = askFaultDomId(fault);
       return true;
     });
   }
-  titleBits.push(React.createElement("button", {
+  // 加时入口只在有在等的题时出现（ASK-SESSION-DISCOVERY-022）：唯一在等的题答完后
+  // 按钮随回执落账即撤，不再对一个没有题在等待的会话提供加时。加时在途或转档后
+  // 锁定期保留按钮——等待图标、锁定标注与提示行的指向要有落点。
+  var extendOffered = waitingCount > 0 || pendingExtendHere || extendLocked;
+  if (extendOffered) titleBits.push(React.createElement("button", {
     key: "extend", type: "button", className: "ats-ask-extend",
     "aria-label": t("ask.extend"), title: t("ask.extend"),
     // 在途锁与转档后的锁（设计 §3.4、§4.5）：RPC 往返期、回执未确认期间，以及转档
@@ -9129,13 +9334,18 @@ function AskPanel(props) {
     "aria-disabled": extending || pendingExtendHere || extendLocked ? "true" : undefined,
     "data-pending": pendingExtendHere ? extendOperationId : undefined,
     ...(extendWaiting ? { "aria-busy": "true", "data-waiting": "true" } : {}),
-    // 转档后的锁定以 data-locked 标注：已停止核对，没有等待图标。
-    ...(extendLocked ? { "data-locked": "stopped" } : {}),
+    // 转档后的锁定以 data-locked 标注：已停止核对，没有等待图标。在途进入等待阶段
+    // 起同样标注（值 waiting）：被锁的按钮降不透明度、显示禁用光标，不再「看起来
+    // 能用、点了没反应」（ASK-FEEDBACK-ACCESS-01）；静默阶段外观不变，快速往返不闪变。
+    ...(extendLocked ? { "data-locked": "stopped" }
+      : pendingExtendHere && extendStage !== "quiet" ? { "data-locked": "waiting" } : {}),
     // 提示阶段指向加时在途行，转档后指向锁定行（设计 §3.9）：聚焦按钮即知锁定原因。
     "aria-describedby": extendHintHere ? askPendingDomId(extendOperationId)
       : extendLockRowId ?? undefined,
     onClick: function () {
-      if (extending || pendingExtendHere || extendLocked) return;
+      // 转档后的锁定仍交给模型判定（ASK-ACTION-RECEIPT-022）：锁定的批次仍在等待
+      // 时重新显示被收起的原因行、不发请求；都不再等待时解除锁定并按本次点击继续。
+      if (extending || pendingExtendHere) return;
       setExtending(true);
       ask.actions.extendSession(sessionKey, function () { setExtending(false); });
     }
@@ -9162,7 +9372,8 @@ function AskPanel(props) {
       t("ask.stateFailed") + (retryArmed ? " " + t("ask.stateRetrying") : "")));
     if (items.length > 0) {
       body.push(React.createElement("p", { key: "submit-blocked", className: "ats-ask-failed" },
-        t("ask.submitBlocked")));
+        // 仍可做的事一并写明（ASK-CONNECTION-LOCK-022）：选择与填写不受影响。
+        t("ask.submitBlocked") + " " + t("ask.submitBlockedStill")));
     }
   }
   // 动作故障行（设计 §4.5／§4.6；ASK-ACTION-RECEIPT-022）：每条故障一行，文案按
@@ -9223,13 +9434,10 @@ function AskPanel(props) {
     }
     var faultChildren = [text];
     if (dismissable) {
-      faultChildren.push(React.createElement("button", {
-        type: "button", className: "ats-ask-dismiss",
-        onClick: function () {
-          ask.actions.dismissFault(fault.sessionId, fault.action,
-            fault.batchId ?? null, fault.questionId ?? null);
-        }
-      }, t("ask.dismissLost")));
+      faultChildren.push(askDismissButton(t, titleId, function () {
+        ask.actions.dismissFault(fault.sessionId, fault.action,
+          fault.batchId ?? null, fault.questionId ?? null);
+      }));
     }
     var faultNode = React.createElement("p", {
       key: "fault-" + rowId, id: rowId, className: "ats-ask-failed",
@@ -9246,7 +9454,7 @@ function AskPanel(props) {
       id: askPendingDomId(extendOperationId),
       className: "ats-ask-note", "data-tone": "neutral", role: "status",
       "data-note-kind": "checking", "data-op": extendOperationId
-    }, t("ask.extendFailed") + " " + t("ask.checking")));
+    }, t("ask.extendFailed") + " " + askCheckingText(t, readFailed)));
   }
   // unknown 故障壳（设计 §5.1）：失败且从未成功、但有动作故障／孤儿在途时只渲染
   // 故障行——不含标题按钮、摘要位与「增加等待时间」。
@@ -9275,7 +9483,7 @@ function AskPanel(props) {
       id: askPendingDomId(indexEntry.operationId),
       className: "ats-ask-note", "data-tone": "neutral", role: "status",
       "data-note-kind": "checking", "data-op": indexEntry.operationId
-    }, t(askUnconfirmedKey(indexEntry.action)) + question + " " + t("ask.checking")));
+    }, t(askUnconfirmedKey(indexEntry.action)) + question + " " + askCheckingText(t, readFailed)));
   });
   // 题已离场的成功确认行（设计 §3.2、§3.5）留在该题的原位：渲染在「该题离场时的
   // 下一题」题卡之前——上一题之后、下一题之前；下一题也离场时沿后继继续后推，其后
@@ -9303,17 +9511,29 @@ function AskPanel(props) {
       trailingConfirmations.push(confirmation);
     }
   });
+  // 名单行靠近对应的题（ASK-ACTION-FEEDBACK-01）：题仍在列表时，行落进该题卡的状态格
+  //（题下、按钮之后）——在这道题上操作就在这道题上看到结果，键盘按自然顺序读到并
+  // 关闭；题已离场的行留在条目区前部，靠题干辨认。两种名单同一道题只会有一行
+  //（J82g），howto 行跟随它的丢失行。
+  var listNodesByQuestion = {};
+  var listTarget = function (entry) {
+    var present = items.some(function (it) {
+      return it.batchId === entry.batchId && it.questionId === entry.questionId;
+    });
+    if (!present) return body;
+    var key = draftKeyOf(sessionKey, entry.batchId, entry.questionId);
+    return (listNodesByQuestion[key] ??= []);
+  };
   undelivered.forEach(function (und) {
     // 行 862（设计 §9.3）：题目记录确已不可使用——记录缺席，或题已在他处落定
     //（gone 回执的两种口径）——事实句＋出路句，永不拼重试句；「知道了」逐条消除。
-    body.push(React.createElement("p", {
+    listTarget(und).push(React.createElement("p", {
       key: "undelivered-" + und.batchId + "/" + und.questionId, className: "ats-ask-failed"
     },
       t("ask.gone") + " · " + und.question + " " + t("ask.goneReply") + " ",
-      React.createElement("button", {
-        type: "button", className: "ats-ask-dismiss",
-        onClick: function () { ask.actions.dismissUndelivered(und.batchId, und.questionId); }
-      }, t("ask.dismissLost"))));
+      askDismissButton(t, titleId, function () {
+        ask.actions.dismissUndelivered(und.batchId, und.questionId);
+      })));
   });
   lost.forEach(function (lostEntry) {
     // 逐条「知道了」消除——报错必须被人看到，看到后可手动收走。行 861（设计 §9.3）：
@@ -9321,17 +9541,17 @@ function AskPanel(props) {
     // 时）该操作具体的重试句＋原会话出路句；题已离场或读取未核实只省重试句，
     // 不删行（行 869 保留已确认的事实句）。
     var isIgnore = lostEntry.kind === "ignore";
-    body.push(React.createElement("p", {
+    var target = listTarget(lostEntry);
+    target.push(React.createElement("p", {
       key: "lost-" + lostEntry.batchId + "/" + lostEntry.questionId, className: "ats-ask-failed"
     },
       t(isIgnore ? "ask.lostIgnore" : "ask.lostAnswer") + " · " + lostEntry.question + " ",
-      React.createElement("button", {
-        type: "button", className: "ats-ask-dismiss",
-        onClick: function () { ask.actions.dismissLost(lostEntry.batchId, lostEntry.questionId); }
-      }, t("ask.dismissLost"))));
+      askDismissButton(t, titleId, function () {
+        ask.actions.dismissLost(lostEntry.batchId, lostEntry.questionId);
+      })));
     var retryText = canRetryLost(lostEntry)
       ? t(isIgnore ? "ask.retry.ignore" : "ask.retry.answer") + " " : "";
-    body.push(React.createElement("p", {
+    target.push(React.createElement("p", {
       key: "lost-how-" + lostEntry.batchId + "/" + lostEntry.questionId,
       className: "ats-ask-failed ats-ask-howto"
     },
@@ -9357,6 +9577,7 @@ function AskPanel(props) {
       lockOpId: (locks.byQuestion ?? {})[key] ?? null,
       faultIds: questionFaultIds[key] ?? [],
       faultNodes: faultsByQuestion[key] ?? [],
+      listNodes: listNodesByQuestion[key] ?? [],
       answerRejected: answerRejectedKeys.has(key),
       position: index + 1, setSize: items.length,
       onFocusLostOnUnmount: function (lostKey) { unmountFocusKeyRef.current = lostKey; },
@@ -9372,7 +9593,10 @@ function AskPanel(props) {
   // 空态收尾（需求 5.7.7）：曾在等的题全清——延迟撤下窗口内的告别行；窗口过后
   // lingerBySession 清位、面板位为 false、只剩播报区（见上方无题消隐判定），不保留
   // 常驻入口。stale 态的空面板不走这条（设计 §4.4：失败会话撤下不经延迟窗口）。
-  if (lingering && items.length === 0 && lost.length === 0 && undelivered.length === 0) {
+  // 题已离场的成功确认行还在场时不叠告别行（ASK-SESSION-DISCOVERY-022）：提醒已随
+  // 实际待答状态撤下，面板留着只为显示这条结果，两行同屏只会互相冲淡。
+  if (lingering && items.length === 0 && lost.length === 0 && undelivered.length === 0
+    && panelConfirmations.length === 0) {
     body.push(React.createElement("p", { key: "empty", className: "ats-ask-empty" }, t("ask.empty")));
   }
   return React.createElement(React.Fragment, null,

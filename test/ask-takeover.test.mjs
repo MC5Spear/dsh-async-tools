@@ -2436,6 +2436,11 @@ test('J23d（RPC-SHAPE/R-02 回执矩阵）：三动作 × 回执形态——畸
   stateResult = { ok: true, value: { serverNow: 10_000, items: [{
     batchId: 'ask-r02-a', sessionId: 's1', questionId: 'qr', question: '题目',
     options: [{ label: 'a' }], multiSelect: false, receivedAt: 0, expiresAt: 20_000, phase: 'open'
+  }, {
+    // 一直没被作答的在窗题：加时的点击时目标集合恒有它（已答完的题不计入，
+    // ASK-SESSION-DISCOVERY-022），各形态的加时腿照常发请求。
+    batchId: 'ask-r02-e', sessionId: 's1', questionId: 'qe', question: '加时目标',
+    options: [{ label: 'b' }], multiSelect: false, receivedAt: 0, expiresAt: 20_000, phase: 'open'
   }] } };
   const flush = async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); };
   await intervals[0].fn();
@@ -9744,7 +9749,7 @@ test('J74e：转档顺序——先重查再判超时：计时超 5 分钟但不�
     clock.restore();
   }
 });
-test('J74f：加时在途行——未兑现时按钮锁定、不足 7 秒无行；回执不明后仍保留在途，到提示时点出 ask.extendFailed＋核对句；假时钟过 5 分钟且重查 unconfirmed 才转档为 ask.extendFailed＋「知道了」、按钮保持锁定，锁定随记录恢复，「知道了」才解锁（设计 §4.5／§3.3／§3.4，修前红）', async () => {
+test('J74f：加时在途行——未兑现时按钮锁定、不足 7 秒无行；回执不明后仍保留在途，到提示时点出 ask.extendFailed＋核对句；假时钟过 5 分钟且重查 unconfirmed 才转档为 ask.extendFailed＋「知道了」、按钮保持锁定，锁定随记录恢复，「知道了」只收起提示——同批仍在等待时锁继续、再点重新显示原因行，锁定的批次不再等待后解除（设计 §4.5／§3.3／§3.4；ASK-ACTION-RECEIPT-022，修前红）', async () => {
   const clock = useFakeClock();
   const storage = new Map();
   const rig = await makeAskPanelRig({ storage });
@@ -9816,27 +9821,49 @@ test('J74f：加时在途行——未兑现时按钮锁定、不足 7 秒无行�
       '被拦的调用不清掉锁定故障');
     assert.deepEqual(askRecord(storage).faults, [{
       sessionId: 's1', action: 'extend', batchId: null, questionId: null,
-      kind: 'unconfirmed', operationId: opId, locked: true, question: null
-    }], '锁定随加时未确认故障写回记录');
+      kind: 'unconfirmed', operationId: opId, locked: true, question: null, lockBatchIds: ['b1']
+    }], '锁定（含点击时在等待的批次）随加时未确认故障写回记录');
     // 同页签刷新：锁定直接恢复（假时钟下由用例驱动一次读取）。
     const again = await rig.remount();
     again.renderPanel('s1');
     await again.pollAndResolve(deliveredFrame([q1]));
     assert.equal(again.model.store.getSnapshot().askLocks.bySession.s1, opId, '刷新后加时锁定仍在');
-    assert.equal(rig.findByClass(again.renderPanel('s1'), 'ats-ask-extend').props['aria-disabled'], 'true',
-      '刷新后加时按钮仍锁定');
-    // 「知道了」解除：点在重挂后的模型实例上（旧实例已随重挂销毁）。
+    const againBtn = () => again.findByClass(again.renderPanel('s1'), 'ats-ask-extend');
+    assert.equal(againBtn().props['aria-disabled'], 'true', '刷新后加时按钮仍锁定');
+    // 「知道了」只收起提示行（ASK-ACTION-RECEIPT-022）：点击时在等待的 b1 仍在等待，
+    // 防重复加时的锁继续——关闭提示不等于可以对相同批次重试。
     const againRow = () => again.allByClass(again.renderPanel('s1'), 'ats-ask-failed')
       .find((node) => node.props['data-op'] === opId);
-    const againBtn = () => again.findByClass(again.renderPanel('s1'), 'ats-ask-extend');
     assert.equal(againRow()?.props['data-note-kind'], 'unconfirmed', '重挂后锁定行在场');
     assert.deepEqual(describedOf(againBtn()), [againRow().props.id], '重挂后加时按钮指向锁定行');
     again.findByClass(againRow(), 'ats-ask-dismiss').props.onClick();
     await again.flush();
-    assert.equal(againBtn().props['aria-disabled'], undefined, '「知道了」后解锁');
-    assert.equal(againBtn().props['data-locked'], undefined, '「知道了」后锁定标注撤掉');
-    assert.equal(again.model.store.getSnapshot().askLocks.bySession.s1, undefined, '锁定索引清位');
-    assert.deepEqual(askRecord(storage).faults, [], '「知道了」删记录并落盘');
+    assert.equal(againRow(), undefined, '「知道了」后提示行收起');
+    assert.equal(againBtn().props['aria-disabled'], 'true', '同一批仍在等待：「知道了」后按钮仍锁定');
+    assert.equal(againBtn().props['data-locked'], 'stopped', '锁定标注保留');
+    assert.equal(again.model.store.getSnapshot().askLocks.bySession.s1, opId, '锁定索引保留');
+    assert.deepEqual(describedOf(againBtn()), [], '没有可指向的行');
+    assert.deepEqual(askRecord(storage).faults, [{
+      sessionId: 's1', action: 'extend', batchId: null, questionId: null,
+      kind: 'unconfirmed', operationId: opId, locked: true, question: null,
+      hidden: true, lockBatchIds: ['b1']
+    }], '收起状态与锁定目标随记录落盘（刷新后锁继续）');
+    // 再点加时：同一批仍在等待 → 重新显示原因行、不发请求。
+    againBtn().props.onClick();
+    await again.flush();
+    assert.equal(againRow()?.props['data-note-kind'], 'unconfirmed', '再点：原因行重新显示');
+    assert.equal(again.actionLog.extend.length, 0, '再点：同一批仍在等待，不发请求');
+    // 锁定的批次不再等待（b1 已出窗，新批次 b2 在窗）：再点时锁解除，按本次点击
+    // 发请求。
+    const q2 = again.it('b2', 'q2', 's1', 90_000);
+    again.plan('extend', { resolve: { ok: true, value: { extended: 1 } } });
+    await again.pollAndResolve(deliveredFrame([q2]));
+    assert.equal(againRow()?.props['data-op'], opId, '前置：未确认行仍在（随点击前的结果行撤除）');
+    againBtn().props.onClick();
+    await again.flush();
+    assert.equal(again.actionLog.extend.length, 1, '锁定的批次不再等待：点击照常发请求');
+    assert.equal(again.model.store.getSnapshot().askLocks.bySession.s1, undefined, '锁解除');
+    assert.equal(againRow(), undefined, '旧的未确认行随新请求撤除');
   } finally {
     rig.model.dispose();
     clock.restore();
@@ -12261,8 +12288,9 @@ test('J80i（ASK-ACTION-FEEDBACK-01，守卫）：加时的可靠结果不出等
   rig.model.dispose();
 });
 
-test('J80j（ASK-ACTION-FEEDBACK-01）：末题确认后收尾窗口随确认行顺延——确认行在场面板不撤，确认行离场即撤', async () => {
-  // 反例：收尾窗口固定 1.2 秒、没有确认行。
+test('J80j（ASK-SESSION-DISCOVERY-022）：末题确认后——会话列表的「待回答」提醒在收尾窗口结束时撤下，不再等确认行；确认行照常保留到时限，期间面板不撤、确认行离场即撤（修前红）', async () => {
+  // 反例：载体保持到确认行离场——唯一待答题已答完、模型已在继续回答，会话列表还
+  // 标着「待回答」最长 5 秒。提醒随实际待答状态更新；结果（确认行）可以短暂保留。
   const clock = useFakeClock();
   const rig = await makeAskPanelRig();
   try {
@@ -12275,23 +12303,23 @@ test('J80j（ASK-ACTION-FEEDBACK-01）：末题确认后收尾窗口随确认行
     p.pickFirst();
     p.submit().props.onClick();
     await rig.flush();
+    assert.equal(rig.withdrawn.length, 0, '回执落账：面板当时打开，走延迟撤下窗口');
     await rig.pollAndResolve(deliveredFrame([]));
     let panel = rig.assertPanelWithAnnouncer(rig.renderPanel('s1'), '末题确认、题已离场');
     assert.equal(String(rig.findByClass(panel, 'ats-ask-note').children), rig.en['ask.submitted'], '确认行留在原位');
-    assert.equal(rig.withdrawn.length, 0, '确认行在场：载体未撤');
+    assert.equal(rig.withdrawn.length, 0, '收尾窗口内：载体尚未撤');
     clock.advance(1200);
     await rig.fireAllTimers();
-    assert.equal(rig.withdrawn.length, 0, '原时限到、确认行仍在场：窗口顺延');
-    assert.ok([...rig.timerDelays.values()].some((ms) => ms > 3000), '撤下定时器按确认行剩余时间重排');
-    panel = rig.assertPanelWithAnnouncer(rig.renderPanel('s1'), '顺延期');
-    assert.equal(String(rig.findByClass(panel, 'ats-ask-note').children), rig.en['ask.submitted'], '确认行仍在场');
+    assert.equal(rig.withdrawn.length, 1, '收尾窗口结束：「待回答」提醒撤下——不等确认行');
+    panel = rig.assertPanelWithAnnouncer(rig.renderPanel('s1'), '提醒已撤、确认行仍在场');
+    assert.equal(String(rig.findByClass(panel, 'ats-ask-note').children), rig.en['ask.submitted'], '确认行照常保留（结果可以短暂保留），面板不撤');
     clock.advance(5000);
     await rig.fireAllTimers();
-    assert.equal(rig.withdrawn.length, 1, '确认行离场：载体撤下');
+    assert.equal(rig.withdrawn.length, 1, '确认行离场不再撤一次');
     rig.assertAnnouncerOnly(rig.renderPanel('s1'), '确认行离场后');
     assert.equal(rig.model.store.getSnapshot().askConfirmations.length, 0, '确认行已清');
-    rig.model.dispose();
   } finally {
+    rig.model.dispose();
     clock.restore();
   }
 });
@@ -12766,10 +12794,17 @@ test('J80s（ASK-ACTION-FEEDBACK-01）：三个按钮的可及说明——提示
       assert.equal(button.props['aria-disabled'], 'true', '题卡离场前保持锁定');
       assert.deepEqual(describedOf(button), [p.note().props.id], '确认行：提交与不答都指向该行');
     }
-    // 加时在途到提示时点：加时按钮的说明指向加时在途行（先补读一帧，题按当前时钟在窗）。
+    // 唯一的题已答完（只等下一帧离场）：没有在等的题，不提供加时入口
+    //（ASK-SESSION-DISCOVERY-022）——确认行照常在场。
     await rig.pollAndResolve(deliveredFrame([q1]));
+    assert.equal(rig.findByClass(rig.renderPanel('s1'), 'ats-ask-extend'), undefined,
+      '已答完的唯一题在列表里时不显示「增加等待时间」');
+    // 加时在途到提示时点：加时按钮的说明指向加时在途行（新批次在窗，补读一帧）。
+    const q2 = rig.it('b2', 'q2', 's1', 9000, [{ label: 'b' }]);
+    await rig.pollAndResolve(deliveredFrame([q1, q2]));
     rig.plan('extend', { hang: true });
     const extendBtn = () => rig.findByClass(rig.renderPanel('s1'), 'ats-ask-extend');
+    assert.ok(extendBtn() !== undefined, '有在等的题：加时入口在场');
     extendBtn().props.onClick();
     await rig.flush();
     const extendOpId = rig.actionLog.extend[0].operationId;
@@ -13717,20 +13752,26 @@ test('J82b（ASK-ACTION-FEEDBACK-01）：题仍在列表里时本题的故障行
   }
 });
 
-test('J82c（ASK-ACTION-FEEDBACK-01）：data-pending 只标在本按钮自己在途的动作上——在途期只有被点击的按钮带本次操作编号，互斥锁住的另一个只带 aria-disabled；成功后保持到题卡离场的锁定、转档后停止核对的锁定都不再是在途，两个按钮都不带 data-pending（后者以 data-locked=stopped 标注），「知道了」解除后标注撤掉（需求 4.2.5、5.7.7）', async () => {
+test('J82c（ASK-ACTION-FEEDBACK-01）：data-pending 只标在本按钮自己在途的动作上——在途期只有被点击的按钮带本次操作编号，互斥锁住的另一个只带 aria-disabled；成功后保持到题卡离场的锁定、转档后停止核对的锁定都不再是在途，两个按钮都不带 data-pending（后者以 data-locked=stopped 标注），「知道了」解除后标注撤掉；在途从等待阶段起两钮带 data-locked=waiting、静默阶段不带（需求 4.2.5、5.7.7；ASK-FEEDBACK-ACCESS-01）', async () => {
   // 反例：锁住的另一个按钮也带在途操作编号，或已结算的保持锁定仍标成在途——按属性
   // 找「在途操作」会把没在执行的按钮也算进去，测量终点也读不准。
   const clock = useFakeClock();
   const marksOf = (button) => [button.props['aria-disabled'], button.props['data-pending'], button.props['data-locked']];
   const rig = await makeAskPanelRig();
   try {
-    // ① 慢提交：提交带本次操作编号，不答只带互斥锁。
+    // ① 慢提交：提交带本次操作编号，不答只带互斥锁。静默阶段两钮外观不变（不带
+    //    data-locked）；等待阶段起两钮都带 data-locked=waiting——被锁的另一个按钮
+    //    不再「看起来能用」（ASK-FEEDBACK-ACCESS-01）。
     const { key, opId } = await holdAction(rig);
-    await agedCard(rig, key, rig.product.ASK_WAIT_ICON_MS);
     rig.renderItem(rig.itemEl('q1').props);
     let p = itemParts(rig);
-    assert.deepEqual(marksOf(p.submit()), ['true', opId, undefined], '慢提交：提交锁定并带本次操作编号');
-    assert.deepEqual(marksOf(p.skip()), ['true', undefined, undefined], '慢提交：不答只带互斥锁，不带在途操作编号');
+    assert.deepEqual(marksOf(p.submit()), ['true', opId, undefined], '静默阶段：提交锁定并带本次操作编号，外观不变');
+    assert.deepEqual(marksOf(p.skip()), ['true', undefined, undefined], '静默阶段：不答只带互斥锁，外观不变');
+    await agedCard(rig, key, rig.product.ASK_WAIT_ICON_MS);
+    rig.renderItem(rig.itemEl('q1').props);
+    p = itemParts(rig);
+    assert.deepEqual(marksOf(p.submit()), ['true', opId, 'waiting'], '等待阶段：提交锁定、带本次操作编号与 data-locked=waiting');
+    assert.deepEqual(marksOf(p.skip()), ['true', undefined, 'waiting'], '等待阶段：不答只带互斥锁，同样带 data-locked=waiting');
     // ② 成功：确认行在场、题卡离场前保持锁定——操作已结算，不再是在途。
     rig.settleHeld('answer', { resolve: { ok: true, value: { outcome: 'delivered' } } });
     await rig.flush();
@@ -14073,6 +14114,130 @@ test('J82i（ASK-LATE-DELIVERY-RECEIPT-01）：直接回执丢失后重查得到
       rig.model.dispose();
     }
   } finally {
+    clock.restore();
+  }
+});
+
+test('J83a（ASK-ACTION-RECEIPT-022）：加时的只读重查与直接回执同一结果——重查证实延长数为 0 时同样显示「本会话没有还在等待回答的问题。」行，延长数大于 0 清行；重查兑现后在途撤销、按钮恢复，再点即发新请求', async () => {
+  // 反例：重查分支对加时一律清行——直接回执 extended:0 有行，同一事实经重查到达却
+  // 什么都不显示；面板上没有在窗题时连面板都收起，用户无从知道这次点击的结果。
+  const cases = [
+    { label: '延长数 0', receipt: { state: 'accepted', receipt: { extended: 0 } }, row: true },
+    { label: '延长数 1', receipt: { state: 'accepted', receipt: { extended: 1 } }, row: false }
+  ];
+  for (const one of cases) {
+    const rig = await makeAskPanelRig();
+    try {
+      const q1 = rig.it('b1', 'q1', 's1', 90_000);
+      rig.renderPanel('s1');
+      await rig.resolve(deliveredFrame([q1]));
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      const done = new Promise((resolve) => {
+        rig.plan('extend', { resolve: gate });
+        rig.model.actions.extendSession('s1', resolve);
+      });
+      release(undefined);
+      await done;
+      await rig.flush();
+      const opId = rig.actionLog.extend[0].operationId;
+      assert.equal(rig.model.store.getSnapshot().pendingExtendBySession.s1, opId, `${one.label}：前置——回执不明，在途保留`);
+      await recheck(rig, opId, one.receipt, [q1]);
+      const snapshot = rig.model.store.getSnapshot();
+      assert.equal(snapshot.pendingExtendBySession.s1, undefined, `${one.label}：重查兑现后在途撤销`);
+      assert.deepEqual(faultsOf(snapshot, 'extend', null, null).map((fault) => fault.kind),
+        one.row ? ['no-waiting'] : [], `${one.label}：故障账与直接回执同款`);
+      const btn = () => rig.findByClass(rig.renderPanel('s1'), 'ats-ask-extend');
+      assert.equal(btn().props['aria-disabled'], undefined, `${one.label}：按钮恢复可用`);
+      assert.equal(btn().props['data-locked'], undefined, `${one.label}：没有锁定标注`);
+      assert.deepEqual(rig.allByClass(rig.renderPanel('s1'), 'ats-ask-failed').map(rowText),
+        one.row ? [rig.en['ask.extendNoWaiting']] : [], `${one.label}：结果行与直接回执同款`);
+      // 动作立即可按结果继续：再点发的是新请求，旧结果行随新请求撤除。
+      rig.plan('extend', { resolve: { ok: true, value: { extended: 1 } } });
+      btn().props.onClick();
+      await rig.flush();
+      assert.equal(rig.actionLog.extend.length, 2, `${one.label}：确认后动作立即可用`);
+      assert.deepEqual(rig.allByClass(rig.renderPanel('s1'), 'ats-ask-failed'), [], `${one.label}：旧结果行随新请求撤除`);
+    } finally {
+      rig.model.dispose();
+    }
+  }
+});
+
+test('J83b（ASK-FEEDBACK-ACCESS-01／ASK-CONNECTION-LOCK-022）：深色主题 12px 错误文字提亮到 4.5:1 以上而弱化出路行不跟着提亮；等待阶段锁住的按钮外观可辨；键盘关闭「知道了」把焦点交给面板标题、触摸式关闭不抢焦点；读取失败时核对句写明连接恢复后自动核对并说明仍可填写', async () => {
+  // 反例：深色主题照用宿主错误色（约 3.68:1）；被互斥锁住的另一个按钮外观与可用态
+  // 相同；关闭结果后焦点落回页面；读取已失败仍写「正在核对结果。」
+  const clock = useFakeClock();
+  const rig = await makeAskPanelRig();
+  try {
+    const css = rig.product.ASK_CSS;
+    assert.match(css,
+      /body\[data-ds-dark-theme\] \.ats-ask-failed:not\(\.ats-ask-howto\)\{color:color-mix\(in srgb,var\(--dsw-alias-state-error-primary\) 65%,white\)\}/,
+      '深色主题错误行向白色掺 35%（对宿主深色底约 5.5:1）');
+    assert.match(css,
+      /body\[data-ds-dark-theme\] \.ats-ask-reason\[data-tone='error'\]\{color:color-mix\(in srgb,var\(--dsw-alias-state-error-primary\) 65%,white\)\}/,
+      '深色主题的就近原因行同款提亮');
+    assert.match(css, /\.ats-ask-failed\{color:var\(--dsw-alias-state-error-primary\);font-size:12px/,
+      '错误行仍是 12px（提亮针对小字）');
+    assert.match(css,
+      /\.ats-ask-submit\[data-locked='waiting'\],\.ats-ask-skip\[data-locked='waiting'\],\.ats-ask-extend\[data-locked\]\{opacity:\.5;cursor:not-allowed\}/,
+      '等待阶段与转档后的锁定都降不透明度并显示禁用光标');
+    // 两道题各留一条「未发出」结果（请求同步拒绝＝确定没发出）。
+    const q1 = rig.it('b1', 'q1', 's1', 90_000, [{ label: 'a' }]);
+    const q2 = rig.it('b1', 'q2', 's1', 90_000, [{ label: 'a' }]);
+    rig.renderPanel('s1');
+    await rig.resolve(deliveredFrame([q1, q2]));
+    rig.plan('ignore', { throwSync: true });
+    for (const qid of ['q1', 'q2']) {
+      rig.renderItem(rig.itemEl(qid).props);
+      itemParts(rig).skip().props.onClick();
+    }
+    await rig.flush();
+    // 键盘自然顺序：名单/故障行在本题的状态格里（动作行之后），从本题的按钮继续
+    // Tab 即到「知道了」，不必 Shift+Tab 回到面板前部。
+    const card2 = rig.renderItem(rig.itemEl('q2').props);
+    const slot2 = askSlotOf(card2);
+    assert.deepEqual(slot2.rowsOf(), [['not-sent', rig.en['ask.notSent.ignore'] + ' ' + rig.en['ask.retry.ignore']]],
+      '前置：未发出的结果落在本题状态格里');
+    assert.ok(askChildShape(card2).indexOf('ats-ask-hintslot')
+      > askChildShape(card2).indexOf('ats-ask-row'), '状态格排在动作行之后（自然 Tab 顺序）');
+    const dismissOf = (qid) => {
+      const tree = rig.renderItem(rig.itemEl(qid).props);
+      const button = rig.findByClass(tree, 'ats-ask-dismiss');
+      assert.ok(button !== undefined, `${qid}：未发出行带「知道了」`);
+      return button;
+    };
+    await rig.withDocument(async (doc) => {
+      const title = rig.focusable('ats-ask-title-s1');
+      // 触摸式关闭：焦点不在按钮上，不抢焦点；题卡与面板都留下。
+      doc.activeElement = doc.body;
+      dismissOf('q1').props.onClick({ currentTarget: { id: 'touch-dismiss' } });
+      await rig.flush();
+      assert.deepEqual(rig.focusLog, [], '焦点不在按钮上：关闭不调用 focus()');
+      assert.ok(rig.itemEl('q1') !== undefined, '关闭后题卡仍在面板里');
+      // 键盘激活：行卸载前把焦点交给面板标题，留在面板内继续处理。
+      const keyboardButton = { id: 'keyboard-dismiss' };
+      doc.activeElement = keyboardButton;
+      dismissOf('q2').props.onClick({ currentTarget: keyboardButton });
+      await rig.flush();
+      assert.deepEqual(rig.focusLog, ['ats-ask-title-s1'], '键盘关闭：焦点交给面板标题');
+      assert.equal(doc.activeElement, title, '焦点落在面板标题替身上');
+    });
+    assert.deepEqual(rig.allByClass(rig.renderPanel('s1'), 'ats-ask-failed'), [], '两条结果都被「知道了」收起');
+    // 读取失败：核对句不再声称正在核对，并说明填写不受影响。
+    const { key } = await holdAction(rig);
+    await rig.pollAndResolve({ ok: false, error: { code: 'gateway/internal', message: 'boom' } });
+    const aged = await agedCard(rig, key, rig.product.ASK_UNCONFIRMED_HINT_MS);
+    const noteText = rig.textsOf(aged.note());
+    assert.ok(noteText.includes(rig.en['ask.checkingOffline']), `读取失败：提示行写连接恢复后自动核对（实得：${noteText}）`);
+    assert.equal(noteText.includes(rig.en['ask.checking']), false, '读取失败：不再写「正在核对结果」');
+    const panelText = rig.textsOf(rig.renderPanel('s1'));
+    assert.ok(panelText.includes(rig.en['ask.submitBlocked'] + ' ' + rig.en['ask.submitBlockedStill']),
+      '读取失败：提交关闭句一并说明仍可先选择或填写');
+    rig.renderItem(rig.itemEl('q1').props);
+    assert.equal(itemParts(rig).submit().props.disabled, true, '读取失败：提交仍原生禁用');
+  } finally {
+    rig.model.dispose();
     clock.restore();
   }
 });
