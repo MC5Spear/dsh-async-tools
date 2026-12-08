@@ -8392,7 +8392,7 @@ function askFaultLeadText(fault, t, orphan) {
 function askSessionResultRows(state, sessionId, t, now) {
   var rows = [];
   var items = Array.isArray(state.items) ? state.items : [];
-  // 该会话读取失败期间的核对句换「连接恢复后自动核对。」（与面板同判）。
+  // 该会话读取失败期间没有核对在进行，提示行不附核对句（与面板同判）。
   var offline = ((state.readFailedBySession ?? {})[sessionId]) === true;
   var pendingByQuestion = state.pendingByQuestion ?? {};
   (Array.isArray(state.askConfirmations) ? state.askConfirmations : []).forEach(function (confirmation) {
