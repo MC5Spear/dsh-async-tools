@@ -241,8 +241,10 @@ export function judgeReadoutFollows(before, after, expected) {
  * 逐项按身份核对（不只数个数——少一个按钮照数不减）：
  * ① 每个期望字段键都有一个 `aria-controls="plugin-config-<键>-help"` 的按钮；
  * ② 按钮 `type="button"`（不提交表单）、`aria-expanded="false"`（初始收起）、
- *    可访问名（aria-label）非空且带模板痕迹（zh 档「…的说明」/en 档 `Help for "…"`
- *    ——两档模板都含字段名占位的替换产物，裸键名不算）。
+ *    可访问名（aria-label）非空且带模板痕迹（zh 档「…的说明」/en 档 `Help for …`
+ *    ——两档模板都含字段名占位的替换产物，裸键名不算；英文模板无引号）。
+ * 组级帮助按钮（`aria-controls="ats-group-<组key>-help"`）不是字段帮助，本判据按
+ * `plugin-config-` 前缀过滤掉，另由 `judgeGroupHelp` 判（评审 022-settings 必修②）。
  *
  * @param {{ helpButtons?: Array<{controls: string, type: string, expanded: boolean, label: string}> }} dom
  *   页面读数（探针从 DOM 读按钮的 aria-controls 去前缀身份、type、aria-expanded、aria-label）。
@@ -250,18 +252,25 @@ export function judgeReadoutFollows(before, after, expected) {
  * @returns {{ ok: boolean, detail: string }} 判据结论与读数。
  */
 export function judgeHelpButtons(dom, expectedKeys) {
-  const buttons = Array.isArray(dom.helpButtons) ? dom.helpButtons : [];
+  const all = Array.isArray(dom.helpButtons) ? dom.helpButtons : [];
+  // 只收字段帮助：组级帮助的 controls 以 `ats-group-` 开头，不是字段键（另由
+  // judgeGroupHelp 判）。按前缀过滤后，`expanded=false` 与键集等值只对字段成立。
+  const buttons = all.filter((b) => typeof b.controls === 'string'
+    && b.controls.startsWith('plugin-config-'));
   const expected = Array.isArray(expectedKeys) ? expectedKeys : [];
-  const byKey = new Map(buttons.map((b) => [b.controls, b]));
+  const byKey = new Map(buttons.map((b) => [
+    b.controls.slice('plugin-config-'.length).replace(/-help$/, ''), b
+  ]));
   const missing = expected.filter((k) => !byKey.has(k));
   const extra = [...byKey.keys()].filter((k) => !expected.includes(k));
   const wellFormed = buttons.every((b) => b.type === 'button' && b.expanded === false
     && typeof b.label === 'string'
-    && (b.label.endsWith('的说明') || /^Help for "/.test(b.label)));
+    && (b.label.endsWith('的说明') || b.label.startsWith('Help for ')));
   const ok = expected.length > 0 && missing.length === 0 && extra.length === 0 && wellFormed;
   return {
     ok,
-    detail: `按钮=${String(buttons.length)}/${String(expected.length)}`
+    detail: `字段按钮=${String(buttons.length)}/${String(expected.length)}`
+      + `（页面共 ${String(all.length)} 个帮助按钮，组级 ${String(all.length - buttons.length)} 个另判）`
       + (missing.length > 0 ? ` 缺=${missing.join(',')}` : '')
       + (extra.length > 0 ? ` 多=${extra.join(',')}` : '')
       + ` 形态完备=${String(wellFormed)}`
@@ -269,11 +278,112 @@ export function judgeHelpButtons(dom, expectedKeys) {
 }
 
 /**
+ * 组级帮助按钮的**静态判据**（需求 §5.5/§5.7.5、设计 §5.5）：命令与等待组默认
+ * 展开、发送给 Agent 的内容组默认收起；其他组不设组级帮助。
+ *
+ * @param {{ helpButtons?: Array<{controls: string, type: string, expanded: boolean, label: string}> }} dom
+ *   页面读数（同一份帮助按钮读数；controls 为完整 `aria-controls`）。
+ * @param {Array<{key: string, expanded: boolean}>} expected - 期望的组与默认开合。
+ * @returns {{ ok: boolean, detail: string }} 判据结论与读数。
+ */
+export function judgeGroupHelp(dom, expected) {
+  const all = Array.isArray(dom.helpButtons) ? dom.helpButtons : [];
+  const buttons = all.filter((b) => typeof b.controls === 'string'
+    && b.controls.startsWith('ats-group-'));
+  const expectedList = Array.isArray(expected) ? expected : [];
+  const problems = [];
+  for (const item of expectedList) {
+    const controls = `ats-group-${item.key}-help`;
+    const read = buttons.find((b) => b.controls === controls);
+    if (read === undefined) {
+      problems.push(`缺 ${controls}`);
+      continue;
+    }
+    if (read.type !== 'button') problems.push(`${controls} type=${read.type}`);
+    if (read.expanded !== (item.expanded === true)) {
+      problems.push(`${controls} aria-expanded=${String(read.expanded)}（应 ${String(item.expanded === true)}）`);
+    }
+    if (typeof read.label !== 'string'
+      || !(read.label.endsWith('的说明') || read.label.startsWith('Help for '))) {
+      problems.push(`${controls} 可访问名不含模板痕迹：${JSON.stringify(read.label)}`);
+    }
+  }
+  const expectedControls = expectedList.map((item) => `ats-group-${item.key}-help`);
+  for (const read of buttons) {
+    if (!expectedControls.includes(read.controls)) problems.push(`多 ${read.controls}`);
+  }
+  return {
+    ok: problems.length === 0 && expectedList.length > 0,
+    detail: problems.length === 0
+      ? `组级帮助 ${String(buttons.length)} 个，默认开合与可访问名逐项符合`
+      : problems.join('；')
+  };
+}
+
+/**
+ * 组级帮助的**交互判据**（需求 §5.5：在实际页面分别操作组标题和问号，两者开合
+ * 独立；问号收起后没有重复说明；草稿和保存状态不变）。
+ *
+ * 五件事各自能单独失败：
+ * ① 默认展开：`open.present === true`、`open.expanded === true`、段落 ≥ 1 且首段
+ *    非空、不以配置键行开头（需求 5.6）；
+ * ② 组标题开合**不受**问号开合影响（`groupExpandedBefore === groupExpandedAfter`）；
+ * ③ 收起：帮助区不在场（`closed.present === false`；问号按钮本身仍在，不是开合读数）
+ *    且 `closed.expanded === false`；
+ * ④ 收起后同组没有第二份说明：已退役的常驻说明元素数为 0，且**收起前帮助区正文**不得
+ *    仍出现在该组卡片里（`duplicateTextAfterClose !== true`——比数已退役选择器更严，
+ *    有人把同一段文字换类名放回去也会红）；
+ * ⑤ 无副作用：保存按钮启用状态与字段草稿值前后一致（读数缺失时写哨兵，缺项判失败，
+ *    不把「没读到」放行成「前后一致」）；再次点开恢复显示。
+ *
+ * @param {{ open: {present: boolean, expanded: boolean, paragraphs: number, firstParagraph: string},
+ *   closed: {present: boolean, expanded: boolean, buttonPresent?: boolean}, reopened: {present: boolean},
+ *   groupExpandedBefore: boolean, groupExpandedAfter: boolean,
+ *   notesAfterClose: number, duplicateTextAfterClose?: boolean,
+ *   saveDisabledBefore: boolean, saveDisabledAfter: boolean,
+ *   draftBefore: string, draftAfter: string }} dom - 探针开合三步与副作用读数。
+ * @returns {{ ok: boolean, detail: string }} 判据结论与读数。
+ */
+export function judgeGroupHelpInteraction(dom) {
+  const open = dom.open ?? {};
+  const closed = dom.closed ?? {};
+  const reopened = dom.reopened ?? {};
+  const firstParagraph = String(open.firstParagraph ?? '');
+  const defaultOpen = open.present === true && open.expanded === true
+    && Number(open.paragraphs) >= 1
+    && firstParagraph.trim() !== ''
+    && !firstParagraph.startsWith('配置键：')
+    && !firstParagraph.startsWith('Config key:');
+  const groupIndependent = dom.groupExpandedBefore === dom.groupExpandedAfter;
+  const closedOk = closed.present === false && closed.expanded === false;
+  const noDuplicate = Number(dom.notesAfterClose) === 0
+    && dom.duplicateTextAfterClose !== true;
+  const readingsPresent = typeof dom.saveDisabledBefore === 'boolean'
+    && typeof dom.saveDisabledAfter === 'boolean'
+    && typeof dom.draftBefore === 'string'
+    && typeof dom.draftAfter === 'string';
+  const noSideEffect = readingsPresent
+    && dom.saveDisabledBefore === dom.saveDisabledAfter
+    && dom.draftBefore === dom.draftAfter;
+  const reopenedOk = reopened.present === true;
+  return {
+    ok: defaultOpen && groupIndependent && closedOk && noDuplicate && noSideEffect && reopenedOk,
+    detail: `默认展开=${String(defaultOpen)}（段数=${String(open.paragraphs)}）`
+      + ` 组开合不变=${String(groupIndependent)}（${String(dom.groupExpandedBefore)}→${String(dom.groupExpandedAfter)}）`
+      + ` 收起=${String(closedOk)} 收起后无同组说明=${String(noDuplicate)}`
+      + `（元素=${String(dom.notesAfterClose)} 同文残留=${String(dom.duplicateTextAfterClose === true)}）`
+      + ` 保存/草稿读数在场=${String(readingsPresent)} 前后一致=${String(noSideEffect)}`
+      + ` 再点恢复=${String(reopenedOk)}`
+  };
+}
+
+/**
  * 字段帮助按钮的**交互判据**（设计 §5.5：展开、aria、无副作用、收起）。
  *
  * 四件事各自能单独失败：
- * ① 点击后 `#<id>-help` 在 DOM、`role="region"`、按 `\n\n` 分段的 `<p>` ≥ 2 段、
- *    首段以「配置键：」开头（技术标识行）；
+ * ① 点击后 `#<id>-help` 在 DOM、`role="region"`、按 `\n\n` 分段的 `<p>` ≥ 1 段
+ *    且首段非空；普通帮助**不得**以配置键行开头（需求 5.6：问号帮助不显示配置键，
+ *    022 起帮助正文只保留正文本身）；
  * ② 展开后按钮 `aria-expanded="true"`，且控件 `aria-describedby` 并入帮助区 id
  *    （说明行 id + 帮助区 id，空格连接——官方控件的同形挂法）；
  * ③ 无副作用：开合前后保存按钮的启用状态不变（帮助开合不得写模型、不得弄脏表单）；
@@ -286,10 +396,12 @@ export function judgeHelpButtons(dom, expectedKeys) {
 export function judgeHelpInteraction(dom) {
   const open = dom.open ?? {};
   const closed = dom.closed ?? {};
+  const firstParagraph = String(open.firstParagraph ?? '');
   const regionOk = open.present === true && open.role === 'region'
-    && Number(open.paragraphs) >= 2
-    && (String(open.firstParagraph ?? '').startsWith('配置键：')
-      || String(open.firstParagraph ?? '').startsWith('Config key:'));
+    && Number(open.paragraphs) >= 1
+    && firstParagraph.trim() !== ''
+    && !firstParagraph.startsWith('配置键：')
+    && !firstParagraph.startsWith('Config key:');
   const ariaOk = open.expanded === true
     && typeof open.describedby === 'string' && /-help(\s|$)/.test(`${String(open.describedby)} `);
   const noSideEffect = dom.saveDisabledBefore === dom.saveDisabledAfter;

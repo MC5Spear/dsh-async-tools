@@ -1,33 +1,39 @@
 /**
- * 目标继续 async_goal（需求 §3.5/§8.5，设计 §3.7/§8.2.6）。
+ * 目标继续 async_goal（需求 §3.5/§8.5，设计 §3.7/§8.3）。
  *
  * ## 判据 → 各挡什么（受控面；实机面见文件尾「未覆盖」）
  *
  * | 判据 | 挡的缺陷形态 |
  * |---|---|
- * | G1 词典逐字锁（19×2，设计 5.6.1 独立誊录基线） | 改一字、漏一键、多一键 ⇒ 模型文案与拒绝原因失真 |
- * | G2 客户端键与需求原文互锚（label/hint/group/authUnknown 8 串＋字段/组结构） | 设置页文案漂移或组结构缺失 ⇒ 授权入口不可用 |
+ * | G1 词典逐字锁（19×2，设计 §8.3 语义锁定） | 改一字、漏一键、多一键 ⇒ 模型文案与拒绝原因失真 |
+ * | G2 客户端键与需求原文互锚（label/两段说明/已知限制/group/authUnknown 逐字＋结构） | 设置页文案漂移或组结构缺失 ⇒ 授权入口不可用 |
  * | G3 配置面（默认关、键序、两段式降级、布尔归一） | 开关进不了 schema 或降级链断 ⇒ 授权事实不可靠 |
- * | G4 严格参数（唯一 expected；action/目标文本/未知字段即拒） | 可判别性丢失 ⇒ 继续之外的语义混入 |
- * | G5 资格链（锚身份/Entry 收集/fiber 活性/组合键/服务/执行器/原生可见） | 证据链放水 ⇒ 未证实组合获得写入 |
- * | G6 授权代（unknown/off/换代；旧请求不复活） | 撤权后写入 ⇒ 违反独立授权保证 |
- * | G7 停止双锚（暂停/停止两形态、3e 换算锁、3f/3g 冷回退首触锚＋日志合证——真实时序 created→turn/start→when→execute：无锚旧回合拒／行激活扫描锚旧回合拒新回合放行／冷恢复首个新回合放行／同回合停用观察失败就地作废拒／无锚不新增／读取抛错断锚拒／**漏投递**（早序监听抛错截断派发、同回合停用已生效、本包监听未被调用）拒且下一回合仍拒、送达对照放行／记锚实读 armed 不记锚／**未解析不记锚**（较早 created 监听经公开服务武装、resume 入日志在 floor 前＋同回合停用通知截断→零 resume；变异恢复「未解析也记锚」必红）／**资格失败不记锚→缺证拒**（qualifyAgent 不通过/内部吞掉的异常；补扫后仍不放行旧回合）；状态面、CAS 面） | 回合判据差一或放水 ⇒ 旧回合/旧状态继续（含以更旧 goal/change 或「本包没观察到停用」为旧回合补位、锚晚于回合起点误拒可信新回合、观察失败沿用旧锚或新增条目绕上限、锚后武装仍放行、**未核实锚放行被截断通知的同回合停用**） |
- * | G21 暂停锚与截至点全称约束（⑫-⑯ 分列：等号接受/首 edit 计入链/resume@W 拒/枚举边界/三保守；含回合内编辑放行＝GOAL-PAUSED-EDIT-022） | 锚被后续 edit 移动 ⇒ 新回合误报；窗口混入非 edit/断链 ⇒ 旧前提放行 |
- * | G22 写入结果分类（写前自有码确定拒绝；**写前独立比较**——原始 expected 与实读视图 ID/修订不符即拒、resume 零次，匹配值原样交宿主 CAS；宿主抛错/坏回执（含 {}、数组、字段类型错、带状态 getter 初读即坏）/组装失败一律 resultUnknown＋不重试；回执快照每字段只读一次、判读与组装同值；append-后-emit 注入；进入 resume 与实际提交分列；rc.5 ToolExecutionPipeline 真实派发核对模型侧结果，含 getter 变值对照不出界） | 宿主已提交的写入被报成确定拒绝、或坏回执（含判读与组装之间 getter 变值）流入宿主后置校验变成无 get_goal 指引的通用错误 ⇒ 模型误判 |
- * | G23 测试隔离三件套（capture/restore 往返、直接调用实际包装器的异常路径恢复与顺序反证、负/正对照） | 上游套件遗留 armed/降级 ⇒ 首播容忍用例合跑红；包装器丢 finally ⇒ 隔离失效而测试照绿 |
- * | G24 参数违例文案两语（六类违例逐字、多重违例只报首条、技术标识与回显键名原样、执行入口与真实派发回执随 `agentLang`） | 违例句固定英文，或参数名被译、回显键名被再解释 ⇒ 中文档下模型收到英文拒绝原因或键名失真 |
- * | G25 定义文本的初值语言（构造取当前快照、刷新就地改写且不换对象、广播接线与隔离、真实宿主组稿、换语窗口内指引段与定义同语） | 冷启动 zh 会话的工具说明为英文，刷新时换掉宿主借用的定义对象，或广播未到达的窗口内指引段先行换语 ⇒ 工具说明与指引段语言不一、已登记的定义不再更新 |
- * | G8 写前自检次序（PTC 嵌套/绑定/身份/回合边界） | 自检缺项 ⇒ 传输层或陈旧调用绕过 |
- * | G9 组稿 waterfall（绑定＋指引段；失效安全） | 组稿与执行两套逻辑 ⇒ 指引在无授权处在场 |
+ * | G-SUPPLY-ON 开启＋合资格即登记、`when` 可见并注入指引；关闭后新步骤不可见、不注入 | 供给位或旧拒绝路径造成假绿；关闭后仍可见 |
+ * | G-PERMIT-1/2/3 默认关／未知／在途候选不授予；关闭后新步骤 `when` 否；重开不补发旧请求 | 未知或关闭时授予许可 ⇒ 违反逐请求许可 |
+ * | G-PERMIT-5 关闭前已获许可的旧 `toolSet` 仍写一次；关闭后新组稿零写 | 写时刻复读拒绝在途请求，或关闭后沿用旧许可 |
+ * | G-PERMIT-6 无绑定的旧集合复用执行入口 → 零写；重开不向旧集合补发 | 旧工具清单复用取得许可 |
+ * | G5 资格链（锚身份/Entry 收集/fiber 活性/组合键/服务/执行器/原生可见/顶层） | 证据链放水 ⇒ 未证实组合获得写入 |
+ * | G-STATE `paused` 放行；`active`（两态）、`blocked`、`complete`、轮次用尽拒绝；迟到步骤用 `lastStepBoundary` 拒；`exec.signal` 不同仍放行 | 目标判定差一或比较派发信号 ⇒ 错误拒绝/放行 |
+ * | G-STEP 步骤结束后、下一 `step/start` 前的迟到调用 → 拒绝、零写 | 步骤已结束的迟到调用绕过边界 |
+ * | G-DEF-3 disposer 可用：关闭即撤下，零定义、零指引、零许可 | 关闭后定义残留 |
+ * | G-DEF-4a `when` 有效＋无 disposer：正常路径，关闭后 `when` 为否、定义不在清单、说明为正常文案 | 误入不可用形态 |
+ * | G-DEF-4b `when` 不生效＋无 disposer：仅顶层合资格 native 登记共享不可用定义；说明不可用；广播保持；宿主忽略 when 返回值也无准入/绑定/指引/写入；恢复后正常 | 不可用定义暴露给 PTC/子代理或仍可写入 |
+ * | G-REG 行晚于 Agent 装载：attach 补扫登记；子代理／非根名册不登记；重复扫描幂等；换对象先撤旧 | 晚装载永不登记或重名失败 |
+ * | G-PERMIT-7 在途候选存在 → 新请求无工具、无指引、零许可；提交生效后按新值 | 在途翻转期间按旧活值授予 |
+ * | G-RECONCILE 文档已写、reconcile 未到 → 无工具、无许可；reconcile 后清链 | 跨进程写盘窗口按旧值放行 |
+ * | G22 写入结果分类（写前自有码确定拒绝；宿主抛错/坏回执/组装失败一律未确认＋不重试） | 宿主已提交的写入被报成确定拒绝、坏回执外流 |
+ * | G8 写前自检次序（PTC 嵌套/许可/身份/回合边界） | 自检缺项 ⇒ 传输层或陈旧调用绕过 |
+ * | G9 组稿 waterfall（绑定＋指引段；失效安全） | 组稿与执行两套逻辑 ⇒ 指引在无许可处在场 |
+ * | G24 参数违例文案两语；G25 定义文本语言；G10 注册生命周期；G23 测试隔离 | 文案/语言/隔离回归 |
  *
- * 实机项（8.2.6 第 1/2/4/6/7/9/10 项的真实请求、目标栏、冷重启实例、PTC 实际派发、
- * internal/dispatch 运行期复核 a–d、模型实际收到的两语违例回执、冷启动与切换语言后
- * 的实际请求）不在本文件；受控替身不冒充实机证据。
+ * 实机项（8.5 的真实请求、目标栏、各宿主、PTC 实际派发、终端共存、
+ * 跨进程 reconcile、真实续轮）不在本文件；受控替身不冒充实机证据。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync as writeFile } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { hostTestFor, loadOfflineSafe } from './_host-gate.mjs';
 import { fakeCtx } from './_helpers.mjs';
 import { listenerCount, notifySettingsChanged, onSettingsChanged } from '../lib/refresh-bus.js';
@@ -37,8 +43,10 @@ import {
   isConfigValidationArmed, setConfigValidationArmed, setConfigValidationDegraded
 } from '../lib/config.js';
 import {
-  attachSnapshotSource, clearDegraded, clearSnapshot, seedDegraded, seedSnapshot,
-  captureSettingsSharedState, restoreSettingsSharedState, readDegraded, readSnapshot
+  attachSnapshotSource, clearDegraded, clearPendingAgentManageGoal, clearSnapshot, seedDegraded,
+  seedSnapshot, captureSettingsSharedState, restoreSettingsSharedState, readDegraded, readSnapshot,
+  registerLiveConfigSource, readPendingAgentManageGoal, agePendingAgentManageGoalForTests,
+  readLiveSettings
 } from '../lib/settings.js';
 import { TEXT, t } from '../lib/text.js';
 
@@ -47,30 +55,27 @@ import { TEXT, t } from '../lib/text.js';
 // 照常真跑）。
 const goalModule = await loadOfflineSafe('../lib/goal.js');
 const hostTest = await hostTestFor('../lib/goal.js');
-const { GOAL_TOOL_NAME, GoalStateService, createGoalEngine, strictArgsProblem,
-  setGoalCandidateSupplyForTests } = goalModule ?? {};
-// 候选供给判定（G-SUPPLY）：生产面恒 false（022 五版宿主 S11/S12/S13 均未
-// 提供——设计 §3.7.4 逐组合表「不启用」）。本套件默认翻转为「供给世界」
-// 验证 when／execute／注册／组稿的完整逻辑链（受控验证，不构成供给证据）；
-// G-SUPPLY 腿单独翻回 false 验证供给未决行为并复原。
-if (typeof setGoalCandidateSupplyForTests === 'function') setGoalCandidateSupplyForTests(true);
+const { GOAL_TOOL_NAME, GoalStateService, createGoalEngine, strictArgsProblem } = goalModule ?? {};
 
 const ROOT = resolve(import.meta.dirname, '..');
 
-// ─── G1 词典逐字锁（设计 §5.6.1 独立誊录；改动任一侧都红）─────────────────
+// ─── G1 词典逐字锁（设计 §8.3 语义锁定；改动任一侧都红）─────────────────
 const DESIGN_GOAL_KEYS = [
   ['goal.tool.description',
-    '继续本会话已停止的当前目标；状态、ID 与期待修订先用宿主 get_goal 读取，成功仅以宿主确认的写入为准。',
-    'Resume this session\'s current stopped goal; read state, id, and expected revision with the host\'s get_goal first, and treat only a host-confirmed write as success.'],
+    '继续本会话当前已暂停的目标；状态、ID 与修订先用宿主 get_goal 读取，成功仅以宿主确认的写入为准。',
+    'Resume this session\'s current paused goal; read the state, id, and revision with the host\'s get_goal first, and treat only a host-confirmed write as success.'],
   ['goal.tool.expected',
     '目标期待值 {id,revision}，按最近一次 get_goal 读取结果填写。',
     'The expected goal ref {id,revision} as read from the most recent get_goal.'],
+  ['goal.tool.unavailable',
+    '目标继续已关闭；本定义仅为宿主无法撤下时保留的占位，不提供继续操作。',
+    'Goal continuation is off. This definition is kept only because the host cannot remove it; no resume is provided.'],
   ['goal.guidance.scope',
-    '本会话开启目标继续后，宿主交付的定时提醒、后台结果等事件开启的新回合即可继续已停止的当前目标；消息来源保持真实。',
-    'With goal continuation enabled for this session, resume the current stopped goal in new turns opened by host-delivered events such as scheduled reminders or background results; keep message sources truthful.'],
+    '本会话开启目标继续后，可在原会话当前的活动回合内继续已暂停的目标，包括定时提醒或后台结果开启的回合；消息来源保持真实。',
+    'With goal continuation enabled for this session, resume the current paused goal in the original session\'s current active turn, including a turn opened by a scheduled reminder or a background result; keep message sources truthful.'],
   ['goal.guidance.conditions',
-    '可继续的目标：仍为活动状态但已停止自动续轮，或已暂停（不分暂停来源）。继续须在目标进入该状态之后实际开始的新回合内执行；目标仍在自动续轮、已阻塞、已完成或轮次用尽时不能继续。写入未确认时不自动重试，也不改调原生工具。',
-    'Resumable goals: still active but automatic continuation has stopped, or paused (regardless of who paused it). Resume only in a turn that actually started after the goal entered that stopped or paused state; a goal that is still continuing automatically, blocked, completed, or out of rounds cannot be resumed. Never auto-retry an unconfirmed write or fall back to native tools.'],
+    '只有当前状态为已暂停的目标可以继续，不分暂停来源与原因；继续时保留同一目标与已用轮次。仍为活动状态、已受阻、已完成或轮次已用尽的目标不能继续。写入未确认时不自动重试，也不改调原生工具。',
+    'Only a goal whose current phase is paused can be resumed, regardless of who paused it or why; the same goal and its used rounds are kept. A goal that is still active, blocked, completed, or out of rounds cannot be resumed. Never auto-retry an unconfirmed write or fall back to native tools.'],
   ['goal.error.authorizationUnknown',
     '无法确认目标继续授权当前有效；本次不执行继续。',
     'Goal-continuation authorization cannot be confirmed as currently valid; no resume is performed.'],
@@ -78,20 +83,17 @@ const DESIGN_GOAL_KEYS = [
     '目标继续开关当前为关闭；不提供继续操作。',
     'Goal continuation is currently disabled; no resume is provided.'],
   ['goal.error.ineligible',
-    '本会话未证实具备宿主目标功能资格；不提供继续操作。',
-    'This session has no confirmed host goal capability; no resume is provided.'],
+    '无法继续目标：本会话未证实具备宿主目标功能资格，或本次调用不是直接工具调用；不提供继续操作。',
+    'The goal cannot be resumed: this session has no confirmed host goal capability, or this call is not a direct tool invocation; no resume is performed.'],
   ['goal.error.stale',
     '目标期待值已过期（目标或修订已变化）；重新读取后再试，不自动换用新修订。',
     'The expected goal ref is stale (goal or revision changed); read again and retry without silently adopting a newer revision.'],
   ['goal.error.notResumable',
-    '目标当前不可经本工具继续：仍在自动续轮、已阻塞、已完成或轮次已用尽。',
-    'The goal cannot be resumed with this tool right now: it is still continuing automatically, blocked, completed, or out of rounds.'],
+    '目标当前不可经本工具继续：仍为活动状态（即使已停止自动续轮）、已受阻、已完成或轮次已用尽。',
+    'The goal cannot be resumed with this tool right now: it is active (even if automatic continuation has stopped), blocked, completed, or out of rounds.'],
   ['goal.error.newTurnRequired',
-    '继续须在目标进入当前停止或暂停状态之后开始的新回合内执行。',
-    'Resuming requires a turn that started after the goal entered its current stopped or paused state.'],
-  ['goal.error.combinationUnsupported',
-    '当前宿主版本或组合未证实满足安全写入条件，本工具在该范围不可用。',
-    'This host version or combination has not been shown to meet the safe-write conditions; the tool is unavailable in that scope.'],
+    '本次调用不属于原会话同一个活动回合；未继续目标。',
+    'This call is not part of the same active turn in the original session; no resume is performed.'],
   ['goal.error.unavailable',
     '宿主目标服务当前不可用；目标未变更。',
     'The host goal service is unavailable; the goal was not changed.'],
@@ -118,30 +120,48 @@ const DESIGN_GOAL_KEYS = [
     'expected.revision must be a positive safe integer']
 ];
 
-test('G1：lib 词典与设计 §5.6.1 逐字互锚（19 键 × 两语；键集无孤儿）', () => {
+test('G1：lib 词典与设计 §8.3 逐字互锚（19 键 × 两语；键集无孤儿）', () => {
+  // 19 的来历：删 `goal.error.combinationUnsupported`、新增 `goal.tool.unavailable`
+  // 后净仍 19（设计增量里的「18」是旧计数；实现与事实按 19 登记）。
   for (const [key, zh, en] of DESIGN_GOAL_KEYS) {
     assert.equal(TEXT.zh[key], zh, `${key} 中文逐字（含标点）`);
     assert.equal(TEXT.en[key], en, `${key} English 逐字（含撇号）`);
   }
   const dictKeys = Object.keys(TEXT.zh).filter((key) => key.startsWith('goal.'));
   assert.equal(dictKeys.length, DESIGN_GOAL_KEYS.length, 'goal.* 键集恰为 19，无孤儿键');
+  assert.equal(TEXT.en['goal.error.combinationUnsupported'], undefined,
+    'goal.error.combinationUnsupported 已删除（M7：四处改抛 ineligible）');
 });
 
-// ─── G2 客户端键与需求原文互锚（5.7.5 label/hint、5.7.4 group/authUnknown）──
-test('G2：client.js 目标继续组结构与 8 串原文逐字在场', () => {
+
+// ─── G2 客户端键与需求原文互锚（5.7.5 label/两段说明、5.7.4 group/authUnknown）──
+test('G2：client.js 目标继续组结构与需求原文逐字在场', () => {
   const source = readFileSync(resolve(ROOT, 'client.js'), 'utf8');
   const mustContain = [
-    'agentManageGoal: "允许 Agent 继续已停止的目标"',
-    'agentManageGoal: "Let the agent resume a stopped goal"',
-    '"hint.agentManageGoal": "本版不提供插件的目标继续工具。打开此开关也不会启用它。要继续目标，请使用 DSH 的目标栏。"',
-    '"hint.agentManageGoal": "This version doesn’t offer the plugin’s goal continuation tool. Turning this setting on won’t make it available. To resume a goal, use DSH’s goal bar."',
+    'agentManageGoal: "允许 Agent 继续已暂停的目标"',
+    'agentManageGoal: "Let the agent resume a paused goal"',
+    '"hint.agentManageGoal": "这个功能默认关闭。打开后，Agent 可以在原来的会话里接着做已经暂停的目标，不用再请用户确认。打开开关不会自动启动任务，已经用掉的轮次也不会清零。Agent 不能用这个功能继续被 DSH 标为「受阻」的目标。"',
+    '"hint.agentManageGoal": "This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked."',
+    '"hint.agentManageGoal.limit": "已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。"',
+    '"hint.agentManageGoal.limit": "Known limitation: With this feature on, the agent can resume a goal even if you paused it yourself."',
     '"group.goalManagement": "目标继续"',
     '"group.goalManagement": "Goal continuation"',
-    '"goal.authUnknown": "暂时无法确认目标继续设置。请使用 DSH 的目标栏继续目标。"',
-    '"goal.authUnknown": "Couldn’t check the goal continuation setting. Use DSH’s goal bar to resume the goal."'
+    '"goal.authUnknown": "暂时无法确认目标继续设置。现在准备的模型请求不能使用本插件继续目标。DSH 原有权限不变。"',
+    '"goal.authUnknown": "The goal continuation setting couldn’t be verified. Model requests prepared now can’t use this plugin to resume a goal. Existing DSH permissions are unchanged."'
   ];
   for (const text of mustContain) {
     assert.ok(source.includes(text), `client.js 缺少逐字串：${text.slice(0, 40)}…`);
+  }
+  // 旧变体必须删除：已停止的目标 / 本版不提供… / 请使用 DSH 目标栏。
+  for (const retired of [
+    '允许 Agent 继续已停止的目标',
+    'Let the agent resume a stopped goal',
+    '本版不提供插件的目标继续工具',
+    'This version doesn’t offer the plugin’s goal continuation tool',
+    '请使用 DSH 的目标栏继续目标',
+    'Use DSH’s goal bar to resume the goal'
+  ]) {
+    assert.equal(source.includes(retired), false, `旧目标继续文案必须删除：${retired}`);
   }
   // 结构：FIELDS 行 + goal 组（token 之后、advanced 之前，goal: true）。
   assert.ok(/\{ key: "agentManageGoal", label: "agentManageGoal", ms: false, flag: true \}/.test(source),
@@ -151,6 +171,24 @@ test('G2：client.js 目标继续组结构与 8 串原文逐字在场', () => {
   const advancedGroupAt = source.indexOf('{ key: "advanced",');
   assert.ok(goalGroupAt > tokenGroupAt && goalGroupAt < advancedGroupAt,
     'goalManagement 组必须在 Token 优化组之后、高级设置组之前（需求 5.5 顺序）');
+  // 两段常驻说明在开关旁渲染（无需点问号）：composeHint 拼接已知限制，FieldShell
+  // 按空行分段渲染。锚定分段表达式本身（`hintText.split("\n\n")`：字符串说明与
+  // 数组说明的说明文本都经它分段），不绑定某一种说明形态的字面量。
+  assert.ok(source.includes('hint.agentManageGoal.limit'), 'composeHint 引用已知限制段');
+  assert.ok(source.includes('hintText.split("\\n\\n")'), 'FieldShell 按段渲染常驻说明');
+  // 分段后各段 id `-message`、`-message-1`…都进 aria-describedby（T18t-e 行为锚的源码侧对照）。
+  assert.ok(source.includes('messageId + "-" + hintIndex'), 'FieldShell 为每一段说明生成 id');
+  // 分段渲染只针对目标继续两段：composeHint 只在 agentManageGoal 上拼 `\n\n`，
+  // 其他字段的 hint 不得含空行（否则会被意外拆段）。
+  assert.ok(source.includes("key === 'agentManageGoal'") || source.includes('key === "agentManageGoal"'),
+    'composeHint 只对 agentManageGoal 追加已知限制段');
+  const hintKeys = [...source.matchAll(/"hint\.([A-Za-z0-9_.]+)"/g)];
+  for (const key of hintKeys) {
+    const name = key[1];
+    const zhLine = source.slice(key.index, source.indexOf('\n', key.index));
+    assert.equal(zhLine.includes('\\n\\n'), false,
+      `hint.${name} 不得含空行分段（只有 composeHint 拼接的目标继续说明是两段）`);
+  }
 });
 
 // ─── 共享校验状态隔离装置（G23；TEST-CONFIG-ISOLATION-022）─────────────────
@@ -170,10 +208,12 @@ function restoreSharedConfigState(captured) {
   restoreConfigValidationState(captured?.validation);
 }
 
-/** 复位三件套到模块初始形态（依赖用例前置动作）。 */
+/** 复位共享状态到模块初始形态（依赖用例前置动作）。 */
 function resetSharedConfigState() {
   clearSnapshot();
   clearDegraded();
+  registerLiveConfigSource(undefined);
+  clearPendingAgentManageGoal();
   setConfigValidationArmed(false);
 }
 
@@ -362,28 +402,95 @@ function makeControlledHost() {
   };
   function dispatch(name, payload) { ctx.emit(name, payload); }
 
-  /** 建一个顶层 Agent（含会话、作用域、可选子代理身份与边界）。 */
-  function makeAgent({ id = 'agent-1', subagent = false, turnStart = 5, stepKind = 'start' } = {}) {
+  /** 建一个顶层 Agent（含会话、作用域、可选子代理身份与边界）。
+   * `interfaceFacts`：'normal'＝宿主有逐步骤准入且 register 返回 disposer；
+   * 'no-disposer'＝有 when、无 disposer（G-DEF-4a）；'no-when'＝两者皆无
+   * （G-DEF-4b）；'disposer-only'＝有 disposer、无 when（正常撤下路径）；
+   * 'ignores-when'＝有准入接口、register 无 disposer，且 resolve 调用 `when`
+   * 但**忽略返回值**把定义放进 toolSet（M2 的「调用却忽略」形态）；
+   * 'ignores-when-error'／'ignores-when-odd'／'ignores-when-hang'＝同上，但
+   * 第一次 resolve（探针）分别抛错／返回不可解析值／永不结算（fail-closed 锚）。 */
+  function makeAgent({ id = 'agent-1', subagent = false, turnStart = 5, stepKind = 'start',
+    interfaceFacts = 'normal' } = {}) {
     const session = new OfficialSession(id);
     sessionsById.set(id, session);
     if (subagent) session.header.origin = 'subagent';
     const agentScope = { __parent: compositionKey };
     const registrations = [];
+    const probe = { resolveCalls: 0, whenCalls: 0 };
+    const ignoring = interfaceFacts === 'ignores-when'
+      || interfaceFacts === 'ignores-when-error'
+      || interfaceFacts === 'ignores-when-odd'
+      || interfaceFacts === 'ignores-when-hang';
+    const tools = {
+      // 宿主 resolve 的受控镜像：尊重 when 时只把求值为真的定义放进准入视图；
+      // ignores-when 形态调用 when 却把全部登记定义放进去（M2 的反例）。
+      resolve: async (context) => {
+        probe.resolveCalls += 1;
+        if (probe.resolveCalls === 1 && interfaceFacts === 'ignores-when-error') {
+          throw new Error('probe resolve exploded');
+        }
+        if (probe.resolveCalls === 1 && interfaceFacts === 'ignores-when-odd') {
+          return 'not-a-toolset';
+        }
+        if (probe.resolveCalls === 1 && interfaceFacts === 'ignores-when-hang') {
+          return new Promise(() => { /* 永不结算：等探针超时 */ });
+        }
+        const admitted = [];
+        for (const entry of registrations) {
+          if (ignoring) {
+            let ignored;
+            try {
+              ignored = entry.options?.when === undefined
+                ? true : await entry.options.when(context);
+            } catch {
+              ignored = false;
+            }
+            probe.whenCalls += 1;
+            void ignored;
+            admitted.push(entry.definition);
+            continue;
+          }
+          let enabled;
+          try {
+            enabled = entry.options?.when === undefined
+              ? true : await entry.options.when(context);
+          } catch {
+            enabled = false;
+          }
+          if (entry.options?.when !== undefined) probe.whenCalls += 1;
+          if (enabled) admitted.push(entry.definition);
+        }
+        return {
+          admitted,
+          dispose() { /* 受控 toolSet 无资源 */ }
+        };
+      },
+      definitions: (scopeKey, toolSet) => [...(toolSet?.admitted ?? [])],
+      executable: () => undefined,
+      register: (definition, options) => {
+        const entry = { definition, options };
+        registrations.push(entry);
+        if (interfaceFacts === 'no-disposer' || interfaceFacts === 'no-when'
+          || ignoring) return undefined;
+        return () => {
+          const at = registrations.indexOf(entry);
+          if (at !== -1) registrations.splice(at, 1);
+        };
+      }
+    };
+    if (interfaceFacts === 'no-when' || interfaceFacts === 'disposer-only') {
+      delete tools.resolve;
+      delete tools.definitions;
+      delete tools.executable;
+    }
     const agent = {
       id,
       status: 'running',
       session,
-      ctx: {
-        __scope: agentScope,
-        tools: {
-          register: (definition, options) => {
-            registrations.push({ definition, options });
-            return () => { registrations.pop(); };
-          }
-        }
-      }
+      ctx: { __scope: agentScope, tools }
     };
-    return { agent, session, registrations, agentScope };
+    return { agent, session, registrations, agentScope, tools, probe };
   }
   return {
     hub, ctx, dispatch, goals, fiber, entry, compositionKey, otherCompositionKey,
@@ -405,31 +512,42 @@ function makeBench(overrides = {}) {
   });
   const dispose = engine.attach();
   const signal = {};
-  const { agent, session, registrations, agentScope } = host.makeAgent(overrides.agent ?? {});
+  const { agent, session, registrations, agentScope, probe } = host.makeAgent(overrides.agent ?? {});
   // 驱动窗口：currentInitiator 可编程——默认本 Agent，测试可改写。
   host.currentInitiator = agent;
   host.setAgentsService({
     get: (id) => (id === agent.id ? agent : undefined),
+    list: () => [agent],
+    roots: () => [agent],
     currentInitiator: () => host.currentInitiator,
     turnBoundaryOf: (target) => host.boundary ?? { openTurnStartSeq: 5, lastStepBoundary: { kind: 'start', seq: 5 } }
   });
   host.setSessionsService({ get: (id) => host.sessionsById.get(id) });
   async function ready({ manage = true, degraded = false } = {}) {
+    // 本套件用快照播种控制授权读数：清掉上游套件可能遗留的活配置源与在途候选
+    // （模块级共享状态；G18／G-PERMIT-7 在自己用例内另行接线）。
+    registerLiveConfigSource(undefined);
+    clearPendingAgentManageGoal();
     if (degraded) { seedDegraded('controlled'); } else { clearDegraded(); }
     if (manage) { seedSnapshot({ agentManageGoal: true, agentLang: 'en' }); } else { clearSnapshot(); }
     await engine.internals.resolveAnchorHub();
   }
-  /** 模拟一次步骤 resolve + 真实组稿：登记准入并绑定 toolSet。innerSections
-   * 供落位断言注入内层既有段。 */
-  async function admit(toolSet, innerSections = []) {
-    const admittedFlag = engine.when({ agent, signal, modelSelection: {} });
+  /** 模拟一次步骤 resolve + 真实组稿：登记许可并绑定 toolSet。默认每次调用用
+   * 新的阶段信号（宿主每步新建 AbortSignal）；`beforeAssembly` 供「when 之后、
+   * 组稿之前」注入状态迁移（G-PERMIT-5）。innerSections 供落位断言注入内层段。 */
+  async function admit(toolSet, innerSections = [], { signal: stepSignal = {}, beforeAssembly } = {}) {
+    // 登记后的一次性 when 探针可能还在途：探针窗口内本 Agent 的 when 恒否，
+    // 先结算再求值，避免把探针干扰误读成开关判定。
+    await engine.internals.settleDefinitionProbe();
+    const admittedFlag = engine.when({ agent, signal: stepSignal, modelSelection: {} });
+    if (typeof beforeAssembly === 'function') beforeAssembly();
     const waterfall = (host.listeners.get('system-prompt/assemble') ?? []).at(-1);
     const result = await waterfall({ sections: [] }, {
-      agent, scope: agent, toolSet, signal, modelSelection: {}
+      agent, scope: agent, toolSet, signal: stepSignal, modelSelection: {}
     }, async () => ({ sections: innerSections }));
-    return { admittedFlag, result };
+    return { admittedFlag, result, signal: stepSignal };
   }
-  return { host, engine, dispose, agent, session, signal, registrations, agentScope, ready, admit };
+  return { host, engine, dispose, agent, session, signal, registrations, agentScope, probe, ready, admit };
 }
 
 /** 断言执行以指定理由键拒绝。`expected` 是交宿主 CAS 的期待值：缺省
@@ -441,6 +559,7 @@ function makeBench(overrides = {}) {
  * `allowWriteAttempt` 用于「宿主确已收到调用」的 unconfirmed 形态。 */
 function assertRejected(bench, exec, reasonKey, { allowWriteAttempt = false,
   expected = { id: 'goal-1', revision: 1 } } = {}) {
+  const before = bench.host.goals.resumeCalls.length;
   let error;
   try {
     bench.engine.execute({ expected }, exec);
@@ -450,9 +569,42 @@ function assertRejected(bench, exec, reasonKey, { allowWriteAttempt = false,
   assert.ok(error instanceof Error, '必须以错误拒绝');
   assert.equal(error.goalReason, reasonKey, `拒绝理由键 = ${reasonKey}（实际消息：${error.message}）`);
   if (!allowWriteAttempt) {
-    assert.equal(bench.host.goals.resumeCalls.length, 0, '拒绝时零写入');
+    assert.equal(bench.host.goals.resumeCalls.length, before, '拒绝时零写入');
   }
   return error;
+}
+
+/** 不可用定义形态的统一断言（G-DEF-4d/4e/4f）：状态位真、不可用文案、开/关
+ * 两态零许可、无绑定/无指引、普通与注入绑定两种执行入口都拒绝且零写。 */
+async function assertUnavailableShape(bench, note) {
+  assert.equal(bench.engine.internals.unavailableDefinition(), true, `${note}：状态位真`);
+  assert.equal(bench.engine.definition.description, TEXT.en['goal.tool.unavailable'],
+    `${note}：说明为不可用文案`);
+  for (const manage of [true, false]) {
+    seedSnapshot({ agentManageGoal: manage, agentLang: 'en' });
+    const stepSignal = {};
+    assert.equal(bench.engine.when({ agent: bench.agent, signal: stepSignal, modelSelection: {} }), false,
+      `${note}：开关=${String(manage)} 时 when 恒否`);
+    assert.equal(bench.engine.internals.admissionFor(bench.agent, stepSignal), undefined,
+      `${note}：不记许可`);
+    const toolSet = { admitted: [bench.engine.definition] };
+    const waterfall = (bench.host.listeners.get('system-prompt/assemble') ?? []).at(-1);
+    const presentation = await waterfall({ sections: [] }, {
+      agent: bench.agent, scope: bench.agent, toolSet, signal: stepSignal, modelSelection: {}
+    }, async () => ({ sections: [] }));
+    assert.equal(presentation.sections.length, 0, `${note}：无指引`);
+    assert.equal(bench.engine.internals.bindingFor(toolSet), undefined, `${note}：无绑定`);
+    armStoppedGoal(bench, { phase: 'paused' });
+    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.ineligible');
+  }
+  const injected = { admitted: [bench.engine.definition] };
+  bench.engine.internals.bindToolSet(injected, {
+    admission: { agent: bench.agent, signal: {}, authGeneration: 1,
+      qualification: {}, turnStartSeq: 5, consumed: false },
+    sourceAdmission: { agent: bench.agent, consumed: false }
+  });
+  assertRejected(bench, { agent: bench.agent, toolSet: injected }, 'goal.error.ineligible');
+  assert.equal(bench.host.goals.resumeCalls.length, 0, `${note}：零写`);
 }
 
 /** 回合起点落入替身事件数组：追加 `turn/start`（宿主真实回合事件类型，
@@ -606,427 +758,706 @@ hostTest('G5：资格链逐项——锚身份、Entry 收集、fiber 活性、�
   assert.equal(hub10.engine.when({ agent: hub10.agent, signal: {} }), true, '恢复后 → 准入');
 });
 
-// ─── G6 授权代 ────────────────────────────────────────────────────────────
-hostTest('G6：授权代——unknown/off/换代；旧 toolSet 不复活', async () => {
+// ─── G6／G-PERMIT 逐请求许可────────────────────────────────────────────
+hostTest('G6：关闭前已获许可的请求仍写一次；关闭后新组稿零许可；许可消费一次', async () => {
   const bench = makeBench();
   await bench.ready();
   const toolSet = { admitted: [bench.engine.definition] };
-  const { result } = await bench.admit(toolSet);
-  assert.ok(result.sections.some((s) => s.name === 'async-tools:goal-continuation'), '组稿注入指引段');
+  const first = await bench.admit(toolSet);
+  assert.equal(first.admittedFlag, true, '开启＋合资格 → 许可');
+  assert.ok(first.result.sections.some((s) => s.name === 'async-tools:goal-continuation'), '组稿注入指引段');
 
-  // 关闭 → state off，执行拒绝 disabled。
+  // 关闭发生在许可授予之后：本次请求不失格，仍写一次。
+  armStoppedGoal(bench, { phase: 'paused', revision: 2 });
   seedSnapshot({ agentManageGoal: false, agentLang: 'en' });
   assert.equal(bench.engine.state().state, 'off', 'state RPC 读 off');
-  assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.disabled');
-
-  // 关→马上开：旧 toolSet 代不符 → authorizationUnknown（不复活）。
-  seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
-  assert.equal(bench.engine.state().state, 'on');
-  assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.authorizationUnknown');
-
-  // 快照清空 → unknown。
-  clearSnapshot();
-  assert.equal(bench.engine.state().state, 'unknown');
-  assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.authorizationUnknown');
-
-  // 重新组稿的新 toolSet 可正常执行（换代后新请求按规则继续）。
-  await bench.ready();
-  const toolSet2 = { admitted: [bench.engine.definition] };
-  await bench.admit(toolSet2);
-  bench.host.dispatch('agent/created', { agent: bench.agent }); // 首触锚 0（回退分支的证据链起点）
-  armStoppedGoal(bench, { revision: 2 });
   const value = bench.engine.execute(
-    { expected: { id: 'goal-1', revision: 2 } }, { agent: bench.agent, toolSet: toolSet2 });
-  assert.equal(value.goal.phase, 'active', '写入回执为活动视图');
-  assert.equal(bench.host.goals.resumeCalls.length, 1, '恰好一次写入');
+    { expected: { id: 'goal-1', revision: 2 } }, { agent: bench.agent, toolSet });
+  assert.equal(value.goal.phase, 'active', '关闭前许可保留：写入成功');
+  assert.equal(bench.host.goals.resumeCalls.length, 1, '恰一次写入');
 
-  // 代单调：state 的 generation 随迁移递增、同态不增。
+  // 同一请求内第二次写入：许可已消费，不再放行（不重复写入、不自动重试）。
+  armStoppedGoal(bench, { phase: 'paused', revision: 3 });
+  let consumedError;
+  try {
+    bench.engine.execute({ expected: { id: 'goal-1', revision: 3 } }, { agent: bench.agent, toolSet });
+  } catch (thrown) { consumedError = thrown; }
+  assert.ok(consumedError instanceof Error, '第二次写入被拒（许可已消费）');
+  assert.equal(bench.host.goals.resumeCalls.length, 1, '第二次写入零进入 resume');
+
+  // 关闭后的新组稿：when 为否、无指引、无许可；复用执行入口零写。
+  const closedSet = { admitted: [bench.engine.definition] };
+  const closedAdmit = await bench.admit(closedSet);
+  assert.equal(closedAdmit.admittedFlag, false, '关闭后新步骤 when 为否');
+  assert.equal(closedAdmit.result.sections.length, 0, '关闭后新步骤零注入');
+  assertRejected(bench, { agent: bench.agent, toolSet: closedSet }, 'goal.error.disabled');
+  assert.equal(bench.host.goals.resumeCalls.length, 1, '关闭后新请求零写');
+
+  // 重新开启：新步骤取得新许可；旧集合不补发。
+  await bench.ready();
+  assert.equal(bench.engine.state().state, 'on');
+  assertRejected(bench, { agent: bench.agent, toolSet: closedSet }, 'goal.error.ineligible');
+  const reopened = { admitted: [bench.engine.definition] };
+  await bench.admit(reopened);
+  armStoppedGoal(bench, { phase: 'paused', revision: 4 });
+  bench.engine.execute({ expected: { id: 'goal-1', revision: 4 } }, { agent: bench.agent, toolSet: reopened });
+  assert.equal(bench.host.goals.resumeCalls.length, 2, '重开后新请求写一次');
+
+  // 授权未知：新步骤无许可，诊断 authorizationUnknown。
+  clearSnapshot();
+  clearPendingAgentManageGoal();
+  assert.equal(bench.engine.state().state, 'unknown');
+  const unknownSet = { admitted: [bench.engine.definition] };
+  const unknownAdmit = await bench.admit(unknownSet);
+  assert.equal(unknownAdmit.admittedFlag, false, '未知读数不授予');
+  assertRejected(bench, { agent: bench.agent, toolSet: unknownSet }, 'goal.error.authorizationUnknown');
+  assert.equal(bench.host.goals.resumeCalls.length, 2, '未知读数零写');
+
+  // 授权代只供状态卡读数：同态不换代，迁移递增。
   const before = bench.engine.state();
   seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
-  assert.equal(bench.engine.state().generation, before.generation, '同态不换代');
+  await bench.admit({ admitted: [bench.engine.definition] });
+  const sameState = bench.engine.state();
+  assert.equal(sameState.state, 'on', '恢复开启');
+  assert.equal(sameState.revision, before.revision + 1, '迁移换代（unknown→on）');
+  seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
+  assert.equal(bench.engine.state().generation, sameState.generation, '同态不换代');
 });
 
-// ─── G7 停止双锚（3e/f/g 受控）────────────────────────────────────────────
-hostTest('G7：停止双锚——暂停/停止两形态、3e 换算锁与边界、3f/3g 冷回退首触锚＋日志合证（真实时序：无锚旧回合拒／行激活扫描旧回合拒新回合放行／冷恢复首个新回合放行／观察失败就地作废拒／无锚不新增／读取抛错断锚拒／漏投递同回合与下一回合拒、送达对照放行／实读 armed 不记锚／**未解析不记锚**（较早 created 监听经公开服务武装＋同回合停用通知截断→补扫锚晚于旧回合→拒、零 resume）／**资格失败不记锚→缺证拒**）', async () => {
-  // —— 3e 换算锁：事件序 0 基（seq = 日志长度 = 下一事件序）。暂停形态的
-  // 权威载体 = goal/change：锚 = 事件序；回合起点须严格更大。
-  {
-    const bench = makeBench();
-    await bench.ready();
-    bench.session.append('goal/change', { operation: 'pause', phase: 'paused' }); // seq=0
+hostTest('G-SUPPLY-ON：开启＋合资格即登记；when 可见并注入指引；关闭后新步骤不可见；重开新步骤再可见', async () => {
+  const bench = makeBench();
+  await bench.ready();
+  bench.host.dispatch('agent/created', { agent: bench.agent });
+  assert.equal(bench.registrations.length, 1, '开启前/后均按顶层登记（登记不以开关为前提）');
+  const first = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(first.admittedFlag, true, '开启＋合资格 → when 可见');
+  assert.ok(first.result.sections.some((s) => s.name === 'async-tools:goal-continuation'), '指引段注入');
+
+  seedSnapshot({ agentManageGoal: false, agentLang: 'en' });
+  const closed = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(closed.admittedFlag, false, '关闭后新步骤 when 为否（定义不在清单）');
+  assert.equal(closed.result.sections.length, 0, '关闭后新步骤不注入指引');
+
+  await bench.ready();
+  const reopened = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(reopened.admittedFlag, true, '重开后新步骤再可见');
+  assert.ok(reopened.result.sections.some((s) => s.name === 'async-tools:goal-continuation'), '重开后新步骤再注入');
+  bench.dispose();
+});
+
+hostTest('G-PERMIT-5（M2）：when 之后、组稿之前关闭——已获许可的旧 toolSet 仍绑定、注入并写一次；下一步骤 when 否', async () => {
+  const bench = makeBench();
+  await bench.ready();
+  const toolSet = { admitted: [bench.engine.definition] };
+  const admitted = await bench.admit(toolSet, [], {
+    beforeAssembly: () => seedSnapshot({ agentManageGoal: false, agentLang: 'en' })
+  });
+  // 注意：beforeAssembly 在 when 之后、组稿 waterfall 之前运行。
+  assert.equal(admitted.admittedFlag, true, 'when 在关闭前求值 → 许可');
+  assert.ok(admitted.result.sections.some((s) => s.name === 'async-tools:goal-continuation'),
+    '关闭后本次请求仍注入指引（组稿钩子不读当前开关、不比较授权代）');
+  assert.notEqual(bench.engine.internals.bindingFor(toolSet), undefined, 'toolSet 仍绑定许可');
+  armStoppedGoal(bench, { phase: 'paused', revision: 2 });
+  bench.engine.execute({ expected: { id: 'goal-1', revision: 2 } }, { agent: bench.agent, toolSet });
+  assert.equal(bench.host.goals.resumeCalls.length, 1, '关闭前许可保留：恰写一次');
+
+  const next = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(next.admittedFlag, false, '下一个步骤 when 为否');
+  assert.equal(next.result.sections.length, 0, '下一个步骤不注入');
+});
+
+hostTest('G-PERMIT-6：关闭后才组稿的旧集合无绑定、零写；重开不补发旧请求；新步骤取得新许可', async () => {
+  const bench = makeBench();
+  await bench.ready();
+  seedSnapshot({ agentManageGoal: false, agentLang: 'en' });
+  const unbound = { admitted: [bench.engine.definition] };
+  const closed = await bench.admit(unbound);
+  assert.equal(closed.admittedFlag, false, '关闭后组稿 when 为否');
+  assert.equal(bench.engine.internals.bindingFor(unbound), undefined, '旧集合无绑定');
+  armStoppedGoal(bench, { phase: 'paused', revision: 2 });
+  assertRejected(bench, { agent: bench.agent, toolSet: unbound }, 'goal.error.disabled');
+  assert.equal(bench.host.goals.resumeCalls.length, 0, '旧集合零写');
+
+  await bench.ready();
+  assert.equal(bench.engine.internals.bindingFor(unbound), undefined, '重开不向旧集合补发');
+  assertRejected(bench, { agent: bench.agent, toolSet: unbound }, 'goal.error.ineligible');
+  const fresh = { admitted: [bench.engine.definition] };
+  const admitted = await bench.admit(fresh);
+  assert.equal(admitted.admittedFlag, true, '重开后的新步骤取得新许可');
+  bench.engine.execute({ expected: { id: 'goal-1', revision: 2 } }, { agent: bench.agent, toolSet: fresh });
+  assert.equal(bench.host.goals.resumeCalls.length, 1, '新请求写一次');
+});
+
+hostTest('G-PERMIT-1/2（默认关、未知、降级）：一律不授予新许可、无工具、无指引、零写', async () => {
+  const bench = makeBench();
+  await bench.engine.internals.resolveAnchorHub();
+  // 默认关（显式 false 快照）。
+  seedSnapshot({ agentManageGoal: false, agentLang: 'en' });
+  const offAdmit = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(offAdmit.admittedFlag, false, '默认关 → when 否');
+  assert.equal(offAdmit.result.sections.length, 0, '默认关 → 无指引');
+  armStoppedGoal(bench, { phase: 'paused' });
+  assertRejected(bench, { agent: bench.agent, toolSet: { admitted: [bench.engine.definition] } },
+    'goal.error.disabled');
+  // 快照缺席＝unknown。
+  clearSnapshot();
+  const unknownAdmit = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(unknownAdmit.admittedFlag, false, '未知 → when 否');
+  assertRejected(bench, { agent: bench.agent, toolSet: { admitted: [bench.engine.definition] } },
+    'goal.error.authorizationUnknown');
+  // 降级＝unknown，即使快照值为 true。
+  seedDegraded('controlled-degraded');
+  seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
+  const degradedAdmit = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(degradedAdmit.admittedFlag, false, '降级 → when 否');
+  assertRejected(bench, { agent: bench.agent, toolSet: { admitted: [bench.engine.definition] } },
+    'goal.error.authorizationUnknown');
+  clearDegraded();
+  assert.equal(bench.host.goals.resumeCalls.length, 0, '三态合计零写');
+});
+
+hostTest('G-PERMIT-7（R4）：在途候选存在 → 新请求无工具、无指引、零许可；提交生效后按新值', async () => withIsolatedConfigState(async () => {
+  const bench = makeBench();
+  clearSnapshot();
+  const liveConfig = { agentManageGoal: true };
+  const wiringListeners = new Map();
+  const wiringCtx = {
+    on: (name, fn) => {
+      wiringListeners.set(name, fn);
+      return () => { wiringListeners.delete(name); };
+    },
+    get: () => undefined,
+    logger: undefined
+  };
+  const wiring = attachSnapshotSource(wiringCtx, liveConfig);
+  try {
+    await bench.engine.internals.resolveAnchorHub();
+    assert.equal(bench.engine.internals.readAuthorization().state, 'on', '活值优先于陈旧快照');
+    // 在途候选（false，与生效值不同）→ 开链 → unknown。
+    wiringListeners.get('internal/config')({ runtime: { name: 'dsh-async-tools' } },
+      () => ({ agentManageGoal: false }));
+    assert.equal(bench.engine.internals.readAuthorization().state, 'unknown', '在途候选 → unknown');
+    const toolSet = { admitted: [bench.engine.definition] };
+    const admitted = await bench.admit(toolSet);
+    assert.equal(admitted.admittedFlag, false, '在途候选不授予');
+    assert.equal(admitted.result.sections.length, 0, '在途候选无指引');
     armStoppedGoal(bench, { phase: 'paused' });
-    const toolSet = { admitted: [bench.engine.definition] };
-    await bench.admit(toolSet);
-    bench.host.boundary = { openTurnStartSeq: 0, lastStepBoundary: { kind: 'start', seq: 0 } };
-    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.newTurnRequired');
-    bench.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
-    const value = bench.engine.execute(
-      { expected: { id: 'goal-1', revision: 1 } }, { agent: bench.agent, toolSet });
-    assert.equal(value.goal.phase, 'active', '暂停形态严格大于锚 → 继续成功');
+    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.authorizationUnknown');
+    assert.equal(bench.host.goals.resumeCalls.length, 0, '在途候选零写');
+    // 连续翻转只保留最新候选；提交生效（reconcile）清链 → 按新值。
+    wiringListeners.get('internal/config')({ runtime: { name: 'dsh-async-tools' } },
+      () => ({ agentManageGoal: true }));
+    wiringListeners.get('internal/config')({ runtime: { name: 'dsh-async-tools' } },
+      () => ({ agentManageGoal: false }));
+    assert.equal(bench.engine.internals.readAuthorization().state, 'unknown', '链中期仍 unknown');
+    liveConfig.agentManageGoal = false;
+    seedSnapshot({ agentManageGoal: false, agentLang: 'en' });
+    assert.equal(bench.engine.internals.readAuthorization().state, 'off', '提交生效后按新值（off）');
+    // 被拒/回滚不产生提交生效事件：链由 TTL 终止；这里只验证「提交生效清链」与
+    // 读数恢复，TTL 由 settings 单测（60 秒常数）与本锚的结构断言覆盖。
+  } finally {
+    wiring.dispose();
+    clearSnapshot();
+    clearPendingAgentManageGoal();
   }
+}));
 
-  // —— 停止形态：goal/activation-changed → disarmed 记录截至点（按 sessionId
-  // 过滤；tuple {seq, goalId, revision}——goalId/revision 取自载荷实读）。替身
-  // resume 为宿主 commit 同形（提交追加 goal/change 事件、修订+1）——后续腿
-  // 的序号因此随已提交次数推进。
-  {
-    const bench = makeBench();
-    await bench.ready();
-    armStoppedGoal(bench);
-    bench.host.dispatch('agent/created', { agent: bench.agent }); // 首触锚 0（日志空）
-    bench.host.dispatch('goal/activation-changed', {
-      sessionId: 'other-session', goal: { id: 'goal-1', revision: 1, activation: 'disarmed' }
-    });
-    const toolSet = { admitted: [bench.engine.definition] };
-    await bench.admit(toolSet);
-    // 他会话的截至点不记入：无截至点记录 → 首触锚回退（created 时日志空 → 锚 0，
-    // 锚后无武装提交 → 回合起点 0 >= 锚 → 通过）。
-    bench.host.boundary = { openTurnStartSeq: 0, lastStepBoundary: { kind: 'start', seq: 0 } };
-    bench.engine.execute({ expected: { id: 'goal-1', revision: 1 } }, { agent: bench.agent, toolSet });
-    assert.equal(bench.host.goals.resumeCalls.length, 1, '无本会话截至点 → 首触锚回退通过');
-
-    // 本会话截至点（此前一次已提交 resume 占 seq0 → 观察时日志长度 1）：
-    // 截至点 seq=1、零 edit 窗、修订=实读。尚未进入回合（null）→ 拒；
-    // 观察后紧跟的首事件即回合起始（openTurnStartSeq = 1 = 截至点）→ 允许
-    //（G21-⑫ 等号接受）。
-    armStoppedGoal(bench, { revision: 2 });
-    bench.host.goals.resumeCalls.length = 0;
-    bench.host.dispatch('goal/activation-changed', {
-      sessionId: bench.session.id, goal: { id: 'goal-1', revision: 2, activation: 'disarmed' }
-    });
-    assert.deepEqual(bench.engine.internals.watermarkFor(bench.session.id),
-      { seq: 1, goalId: 'goal-1', revision: 2 }, '截至点为 tuple（id+revision 实读入账）');
-    bench.host.boundary = { openTurnStartSeq: null, lastStepBoundary: { kind: 'end', seq: 1 } };
-    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.newTurnRequired');
-    bench.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
-    bench.engine.execute({ expected: { id: 'goal-1', revision: 2 } }, { agent: bench.agent, toolSet });
-    assert.equal(bench.host.goals.resumeCalls.length, 1, '边界值 openTurn == watermark → 允许（无差一错误）');
-
-    // 截至点更晚（两次已提交 resume＋一条消息后 → 观察时日志长度 3 → 截至点
-    // seq=3）：早于截至点的回合 → 拒。
-    armStoppedGoal(bench, { revision: 3 });
-    bench.host.goals.resumeCalls.length = 0;
-    bench.session.append('session/message', {}); // seq=2
-    bench.host.dispatch('goal/activation-changed', {
-      sessionId: bench.session.id, goal: { id: 'goal-1', revision: 3, activation: 'disarmed' }
-    }); // 截至点 = {seq:3, goalId, revision:3}
-    bench.host.boundary = { openTurnStartSeq: 0, lastStepBoundary: { kind: 'start', seq: 0 } };
-    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.newTurnRequired');
-    // 截至点 tuple 的 goalId 与实读目标不一致（载荷是另一目标）→ 保守拒。
-    armStoppedGoal(bench, { revision: 4 });
-    bench.host.dispatch('goal/activation-changed', {
-      sessionId: bench.session.id, goal: { id: 'goal-other', revision: 4, activation: 'disarmed' }
-    }); // 同 seq 覆盖为异目标截至点（同位后观覆盖）
-    assert.equal(bench.engine.internals.watermarkFor(bench.session.id).goalId, 'goal-other',
-      '同位后观覆盖（更 fresh 的目标状态）');
-    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.newTurnRequired');
+hostTest('G-TTL（设计 4.4／M5）：在途候选 60 秒无提交生效 → 清链并回退活值/快照；提交生效立即清链', async () => withIsolatedConfigState(async () => {
+  const bench = makeBench();
+  await bench.engine.internals.resolveAnchorHub();
+  const liveConfig = { agentManageGoal: true };
+  const wiringListeners = new Map();
+  const wiringCtx = {
+    on: (name, fn) => {
+      wiringListeners.set(name, fn);
+      return () => { wiringListeners.delete(name); };
+    },
+    get: () => undefined
+  };
+  registerLiveConfigSource(undefined);
+  seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
+  const wiring = attachSnapshotSource(wiringCtx, liveConfig);
+  const note = (value) => wiringListeners.get('internal/config')(
+    { runtime: { name: 'dsh-async-tools' } }, () => ({ agentManageGoal: value }));
+  try {
+    assert.equal(readPendingAgentManageGoal(), undefined, '无在途候选');
+    // 被宿主拒绝/回滚的候选不会产生提交生效事件：链只能由 TTL 终止。
+    note(false);
+    assert.equal(readPendingAgentManageGoal(), false, '候选在途');
+    assert.equal(bench.engine.internals.readAuthorization().state, 'unknown', '在途 → unknown');
+    agePendingAgentManageGoalForTests(30000);
+    assert.equal(readPendingAgentManageGoal(), false, '未满 60 秒：仍在途');
+    assert.equal(bench.engine.internals.readAuthorization().state, 'unknown', '未满 60 秒仍 unknown');
+    agePendingAgentManageGoalForTests(60001);
+    assert.equal(readPendingAgentManageGoal(), undefined, '超 60 秒：清链');
+    assert.equal(bench.engine.internals.readAuthorization().state, 'on',
+      '清链后回退活配置现值（on），不永久停在 unknown');
+    // 快照回退：活源缺席时清链后按快照口径（快照 off、未降级）。
+    registerLiveConfigSource(undefined);
+    seedSnapshot({ agentManageGoal: false, agentLang: 'en' });
+    note(true);
+    assert.equal(readPendingAgentManageGoal(), true, '第二轮候选在途');
+    assert.equal(bench.engine.internals.readAuthorization().state, 'unknown', '第二轮在途 unknown');
+    agePendingAgentManageGoalForTests(60001);
+    assert.equal(bench.engine.internals.readAuthorization().state, 'off',
+      '活源缺席：清链后回退快照 off');
+    // 提交生效立即清链（不等 TTL）。
+    registerLiveConfigSource(liveConfig);
+    liveConfig.agentManageGoal = true;
+    seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
+    note(false);
+    assert.equal(readPendingAgentManageGoal(), false, '提交前候选在途');
+    seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
+    assert.equal(readPendingAgentManageGoal(), undefined, '提交生效立即清链');
+    assert.equal(bench.engine.internals.readAuthorization().state, 'on', '按新生效值 on');
+  } finally {
+    wiring.dispose();
+    registerLiveConfigSource(undefined);
+    clearSnapshot();
+    clearPendingAgentManageGoal();
   }
+}));
 
-  // —— 3f/3g 冷回退＝首触锚＋日志合证（含时序复核与漏投递反例）。无截至点时不以「本包没观察到停用」作证：disarm 不写会话
-  // 日志（rc.5 dsh-goal:627-632 只改进程内激活并 emit），宿主先改运行时再
-  // emit（:792-807），派发对早于本监听的抛错不围堵（cordis:829-835/:863-866）
-  // ——停用可已生效而本包监听根本未被调用。放行靠日志正向证据：武装只经入
-  // 日志的 create/resume 提交（:653/:703、:860-879），未武装时 disarm 是同值
-  // 空操作（:795）；故「记锚时运行时实读为 disarmed ＋ 锚后日志无武装提交」
-  // ⟹ 运行时自锚起一直 disarmed ⟹ 任何停用先于锚后的回合。真实时序（rc.5
-  // 实读）：工厂 initializeAgent 在日志就位后 agents.announce → agent/created
-  // （dsh-agent-loop:1586-1596，新建与恢复同径）→ 调用方拿到 Agent 后才驱动
-  // turn append turn/start（:744）→ preStep 内求值 when（:686）。when/activation
-  // 观察不再记锚（都在回合开始后到达，派发还可被截断）。腿按真实顺序构造
-  // （created → turn/start → 首次 when → execute），同形日志、唯一变量＝锚与
-  // 武装提交的相对位置、锚是否可信、停用派发是否送达。
-  {
-    /** 日志同形·前缀：恢复前的旧 edit@0。 */
-    const oldEdit = (bench) => {
-      bench.session.append('goal/change',
-        { operation: 'edit', goal: { id: 'goal-1', revision: 1 } }); // seq=0
-    };
-    /** 日志同形·回合：turn/start@1（回合起点在数组内、边界取其序）→ message@2。 */
-    const sameLogTurn = (bench) => {
-      const turn = openTurnAt(bench); // turn/start@1
-      bench.session.append('session/message', {}); // seq=2
-      assert.equal(turn.seq, 1, '日志同形：turn/start 落 seq 1（各腿同形）');
-    };
-    /** 行激活时该 Agent 已在册（行晚于 Agent 装载、换行重载）：agents.list
-     * 列出它——须在锚模块解析前设置，扫描在解析后补做（sweepLiveAgents）。 */
-    const listAsLive = (bench) => {
-      const agentsService = bench.host.ctx.get('agents');
-      bench.host.setAgentsService({ ...agentsService, list: () => [bench.agent] });
-    };
-
-    // 腿一（旧回合，不可信）：本引擎未观察该会话的 created、也未在行激活扫描
-    // 中见到它 → 无锚（when 不再记锚）→ 拒、零 resume。旧判据（最近
-    // goal/change=0 < 回合起点=1）在此误放行。
-    const leg1 = makeBench();
-    await leg1.ready();
-    armStoppedGoal(leg1);
-    oldEdit(leg1);
-    sameLogTurn(leg1);
-    const toolSet1 = { admitted: [leg1.engine.definition] };
-    await leg1.admit(toolSet1);
-    assert.equal(leg1.engine.internals.listenFloorFor(leg1.session.id), undefined,
-      '腿一：when/activation 观察不记锚 → 无锚');
-    assertRejected(leg1, { agent: leg1.agent, toolSet: toolSet1 }, 'goal.error.newTurnRequired');
-    assert.equal(leg1.host.goals.resumeCalls.length, 0, '腿一：旧回合零 resume');
-
-    // 腿一之二（行激活扫描·旧回合拒／新回合放行）：该 Agent 在本行激活前已
-    // 存在、旧回合已开始（日志 edit@0、turn/start@1、message@2），行激活（锚
-    // 模块解析）时扫描在册 → 锚=3 > 回合起点 1 → 旧回合拒；此后进入新回合
-    // （turn/start@3）→ 锚 3 <= 3 且锚后无武装提交 → 放行恰一次。
-    const leg1b = makeBench();
-    armStoppedGoal(leg1b);
-    listAsLive(leg1b);
-    oldEdit(leg1b);
-    sameLogTurn(leg1b);
-    await leg1b.ready(); // 锚模块解析 → 补扫在册会话 → 锚 3
-    assert.equal(leg1b.engine.internals.listenFloorFor(leg1b.session.id), 3,
-      '腿一之二：扫描锚＝行激活时的日志长度（旧回合起点之后）');
-    const toolSet1b = { admitted: [leg1b.engine.definition] };
-    await leg1b.admit(toolSet1b);
-    assertRejected(leg1b, { agent: leg1b.agent, toolSet: toolSet1b }, 'goal.error.newTurnRequired');
-    openTurnAt(leg1b); // turn/start@3：行激活之后的新回合
-    leg1b.engine.execute({ expected: { id: 'goal-1', revision: 1 } }, { agent: leg1b.agent, toolSet: toolSet1b });
-    assert.equal(leg1b.host.goals.resumeCalls.length, 1, '腿一之二：行激活后的新回合照常放行');
-
-    // 腿二（冷恢复后首个新回合，可信正例）：重启前最后一次提交是 resume（武装，
-    // 日志 resume@0），重启后会话对象新建 → 运行时回落 disarmed（dsh-goal
-    //:781-791）；agent/created 时实读核对 disarmed → 锚=1（早于任何
-    // turn/start）→ turn/start@1、message@2 → execute：锚 1 <= 回合起点 1、
-    // 锚后无武装提交（resume@0 在锚前）→ 运行时自锚起一直 disarmed → 停用先于
-    // 回合 → 放行恰一次。
-    const leg2 = makeBench();
-    await leg2.ready();
-    armStoppedGoal(leg2, { revision: 2 });
-    leg2.session.append('goal/change', { operation: 'resume',
-      goal: { id: 'goal-1', revision: 2, phase: 'active' } }); // seq=0（重启前）
-    leg2.host.dispatch('agent/created', { agent: leg2.agent, source: 'resume' });
-    assert.equal(leg2.engine.internals.listenFloorFor(leg2.session.id), 1,
-      '腿二：created 即写锚＝当时日志长度（先于任何 turn/start）');
-    sameLogTurn(leg2);
-    const toolSet2 = { admitted: [leg2.engine.definition] };
-    await leg2.admit(toolSet2);
-    assert.equal(leg2.engine.internals.listenFloorFor(leg2.session.id), 1,
-      '腿二：回合内 when 不动 created 锚');
-    assert.equal(leg2.engine.internals.watermarkFor(leg2.session.id), undefined,
-      '腿二：确无截至点（走的是回退分支）');
-    leg2.engine.execute({ expected: { id: 'goal-1', revision: 2 } }, { agent: leg2.agent, toolSet: toolSet2 });
-    assert.equal(leg2.host.goals.resumeCalls.length, 1, '腿二：冷恢复后首个新回合 → 继续成功');
-    assert.equal(leg2.host.goals.commitCount, 1, '腿二：恰一次提交');
-
-    // 腿三（同开放回合内一次停用观察**失败**）：created（锚 0）→
-    // turn/start@0（开放回合）→ when → 停用观察到达但载荷缺 goal.id（宿主无
-    // 目标时不发 goal 键、合成载荷不完整）→ 未入账截至点。载荷本身证明此刻已
-    // 停用，旧锚不得沿用——否则「回合起点 0 >= 锚 0」把本回合内的停用错作没
-    // 发生而放行。作废＝就地改锚到当前序 1 > 回合起点 0 → 拒、零 resume；此后
-    // 进入新回合（turn/start@1）→ 锚 1 <= 1 且锚后无武装提交 → 放行（作废只拒
-    // 当前回合，不永久封死）。
-    const leg3 = makeBench();
-    await leg3.ready();
-    armStoppedGoal(leg3);
-    leg3.host.dispatch('agent/created', { agent: leg3.agent });
-    const turn3 = openTurnAt(leg3); // turn/start@0：开放回合
-    assert.equal(turn3.seq, 0, '腿三：回合起点 0');
-    const toolSet3 = { admitted: [leg3.engine.definition] };
-    await leg3.admit(toolSet3);
-    leg3.host.dispatch('goal/activation-changed', { sessionId: leg3.session.id, goal: { activation: 'disarmed' } });
-    assert.equal(leg3.engine.internals.watermarkFor(leg3.session.id), undefined,
-      '腿三：载荷缺 id/修订 → 未入账截至点');
-    assert.equal(leg3.engine.internals.listenFloorFor(leg3.session.id), 1,
-      '腿三：观察失败即作废旧锚（改锚到当前序），不沿用 created 锚 0');
-    assertRejected(leg3, { agent: leg3.agent, toolSet: toolSet3 }, 'goal.error.newTurnRequired');
-    assert.equal(leg3.host.goals.resumeCalls.length, 0, '腿三：观察失败后的同回合零 resume');
-    openTurnAt(leg3); // turn/start@1：停用之后的新回合
-    leg3.engine.execute({ expected: { id: 'goal-1', revision: 1 } }, { agent: leg3.agent, toolSet: toolSet3 });
-    assert.equal(leg3.host.goals.resumeCalls.length, 1, '腿三：作废后进入的新回合照常放行');
-
-    // 腿三之二（失败路径同守上限）：无锚会话的停用观察失败**不得**
-    // 新增条目（distrustListenFloor 只改写在册锚）——否则失败路径绕过 1024
-    // 上限；无锚会话保持缺证拒。
-    const leg3b = makeBench();
-    await leg3b.ready();
-    armStoppedGoal(leg3b);
-    leg3b.host.dispatch('goal/activation-changed', { sessionId: leg3b.session.id, goal: { activation: 'disarmed' } });
-    assert.equal(leg3b.engine.internals.listenFloorFor(leg3b.session.id), undefined,
-      '腿三之二：无锚会话观察失败不新增锚');
-    const toolSet3b = { admitted: [leg3b.engine.definition] };
-    await leg3b.admit(toolSet3b);
-    assertRejected(leg3b, { agent: leg3b.agent, toolSet: toolSet3b }, 'goal.error.newTurnRequired');
-
-    // 腿四（观察时会话查无／读取抛错 → 断锚）：created（锚 0）→ turn/start@0 →
-    // when → 会话注册表读取抛错期间到达完整停用载荷 → 未入账且读不到序号 →
-    // 删锚。注册表恢复后同回合仍拒（无锚＝缺证）。
-    const leg4 = makeBench();
-    await leg4.ready();
-    armStoppedGoal(leg4);
-    leg4.host.dispatch('agent/created', { agent: leg4.agent });
-    openTurnAt(leg4); // turn/start@0
-    const toolSet4 = { admitted: [leg4.engine.definition] };
-    await leg4.admit(toolSet4);
-    const sessionsService = leg4.host.ctx.get('sessions');
-    leg4.host.setSessionsService({ get() { throw new Error('registry down'); } });
-    leg4.host.dispatch('goal/activation-changed', {
-      sessionId: leg4.session.id, goal: { id: 'goal-1', revision: 1, activation: 'disarmed' }
-    });
-    leg4.host.setSessionsService(sessionsService);
-    assert.equal(leg4.engine.internals.watermarkFor(leg4.session.id), undefined, '腿四：读取抛错 → 未入账');
-    assert.equal(leg4.engine.internals.listenFloorFor(leg4.session.id), undefined, '腿四：读不到序号 → 断锚');
-    assertRejected(leg4, { agent: leg4.agent, toolSet: toolSet4 }, 'goal.error.newTurnRequired');
-    assert.equal(leg4.host.goals.resumeCalls.length, 0, '腿四：断锚后同回合零 resume');
-
-    // 腿五（漏投递负例）：created 记锚 0 → 本进程内
-    // 武装（resume 提交入日志 seq 0、宿主 armed）→ 当前回合 turn/start@1 >=
-    // 锚 → when → **同回合真实 disarm**：宿主先置 disarmed（dsh-goal:793-796）
-    // 再 emit（:800），更早注册的监听器同步抛错、派发不围堵（rc.5 cordis
-    //:829-835/:863-866）→ 本包监听未被调用：状态已停用、无 goal/change、无
-    // 截至点亦无作废。旧判据「锚 0 <= 回合起点 1」在此误放行；新判据：锚后有
-    // 武装提交（resume@0）→ 此后的停用何时发生不在日志里 → 同回合拒、零
-    // resume；下一回合仍不可证 → 拒。对照：停用派发正常送达 → 截至点 → 新回合
-    // 放行（送达的观察是正证，缺席不是）。
-    const leg5 = makeBench();
-    await leg5.ready();
-    leg5.host.dispatch('agent/created', { agent: leg5.agent }); // 锚 0（此时无目标）
-    assert.equal(leg5.engine.internals.listenFloorFor(leg5.session.id), 0, '腿五：created 锚 0');
-    leg5.session.append('goal/change', { operation: 'resume',
-      goal: { id: 'goal-1', revision: 2, phase: 'active' } }); // seq=0：本进程内武装
-    armStoppedGoal(leg5, { activation: 'armed', revision: 2 });
-    const turn5 = openTurnAt(leg5); // turn/start@1
-    leg5.session.append('session/message', {}); // seq=2
-    const toolSet5 = { admitted: [leg5.engine.definition] };
-    await leg5.admit(toolSet5);
-    assert.equal(turn5.seq, 1, '腿五：当前回合起点 1 >= 锚 0（旧判据的放行条件成立）');
-    // 宿主 setActivation：先改运行时，再 emit（dsh-goal:793-807）。
-    armStoppedGoal(leg5, { activation: 'disarmed', revision: 2 });
-    const chain = leg5.host.listeners.get('goal/activation-changed');
-    const earlyObserver = () => { throw new Error('early observer exploded'); };
-    chain.unshift(earlyObserver); // 早序监听抛错：派发不围堵，后续监听不被调用
-    assert.throws(() => leg5.host.dispatch('goal/activation-changed', {
-      sessionId: leg5.session.id, goal: { id: 'goal-1', revision: 2, activation: 'disarmed' }
-    }), /early observer exploded/, '腿五：宿主 emit 把早序监听的抛错原样外抛（状态已改）');
-    chain.splice(chain.indexOf(earlyObserver), 1);
-    assert.equal(leg5.engine.internals.watermarkFor(leg5.session.id), undefined, '腿五：本包监听未被调用 → 无截至点');
-    assert.equal(leg5.engine.internals.listenFloorFor(leg5.session.id), 0, '腿五：亦无作废，created 锚仍在');
-    assertRejected(leg5, { agent: leg5.agent, toolSet: toolSet5 }, 'goal.error.newTurnRequired',
-      { expected: { id: 'goal-1', revision: 2 } });
-    assert.equal(leg5.host.goals.resumeCalls.length, 0, '腿五：漏投递的同回合零 resume');
-    openTurnAt(leg5); // turn/start@3：下一回合——停用何时发生仍不在日志里
-    assertRejected(leg5, { agent: leg5.agent, toolSet: toolSet5 }, 'goal.error.newTurnRequired',
-      { expected: { id: 'goal-1', revision: 2 } });
-    // 对照：重新武装（resume 提交入日志 seq 4）→ 停用派发**送达** → 截至点 → 新回合放行。
-    leg5.session.append('goal/change', { operation: 'resume',
-      goal: { id: 'goal-1', revision: 3, phase: 'active' } }); // seq=4
-    armStoppedGoal(leg5, { activation: 'disarmed', revision: 3 });
-    leg5.host.dispatch('goal/activation-changed', {
-      sessionId: leg5.session.id, goal: { id: 'goal-1', revision: 3, activation: 'disarmed' }
-    });
-    assert.deepEqual(leg5.engine.internals.watermarkFor(leg5.session.id), { seq: 5, goalId: 'goal-1', revision: 3 },
-      '腿五对照：送达的停用观察入账截至点');
-    openTurnAt(leg5); // turn/start@5
-    leg5.engine.execute({ expected: { id: 'goal-1', revision: 3 } }, { agent: leg5.agent, toolSet: toolSet5 });
-    assert.equal(leg5.host.goals.resumeCalls.length, 1, '腿五对照：送达的停用观察 → 新回合放行');
-
-    // 腿六（记锚前提实读核对）：created 时宿主运行时为 armed（本包监听之前已
-    // 有武装——契约外形态，但实读可辨）→ 不记锚；其后停用且派发漏送达 → 无
-    // 锚 → 拒。行激活扫描同受核对：在册会话实读 armed → 不记锚。
-    const leg6 = makeBench();
-    await leg6.ready();
-    armStoppedGoal(leg6, { activation: 'armed' });
-    leg6.host.dispatch('agent/created', { agent: leg6.agent });
-    assert.equal(leg6.engine.internals.listenFloorFor(leg6.session.id), undefined,
-      '腿六：created 时实读 armed → 不记锚');
-    armStoppedGoal(leg6); // 停用已生效、派发漏送达
-    openTurnAt(leg6);
-    const toolSet6 = { admitted: [leg6.engine.definition] };
-    await leg6.admit(toolSet6);
-    assertRejected(leg6, { agent: leg6.agent, toolSet: toolSet6 }, 'goal.error.newTurnRequired');
-    const leg6b = makeBench();
-    armStoppedGoal(leg6b, { activation: 'armed' });
-    listAsLive(leg6b);
-    await leg6b.ready();
-    assert.equal(leg6b.engine.internals.listenFloorFor(leg6b.session.id), undefined,
-      '腿六：扫描时实读 armed → 不记锚');
-
-    // 腿七（未解析不记锚）：宿主先把 Agent 入册
-    // （dsh-agent-loop:1586-1596）再派发 agent/created；更早注册的 created
-    // 监听经公开服务 resume 武装（dsh-goal:759-774 不限制 announce 完成，
-    // resume 入日志 seq 0、运行时 armed rev 2）→ 本包 created 监听运行时锚
-    // 模块未解析 → 不记锚（旧实现「按宿主构造记锚」＝未核实锚）→ 同回合
-    // 停用（宿主先置 disarmed）且通知被早序监听抛错截断 → hub 解析后补扫：
-    // 实读 disarmed → 锚＝补扫时日志长度 3 > 旧回合起点 1 → 旧回合拒、零
-    // resume；此后新回合（锚后、无武装提交）照常放行。变异核查：恢复
-    // 「未解析也记锚」→ created 锚 1（resume@0 在锚前不入武装判据）→
-    // 「回合起点 1 >= 锚 1 ＋ 锚后无武装提交」成立 → 旧回合误放行 → 红。
-    const leg7 = makeBench(); // 首个 await 前：锚模块未解析
-    armStoppedGoal(leg7); // disarmed rev 1：较早监听经公开服务武装的对象
-    listAsLive(leg7); // 宿主已入册：hub 解析后的补扫能见到该会话
-    const createdChain = leg7.host.listeners.get('agent/created');
-    const earlyArmer = () => {
-      // 较早 created 监听经公开 goals 服务武装（真实攻击面：create/resume
-      // 只要求精确活 Agent，不限制 announce 完成）。
-      leg7.host.goals.resume(leg7.agent, { id: 'goal-1', revision: 1 }); // resume@0
-    };
-    createdChain.unshift(earlyArmer); // 早序监听先于本包运行（宿主先入册再派发）
-    leg7.host.dispatch('agent/created', { agent: leg7.agent });
-    createdChain.splice(createdChain.indexOf(earlyArmer), 1);
-    assert.equal(leg7.engine.internals.listenFloorFor(leg7.session.id), undefined,
-      '腿七：锚模块未解析 → created 不记未核实锚');
-    assert.equal(leg7.session.events[0]?.data?.operation, 'resume',
-      '腿七：武装提交已入日志（早于本包 created 监听＝在变异形态的锚前）');
-    leg7.host.goals.resumeCalls.length = 0; // 早序公开武装不计入本工具写入
-    const turn7 = openTurnAt(leg7); // turn/start@1
-    leg7.session.append('session/message', {}); // seq=2
-    armStoppedGoal(leg7, { activation: 'disarmed', revision: 2 }); // 宿主先置 disarmed
-    const chain7 = leg7.host.listeners.get('goal/activation-changed');
-    const earlyObserver7 = () => { throw new Error('early observer exploded'); };
-    chain7.unshift(earlyObserver7); // 早序监听抛错截断派发（cordis 不围堵）
-    assert.throws(() => leg7.host.dispatch('goal/activation-changed', {
-      sessionId: leg7.session.id, goal: { id: 'goal-1', revision: 2, activation: 'disarmed' }
-    }), /early observer exploded/, '腿七：停用通知被早序监听截断（状态已改）');
-    chain7.splice(chain7.indexOf(earlyObserver7), 1);
-    assert.equal(leg7.engine.internals.watermarkFor(leg7.session.id), undefined,
-      '腿七：本包监听未被调用 → 无截至点');
-    await leg7.ready(); // hub 解析 → 补扫：实读 disarmed → 锚 3
-    assert.equal(leg7.engine.internals.listenFloorFor(leg7.session.id), 3,
-      '腿七：hub 解析后补扫记锚＝当时日志长度（晚于旧回合起点）');
-    const toolSet7 = { admitted: [leg7.engine.definition] };
-    await leg7.admit(toolSet7);
-    assert.equal(turn7.seq, 1, '腿七：旧回合起点 1（变异形态下 >= 未核实锚 1，旧判据会放行）');
-    assertRejected(leg7, { agent: leg7.agent, toolSet: toolSet7 }, 'goal.error.newTurnRequired',
-      { expected: { id: 'goal-1', revision: 2 } });
-    assert.equal(leg7.host.goals.resumeCalls.length, 0, '腿七：未解析期的旧回合零 resume');
-    openTurnAt(leg7); // turn/start@3：补扫锚之后的新回合
-    leg7.engine.execute({ expected: { id: 'goal-1', revision: 2 } }, { agent: leg7.agent, toolSet: toolSet7 });
-    assert.equal(leg7.host.goals.resumeCalls.length, 1, '腿七：补扫锚后的新回合照常放行（不永久封死）');
-
-    // 腿八（资格失败不记锚→缺证拒）：hub 已解析但资格链不通过（qualifyAgent
-    // ok:false——其内部吞掉的异常同样落为此形态）→ created 不记锚；资格
-    // 恢复后旧回合仍无锚 → 缺证拒、零 resume；hub 解析后的补扫对资格失败
-    // 的会话同样不记锚（recordListenFloor 同一核对），其后新回合仍不放行
-    // （无锚＝缺证，直到可信锚或截至点出现）。
-    const leg8 = makeBench();
-    await leg8.ready();
-    armStoppedGoal(leg8);
-    leg8.host.fiber.state = 0; // 资格失败（fiber 未激活 → ok:false）
-    leg8.host.dispatch('agent/created', { agent: leg8.agent });
-    assert.equal(leg8.engine.internals.listenFloorFor(leg8.session.id), undefined,
-      '腿八：资格失败 → 不记锚');
-    leg8.host.fiber.state = 2; // 资格恢复
-    openTurnAt(leg8); // turn/start@0（旧回合）
-    const toolSet8 = { admitted: [leg8.engine.definition] };
-    await leg8.admit(toolSet8);
-    assertRejected(leg8, { agent: leg8.agent, toolSet: toolSet8 }, 'goal.error.newTurnRequired');
-    assert.equal(leg8.host.goals.resumeCalls.length, 0, '腿八：缺证拒零 resume');
-    openTurnAt(leg8); // 新回合——仍无锚（补扫早已跑过、资格失败期无锚可记）
-    assertRejected(leg8, { agent: leg8.agent, toolSet: toolSet8 }, 'goal.error.newTurnRequired');
-    assert.equal(leg8.host.goals.resumeCalls.length, 0, '腿八：无锚新回合仍缺证拒');
-  }
-});
-
-hostTest('G7b：状态面与 CAS 面——四种不可继续、宿主抛错默认结果未知、无目标', async () => {
+hostTest('G-STATE（M1）：只认 paused；active 两态/受阻/完成/轮次用尽拒绝；exec.signal 不同仍放行', async () => {
   const bench = makeBench();
   await bench.ready();
   const toolSet = { admitted: [bench.engine.definition] };
   await bench.admit(toolSet);
+  // paused 正例：exec.signal 是宿主派发前新建的另一个 AbortSignal（不与阶段信号
+  // 同一），执行期不比较 signal。
+  armStoppedGoal(bench, { phase: 'paused', revision: 2 });
+  const value = bench.engine.execute(
+    { expected: { id: 'goal-1', revision: 2 } },
+    { agent: bench.agent, toolSet, signal: new AbortController().signal });
+  assert.equal(value.goal.phase, 'active', 'paused 放行（exec.signal 与阶段信号不同）');
+  assert.equal(bench.host.goals.resumeCalls.length, 1, '恰一次写入');
+
+  const cases = [
+    ['active+armed', { phase: 'active', activation: 'armed' }],
+    ['active+disarmed', { phase: 'active', activation: 'disarmed' }],
+    ['blocked', { phase: 'blocked' }],
+    ['complete', { phase: 'complete' }],
+    ['轮次用尽', { phase: 'paused', rounds: 10, max: 10 }]
+  ];
+  for (const [label, shape] of cases) {
+    const set = { admitted: [bench.engine.definition] };
+    await bench.admit(set);
+    armStoppedGoal(bench, { phase: shape.phase, activation: shape.activation,
+      rounds: shape.rounds ?? 3, max: shape.max ?? 10 });
+    assertRejected(bench, { agent: bench.agent, toolSet: set }, 'goal.error.notResumable');
+    assert.equal(bench.host.goals.resumeCalls.length, 1, `${label}：零写`);
+  }
+
+  // 迟到调用：当前步骤已结束（lastStepBoundary=end）→ 拒绝、零写。
+  const lateSet = { admitted: [bench.engine.definition] };
+  await bench.admit(lateSet);
+  bench.host.boundary = { openTurnStartSeq: 5, lastStepBoundary: { kind: 'end', seq: 5 } };
+  assertRejected(bench, { agent: bench.agent, toolSet: lateSet }, 'goal.error.newTurnRequired');
+  assert.equal(bench.host.goals.resumeCalls.length, 1, '迟到步骤零写');
+  // 新回合/新步骤后的旧 toolSet：回合起点不符 → 拒绝。
+  bench.host.boundary = { openTurnStartSeq: 6, lastStepBoundary: { kind: 'start', seq: 6 } };
+  assertRejected(bench, { agent: bench.agent, toolSet: lateSet }, 'goal.error.newTurnRequired');
+});
+
+hostTest('G-STEP：步骤结束后、下一 step/start 前的迟到调用 → 拒绝、零写；步骤内调用 → 放行', async () => {
+  const bench = makeBench();
+  await bench.ready();
+  const toolSet = { admitted: [bench.engine.definition] };
+  await bench.admit(toolSet);
+  armStoppedGoal(bench, { phase: 'paused', revision: 2 });
+  bench.host.boundary = { openTurnStartSeq: 5, lastStepBoundary: { kind: 'end', seq: 8 } };
+  assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.newTurnRequired');
+  assert.equal(bench.host.goals.resumeCalls.length, 0, '步骤结束后零写');
+  bench.host.boundary = { openTurnStartSeq: 5, lastStepBoundary: { kind: 'start', seq: 9 } };
+  const value = bench.engine.execute(
+    { expected: { id: 'goal-1', revision: 2 } }, { agent: bench.agent, toolSet });
+  assert.equal(value.goal.phase, 'active', '同回合的新步骤内调用放行');
+  assert.equal(bench.host.goals.resumeCalls.length, 1, '恰一次写入');
+});
+
+hostTest('G-REG（M5）：attach 补扫登记；子代理／非根名册不登记；重复扫描幂等；换对象先撤旧', async () => {
+  const host = makeControlledHost();
+  const { agent, registrations } = host.makeAgent({ id: 'late-1' });
+  const sub = host.makeAgent({ id: 'sub-late', subagent: true });
+  const names = { list: () => [agent, sub.agent], roots: () => [agent] };
+  host.setAgentsService({
+    get: (id) => (id === agent.id ? agent : undefined),
+    list: names.list,
+    roots: names.roots,
+    currentInitiator: () => agent,
+    turnBoundaryOf: () => ({ openTurnStartSeq: 5, lastStepBoundary: { kind: 'start', seq: 5 } })
+  });
+  const engine = createGoalEngine({ ctx: host.ctx, loadAnchorHub: async () => host.hub });
+  const dispose = engine.attach();
+  await engine.internals.resolveAnchorHub();
+  await new Promise((done) => { setTimeout(done, 0); });
+  assert.equal(registrations.length, 1, '行晚于 Agent 装载：attach/解析后补扫登记一次');
+  assert.equal(sub.registrations.length, 0, '子代理不登记');
+  engine.internals.sweepRegistrations();
+  engine.internals.sweepRegistrations();
+  assert.equal(registrations.length, 1, '同一 Agent 对象重复扫描幂等');
+
+  // 行重载换对象：同 id 新对象 → 先撤旧条目再登记。
+  const replacement = host.makeAgent({ id: 'late-1' });
+  names.list = () => [replacement.agent];
+  host.setAgentsService({
+    get: (id) => (id === replacement.agent.id ? replacement.agent : undefined),
+    list: names.list,
+    roots: () => [replacement.agent],
+    currentInitiator: () => replacement.agent,
+    turnBoundaryOf: () => ({ openTurnStartSeq: 5, lastStepBoundary: { kind: 'start', seq: 5 } })
+  });
+  engine.internals.sweepRegistrations();
+  assert.equal(registrations.length, 0, '换对象时先撤旧条目');
+  assert.equal(replacement.registrations.length, 1, '新对象重新登记');
+
+  // 非根名册（roots 不含该对象）不登记。
+  const outsider = host.makeAgent({ id: 'outsider' });
+  names.list = () => [outsider.agent];
+  host.setAgentsService({
+    get: (id) => (id === outsider.agent.id ? outsider.agent : undefined),
+    list: names.list,
+    roots: () => [],
+    currentInitiator: () => outsider.agent,
+    turnBoundaryOf: () => ({ openTurnStartSeq: 5, lastStepBoundary: { kind: 'start', seq: 5 } })
+  });
+  engine.internals.sweepRegistrations();
+  assert.equal(outsider.registrations.length, 0, '非根名册不登记（顶层按 roots 核对）');
+  dispose();
+});
+
+hostTest('G-REG-2（M3）：agents 服务缺席＝无法确认顶层 → 零登记；when 恒 false', async () => {
+  const host = makeControlledHost();
+  const { agent, registrations } = host.makeAgent({ id: 'no-roster' });
+  // 不安装 agents 服务：ctx.get('agents') 为 undefined。
+  const engine = createGoalEngine({ ctx: host.ctx, loadAnchorHub: async () => host.hub });
+  const dispose = engine.attach();
+  await engine.internals.resolveAnchorHub();
+  await new Promise((done) => { setTimeout(done, 0); });
+  host.dispatch('agent/created', { agent });
+  engine.internals.sweepRegistrations();
+  assert.equal(registrations.length, 0, '名册缺席：无法确认顶层，保守方向不登记');
+  assert.equal(engine.when({ agent, signal: {}, modelSelection: {} }), false, '无登记亦无许可');
+  dispose();
+});
+
+// ─── G-DEF 不可用定义形态（M9／R2）────────────────────────────────────────
+hostTest('G-DEF-3（disposer 可用）：关闭即撤下，零定义、零指引、零许可；重开重新登记', async () => {
+  const bench = makeBench({ agent: { interfaceFacts: 'disposer-only' } });
+  await bench.ready();
+  bench.host.dispatch('agent/created', { agent: bench.agent });
+  assert.equal(bench.registrations.length, 1, '有 disposer、无 when 的正常撤下路径：登记');
+  const admitted = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(admitted.admittedFlag, true, 'when（引擎侧判定）通过；该宿主登记接口没有 when 探针');
+
+  // 设置广播 + 关闭 → disposer 路径撤下定义。
+  seedSnapshot({ agentManageGoal: false, agentLang: 'en' });
+  bench.engine.refreshDescriptions();
+  assert.equal(bench.registrations.length, 0, '关闭即撤下：零定义');
+  assert.equal(bench.engine.internals.registeredEntry(bench.agent.id), undefined, '引擎登记条目移除');
+  assert.equal(bench.engine.when({ agent: bench.agent, signal: {}, modelSelection: {} }), false,
+    '关闭后零许可');
+  const closed = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(closed.result.sections.length, 0, '关闭后零指引');
+  assertRejected(bench, { agent: bench.agent, toolSet: { admitted: [bench.engine.definition] } },
+    'goal.error.disabled');
+
+  // 重开：广播后按正常路径重新登记。
+  await bench.ready();
+  bench.engine.refreshDescriptions();
+  assert.equal(bench.registrations.length, 1, '重开后重新登记');
+  const reopened = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(reopened.admittedFlag, true, '重开后的新请求可见');
+  bench.dispose();
+});
+
+hostTest('G-DEF-4a（`when` 有效＋无 disposer）：正常路径——关闭后 when 为否、定义不在清单、说明为正常文案', async () => {
+  const bench = makeBench({ agent: { interfaceFacts: 'no-disposer' } });
+  await bench.ready();
+  bench.host.dispatch('agent/created', { agent: bench.agent });
+  await bench.engine.internals.settleDefinitionProbe();
+  assert.equal(bench.registrations.length, 1, '无 disposer 但 when 可排除：仍登记（正常路径）');
+  assert.equal(bench.probe.resolveCalls >= 1, true, '无 disposer 时执行一次性 when 行为探针');
+  assert.equal(bench.probe.whenCalls >= 1, true, '探针实际调用 when（不是只看方法存在）');
+  assert.equal(bench.engine.internals.unavailableDefinition(), false,
+    '不进入不可用形态（不得出现不可用文案）');
+  assert.equal(bench.engine.definition.description, TEXT.en['goal.tool.description'],
+    '说明保持正常文案');
+  const admitted = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(admitted.admittedFlag, true, '开启时可见');
+  seedSnapshot({ agentManageGoal: false, agentLang: 'en' });
+  bench.engine.refreshDescriptions();
+  assert.equal(bench.engine.definition.description, TEXT.en['goal.tool.description'],
+    '关闭后说明仍是正常文案（when 负责可见性）');
+  const closed = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(closed.admittedFlag, false, '关闭后 when 为否、定义不在清单');
+  assert.equal(closed.result.sections.length, 0, '关闭后不注入');
+  assertRejected(bench, { agent: bench.agent, toolSet: { admitted: [bench.engine.definition] } },
+    'goal.error.disabled');
+  bench.dispose();
+});
+
+hostTest('G-DEF-4b（`when` 不生效＋无 disposer）：仅顶层合资格 native 登记共享不可用定义；忽略 when 返回值也无准入/绑定/指引/写入；恢复后正常', async () => {
+  const bench = makeBench({ agent: { interfaceFacts: 'no-when' } });
+  await bench.ready();
+  bench.host.dispatch('agent/created', { agent: bench.agent });
+  assert.equal(bench.registrations.length, 1, '顶层合资格 native 会话登记共享不可用定义');
+  assert.equal(bench.engine.internals.unavailableDefinition(), true, '状态位为真');
+  assert.equal(bench.engine.definition.description, TEXT.en['goal.tool.unavailable'],
+    '说明为不可用文案');
+
+  // 开/关两态：宿主调用 when 但忽略返回值 → 无准入、无绑定、无指引、零写。
+  for (const manage of [true, false]) {
+    seedSnapshot({ agentManageGoal: manage, agentLang: 'en' });
+    const stepSignal = {};
+    assert.equal(bench.engine.when({ agent: bench.agent, signal: stepSignal, modelSelection: {} }), false,
+      `开关=${String(manage)}：when 一律返回 false`);
+    assert.equal(bench.engine.internals.admissionFor(bench.agent, stepSignal), undefined,
+      '不记许可');
+    const toolSet = { admitted: [bench.engine.definition] };
+    const waterfall = (bench.host.listeners.get('system-prompt/assemble') ?? []).at(-1);
+    const presentation = await waterfall({ sections: [] }, {
+      agent: bench.agent, scope: bench.agent, toolSet, signal: stepSignal, modelSelection: {}
+    }, async () => ({ sections: [] }));
+    assert.equal(presentation.sections.length, 0, '无绑定、不注入指引');
+    assert.equal(bench.engine.internals.bindingFor(toolSet), undefined, '不绑定 toolSet');
+    armStoppedGoal(bench, { phase: 'paused' });
+    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.ineligible');
+    assert.equal(bench.host.goals.resumeCalls.length, 0, '零写');
+    // M1：状态位真时即使旧 toolSet 绑定仍在（行重载、接口恢复竞态或注入），
+    // 执行入口也拒绝——不可用定义不得取得任何写入。
+    const injected = { admitted: [bench.engine.definition] };
+    bench.engine.internals.bindToolSet(injected, {
+      admission: { agent: bench.agent, signal: {}, authGeneration: 1,
+        qualification: {}, turnStartSeq: 5, consumed: false },
+      sourceAdmission: { agent: bench.agent, consumed: false }
+    });
+    assertRejected(bench, { agent: bench.agent, toolSet: injected }, 'goal.error.ineligible');
+    assert.equal(bench.host.goals.resumeCalls.length, 0, '状态位真＋绑定仍在：零写');
+  }
+
+  // 设置广播不覆盖不可用文案。
+  seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
+  bench.engine.refreshDescriptions();
+  assert.equal(bench.engine.definition.description, TEXT.en['goal.tool.unavailable'],
+    '跨一次设置广播仍保持不可用文案');
+  assert.equal(bench.engine.internals.unavailableDefinition(), true, '状态位保持');
+
+  // PTC 会话与子代理不登记：PTC 执行器使资格不成立。
+  bench.host.setExecutor(() => new bench.host.PtcExecutorDouble());
+  const ptc = bench.host.makeAgent({ id: 'ptc-1', interfaceFacts: 'no-when' });
+  bench.host.setAgentsService({
+    get: (id) => (id === ptc.agent.id ? ptc.agent : bench.agent),
+    currentInitiator: () => bench.host.currentInitiator,
+    turnBoundaryOf: () => bench.host.boundary
+  });
+  bench.host.dispatch('agent/created', { agent: ptc.agent });
+  assert.equal(ptc.registrations.length, 0, 'PTC 会话不登记（PTC 两份清单不可见）');
+  bench.host.setExecutor(() => new bench.host.hub.nativeExecutor.NativeToolExecutor());
+
+  // 接口恢复：when 恢复 → 状态位置假、恢复说明与指引。
+  bench.agent.ctx.tools.resolve = async () => ({});
+  bench.agent.ctx.tools.definitions = () => [];
+  bench.agent.ctx.tools.executable = () => undefined;
+  bench.engine.refreshDescriptions();
+  await bench.engine.internals.settleDefinitionProbe();
+  assert.equal(bench.engine.internals.unavailableDefinition(), false, '接口恢复 → 状态位假');
+  assert.equal(bench.engine.definition.description, TEXT.en['goal.tool.description'],
+    '恢复正常说明');
+  bench.host.setAgentsService({
+    get: (id) => (id === bench.agent.id ? bench.agent : undefined),
+    currentInitiator: () => bench.host.currentInitiator,
+    turnBoundaryOf: () => bench.host.boundary
+  });
+  const recovered = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(recovered.admittedFlag, true, '恢复后新请求取得许可');
+  assert.ok(recovered.result.sections.some((s) => s.name === 'async-tools:goal-continuation'),
+    '恢复后重新注入指引');
+  bench.dispose();
+});
+
+hostTest('G-DEF-4c（`when` 被调用但返回值被忽略＋无 disposer）：行为探针判为不可用形态；与不调用 when 同为零许可/零绑定/零指引/零写', async () => {
+  const bench = makeBench({ agent: { interfaceFacts: 'ignores-when' } });
+  await bench.ready();
+  bench.host.dispatch('agent/created', { agent: bench.agent });
+  await bench.engine.internals.settleDefinitionProbe();
+  // 探针用宿主 resolve 实际求值 when：宿主调用它却仍把定义放进准入视图。
+  assert.equal(bench.probe.resolveCalls >= 1, true, '探针经宿主 resolve 取 toolSet');
+  assert.equal(bench.probe.whenCalls >= 1, true, '宿主确实调用了 when（不是完全不调用）');
+  assert.equal(bench.engine.internals.unavailableDefinition(), true,
+    '调用却忽略 when → 不可排除，进入不可用形态');
+  assert.equal(bench.engine.definition.description, TEXT.en['goal.tool.unavailable'],
+    '说明写不可用文案');
+  assert.equal(bench.registrations.length, 1, '共享不可用定义保留（无撤下句柄）');
+
+  for (const manage of [true, false]) {
+    seedSnapshot({ agentManageGoal: manage, agentLang: 'en' });
+    const stepSignal = {};
+    assert.equal(bench.engine.when({ agent: bench.agent, signal: stepSignal, modelSelection: {} }), false,
+      `开关=${String(manage)}：状态位门禁一律返回 false`);
+    assert.equal(bench.engine.internals.admissionFor(bench.agent, stepSignal), undefined, '不记许可');
+    const toolSet = { admitted: [bench.engine.definition] };
+    const waterfall = (bench.host.listeners.get('system-prompt/assemble') ?? []).at(-1);
+    const presentation = await waterfall({ sections: [] }, {
+      agent: bench.agent, scope: bench.agent, toolSet, signal: stepSignal, modelSelection: {}
+    }, async () => ({ sections: [] }));
+    assert.equal(presentation.sections.length, 0, '无绑定、不注入指引');
+    assert.equal(bench.engine.internals.bindingFor(toolSet), undefined, '不绑定 toolSet');
+    armStoppedGoal(bench, { phase: 'paused' });
+    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.ineligible');
+    assert.equal(bench.host.goals.resumeCalls.length, 0, '零写');
+  }
+
+  // M1：状态位真＋注入绑定仍在 → 执行入口门禁拒绝零写。
+  const injected = { admitted: [bench.engine.definition] };
+  bench.engine.internals.bindToolSet(injected, {
+    admission: { agent: bench.agent, signal: {}, authGeneration: 1,
+      qualification: {}, turnStartSeq: 5, consumed: false },
+    sourceAdmission: { agent: bench.agent, consumed: false }
+  });
+  assertRejected(bench, { agent: bench.agent, toolSet: injected }, 'goal.error.ineligible');
+  assert.equal(bench.host.goals.resumeCalls.length, 0, '注入绑定也不得写入');
+
+  // PTC：忽略 when 的宿主同样不向 PTC 会话登记（资格链排除）。
+  bench.host.setExecutor(() => new bench.host.PtcExecutorDouble());
+  const ptc = bench.host.makeAgent({ id: 'ptc-ignore', interfaceFacts: 'ignores-when' });
+  bench.host.setAgentsService({
+    get: (id) => (id === ptc.agent.id ? ptc.agent : bench.agent),
+    currentInitiator: () => bench.host.currentInitiator,
+    turnBoundaryOf: () => bench.host.boundary
+  });
+  bench.host.dispatch('agent/created', { agent: ptc.agent });
+  await bench.engine.internals.settleDefinitionProbe();
+  assert.equal(ptc.registrations.length, 0, 'PTC 会话不登记（不可用定义也不得暴露给 PTC）');
+  bench.dispose();
+});
+
+hostTest('G-DEF-4d（无 disposer＋忽略 when＋探针抛错/超时）：fail-closed 进入不可用形态，零许可/零绑定/零指引/零写', async () => {
+  for (const [facts, label] of [
+    ['ignores-when-error', '探针抛错'],
+    ['ignores-when-hang', '探针超时']
+  ]) {
+    const bench = makeBench({ agent: { interfaceFacts: facts } });
+    if (facts === 'ignores-when-hang') {
+      bench.engine.internals.setDefinitionProbeTimeoutForTests(10);
+    }
+    await bench.ready();
+    bench.host.dispatch('agent/created', { agent: bench.agent });
+    await bench.engine.internals.settleDefinitionProbe();
+    assert.equal(bench.probe.resolveCalls >= 1, true, `${label}：探针确实运行`);
+    await assertUnavailableShape(bench, label);
+    bench.dispose();
+  }
+});
+
+hostTest('G-DEF-4e（无 disposer＋忽略 when＋探针返回不可解析）：fail-closed 进入不可用形态，零写', async () => {
+  const bench = makeBench({ agent: { interfaceFacts: 'ignores-when-odd' } });
+  await bench.ready();
+  bench.host.dispatch('agent/created', { agent: bench.agent });
+  await bench.engine.internals.settleDefinitionProbe();
+  assert.equal(bench.probe.resolveCalls >= 1, true, '探针确实运行');
+  await assertUnavailableShape(bench, '探针返回不可解析');
+  bench.dispose();
+});
+
+hostTest('G-DEF-4f（恢复探测失败）：维持不可用；恢复探测成功返回 false 才恢复正常路径', async () => {
+  // 初始探针失败 → fail-closed 进入不可用；之后的恢复探测失败/不可解析必须继续
+  // 维持不可用（旧实现 fail-open 时初始就可用，本锚在旧实现上红）。
+  const bench = makeBench({ agent: { interfaceFacts: 'ignores-when-error' } });
+  await bench.ready();
+  bench.host.dispatch('agent/created', { agent: bench.agent });
+  await bench.engine.internals.settleDefinitionProbe();
+  assert.equal(bench.probe.resolveCalls >= 1, true, '初始探针已运行并抛错');
+  await assertUnavailableShape(bench, '初始探针抛错');
+
+  // 恢复探测失败（宿主 resolve 抛错）：不得回退为可用。
+  bench.agent.ctx.tools.resolve = async () => { throw new Error('recovery probe exploded'); };
+  bench.engine.refreshDescriptions();
+  await bench.engine.internals.settleDefinitionProbe();
+  await assertUnavailableShape(bench, '恢复探测抛错');
+
+  // 恢复探测返回不可解析：同样维持不可用。
+  bench.agent.ctx.tools.resolve = async () => 'not-a-toolset';
+  bench.engine.refreshDescriptions();
+  await bench.engine.internals.settleDefinitionProbe();
+  await assertUnavailableShape(bench, '恢复探测返回不可解析');
+
+  // 恢复探测成功且明确返回 false（when 生效）→ 恢复正常说明与许可。
+  bench.agent.ctx.tools.resolve = async () => ({ admitted: [], dispose() {} });
+  bench.engine.refreshDescriptions();
+  await bench.engine.internals.settleDefinitionProbe();
+  assert.equal(bench.engine.internals.unavailableDefinition(), false, '恢复成功：状态位假');
+  assert.equal(bench.engine.definition.description, TEXT.en['goal.tool.description'],
+    '恢复正常说明');
+  seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
+  const recovered = await bench.admit({ admitted: [bench.engine.definition] });
+  assert.equal(recovered.admittedFlag, true, '恢复后取得许可');
+  assert.ok(recovered.result.sections.some((s) => s.name === 'async-tools:goal-continuation'),
+    '恢复后重新注入指引');
+  bench.dispose();
+});
+
+hostTest('G-RECONCILE（R5）：文档已写、reconcile 未到 → 无工具、无许可；reconcile 后清链；哨兵不可读不影响装载', async () => withIsolatedConfigState(async () => {
+  const bench = makeBench();
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-goal-doc-'));
+  const docPath = join(dir, 'dsh.yml');
+  writeFile(docPath, '- id: async-tools-host\n  agentManageGoal: false\n');
+  const liveConfig = { agentManageGoal: false };
+  const wiringListeners = new Map();
+  const wiringCtx = {
+    on: (name, fn) => {
+      wiringListeners.set(name, fn);
+      return () => { wiringListeners.delete(name); };
+    },
+    get: (name) => (name === 'configEditor' ? { documentPath: docPath } : undefined),
+    logger: undefined
+  };
+  wiringCtx[Symbol.for('cordis.entry')] = { options: { id: 'async-tools-host' } };
+  const wiring = attachSnapshotSource(wiringCtx, liveConfig);
+  try {
+    await bench.engine.internals.resolveAnchorHub();
+    assert.equal(bench.engine.internals.readAuthorization().state, 'off', '首播按活值 off');
+    // 用户已在设置侧写盘 true，reconcile 未到：哨兵观察到新值 → 开链 → unknown。
+    writeFile(docPath, '- id: async-tools-host\n  agentManageGoal: true\n');
+    let raced = false;
+    for (let i = 0; i < 40 && !raced; i += 1) {
+      await new Promise((done) => { setTimeout(done, 25); });
+      raced = bench.engine.internals.readAuthorization().state === 'unknown';
+    }
+    assert.equal(raced, true, '文档已写、reconcile 未到 → 在途链 → unknown');
+    const toolSet = { admitted: [bench.engine.definition] };
+    const admitted = await bench.admit(toolSet);
+    assert.equal(admitted.admittedFlag, false, '窗口内新请求无工具');
+    assert.equal(admitted.result.sections.length, 0, '窗口内无指引');
+    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.authorizationUnknown');
+    // reconcile 落地（宿主提交生效）→ 清链 → 按新值。
+    liveConfig.agentManageGoal = true;
+    seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
+    assert.equal(bench.engine.internals.readAuthorization().state, 'on', 'reconcile 后清链按新值');
+    assert.equal(bench.host.goals.resumeCalls.length, 0, '窗口内零写');
+  } finally {
+    wiring.dispose();
+    clearSnapshot();
+    clearPendingAgentManageGoal();
+  }
+  // 哨兵不可读（无 configEditor）不影响装载，只把该窗口登记为未覆盖。
+  const noSentinel = attachSnapshotSource({ on: () => () => {}, get: () => undefined, logger: undefined },
+    { agentManageGoal: false });
+  try {
+    assert.equal(noSentinel.seeded, true, '哨兵不可读不影响装载');
+  } finally {
+    noSentinel.dispose();
+    clearSnapshot();
+    clearPendingAgentManageGoal();
+  }
+}));
+
+hostTest('G7b：状态面与 CAS 面——四种不可继续、宿主抛错默认结果未知、无目标', async () => {
+  const bench = makeBench();
+  await bench.ready();
   bench.host.boundary = { openTurnStartSeq: 9, lastStepBoundary: { kind: 'start', seq: 9 } };
+  const toolSet = { admitted: [bench.engine.definition] };
+  await bench.admit(toolSet);
 
   // 无目标 → stale（期待值无从匹配）。会话先落一次 goal/change（暂停相的
   // 权威载体在场），回合起点晚于它。
@@ -1048,13 +1479,17 @@ hostTest('G7b：状态面与 CAS 面——四种不可继续、宿主抛错默�
     [{ phase: 'paused', serviceBoom: true }, 'goal.error.unconfirmed'],
     [{ phase: 'paused', noReceipt: true }, 'goal.error.unconfirmed']
   ];
-  for (const [shape, reasonKey] of cases) {
+  for (const [index, [shape, reasonKey]] of cases.entries()) {
     armStoppedGoal(bench, {
       phase: shape.phase,
       activation: shape.activation,
       rounds: shape.rounds,
       max: shape.max
     });
+    // 许可在同一请求内消费一次：每个宿主写入尝试用新的步骤 toolSet（同一工具
+    // 清单内的模型重试在宿主层是新的请求，重新组稿即重新取得许可）。
+    const set = { admitted: [bench.engine.definition] };
+    await bench.admit(set);
     bench.host.goals.nextError = shape.transition === true
       ? new bench.host.OfficialGoalError('goal resume has an invalid transition', 'GOAL_INVALID_TRANSITION')
       : shape.staleRef === true
@@ -1069,8 +1504,13 @@ hostTest('G7b：状态面与 CAS 面——四种不可继续、宿主抛错默�
     // 宿主抛错三腿（staleRef/transition/serviceBoom）真实进入过 resume（替身
     // 入口先计数再注入），与 noReceipt 同属「宿主确已收到调用」的 unconfirmed
     // 形态——不再按零写入断言（计数偏低源于注入先于计数）。
-    assertRejected(bench, { agent: bench.agent, toolSet }, reasonKey,
-      { allowWriteAttempt: reasonKey === 'goal.error.unconfirmed' });
+    try {
+      assertRejected(bench, { agent: bench.agent, toolSet: set }, reasonKey,
+        { allowWriteAttempt: reasonKey === 'goal.error.unconfirmed' });
+    } catch (failure) {
+      failure.message = `case#${String(index)} ${JSON.stringify(shape)}: ${failure.message}`;
+      throw failure;
+    }
     delete bench.host.goals.resume;
   }
 
@@ -1082,233 +1522,6 @@ hostTest('G7b：状态面与 CAS 面——四种不可继续、宿主抛错默�
     bench.host.goals.resumeCalls.at(-1).ref, { id: 'goal-1', revision: 4 }, 'CAS 用模型期待值');
   assert.equal(value.goal.roundsStarted, 3, '已用轮次保留');
   assert.equal(value.activation, 'armed', '继续后武装');
-});
-
-// ─── G21 暂停锚与截至点全称约束（GOAL-PAUSED-EDIT-022）──────────────────────
-// 基线锚（①-⑪）由 G7（3e 换算锁/等号边界、3f/3g 冷回退首触锚＋日志合证——真实时序
-// 九腿，含漏投递负例与送达对照）、
-// G7b（状态面）、G14（截至点容量、会话过滤与在册淘汰断锚）承担；此处为增补的
-// 互斥分列用例（⑫-⑯）。⑰（冷启动可信新回合对照——放行须同 HOME 真实新回合
-// 证据）是真机腿，本文件不执行、交验收。
-hostTest('G21：暂停锚不随 edit 移动＋锚一全称约束——⑫-⑯ 分列（GOAL-PAUSED-EDIT-022）', async () => {
-  // —— 主场景·暂停形态：pause@0 → 回合@1 → 回合内 edit@2 → 旧判据（任意
-  // goal/change 为锚）误报「尚未进入新回合」；暂停锚只认 pause → 放行。
-  {
-    const bench = makeBench();
-    await bench.ready();
-    bench.session.append('goal/change',
-      { operation: 'pause', goal: { id: 'goal-1', revision: 2 } }); // seq=0（pause 使修订+1）
-    armStoppedGoal(bench, { phase: 'paused', revision: 2 });
-    bench.session.append('session/message', {}); // seq=1（回合起点）
-    bench.session.append('goal/change',
-      { operation: 'edit', goal: { id: 'goal-1', revision: 3 } }); // seq=2（回合内编辑）
-    armStoppedGoal(bench, { phase: 'paused', revision: 3 });
-    const toolSet = { admitted: [bench.engine.definition] };
-    await bench.admit(toolSet);
-    bench.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
-    const value = bench.engine.execute(
-      { expected: { id: 'goal-1', revision: 3 } }, { agent: bench.agent, toolSet });
-    assert.equal(value.goal.phase, 'active', '暂停形态：回合起点>暂停锚 → 放行（edit 不移动锚）');
-    assert.deepEqual(bench.host.goals.resumeCalls.at(-1).ref, { id: 'goal-1', revision: 3 },
-      'expected 原样 CAS（不自动采用新修订重试）');
-  }
-
-  // —— 主场景·停止形态：截至点@0 → 回合@1 → 回合内 edit@2（修订+1）→ 旧锚一
-  //（任意 goal/change 严格大于）误拒；截至点四合一按窗口全 edit＋链连续放行。
-  {
-    const bench = makeBench();
-    await bench.ready();
-    armStoppedGoal(bench); // active+disarmed, revision 1
-    bench.host.dispatch('goal/activation-changed', {
-      sessionId: bench.session.id, goal: { id: 'goal-1', revision: 1, activation: 'disarmed' }
-    }); // W={seq:0, goalId, revision:1}
-    bench.session.append('session/message', {}); // seq=1（回合起点）
-    bench.session.append('goal/change',
-      { operation: 'edit', goal: { id: 'goal-1', revision: 2 } }); // seq=2（回合内编辑）
-    armStoppedGoal(bench, { revision: 2 });
-    const toolSet = { admitted: [bench.engine.definition] };
-    await bench.admit(toolSet);
-    bench.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
-    const value = bench.engine.execute(
-      { expected: { id: 'goal-1', revision: 2 } }, { agent: bench.agent, toolSet });
-    assert.equal(value.goal.phase, 'active', '停止形态：回合起点≥截至点＋窗口全 edit → 放行（误报修复）');
-  }
-
-  // —— ⑫ turn.start=W 接受（不含 edit@W）：G7 已锁（等号边界＝无差一错误）；
-  // 此处补链式变体——W 后零 edit，截至点修订＝实读修订（链闭合的空窗形态）。
-  {
-    const bench = makeBench();
-    await bench.ready();
-    bench.session.append('session/message', {}); // seq=0
-    armStoppedGoal(bench, { revision: 7 });
-    bench.host.dispatch('goal/activation-changed', {
-      sessionId: bench.session.id, goal: { id: 'goal-1', revision: 7, activation: 'disarmed' }
-    }); // W={seq:1, revision:7}；窗口 [1..) 空 → 7=实读 7
-    const toolSet = { admitted: [bench.engine.definition] };
-    await bench.admit(toolSet);
-    bench.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
-    bench.engine.execute({ expected: { id: 'goal-1', revision: 7 } }, { agent: bench.agent, toolSet });
-    assert.equal(bench.host.goals.resumeCalls.length, 1, '⑫ turn.start=W（空窗、链闭合）→ 接受');
-  }
-
-  // —— ⑬ 首 edit@W 计入链（该用例 turn.start>W）：edit 恰落截至点位（含端）
-  // → 计入修订链（首修订=锚+1）；窗口若按开区间实现则空窗链不闭合必红。
-  {
-    const bench = makeBench();
-    await bench.ready();
-    bench.session.append('session/message', {}); // seq=0
-    bench.host.dispatch('goal/activation-changed', {
-      sessionId: bench.session.id, goal: { id: 'goal-1', revision: 7, activation: 'disarmed' }
-    }); // W={seq:1, revision:7}
-    bench.session.append('goal/change',
-      { operation: 'edit', goal: { id: 'goal-1', revision: 8 } }); // seq=1（恰在截至点位）
-    armStoppedGoal(bench, { revision: 8 });
-    const toolSet = { admitted: [bench.engine.definition] };
-    await bench.admit(toolSet);
-    bench.host.boundary = { openTurnStartSeq: 2, lastStepBoundary: { kind: 'start', seq: 2 } };
-    bench.engine.execute({ expected: { id: 'goal-1', revision: 8 } }, { agent: bench.agent, toolSet });
-    assert.equal(bench.host.goals.resumeCalls.length, 1, '⑬ 首 edit@W 计入链（窗口含端）→ 接受');
-  }
-
-  // —— ⑭ resume@W 拒（维持 ⑧ 口径）：resume 恰落截至点位＝窗口内非 edit →
-  // 保守拒（回合起点晚于该事件也不放行——同序边界拒）。
-  {
-    const bench = makeBench();
-    await bench.ready();
-    bench.session.append('session/message', {}); // seq=0
-    bench.host.dispatch('goal/activation-changed', {
-      sessionId: bench.session.id, goal: { id: 'goal-1', revision: 7, activation: 'disarmed' }
-    }); // W={seq:1, revision:7}
-    bench.session.append('goal/change',
-      { operation: 'resume', goal: { id: 'goal-1', revision: 8 } }); // seq=1（非 edit）
-    armStoppedGoal(bench, { revision: 8 });
-    const toolSet = { admitted: [bench.engine.definition] };
-    await bench.admit(toolSet);
-    bench.host.boundary = { openTurnStartSeq: 2, lastStepBoundary: { kind: 'start', seq: 2 } };
-    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.newTurnRequired');
-  }
-
-  // —— ⑮ 枚举边界：W 前后混合 pause/edit 各排列。
-  {
-    // 排列一：pause 在 W 前（seq<W，不入窗口）、edit 在 W 后成链 → 放行。
-    const bench = makeBench();
-    await bench.ready();
-    bench.session.append('goal/change',
-      { operation: 'pause', goal: { id: 'goal-1', revision: 2 } }); // seq=0
-    bench.session.append('session/message', {}); // seq=1
-    bench.host.dispatch('goal/activation-changed', {
-      sessionId: bench.session.id, goal: { id: 'goal-1', revision: 2, activation: 'disarmed' }
-    }); // W={seq:2, revision:2}
-    bench.session.append('goal/change',
-      { operation: 'edit', goal: { id: 'goal-1', revision: 3 } }); // seq=2（W 位）
-    bench.session.append('goal/change',
-      { operation: 'edit', goal: { id: 'goal-1', revision: 4 } }); // seq=3
-    armStoppedGoal(bench, { revision: 4 });
-    const toolSet = { admitted: [bench.engine.definition] };
-    await bench.admit(toolSet);
-    bench.host.boundary = { openTurnStartSeq: 4, lastStepBoundary: { kind: 'start', seq: 4 } };
-    bench.engine.execute({ expected: { id: 'goal-1', revision: 4 } }, { agent: bench.agent, toolSet });
-    assert.equal(bench.host.goals.resumeCalls.length, 1, '⑮-一：W 前 pause 不入窗口、W 后 edit 成链 → 放行');
-
-    // 排列二：pause 在 W 后（seq≥W＝窗口内非 edit）→ 保守拒。
-    const bench2 = makeBench();
-    await bench2.ready();
-    bench2.host.dispatch('goal/activation-changed', {
-      sessionId: bench2.session.id, goal: { id: 'goal-1', revision: 2, activation: 'disarmed' }
-    }); // W={seq:0, revision:2}
-    bench2.session.append('goal/change',
-      { operation: 'edit', goal: { id: 'goal-1', revision: 3 } }); // seq=0
-    bench2.session.append('goal/change',
-      { operation: 'pause', goal: { id: 'goal-1', revision: 4 } }); // seq=1（窗口内非 edit）
-    armStoppedGoal(bench2, { revision: 4 });
-    const toolSet2 = { admitted: [bench2.engine.definition] };
-    await bench2.admit(toolSet2);
-    bench2.host.boundary = { openTurnStartSeq: 2, lastStepBoundary: { kind: 'start', seq: 2 } };
-    assertRejected(bench2, { agent: bench2.agent, toolSet: toolSet2 }, 'goal.error.newTurnRequired');
-
-    // 排列三：edit 在 W 前（修订与链无涉——链自 W 起）→ 放行（链首=W.revision+1）。
-    const bench3 = makeBench();
-    await bench3.ready();
-    bench3.session.append('goal/change',
-      { operation: 'edit', goal: { id: 'goal-1', revision: 5 } }); // seq=0（W 前）
-    bench3.host.dispatch('goal/activation-changed', {
-      sessionId: bench3.session.id, goal: { id: 'goal-1', revision: 5, activation: 'disarmed' }
-    }); // W={seq:1, revision:5}
-    armStoppedGoal(bench3, { revision: 5 });
-    const toolSet3 = { admitted: [bench3.engine.definition] };
-    await bench3.admit(toolSet3);
-    bench3.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
-    bench3.engine.execute(
-      { expected: { id: 'goal-1', revision: 5 } }, { agent: bench3.agent, toolSet: toolSet3 });
-    assert.equal(bench3.host.goals.resumeCalls.length, 1, '⑮-三：W 前 edit 不入链（链自 W 起）→ 放行');
-  }
-
-  // —— ⑯ 断链/异目标/缺证三保守。
-  {
-    // 断链：edit 修订跳号（W.revision+2）→ 拒。
-    const bench = makeBench();
-    await bench.ready();
-    bench.host.dispatch('goal/activation-changed', {
-      sessionId: bench.session.id, goal: { id: 'goal-1', revision: 1, activation: 'disarmed' }
-    }); // W={seq:0, revision:1}
-    bench.session.append('goal/change',
-      { operation: 'edit', goal: { id: 'goal-1', revision: 3 } }); // seq=0（跳号：应=2）
-    armStoppedGoal(bench, { revision: 3 });
-    const toolSet = { admitted: [bench.engine.definition] };
-    await bench.admit(toolSet);
-    bench.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
-    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.newTurnRequired');
-
-    // 异目标：窗口内 edit 属另一目标 → 拒。
-    const bench2 = makeBench();
-    await bench2.ready();
-    bench2.host.dispatch('goal/activation-changed', {
-      sessionId: bench2.session.id, goal: { id: 'goal-1', revision: 1, activation: 'disarmed' }
-    }); // W={seq:0, goalId=goal-1}
-    bench2.session.append('goal/change',
-      { operation: 'edit', goal: { id: 'goal-2', revision: 2 } }); // seq=0（异目标）
-    armStoppedGoal(bench2, { revision: 2 });
-    const toolSet2 = { admitted: [bench2.engine.definition] };
-    await bench2.admit(toolSet2);
-    bench2.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
-    assertRejected(bench2, { agent: bench2.agent, toolSet: toolSet2 }, 'goal.error.newTurnRequired');
-
-    // 缺证①：日志读取失败（snapshotEvents 抛错）——停止形态（有截至点）与
-    // 暂停形态（有 pause 事件）都拒，不放回旧开放回合。
-    const bench3 = makeBench();
-    await bench3.ready();
-    bench3.host.dispatch('goal/activation-changed', {
-      sessionId: bench3.session.id, goal: { id: 'goal-1', revision: 1, activation: 'disarmed' }
-    });
-    armStoppedGoal(bench3);
-    bench3.session.snapshotEvents = () => { throw new Error('log unreadable'); };
-    const toolSet3 = { admitted: [bench3.engine.definition] };
-    await bench3.admit(toolSet3);
-    bench3.host.boundary = { openTurnStartSeq: 5, lastStepBoundary: { kind: 'start', seq: 5 } };
-    assertRejected(bench3, { agent: bench3.agent, toolSet: toolSet3 }, 'goal.error.newTurnRequired');
-
-    const bench4 = makeBench();
-    await bench4.ready();
-    bench4.session.append('goal/change',
-      { operation: 'pause', goal: { id: 'goal-1', revision: 2 } }); // seq=0
-    armStoppedGoal(bench4, { phase: 'paused', revision: 2 });
-    bench4.session.snapshotEvents = () => { throw new Error('log unreadable'); };
-    const toolSet4 = { admitted: [bench4.engine.definition] };
-    await bench4.admit(toolSet4);
-    bench4.host.boundary = { openTurnStartSeq: 5, lastStepBoundary: { kind: 'start', seq: 5 } };
-    assertRejected(bench4, { agent: bench4.agent, toolSet: toolSet4 }, 'goal.error.newTurnRequired');
-
-    // 缺证②：暂停形态日志可读但无 pause 事件（paused 相无权威载体）→ 拒。
-    const bench5 = makeBench();
-    await bench5.ready();
-    bench5.session.append('goal/change',
-      { operation: 'edit', goal: { id: 'goal-1', revision: 2 } }); // seq=0（非 pause）
-    armStoppedGoal(bench5, { phase: 'paused', revision: 2 });
-    const toolSet5 = { admitted: [bench5.engine.definition] };
-    await bench5.admit(toolSet5);
-    bench5.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
-    assertRejected(bench5, { agent: bench5.agent, toolSet: toolSet5 }, 'goal.error.newTurnRequired');
-  }
 });
 
 // ─── G22 写入结果分类（GOAL-RESULT-UNKNOWN）───────────────────────────────
@@ -1347,13 +1560,16 @@ hostTest('G22：写前自有码确定拒绝；宿主抛错/坏回执/组装失�
 
   // ① 写前自有码（调用宿主之前自抛）：disabled／unavailable（goals.get 失败）
   // 两键零进入 resume；notResumable/stale 族由 G7b 锁定，ToolArgsError/资格族
-  // 由 G4/G8。
+  // 由 G4/G8。关闭后旧请求的许可保留（G6／G-PERMIT-5），因此 disabled 腿必须用
+  // 关闭后的新组稿（无许可），不能拿关闭前的旧 toolSet。
   {
-    const { bench, toolSet } = await makePausedBench();
+    const { bench } = await makePausedBench();
     seedSnapshot({ agentManageGoal: false, agentLang: 'en' });
-    assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.disabled');
+    const offToolSet = { admitted: [bench.engine.definition] };
+    await bench.admit(offToolSet);
+    assertRejected(bench, { agent: bench.agent, toolSet: offToolSet }, 'goal.error.disabled');
     await bench.ready();
-    // 重播快照换了授权代——须按新代重新组稿准入（G6 换代口径）。
+    // 重播快照后重新组稿取得新许可（许可按请求，不是按授权代比较）。
     const toolSet2 = { admitted: [bench.engine.definition] };
     await bench.admit(toolSet2);
     const originalGet = bench.host.goals.get;
@@ -1546,8 +1762,8 @@ hostTest('G22：写前自有码确定拒绝；宿主抛错/坏回执/组装失�
     }
     // 带状态 getter 对照：objective 初读字符串、再读对象；phase
     // 初读 active、再读枚举外。快照每字段只读一次 → 判读与组装同值：输出＝初
-    // 读值、过宿主校验、零通用输出错误。修前（先校验源回执再重读组装）判读吃
-    // 初读、组装吃再读 → `{objective:{}, phase:'weird'}` 出界 → ToolOutputError。
+    // 读值、过宿主校验、零通用输出错误。反例：先校验源回执、再重读组装——判读
+    // 吃初读、组装吃再读，`{objective:{}, phase:'weird'}` 出界，抛 ToolOutputError。
     {
       const { bench, toolSet } = await makePausedBench(2);
       const baseReceipt = { id: 'goal-1', revision: 3, objective: 'ship the thing', phase: 'active',
@@ -1608,6 +1824,7 @@ hostTest('G8：写前自检——PTC 嵌套、无绑定、异 Agent、身份类�
     get: (id) => (id === sub.agent.id ? sub.agent : bench.agent),
     currentInitiator: () => bench.host.currentInitiator,
     turnBoundaryOf: () => bench.host.boundary
+      ?? { openTurnStartSeq: 5, lastStepBoundary: { kind: 'start', seq: 5 } }
   });
   assertRejected(bench, { agent: sub.agent, toolSet }, 'goal.error.ineligible');
 
@@ -1620,28 +1837,29 @@ hostTest('G8：写前自检——PTC 嵌套、无绑定、异 Agent、身份类�
   assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.ineligible');
   bench.agent.status = realStatus;
 
-  // 会话类身份不符 → combinationUnsupported（同一 Agent、同一绑定，只换会话类）。
+  // 会话类身份不符 → ineligible（M7：原 combinationUnsupported 键删除，四处
+  // 改抛 ineligible）。
   class ForeignSession {}
   const realSession = bench.agent.session;
   bench.agent.session = new ForeignSession();
-  assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.combinationUnsupported');
+  assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.ineligible');
   bench.agent.session = realSession;
 
-  // goals 服务非官方类 → combinationUnsupported（隐藏判据运行期复核：经真实
-  // 行上下文解析到的服务不是官方 GoalService 实例）。
+  // goals 服务非官方类 → ineligible（隐藏判据运行期复核：经真实行上下文解析到
+  // 的服务不是官方 GoalService 实例）。
   const realRowGet = bench.host.rowCtx.get;
   bench.host.rowCtx.get = (name) => (name === 'goals'
     ? { get: () => undefined, resume: () => ({}) }
     : realRowGet(name));
-  assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.combinationUnsupported');
+  assertRejected(bench, { agent: bench.agent, toolSet }, 'goal.error.ineligible');
   bench.host.rowCtx.get = realRowGet;
 
   // 回合边界：无开放回合 / 步骤已结束 → newTurnRequired。
   await bench.ready();
   const toolSet2 = { admitted: [bench.engine.definition] };
   await bench.admit(toolSet2);
-  bench.host.dispatch('agent/created', { agent: bench.agent }); // 首触锚 0（成功腿走回退分支）
-  armStoppedGoal(bench);
+  bench.host.dispatch('agent/created', { agent: bench.agent }); // 先登记（执行证据捕获腿）
+  armStoppedGoal(bench, { phase: 'paused' });
   bench.host.boundary = { openTurnStartSeq: null, lastStepBoundary: { kind: 'end', seq: 8 } };
   assertRejected(bench, { agent: bench.agent, toolSet: toolSet2 }, 'goal.error.newTurnRequired');
   bench.host.boundary = { openTurnStartSeq: 9, lastStepBoundary: { kind: 'end', seq: 9 } };
@@ -1649,11 +1867,13 @@ hostTest('G8：写前自检——PTC 嵌套、无绑定、异 Agent、身份类�
 
   // 严格参数在执行链内同样拒绝（action 形态）。
   bench.host.boundary = { openTurnStartSeq: 9, lastStepBoundary: { kind: 'start', seq: 9 } };
+  const successSet = { admitted: [bench.engine.definition] };
+  await bench.admit(successSet);
   let argError;
   try {
     bench.engine.execute(
       { expected: { id: 'goal-1', revision: 1 }, action: 'resume' },
-      { agent: bench.agent, toolSet: toolSet2 });
+      { agent: bench.agent, toolSet: successSet });
   } catch (error) {
     argError = error;
   }
@@ -1663,9 +1883,9 @@ hostTest('G8：写前自检——PTC 嵌套、无绑定、异 Agent、身份类�
   // 调用证据捕获：成功执行把 exec.token/callId 记入绑定。
   const value = bench.engine.execute(
     { expected: { id: 'goal-1', revision: 1 } },
-    { agent: bench.agent, toolSet: toolSet2, token: 'tok-1', callId: 'call-9' });
+    { agent: bench.agent, toolSet: successSet, token: 'tok-1', callId: 'call-9' });
   assert.ok(value.goal.phase === 'active', '成功执行（证据捕获用例）');
-  assert.deepEqual(bench.engine.internals.bindingFor(toolSet2).lastCall,
+  assert.deepEqual(bench.engine.internals.bindingFor(successSet).lastCall,
     { token: 'tok-1', callId: 'call-9' }, '绑定记录捕获本次调用的 token/callId');
 });
 
@@ -1767,76 +1987,33 @@ hostTest('G10：agent/created 注册——一律注册（不以授权为前提�
   assert.equal(bench.registrations.length, 0, 'dispose 撤注册');
 });
 
-hostTest('G-SUPPLY（GOAL-ADMISSION-022／GOAL-WRITE-AUTH-01）：候选供给未决 ⇒ agent/created 零登记＋组稿不接线＋when 恒 false＋已登记调用一律拒写（双保险覆盖旧代登记残留）', async () => {
-  setGoalCandidateSupplyForTests(false);
-  try {
-    const bench = makeBench();
-    await bench.ready({ manage: true });
-    // 装配前排除公开定义贡献：agent/created 不登记（锚照记——证据链独立）。
-    bench.host.dispatch('agent/created', { agent: bench.agent });
-    assert.equal(bench.registrations.length, 0,
-      '供给未决 ⇒ agent/created 不登记 async_goal（公开定义贡献装配前排除——开关开启、资格链齐备也不供给）');
-    // 装配前排除指引段贡献：组稿 waterfall 未接线。
-    assert.equal((bench.host.listeners.get('system-prompt/assemble') ?? []).length, 0,
-      '供给未决 ⇒ system-prompt/assemble 未接线（指引段贡献装配前排除）');
-    assert.equal(bench.engine.when({ agent: bench.agent, signal: {} }), false,
-      'when 恒 false（双保险：旧代登记残留在册时也不进入模型声明）');
-    // 双保险：已登记调用一律拒写、零写入（模拟旧代登记残留/他源影子注册到达执行体）。
-    assertRejected(bench, { agent: bench.agent, toolSet: {}, signal: bench.signal },
-      'goal.error.combinationUnsupported');
-    bench.dispose();
-  } finally {
-    setGoalCandidateSupplyForTests(true);
-  }
-  // 对照（受控翻转——验证供给侧逻辑本身，不构成供给证据）：供给为真时照常
-  // 登记与接线（G10/G9 等腿即此世界的完整行为链）。
-  const bench2 = makeBench();
-  await bench2.ready();
-  bench2.host.dispatch('agent/created', { agent: bench2.agent });
-  assert.equal(bench2.registrations.length, 1, '供给判定为真（测试翻转）⇒ 照常按代理注册');
-  assert.ok((bench2.host.listeners.get('system-prompt/assemble') ?? []).length > 0,
-    '供给判定为真 ⇒ 组稿 waterfall 接线（指引段贡献在场）');
-  bench2.dispose();
-});
-
-hostTest('G-SUPPLY-2：原 HOME 升级/行重载——旧代登记随卸载撤净、新代零登记；历史实际发送（旧 toolSet 绑定复用另发）不获旧资格、一律拒写零写入；原生三目标工具不受供给检查影响', async () => {
-  // 历史形态（升级前）：供给判定为真（测试翻转模拟已验收世界）——登记＋准入＋
-  // toolSet 绑定（真实组稿 waterfall 落 binding）。
+hostTest('G-TERM（设计 3.7.3）：外挂非本包 internal/dispatch 监听后，登记/when/指引/写入照常；本包自己不注册该监听', async () => {
   const bench = makeBench();
   await bench.ready();
+  // 本包不注册 internal/dispatch：引擎 attach 只挂 agent 生命周期与组稿监听。
+  assert.equal(bench.host.listeners.has('internal/dispatch'), false, '引擎未注册 internal/dispatch');
+  // 模拟持久终端等宿主插件：另挂一个 internal/dispatch 监听（栅栏型：同步执行、
+  // 不吞后续监听）。它存在与否不得改变本包的任何结论。
+  const dispatched = [];
+  bench.host.ctx.on('internal/dispatch', (event) => { dispatched.push(event); });
+  bench.host.dispatch('internal/dispatch', { name: 'goal/change' });
+  assert.equal(dispatched.length, 1, '装置自检：外挂监听在场并收到事件');
+  assert.equal(bench.host.listeners.get('internal/dispatch').length, 1,
+    '引擎没有额外注册 internal/dispatch（只有外挂那个）');
+
   bench.host.dispatch('agent/created', { agent: bench.agent });
-  assert.equal(bench.registrations.length, 1, '历史形态：旧代按代理登记在场');
-  const historicalToolSet = {};
-  const { admittedFlag } = await bench.admit(historicalToolSet);
-  assert.equal(admittedFlag, true, '历史形态：when 通过并登记准入证据');
-  // 升级/行重载：供给判定转 false（022 生产形态）。
-  setGoalCandidateSupplyForTests(false);
-  try {
-    // 行卸载先撤旧代登记（升级链：旧定义不残留——disposers 全撤）。
-    bench.dispose();
-    assert.equal(bench.registrations.length, 0, '行卸载撤净旧代登记（升级不留残留定义）');
-    // 历史实际发送：旧 toolSet 绑定复用另发（模型拿旧工具清单再发请求）——
-    // 不获旧资格：when 恒 false、执行入口按供给检查拒写零写入。
-    assert.equal(bench.engine.when({ agent: bench.agent, signal: bench.signal }), false,
-      '复用旧工具清单另发不获旧资格（when 恒 false）');
-    assertRejected(bench, { agent: bench.agent, toolSet: historicalToolSet, signal: bench.signal },
-      'goal.error.combinationUnsupported');
-    // 行重载新代（新引擎实例、供给检查生效）：零登记、组稿不接线。
-    const reloaded = makeBench();
-    await reloaded.ready();
-    reloaded.host.dispatch('agent/created', { agent: reloaded.agent });
-    assert.equal(reloaded.registrations.length, 0, '行重载新代零登记（供给检查跨代有效）');
-    assert.equal((reloaded.host.listeners.get('system-prompt/assemble') ?? []).length, 0,
-      '行重载新代组稿不接线（指引段贡献装配前排除）');
-    // 原生对照：宿主三目标原生工具不受供给检查影响（检查只撤本包 async_goal——
-    // 原生目标操作保持，停供语义不扩大）。
-    assert.deepEqual([...reloaded.host.nativeDefs.keys()].sort(),
-      ['create_goal', 'get_goal', 'update_goal'],
-      '原生三目标工具照常在场（供给检查不触碰宿主原生行）');
-    await reloaded.dispose();
-  } finally {
-    setGoalCandidateSupplyForTests(true);
-  }
+  assert.equal(bench.registrations.length, 1, '登记照常');
+  const toolSet = { admitted: [bench.engine.definition] };
+  const admitted = await bench.admit(toolSet);
+  assert.equal(admitted.admittedFlag, true, 'when 照常授予许可');
+  assert.ok(admitted.result.sections.some((s) => s.name === 'async-tools:goal-continuation'),
+    '指引段照常注入');
+  armStoppedGoal(bench, { phase: 'paused' });
+  const value = bench.engine.execute(
+    { expected: { id: 'goal-1', revision: 1 } }, { agent: bench.agent, toolSet });
+  assert.equal(value.goal.phase, 'active', '真实写入照常');
+  assert.equal(bench.host.goals.resumeCalls.length, 1, '恰一次进入宿主 resume');
+  bench.dispose();
 });
 
 hostTest('G11：GoalStateService state() 经网关值供数', async () => {
@@ -1859,9 +2036,9 @@ hostTest('G12：宿主真实形状锁——扁平视图进、官方 goalValue �
   // 以该形状断言端到端回执＝dsh-tool-goal goalValue（:220-236）的模型包装。
   armStoppedGoal(bench, { phase: 'paused', revision: 5, rounds: 2, max: 7 });
   bench.session.append('goal/change', { operation: 'pause' }); // seq=0
+  bench.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
   const toolSet = { admitted: [bench.engine.definition] };
   await bench.admit(toolSet);
-  bench.host.boundary = { openTurnStartSeq: 1, lastStepBoundary: { kind: 'start', seq: 1 } };
   const value = bench.engine.execute(
     { expected: { id: 'goal-1', revision: 5 } }, { agent: bench.agent, toolSet });
   assert.deepEqual(value, {
@@ -1891,65 +2068,6 @@ hostTest('G13：GoalStateService 的 state 方法带 Remote 标记（网关端�
   const markers = remoteMethods(service);
   assert.ok(Array.isArray(markers) && markers.some((marker) => marker.method === 'state'),
     `remoteMethods 枚举到 state 标记（实际：${JSON.stringify(markers)}）——缺标记＝网关端点不可见`);
-});
-
-hostTest('G14：截至点表容量淘汰保活性＋会话终结清键＋在册截至点被淘汰断锚', async () => {
-  const dispatchDisarm = (host, id) => host.dispatch('goal/activation-changed', {
-    sessionId: id, goal: { id: 'goal-1', revision: 1, activation: 'disarmed' }
-  });
-  const fillSession = (host, id) => host.sessionsById.set(id, { id, header: {}, events: [], seq: 0 });
-  const bench = makeBench();
-  await bench.ready();
-  // 1023 个「当时在册」的填充会话 + 本会话 → 恰好到容量（1024）。
-  for (let i = 0; i < 1023; i += 1) {
-    fillSession(bench.host, `fill-${i}`);
-    dispatchDisarm(bench.host, `fill-${i}`);
-  }
-  dispatchDisarm(bench.host, bench.session.id);
-  assert.notEqual(bench.engine.internals.watermarkFor(bench.session.id), undefined,
-    '本会话截至点已记录');
-  // 填充会话全部终结；再记录一个新活会话 → 触发淘汰，死者让位。
-  for (let i = 0; i < 1023; i += 1) bench.host.sessionsById.delete(`fill-${i}`);
-  fillSession(bench.host, 'new-live');
-  dispatchDisarm(bench.host, 'new-live');
-  assert.notEqual(bench.engine.internals.watermarkFor(bench.session.id), undefined,
-    '容量淘汰后**活跃**会话的截至点仍在（不被最旧优先误逐）');
-  assert.notEqual(bench.engine.internals.watermarkFor('new-live'), undefined, '新活会话截至点在册');
-  assert.equal(bench.engine.internals.watermarkFor('fill-0'), undefined, '被逐的是已终结会话');
-  // agent/disposed → 该会话截至点清键。
-  bench.host.dispatch('agent/disposed', { agent: bench.agent });
-  assert.equal(bench.engine.internals.watermarkFor(bench.session.id), undefined,
-    '会话终结即清其截至点观察');
-
-  // —— 在册截至点被淘汰：表满且全部在册 → 最旧优先淘汰**活跃**
-  // 会话的截至点，并同步断其首触锚。该会话此后落入「无截至点」回退分支时按缺证
-  // 拒——旧回合零 resume，不以淘汰后的「无截至点」放行（旧判据在此会以更旧
-  // goal/change 补位而误放行）。时序按真实顺序：created → turn/start → when。
-  const evict = makeBench();
-  await evict.ready();
-  evict.host.dispatch('agent/created', { agent: evict.agent }); // created 锚 0
-  const toolSet = { admitted: [evict.engine.definition] };
-  openTurnAt(evict); // turn/start@0：旧回合起点（边界取其序）
-  await evict.admit(toolSet); // when 在回合开始后（首触取最早，锚仍 0）
-  armStoppedGoal(evict);
-  dispatchDisarm(evict.host, evict.session.id); // 旧回合内停用 → 截至点 {seq:1}（表内最旧）
-  assert.deepEqual(evict.engine.internals.watermarkFor(evict.session.id),
-    { seq: 1, goalId: 'goal-1', revision: 1 }, '淘汰前：旧回合内的停用截至点在册');
-  assert.equal(evict.engine.internals.listenFloorFor(evict.session.id), 0, '淘汰前：created 锚在册');
-  for (let i = 0; i < 1023; i += 1) { // 1023 个在册填充 → 满员 1024
-    fillSession(evict.host, `live-${i}`);
-    dispatchDisarm(evict.host, `live-${i}`);
-  }
-  fillSession(evict.host, 'new-live');
-  dispatchDisarm(evict.host, 'new-live'); // 触发最旧优先淘汰
-  assert.equal(evict.engine.internals.watermarkFor(evict.session.id), undefined,
-    '全部在册时最旧优先淘汰的是活会话截至点');
-  assert.equal(evict.engine.internals.listenFloorFor(evict.session.id), undefined,
-    '淘汰截至点同步断首触锚（证据链破）');
-  assert.notEqual(evict.engine.internals.watermarkFor('new-live'), undefined, '新截至点入册');
-  // 行为面：旧回合（起点 0 早于已淘汰的停用截至点 1）→ 回退分支按缺证拒。
-  assertRejected(evict, { agent: evict.agent, toolSet }, 'goal.error.newTurnRequired');
-  assert.equal(evict.host.goals.resumeCalls.length, 0, '淘汰后旧回合零 resume');
 });
 
 hostTest('G16：预设组合行的行证据——fiber.entry 反向引用', async () => {
@@ -2041,24 +2159,25 @@ hostTest('G17：注册面 schema 防线——输出/参数过 dsh-tools 强制�
     '属性级 required:true 仍被拒（防回退到注册即失败的形态）');
 });
 
-// ─── G18 写时刻授权现读（021 同型缺陷核查锚）────────────────────────────────
-// 021 线盲测发现：写前末读授权读的是本包缓存快照，开关关闭后快照异步刷新
-// 延迟>9 秒，窗内旧调用仍写入。022 的换入点是 `loader/volatile-update`
+// ─── G18 写时刻授权现读─────────────────────────────────────
+// 若写前末读授权读的是本包缓存快照，开关关闭后要等快照异步刷新（可滞后 9 秒
+// 以上）才生效，窗内旧调用仍会写入。022 的换入点是 `loader/volatile-update`
 // 监听体的同步 seedSnapshot（lib/settings.js）——本用例用**真实接线**
 // （attachSnapshotSource）钉两件事：①「提交事件派发 → 快照换入」没有
 // 异步空窗（监听体返回前 state 已见新值，全程零 await）；②串行窗内
 // 关开关后，已按旧代准入的在途调用按**写时刻**读数拒绝且零写入（含
 // 异步窗口后的复核——不存在补偿性回放写入）。
-hostTest('G18：volatile 换入同步生效——在途旧调用按写时刻拒绝且零写入', async () => withIsolatedConfigState(async () => {
+hostTest('G18：volatile 换入同步生效——关闭前许可保留；关闭后新组稿零许可、零写入', async () => withIsolatedConfigState(async () => {
   const bench = makeBench();
-  await bench.ready();
-
-  // 真实接线：出厂默认（agentManageGoal=false）首播。
   clearSnapshot();
-  const liveConfig = {};
+  await bench.engine.internals.resolveAnchorHub();
+
+  // 真实接线：出厂默认（agentManageGoal=false）首播；活源登记后读数优先取活值。
+  const liveConfig = { agentManageGoal: false };
   const listeners = new Map();
   const wiringCtx = {
     on: (name, fn) => { listeners.set(name, fn); return () => { listeners.delete(name); }; },
+    get: () => undefined,
     logger: undefined
   };
   const wiring = attachSnapshotSource(wiringCtx, liveConfig);
@@ -2066,36 +2185,41 @@ hostTest('G18：volatile 换入同步生效——在途旧调用按写时刻拒�
     assert.equal(wiring.seeded, true, '首播快照播报成功');
     assert.equal(bench.engine.state().state, 'off', '首播快照＝出厂默认关');
 
-    // 用户开开关：loader 对同一份活配置对象**原地**改写后同步派发事件
-    // 监听体返回前快照必须已是新值（021 缺陷形态＝此刻仍是旧值）。
+    // 用户开开关：loader 对同一份活配置对象**原地**改写后同步派发事件；
+    // 监听体返回前活值已是新值（021 缺陷形态＝此刻仍是旧值）。
     liveConfig.agentManageGoal = true;
     listeners.get('loader/volatile-update')();
-    assert.equal(bench.engine.state().state, 'on', '监听体同步换入，无异步空窗');
+    assert.equal(bench.engine.state().state, 'on', '活值同步可见，无异步空窗');
 
-    // 按新代组稿准入（串行窗的「旧调用」形态：toolSet 与绑定取旧代）。
+    // 开启后组稿取得许可。
     const toolSet = { admitted: [bench.engine.definition] };
-    await bench.admit(toolSet);
-    armStoppedGoal(bench, { revision: 2 });
+    const admitted = await bench.admit(toolSet);
+    assert.equal(admitted.admittedFlag, true, '开启后组稿取得许可');
+    armStoppedGoal(bench, { phase: 'paused', revision: 2 });
 
-    // 串行窗内关开关：同样同步换入；在途旧调用此刻执行。
+    // 关闭：同步换入；关闭前已获许可的旧请求不因关闭失去资格。
     liveConfig.agentManageGoal = false;
     listeners.get('loader/volatile-update')();
     assert.equal(bench.engine.state().state, 'off', '关态同步可见');
-    const before = bench.host.goals.resumeCalls.length;
-    let rejected = null;
-    try {
-      bench.engine.execute(
-        { expected: { id: 'goal-1', revision: 2 } }, { agent: bench.agent, toolSet });
-    } catch (error) { rejected = error; }
-    assert.equal(rejected?.goalReason, 'goal.error.disabled', '在途旧调用按写时刻读数拒绝');
-    assert.equal(bench.host.goals.resumeCalls.length, before, '零写入');
+    const value = bench.engine.execute(
+      { expected: { id: 'goal-1', revision: 2 } }, { agent: bench.agent, toolSet });
+    assert.equal(value.goal.phase, 'active', '关闭前许可保留：旧请求仍写一次');
+    assert.equal(bench.host.goals.resumeCalls.length, 1, '恰一次写入');
+
+    // 关闭后新组稿：when 否、无指引、无许可；复用执行入口零写。
+    const nextSet = { admitted: [bench.engine.definition] };
+    const next = await bench.admit(nextSet);
+    assert.equal(next.admittedFlag, false, '关闭后新组稿 when 为否');
+    assert.equal(next.result.sections.length, 0, '关闭后新组稿零注入');
+    assertRejected(bench, { agent: bench.agent, toolSet: nextSet }, 'goal.error.disabled');
     // 异步窗口复核：不存在补偿性回放写入。
     await new Promise((resolve) => { setTimeout(resolve, 10); });
-    assert.equal(bench.host.goals.resumeCalls.length, before, '异步窗口后仍零写入');
+    assert.equal(bench.host.goals.resumeCalls.length, 1, '关闭后新请求与异步窗口均零写入');
   } finally {
     wiring.dispose();
     assert.equal(listeners.size, 0, '处置撤销 volatile 监听');
     clearSnapshot();
+    clearPendingAgentManageGoal();
   }
   // attachSnapshotSource 成功即武装校验回调（setConfigValidationArmed(true)）
   // 由外层隔离装置 finally 原样恢复，不再遗留 armed 污染下游套件。
@@ -2114,16 +2238,33 @@ test('G23-⑤：三件套全量往返——snapshot＋degradedDetail＋validatio
   // ＋快照。装置必须能完整捕获并在恢复时原样放回（callback 是降级基线的唯一
   // 载体，只回布尔＝丢基线）。
   const baseline = resolveSettingsValue({ settings: {} });
+
+  // 活配置源与在途候选链也在捕获范围内（目标继续读数输入，R4）：捕获后原样
+  // 放回，复位把它们清掉。先装配（装配会把校验武装），再进入降级态，使捕获
+  // 同时覆盖降级基线、活源与在途链。
+  const liveConfig = { agentManageGoal: false };
+  const wiringListeners = new Map();
+  const wiring = attachSnapshotSource({
+    on: (name, fn) => {
+      wiringListeners.set(name, fn);
+      return () => { wiringListeners.delete(name); };
+    },
+    get: () => undefined
+  }, liveConfig);
+  wiringListeners.get('internal/config')({ runtime: { name: 'dsh-async-tools' } },
+    () => ({ agentManageGoal: true }));
   setConfigValidationDegraded(baseline);
   seedDegraded('controlled-degraded');
-  seedSnapshot({ agentManageGoal: true, agentLang: 'en' });
   const degradedCallback = captureConfigValidationState().callback;
 
   const captured = captureSharedConfigState();
   assert.equal(captured.validation.armed, false, '捕获：降级＝未武装（基线在 callback 里）');
   assert.equal(captured.validation.callback, degradedCallback, '捕获：callback 原引用（基线载体）');
   assert.equal(captured.settings.degradedDetail, 'controlled-degraded', '捕获：降级详情');
-  assert.equal(captured.settings.snapshot?.agentManageGoal, true, '捕获：快照');
+  assert.equal(captured.settings.snapshot?.agentManageGoal, false, '捕获：快照');
+  assert.equal(captured.settings.liveConfigSource, liveConfig, '捕获：活配置源');
+  assert.equal(captured.settings.pendingFlipChain, true, '捕获：在途候选链');
+  assert.equal(captured.settings.pendingSwitchFlip, true, '捕获：在途候选值');
 
   resetSharedConfigState();
   assert.equal(readSnapshot(), undefined, '复位：快照清');
@@ -2139,9 +2280,12 @@ test('G23-⑤：三件套全量往返——snapshot＋degradedDetail＋validatio
   assert.equal(isConfigValidationArmed(), false, '恢复：armed 原值');
   assert.equal(captureConfigValidationState().callback, degradedCallback,
     '恢复：原 callback 引用逐字放回（基线不丢——与 tolerant 引用不同）');
+  assert.equal(readPendingAgentManageGoal(), true, '恢复：在途候选链与候选值原样放回');
+  assert.equal(readLiveSettings().ok, true, '恢复：活配置源原样放回');
 
   // 基线仍在工作：等值重放放行（降级基线语义未因捕获/恢复破坏）。
   assert.equal(degradedCallback(baseline), baseline, '降级基线等值放行仍成立');
+  wiring.dispose();
 }));
 
 test('G23-⑥：异常路径恢复——直接调用实际包装器，异常传播＋四字段回到捕获值', async () => withIsolatedConfigState(async () => {
@@ -2465,6 +2609,17 @@ const hostSeamTest = await hostTestFor('@deepseek-ai/cordis', '@deepseek-ai/cosm
 function mountHostHalf(config) {
   const f = fakeCtx();
   const disposers = [];
+  // 引擎登记要求 agents 名册在场（M3：无法确认顶层时不登记）。受控挂载提供
+  // 一个可编程名册；用例在 emit agent/created 前设置 `agents.current`。
+  const agents = {
+    current: undefined,
+    get: (id) => (agents.current?.id === id ? agents.current : undefined),
+    list: () => (agents.current === undefined ? [] : [agents.current]),
+    roots: () => (agents.current === undefined ? [] : [agents.current]),
+    currentInitiator: () => agents.current,
+    turnBoundaryOf: () => ({ openTurnStartSeq: 5, lastStepBoundary: { kind: 'start', seq: 5 } })
+  };
+  f.ctx.get = (name) => (name === 'agents' ? agents : undefined);
   f.ctx.effect = (setup) => {
     const dispose = setup();
     if (typeof dispose === 'function') disposers.push(dispose);
@@ -2472,7 +2627,7 @@ function mountHostHalf(config) {
   };
   f.ctx.inject = () => {};
   applyHostHalf(f.ctx, resolveConfig(config));
-  return { ctx: f.ctx, disposers };
+  return { ctx: f.ctx, disposers, agents };
 }
 
 /** 逆序调用 mountHostHalf 收集到的处置器（同 cordis effect 的收尾次序）。 */
@@ -2502,6 +2657,7 @@ hostHalfTest('G25-a：构造初值——快照缺席时定义两处为英文且�
   try {
     assert.equal(readSnapshot()?.agentLang, 'zh', '装置自检：装配已写入 zh 首播快照');
     const { agent, registrations } = makeControlledHost().makeAgent();
+    mounted.agents.current = agent;
     mounted.ctx.emit('agent/created', { agent });
     assert.equal(registrations.length, 1, '登记恰一次');
     assert.deepEqual(definitionTexts(registrations[0].definition), textsOf('zh'),
@@ -2546,6 +2702,7 @@ hostHalfTest('G25-c：广播接线与隔离——改播快照后经 refresh-bus 
   let offProbe = () => {};
   try {
     const { agent, registrations } = makeControlledHost().makeAgent();
+    mounted.agents.current = agent;
     mounted.ctx.emit('agent/created', { agent });
     assert.equal(registrations.length, 1, '登记恰一次');
     const registered = registrations[0].definition;
@@ -2673,7 +2830,7 @@ hostSeamTest('G25-d：宿主接缝——真实 cordis Context 装载本包行，
 }));
 
 hostTest('G25-e：换语窗口内同语——快照已切 zh、广播未到达时组稿，指引段与仍是英文的定义同为英文；组稿挂起在 next() 期间广播到达（定义换成中文），放行后本次指引段仍是入口取到的英文，下一次组稿才同为中文；定义对象身份不变', async () => withIsolatedConfigState(async () => {
-  // 修前红：指引段语言在 await next() 之后现读快照，换语窗口内（快照已切、广播
+  // 反例：指引段语言在 await next() 之后现读快照——换语窗口内（快照已切、广播
   // 未到、定义未刷）同一次请求里指引段已是中文而工具声明仍是英文。宿主在进入
   // 组稿 waterfall 的同一同步段已经快照工具声明，所以指引段语言在入口取定义
   // 当前记录的值，刷新落在 next() 期间只影响下一次组稿。
@@ -2731,5 +2888,7 @@ hostTest('G25-e：换语窗口内同语——快照已切 zh、广播未到达�
 test('G99：复位共享快照与校验三件套（套件卫生）', () => {
   clearSnapshot();
   clearDegraded();
+  registerLiveConfigSource(undefined);
+  clearPendingAgentManageGoal();
   setConfigValidationArmed(false);
 });

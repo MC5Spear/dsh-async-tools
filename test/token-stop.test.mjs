@@ -730,8 +730,8 @@ if (!hostAbsent) {
                 },
                 effect: (fn) => {
                   //真 Cordis 语义——注册即执行 execute、收集其**返回的
-                  // disposer**（修前旧形态把 fn 当清理延迟执行，掩盖 6c75fd7 的
-                  // 注册即自撤）。
+                  // disposer**（替身若把 fn 当清理延迟执行，会掩盖「清理当
+                  // execute ⇒ 注册即自撤」这类根错）。
                   const dispose = fn();
                   const off = () => { try { dispose?.(); } catch { /* 幂等 */ } };
                   (generation.agentEffects ??= []).push(off);
@@ -1856,7 +1856,7 @@ if (!hostAbsent) {
     // 腿二十四b：ABA 竞态——B 与 A₂ 都
     // 在 A₁ 的确认读回 await 内**经真实 attachSnapshotSource 的 loader/
     // volatile-update 回调连续提交**（每次回调各提交生效一份快照；两个动态 import
-    // 广播都只见最终 A₂——修前「通知时刻按摘要计数」同批漏掉 B，A₁ 冒充确认
+    // 广播都只见最终 A₂——通知时刻若按摘要计数，同批会漏掉 B，A₁ 冒充确认
     // attempt=37:s3）；A₁ 不确认、旧凭证不冒充 A₂、A₂ 作为新保存事件自行求值
     //（新签署凭证后确认）。受控连续两份同批快照为设计登记的受控形态（正常
     // 设置页保存带文件锁不同 tick）。
@@ -2007,8 +2007,8 @@ if (!hostAbsent) {
     const restrictCalls = [];
     const effects = [];
     //假 effect 改**真 Cordis 语义**——注册即执行
-    // execute、收集其返回的 disposer；detach 只能触发 disposer。修前旧形态把
-    // fn 当清理延迟执行，掩盖生产代码「清理当 execute ⇒ 注册即自撤」的根错。
+    // execute、收集其返回的 disposer；detach 只能触发 disposer。替身若把 fn
+    // 当清理延迟执行，会掩盖「清理当 execute ⇒ 注册即自撤」这类根错。
     const realEffect = (fn) => {
       const dispose = fn();
       const run = () => { try { dispose?.(); } catch { /* 幂等 */ } };
@@ -2108,8 +2108,8 @@ if (!hostAbsent) {
     assert.equal(afterLast[0].attempt, 'a8', '剩余桶是旧代迟到登记');
     //**真实 Cordis 生命周期**回归——Agent ctx 用真
     // createScope 作用域（无 tools ⇒ restrict 不可得 ⇒ 走 catch 落 failed 登记，
-    // 清理挂真 ctx.effect）。修前（清理当 execute）：注册即执行 ⇒ restrict 登记表即写即
-    // 删、失败登记即写即清；修后：运行中在册、scope.dispose 才回收。
+    // 清理挂真 ctx.effect）。反例（清理当 execute）：注册即执行 ⇒ restrict 登记表即写即
+    // 删、失败登记即写即清；现行：运行中在册、scope.dispose 才回收。
     const liveRoot = new Context();
     const liveScope = createScope(liveRoot, { liveAgent: 1 });
     const liveAgent = { id: 'session-live', ctx: liveScope.ctx };
@@ -2251,7 +2251,7 @@ if (!hostAbsent) {
       '投影携带 appliedRevision（client「新会话已应用」据此判定）');
     //确认记录属**旧代**（generationAttempt 与当前在册代不一致
     // ——新 deny 代已入册、读回悬置）⇒ 目录与**应用投影**都不冒充（
-    // 修前响应头 application 仍 confirmed——头部/目录证据不同源）。
+    // 反例：响应头 application 仍 confirmed——头部/目录证据不同源）。
     recordApplication('dsh-async', { status: 'confirmed', savedRevision: 1, appliedRevision: 1, attempt: 'e8:0',
       generationAttempt: 'e8:0', diagnostic: 'stale-generation whole-group confirmation' });
     const staleGenState = await service.state();

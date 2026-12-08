@@ -28,8 +28,8 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { launch, openPage, evaluate, findBrowser, waitFor, screenshot } from './cdp.mjs';
-import { judgeHelpButtons } from '../r24-judgements.mjs';
-import { SETTING_FIELD_KEYS } from '../../lib/config.js';
+import { judgeHelpButtons, judgeGroupHelp } from '../r24-judgements.mjs';
+import { FIELD_HELP_KEYS } from '../../lib/config.js';
 
 const args = process.argv.slice(2);
 const argOf = (name) => {
@@ -320,15 +320,21 @@ try {
     const helpReading = await evaluate(page, `(() => {
       const section = document.querySelector('[data-plugin-config]');
       const buttons = section === null ? [] : [...section.querySelectorAll('.ats-help-button')];
+      // controls 保留完整 aria-controls：字段帮助与组级帮助（ats-group-*）由判据按
+      // 前缀分开收集（评审 022-settings 必修②）。
       return { helpButtons: buttons.map((b) => ({
-        controls: (b.getAttribute('aria-controls') || '').replace('plugin-config-', '').replace(/-help$/, ''),
+        controls: b.getAttribute('aria-controls') || '',
         type: b.getAttribute('type') || '',
         expanded: b.getAttribute('aria-expanded') === 'true',
         label: b.getAttribute('aria-label') || ''
       })) };
     })()`);
-    const helpVerdict = judgeHelpButtons(helpReading, SETTING_FIELD_KEYS);
-    check(`SV-1 ${scheme} 帮助按钮 ${String(SETTING_FIELD_KEYS.length)} 枚逐项在场`, helpVerdict.ok, helpVerdict.detail);
+    const helpVerdict = judgeHelpButtons(helpReading, FIELD_HELP_KEYS);
+    check(`SV-1 ${scheme} 帮助按钮 ${String(FIELD_HELP_KEYS.length)} 枚逐项在场`, helpVerdict.ok, helpVerdict.detail);
+    // SV-1b 组级帮助默认开合（需求 5.5）：命令与等待组默认展开、内容组默认收起。
+    const groupHelpVerdict = judgeGroupHelp(helpReading,
+      [{ key: 'commands', expanded: true }, { key: 'agentContent', expanded: false }]);
+    check(`SV-1b ${scheme} 组级帮助默认开合（命令组展开、内容组收起）`, groupHelpVerdict.ok, groupHelpVerdict.detail);
     // 全景分段（fullPage 对内层滚动容器只截到视口中段、top 图与 pano 画面
     // 重复、pano 实为视口非整页，按 [data-plugin-config] 区块量高也截不到区块
     // 外的「包含的组件/来源信息」）：改「高视口单帧整页」——按内层滚动容器的

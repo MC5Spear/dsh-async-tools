@@ -252,16 +252,27 @@ function ctxGetLiterals(text) {
  *   拒绝），工具照常注册——与 `sessions` 同口径的可选读。
  *
  * - `profileContext`：剖面上下文（`async_goal` 的锚点枢纽定位现读，设计
- *   §3.7.1）。它只在带 profile 的部署存在；缺席时目标继续功能整体按
- *   `combinationUnsupported` 降级，其余全部功能不受影响——写进 inject 会把
- *   无 profile 部署的整行不激活。
+ *   §3.7.1）。它只在带 profile 的部署存在；缺席时目标继续功能整体不可用
+ *   （无可见性、无许可、零写入，`goal.error.ineligible`），其余全部功能不受
+ *   影响——写进 inject 会把无 profile 部署的整行不激活。
+ *
+ * - `remoteAccess`：宿主的远程访问控制服务（`async-tools-ask/discover` 在方法体内
+ *   现读，逐会话过滤发现结果，设计 §4.3／ASK-SESSION-DISCOVERY-022）。读这个服务
+ *   的只有 `lib/ask-takeover.js` 的宿主行，不在这里的固定依赖里：`lib/index.js` 的
+ *   inject 列表同时是工具行的依赖，加进去等于让提问面板的可选依赖决定五个工具
+ *   能否激活。缺席时 `discover` 明确拒绝 `async-tools/discovery-unavailable`（不返回
+ *   空列表、不跳过过滤），其余功能不受影响。
  *
  * （`settings` 不在此列：`lib/` 已无调用点。`agentPresets` 0.2.2 线已进
  *   `inject` 十项，缺席即整行不激活，也不再属可选读。）
  *
+ * `configEditor`：profile 文档哨兵（目标继续活配置读数，设计 3.7.2／R5）读
+ * `documentPath` 观察「已写盘、reconcile 未到」窗口；它只用于这一条可选增强，
+ * 缺席时哨兵不启动、装载与其余功能不受影响，故按可选读登记。
+ *
  * 除这些以外的任何名字都说明作者要么该写进 `inject`、要么该解释为什么可选——两种情况都要求人来看一眼。
  */
-const OPTIONAL_SERVICE_READS = new Set(['approval', 'sandboxPolicy', 'workflowEngine', 'subagentModelSelection', 'llm', 'sessions', 'systemPrompt', 'agents', 'profileContext']);
+const OPTIONAL_SERVICE_READS = new Set(['approval', 'sandboxPolicy', 'workflowEngine', 'subagentModelSelection', 'llm', 'sessions', 'systemPrompt', 'agents', 'profileContext', 'configEditor', 'remoteAccess']);
 
 /** cordis 自带的上下文成员：不是服务，不需要（也不能）写进 `inject`。`baseUrl`
  * 是宿主装载上下文的环境属性（声明身份要素，设计 §3.8.2——与宿主
@@ -1220,13 +1231,13 @@ test('T12：设置快照链的三种故障姿态——首播降级、刷新保�
   }
   assert.equal(degradedWiring.seeded, true);
   assert.equal(degradedWiring.degraded, true, '降级状态必须可观察');
-  assert.ok(/minWaitMs(=\d+)? > maxWaitMs(=\d+)?/.test(String(readDegraded())), '首播降级同样登记（模型可见侧；detail 带日志前缀原文；两态错误文本——裸名或带值——都必须命中）');
+  assert.ok(/minWaitMs=\d+ > \w+=\d+/.test(String(readDegraded())), '首播降级同样登记（模型可见侧；detail 带日志前缀原文；冲突组文案键＝左字段）');
   assert.equal(readSnapshot().minWaitMs, 20000, '降级快照 = 出厂默认（minWaitMs）');
   assert.equal(readSnapshot().maxResultChars, 12000, '降级快照 = 出厂默认（maxResultChars）');
   assert.ok(degradeEvents.some((message) => /宿主行配置自检失败/.test(String(message)) && /按出厂默认运行/.test(String(message))),
     '必须 warn 说明"忽略了什么、正在按什么运行"');
-  assert.ok(stderrChunks.some((line) => line.includes('宿主行忽略持久化的非法设置') && /minWaitMs(=\d+)? > maxWaitMs(=\d+)?/.test(line)),
-    'stderr 通告行必须真的写出去且带上违例明细（进程外唯一出口；两态错误文本都算命中）');
+  assert.ok(stderrChunks.some((line) => line.includes('宿主行忽略持久化的非法设置') && /minWaitMs=\d+ > \w+=\d+/.test(line)),
+    'stderr 通告行必须真的写出去且带上违例明细（进程外唯一出口）');
 
   // ①' 降级后的自愈：同一份活配置被改正（模拟用户在设置页把值改回合法再保存）。
   badLive.minWaitMs = 250;
@@ -1270,8 +1281,8 @@ test('T12：设置快照链的三种故障姿态——首播降级、刷新保�
   assert.equal(readSnapshot().maxResultChars, 30000, '刷新失败必须保住旧快照');
   assert.ok(events.some(([kind, message]) => kind === 'warn' && /volatile 提交后配置自检失败/.test(String(message))),
     '必须 warn 说明是哪次提交没生效');
-  assert.match(String(readDegraded()), /minWaitMs(=\d+)? > maxWaitMs(=\d+)?/,
-    '刷新失败必须登记降级（模型可见侧随描述警示段出现；武装/容忍两态文案都认）');
+  assert.match(String(readDegraded()), /minWaitMs=\d+ > \w+=\d+/,
+    '刷新失败必须登记降级（模型可见侧随描述警示段出现；冲突组键＝左字段）');
 
   // 刷新成功路径：config 合法变更 → 快照整体替换。
   liveConfig.minWaitMs = 250;
@@ -1329,6 +1340,431 @@ test('T12b：降级登记的模型可见侧——seedDegraded/readDegraded/clear
       '清空后警示段消失（自愈可见）');
   } finally {
     clearDegraded();
+  }
+});
+
+// ── UI-SETTINGS-READOUT-01（设计 §9.1）：运行时设置状态通道与降级模式 ──────────
+// 模块级状态（快照＋降级详情＋降级模式＋config 校验回调）在合跑单进程里会泄漏，
+// 每个用例前后整份捕获／恢复（goal.test 的 TEST-CONFIG-ISOLATION-022 同款）。
+async function readoutState() {
+  const settings = await import('../lib/settings.js');
+  const config = await import('../lib/config.js');
+  return {
+    capture: () => ({ settings: settings.captureSettingsSharedState(), validation: config.captureConfigValidationState() }),
+    restore: (saved) => { settings.restoreSettingsSharedState(saved.settings); config.restoreConfigValidationState(saved.validation); },
+    reset: () => { settings.clearSnapshot(); settings.clearDegraded(); config.setConfigValidationArmed(false); },
+    settings, config
+  };
+}
+
+test('RT-1（READOUT-01）：启动降级登记 startup；与基线等值重存保持；合法修复清空', async () => {
+  const state = await readoutState();
+  const { settings } = state;
+  const saved = state.capture();
+  state.reset();
+  let wiring;
+  try {
+    assert.equal(typeof settings.readDegradedMode, 'function', 'readDegradedMode 必须导出（状态通道的模式来源）');
+    const events = new Map();
+    const ctx = {
+      on: (name, cb) => { events.set(name, cb); return () => { events.delete(name); }; },
+      logger: { warn: () => {} }
+    };
+    const live = { minWaitMs: 30000, defaultWaitMs: 20000, maxWaitMs: 600000 };
+    wiring = settings.attachSnapshotSource(ctx, live);
+    assert.equal(settings.readDegradedMode(), 'startup', '启动自检失败＝startup（不是运行中拒绝）');
+    const factory = state.config.resolveConfig({});
+    for (const key of state.config.SETTING_FIELD_KEYS) {
+      assert.deepEqual(settings.readSnapshot()[key], factory[key], `降级快照必须逐键等于出厂值：${key}`);
+    }
+    assert.equal(settings.readSnapshot().minWaitMs, 20000, '出厂 minWaitMs＝20000');
+    assert.notEqual(live.minWaitMs, 20000, '前置：持久值确实非法且不同于出厂值');
+    assert.ok(settings.readDegraded(), '降级详情仍在（模式新增不改字符串契约）');
+
+    // 与基线等值的重存：放行但仍抛错 → 保持 startup，不改写为 runtime。
+    events.get('loader/volatile-update')();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(settings.readDegradedMode(), 'startup', '启动降级中的重存不得把模式改写成 runtime');
+
+    live.minWaitMs = 20000;
+    events.get('loader/volatile-update')();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(settings.readDegradedMode(), undefined, '合法修复后模式清空');
+    assert.equal(settings.readSnapshot().minWaitMs, 20000, '快照跟随合法修复');
+  } finally {
+    wiring?.dispose();
+    state.restore(saved);
+  }
+});
+
+test('RT-2（READOUT-01）：internal/config 非法候选登记 runtime；启动降级中保持 startup', async () => {
+  const state = await readoutState();
+  const { settings } = state;
+  const saved = state.capture();
+  state.reset();
+  let wiring;
+  try {
+    const events = new Map();
+    const ctx = {
+      on: (name, cb) => { events.set(name, cb); return () => { events.delete(name); }; },
+      logger: { warn: () => {} }
+    };
+    const badLive = { minWaitMs: 30000, defaultWaitMs: 20000, maxWaitMs: 600000 };
+    const ownFiber = { runtime: { name: 'dsh-async-tools' } };
+    wiring = settings.attachSnapshotSource(ctx, badLive);
+    assert.equal(settings.readDegradedMode(), 'startup');
+    const illegal = { settings: { minWaitMs: 30000, defaultWaitMs: 20000, maxWaitMs: 600000 } };
+    events.get('internal/config')(ownFiber, () => illegal);
+    assert.equal(settings.readDegradedMode(), 'startup', '启动降级期间同一事件保持 startup');
+    wiring.dispose();
+    wiring = null;
+
+    state.reset();
+    const goodLive = { minWaitMs: 20000, defaultWaitMs: 20000, maxWaitMs: 600000 };
+    wiring = settings.attachSnapshotSource(ctx, goodLive);
+    assert.equal(settings.readDegradedMode(), undefined, '前置：合法首播无降级');
+    events.get('internal/config')(ownFiber, () => illegal);
+    assert.equal(settings.readDegradedMode(), 'runtime', '武装态运行中拒绝登记 runtime');
+    events.get('loader/volatile-update')();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(settings.readDegradedMode(), undefined, '下一次合法提交自愈（模式清空）');
+  } finally {
+    wiring?.dispose();
+    state.restore(saved);
+  }
+});
+
+test('RT-3（READOUT-01）：state() 形状、行级键不投影、深复制、Remote 标记与共享状态隔离', async (t) => {
+  // 服务类静态继承 typert 协议（宿主锚）：离线形态经统一守卫自跳过。
+  const stateModule = await loadOfflineSafe('../lib/settings-state.js');
+  if (stateModule === undefined) { t.skip(HOST_SKIP_REASON); return; }
+  const state = await readoutState();
+  const { settings } = state;
+  const saved = state.capture();
+  state.reset();
+  try {
+    assert.equal(typeof stateModule.SettingsStateService, 'function', 'SettingsStateService 必须导出');
+    settings.seedSnapshot(state.config.resolveConfig({
+      toolName: 'async_agent',
+      allowedAgentPresets: ['reviewer'],
+      agentPreset: 'reviewer'
+    }));
+    settings.seedDegraded('minWaitMs > maxWaitMs', 'startup', [
+      { key: 'minWaitMs', kind: 'conflict', raw: 999999, rawReadable: true,
+        peers: ['maxWaitMs'], message: 'minWaitMs=999999 > maxWaitMs=250' },
+      { key: null, kind: 'corrupt', raw: { toString: true }, rawReadable: false,
+        message: 'settings must be an object, got object' }
+    ]);
+    const ctx = (await import('./_helpers.mjs')).fakeCtx().ctx;
+    const service = new stateModule.SettingsStateService(ctx);
+    const value = await service.state();
+    assert.deepEqual(Object.keys(value).sort(), ['degraded', 'issues', 'settings'],
+      '回执含 settings／degraded／issues 三键（fixLocations 只在启动降级非空）');
+    assert.equal(Array.isArray(value.issues), true, 'issues 恒为数组');
+    assert.equal(value.issues.length, 2, '结构化明细逐条投影');
+    assert.deepEqual(value.issues[0].peers, ['maxWaitMs'], 'conflict 的 peers 保留');
+    assert.equal(Object.prototype.hasOwnProperty.call(value.issues[1], 'raw'), false,
+      'rawReadable=false 的条目省略 raw（不把不可读值当数据下发）');
+    assert.equal(value.fixLocations, undefined, '非启动装配路径不带 fixLocations');
+    assert.deepEqual(Object.keys(value.settings), state.config.SETTING_FIELD_KEYS,
+      'settings 键集＝SETTING_FIELD_KEYS（按声明顺序）');
+    for (const key of state.config.SETTING_FIELD_KEYS) {
+      assert.deepEqual(value.settings[key], settings.readSnapshot()[key], `逐键投影：${key}`);
+    }
+    for (const rowKey of ['toolName', 'owningPreset', 'agentOptions', 'allowedAgentPresets', 'agentPreset']) {
+      assert.equal(Object.prototype.hasOwnProperty.call(value.settings, rowKey), false, `不得投影行级键 ${rowKey}`);
+    }
+    assert.equal(value.degraded, 'startup');
+    // 深复制：改回执不改模块快照。
+    value.settings.boundPresets = ['tampered'];
+    assert.notDeepEqual(settings.readSnapshot().boundPresets, ['tampered'], '回执必须是深复制');
+    // 隔离：capture／restore 必须包含 degradedMode。
+    const captured = settings.captureSettingsSharedState();
+    assert.equal(captured.degradedMode, 'startup', 'captureSettingsSharedState 含 degradedMode');
+    settings.clearDegraded();
+    assert.equal(settings.readDegradedMode(), undefined);
+    settings.restoreSettingsSharedState(captured);
+    assert.equal(settings.readDegradedMode(), 'startup', 'restoreSettingsSharedState 恢复 degradedMode');
+    // 快照缺席 → settings === null；模式仍可读。
+    settings.clearSnapshot();
+    const absent = await service.state();
+    assert.equal(absent.settings, null, '快照缺席时 settings 为 null');
+    assert.equal(absent.degraded, 'startup', '快照缺席不影响降级模式');
+    // Remote 标记（网关端点可见）。
+    const typert = await import('@deepseek-ai/dsh-typert-protocol');
+    const markers = typert.remoteMethods(service);
+    assert.ok(Array.isArray(markers) && markers.some((marker) => marker.method === 'state'),
+      `state 带 Remote 标记（实际：${JSON.stringify(markers)}）`);
+  } finally {
+    state.restore(saved);
+  }
+});
+
+test('RT-6（CFG-STARTUP-RECOVERY-022）：启动降级回执带 issues 与 fixLocations 实际路径（设计 §4.5/§5.8）', async (t) => {
+  const stateModule = await loadOfflineSafe('../lib/settings-state.js');
+  if (stateModule === undefined) { t.skip(HOST_SKIP_REASON); return; }
+  const state = await readoutState();
+  const { settings } = state;
+  const { attachSnapshotSource, clearSnapshot, clearDegraded } = await import('../lib/settings.js');
+  const saved = state.capture();
+  state.reset();
+  clearSnapshot();
+  clearDegraded();
+  try {
+    const profilePatch = 'D:\\profiles\\dev\\cordis.patch.yml';
+    const home = 'D:\\profiles\\dev\\home';
+    const ctx = {
+      on: () => () => {},
+      logger: { warn: () => {} },
+      get: (name) => (name === 'profileContext'
+        ? { patchPath: profilePatch, home, cwd: 'D:\\work' }
+        : undefined)
+    };
+    const wiring = attachSnapshotSource(ctx, { minWaitMs: 999999, maxWaitMs: 250 });
+    try {
+      assert.equal(wiring.degraded, true, '启动非法值转为降级（不抛）');
+      const service = new stateModule.SettingsStateService((await import('./_helpers.mjs')).fakeCtx().ctx);
+      const value = await service.state();
+      assert.equal(value.degraded, 'startup');
+      assert.ok(Array.isArray(value.issues) && value.issues.length > 0, 'issues 随启动降级下发');
+      assert.ok(value.issues.some((issue) => issue.kind === 'conflict' && issue.key === 'minWaitMs'),
+        '冲突明细带左字段键');
+      assert.deepEqual(value.fixLocations, {
+        profilePatch,
+        homePatch: 'D:\\profiles\\dev\\home\\cordis.patch.yml'
+      }, 'fixLocations 给 profile 补丁与同文件名的 home 补丁实际路径');
+    } finally {
+      wiring.dispose();
+    }
+  } finally {
+    clearSnapshot();
+    clearDegraded();
+    state.restore(saved);
+  }
+});
+
+test('RT-6b（CFG-STARTUP-RECOVERY-022）：cliPatches 解析与修复位置边界（覆写 process.argv；设计 §4.5/§5.8）', async () => {
+  const state = await readoutState();
+  const { settings } = state;
+  const { resolve: resolvePath, sep } = await import('node:path');
+  const { attachSnapshotSource, clearSnapshot, clearDegraded, readFixLocations } = await import('../lib/settings.js');
+  const saved = state.capture();
+  const realArgv = process.argv;
+  state.reset();
+  /** 以给定的 profileContext 与命令行启动降级一次，读回修复位置。 */
+  const boot = async (profileContext, argv) => {
+    clearSnapshot();
+    clearDegraded();
+    process.argv = argv;
+    const ctx = {
+      on: () => () => {},
+      logger: { warn: () => {} },
+      get: (name) => (name === 'profileContext' ? profileContext : undefined)
+    };
+    const wiring = attachSnapshotSource(ctx, { pollIntervalMs: -5 });
+    const out = readFixLocations();
+    wiring.dispose();
+    return out;
+  };
+  try {
+    const cwd = `C:${sep}work`;
+    const base = { patchPath: `P${sep}cordis.patch.yml`, home: 'H', cwd, overlays: [] };
+    // 两种写法各一、可重复；绝对路径原样、相对路径按宿主 cwd 解析。
+    assert.deepEqual(await boot(base, [
+      'node', 'dsh.js', 'web', '--patch', 'a.yml', '--patch=C:\\abs\\b.yml', '--patch', './sub/c.yml'
+    ]), {
+      profilePatch: `P${sep}cordis.patch.yml`,
+      homePatch: `H${sep}cordis.patch.yml`,
+      cliPatches: [resolvePath(cwd, 'a.yml'), 'C:\\abs\\b.yml', resolvePath(cwd, './sub/c.yml')]
+    }, '--patch <path> 与 --patch=<path> 都收，相对路径按 cwd 解析');
+    // `--patch` 后随另一选项：选项不当路径、也不吞掉——其后的 `--patch d.yml` 照收。
+    assert.deepEqual((await boot(base, ['dsh', '--profile', 'x', '--patch', '--dump-config', '--patch', 'd.yml'])).cliPatches,
+      [resolvePath(cwd, 'd.yml')], '--patch 后随另一选项时不把选项当路径');
+    // 空值、`--` 之后的透传参数、末尾无值的 `--patch`：都不算路径。
+    assert.deepEqual(await boot(base, ['dsh', '--patch=', '--patch', '', '--patch']), {
+      profilePatch: `P${sep}cordis.patch.yml`, homePatch: `H${sep}cordis.patch.yml`
+    }, '空值与无值的 --patch 缺席');
+    assert.deepEqual(await boot(base, ['dsh', '--', '--patch', 'e.yml']), {
+      profilePatch: `P${sep}cordis.patch.yml`, homePatch: `H${sep}cordis.patch.yml`
+    }, '-- 之后的参数是透传给应用的，不扫描');
+    // 无 cwd 的相对路径不猜；`overlays` 只带解析后的补丁内容、不带路径，不据此编造。
+    assert.deepEqual(await boot({ ...base, cwd: undefined }, ['dsh', '--patch', 'rel.yml']), {
+      profilePatch: `P${sep}cordis.patch.yml`, homePatch: `H${sep}cordis.patch.yml`
+    }, '无 cwd 的相对路径缺席');
+    assert.deepEqual(await boot({ ...base, overlays: [{ insert: [] }] }, ['dsh']), {
+      profilePatch: `P${sep}cordis.patch.yml`, homePatch: `H${sep}cordis.patch.yml`
+    }, 'overlays 在场但没有 --patch 路径时不给 cliPatches');
+    // `patchPath` 缺席：profile 补丁取 dir 拼补丁文件名，HOME 补丁不因此丢。
+    assert.deepEqual(await boot({ dir: `D:${sep}prof`, home: 'H', cwd, overlays: [] }, ['dsh']), {
+      profilePatch: `D:${sep}prof${sep}cordis.patch.yml`,
+      homePatch: `H${sep}cordis.patch.yml`
+    }, 'patchPath 缺席时按宿主常量拼文件名');
+    // profileContext 整体缺席（不是 profile 启动）：三项都不给，不猜。
+    assert.deepEqual(await boot(undefined, ['dsh', '--patch', 'a.yml']), {},
+      'profileContext 缺席时不给任何修复位置');
+  } finally {
+    process.argv = realArgv;
+    clearSnapshot();
+    clearDegraded();
+    state.restore(saved);
+  }
+});
+
+test('RT-7（CFG-STARTUP-RECOVERY-022 §8.1 B1 直调形）：两坏一好整份回退——降级期合法自定义也按出厂值，修复后整份恢复', async () => {
+  const state = await readoutState();
+  const { settings, config } = state;
+  const { readDegradedIssues } = await import('../lib/settings.js');
+  const saved = state.capture();
+  state.reset();
+  let wiring;
+  try {
+    const events = new Map();
+    const ctx = { on: (name, cb) => { events.set(name, cb); return () => events.delete(name); }, logger: { warn: () => {} } };
+    // pollIntervalMs 越界（坏）；maxResultChars 是用户的合法自定义值（好）。
+    const live = { pollIntervalMs: -5, maxResultChars: 50000 };
+    wiring = settings.attachSnapshotSource(ctx, live);
+    assert.equal(wiring.degraded, true, '启动自检失败转降级');
+    const factory = config.resolveSettingsValue({});
+    assert.deepEqual(settings.readSnapshot(), factory, '回退是整份出厂值——合法自定义值在降级期不保留（逐字段回退会留下 50000）');
+    assert.equal(settings.readSnapshot().maxResultChars, 12000, '降级期 maxResultChars 按出厂值运行');
+    assert.deepEqual(readDegradedIssues().map((issue) => [issue.key, issue.kind, issue.raw]),
+      [['pollIntervalMs', 'range', -5]], '明细恰一条：合法自定义值不成条');
+    // 修复：只把坏值改合法——整份持久值恢复生效，合法自定义值一起回来。
+    live.pollIntervalMs = 500;
+    events.get('loader/volatile-update')();
+    await Promise.resolve();
+    assert.equal(settings.readDegradedMode(), undefined, '合法修复后模式清空');
+    assert.equal(settings.readSnapshot().pollIntervalMs, 500, '快照按修复值运行');
+    assert.equal(settings.readSnapshot().maxResultChars, 50000, '合法自定义值随整份恢复（不是只恢复被修的键）');
+  } finally {
+    wiring?.dispose();
+    state.restore(saved);
+  }
+});
+
+test('RT-4（READOUT-01）：启动降级 → 与基线等值重存仍 startup → 合法修复清空', async () => {
+  const state = await readoutState();
+  const { settings } = state;
+  const saved = state.capture();
+  state.reset();
+  let wiring;
+  try {
+    const events = new Map();
+    const ctx = { on: (name, cb) => { events.set(name, cb); return () => events.delete(name); }, logger: { warn: () => {} } };
+    const live = { minWaitMs: 30000, defaultWaitMs: 20000, maxWaitMs: 600000 };
+    wiring = settings.attachSnapshotSource(ctx, live);
+    assert.equal(settings.readDegradedMode(), 'startup');
+    events.get('loader/volatile-update')();
+    await Promise.resolve();
+    assert.equal(settings.readDegradedMode(), 'startup', '回调三形中与基线等值的重存放行但不改模式');
+    live.minWaitMs = 20000;
+    events.get('loader/volatile-update')();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(settings.readDegradedMode(), undefined, '合法修复后模式复位');
+  } finally {
+    wiring?.dispose();
+    state.restore(saved);
+  }
+});
+
+test('RT-5（READOUT-01 返修）：仅宿主行等值合法提交经 internal/config 成功路径清 runtime 降级；工具行解析与降级基线重放不清，非法提交仍保留，startup 不受影响', async (t) => {
+  // 缺陷：运行中拒绝只在 internal/config 失败分支登记 runtime；等值合法写回
+  // 与现值深度相等，loader `_commitVolatile` 不刷新 refs、不发
+  // `loader/volatile-update`（rc.5 loader 静态核读），旧清降级点因此不可达。
+  // 修后：internal/config 候选自检成功、回调武装且候选是**宿主行**（不带
+  // `toolName`）时才清降级并通知刷新；工具行同样装载本模块，其 resolve 不是
+  // 设置提交，不得冒充合法修复；降级回调对基线等值重放放行，但未重新武装时
+  // 那不是修复。startup 降级保留（其修复仍走合法提交生效路径）。
+  const stateModule = await loadOfflineSafe('../lib/settings-state.js');
+  if (stateModule === undefined) { t.skip(HOST_SKIP_REASON); return; }
+  const state = await readoutState();
+  const { settings } = state;
+  const bus = await import('../lib/refresh-bus.js');
+  const saved = state.capture();
+  state.reset();
+  let wiring;
+  let offBus;
+  try {
+    const events = new Map();
+    const ctx = {
+      on: (name, cb) => { events.set(name, cb); return () => { events.delete(name); }; },
+      logger: { warn: () => {} }
+    };
+    const ownFiber = { runtime: { name: 'dsh-async-tools' } };
+    const goodLive = { minWaitMs: 20000, defaultWaitMs: 20000, maxWaitMs: 600000 };
+    const illegal = { settings: { minWaitMs: 30000, defaultWaitMs: 20000, maxWaitMs: 600000 } };
+    const equalValue = { settings: { minWaitMs: 20000, defaultWaitMs: 20000, maxWaitMs: 600000 } };
+    wiring = settings.attachSnapshotSource(ctx, goodLive);
+    assert.equal(settings.readDegradedMode(), undefined, '前置：合法首播无降级');
+
+    events.get('internal/config')(ownFiber, () => illegal);
+    assert.equal(settings.readDegradedMode(), 'runtime', '运行中非法提交登记 runtime');
+    const service = new stateModule.SettingsStateService((await import('./_helpers.mjs')).fakeCtx().ctx);
+    assert.equal((await service.state()).degraded, 'runtime', '前置：RPC 也报 runtime');
+    events.get('internal/config')(ownFiber, () => illegal);
+    assert.equal(settings.readDegradedMode(), 'runtime', '再次非法提交仍保留 runtime（不清反例）');
+    // 清掉前两次非法登记遗留的异步描述刷新，通知计数从下一次成功清除起算。
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    await settle();
+
+    let notifications = 0;
+    offBus = bus.onSettingsChanged(() => { notifications += 1; });
+    // 反例①：工具行合法 resolve 不是设置提交——候选带 `toolName`，即使自检
+    // 通过且回调仍武装，也不得清宿主行的 runtime 降级、不得发描述刷新。
+    events.get('internal/config')(ownFiber, () => ({
+      toolName: 'async_run',
+      settings: { minWaitMs: 20000, defaultWaitMs: 20000, maxWaitMs: 600000 }
+    }));
+    assert.equal(settings.readDegradedMode(), 'runtime',
+      '工具行合法 resolve 不清宿主行 runtime 降级（候选带 toolName）');
+    assert.equal((await service.state()).degraded, 'runtime', '工具行解析后 RPC 仍报 runtime');
+    await settle();
+    assert.equal(notifications, 0, '工具行解析不冒充合法修复，零描述刷新');
+
+    events.get('internal/config')(ownFiber, () => equalValue);
+    await settle();
+    assert.equal(settings.readDegradedMode(), undefined,
+      '等值合法提交（无 volatile-update）后 readDegradedMode() 为 undefined');
+    assert.equal(settings.readDegraded(), undefined, '降级详情一并清空（描述警示段退场）');
+    assert.equal((await service.state()).degraded, 'none', 'RPC 返回 degraded:none（客户端重读得到无降级）');
+    assert.equal(notifications, 1, '清降级时发一次描述刷新通知（与 seedDegraded 对称）');
+
+    events.get('internal/config')(ownFiber, () => ({
+      settings: { minWaitMs: 20000, defaultWaitMs: 5000, maxWaitMs: 600000 }
+    }));
+    assert.equal(settings.readDegradedMode(), 'runtime', '后续非法提交重新登记 runtime（清降级不吞失败）');
+    await settle();
+    notifications = 0;
+
+    // 反例②：降级回调下与基线等值重放虽能通过 resolve，但不是合法修复——
+    // 未武装时不得清 runtime 降级（否则后续非法值可借旧基线继续通过）。
+    state.config.setConfigValidationDegraded(state.config.resolveSettingsValue(equalValue));
+    events.get('internal/config')(ownFiber, () => equalValue);
+    assert.equal(settings.readDegradedMode(), 'runtime',
+      '降级回调下的基线等值重放不清 runtime 降级（未重新武装）');
+    await settle();
+    assert.equal(notifications, 0, '基线等值重放不触发描述刷新（没有自愈发生）');
+    state.config.setConfigValidationArmed(true);
+    offBus();
+    offBus = undefined;
+
+    wiring.dispose();
+    wiring = null;
+    state.reset();
+    const badLive = { minWaitMs: 30000, defaultWaitMs: 20000, maxWaitMs: 600000 };
+    wiring = settings.attachSnapshotSource(ctx, badLive);
+    assert.equal(settings.readDegradedMode(), 'startup', '前置：首播自检失败登记 startup');
+    events.get('internal/config')(ownFiber, () => equalValue);
+    assert.equal(settings.readDegradedMode(), 'startup',
+      'internal/config 成功路径只清 runtime——startup 降级保留');
+  } finally {
+    offBus?.();
+    wiring?.dispose();
+    state.restore(saved);
   }
 });
 

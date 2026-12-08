@@ -1180,7 +1180,7 @@ test('R28 判据13：设置界面 22 字段逐项在场 + flag spec 矩阵 + res
   assert.deepEqual(TOKEN_FIELD_KEYS, ['tokenOptimization', 'tokenPresetChoices'],
     'Token 优化组两键（需求 §3.6/§5.4.2：总开关 + 按预设选择对象）');
   assert.deepEqual(GOAL_FIELD_KEYS, ['agentManageGoal'],
-    '目标继续组一键（需求 §3.5：允许 Agent 继续已停止的目标）');
+    '目标继续组一键（需求 §3.5：允许 Agent 继续已暂停的目标）');
 
   // —— 加载 client.js（CJS 包裹，浏览器侧无转译器——two-planes 的装载成例）。
   const ROOT = resolve(import.meta.dirname, '..');
@@ -1219,7 +1219,8 @@ test('R28 判据13：设置界面 22 字段逐项在场 + flag spec 矩阵 + res
   assert.equal(spec.field, 'silentFailureGuard');
   assert.equal(spec.format(true), 'true');
   assert.equal(spec.format(false), 'false');
-  assert.equal(spec.format(undefined), 'false', '无覆盖（undefined）显示生效值 false');
+  assert.equal(spec.format(undefined), '', '无覆盖（undefined）不渲染文本（空文本禁用回显；生效值由字段壳独占显示）');
+  assert.equal(spec.format(null), '', 'null 同样不是可回显的布尔值');
   assert.deepEqual(spec.parse('true'), { kind: 'set', value: true });
   assert.deepEqual(spec.parse(' true '), { kind: 'set', value: true }, '草稿 trim 后判');
   assert.deepEqual(spec.parse('false'), { kind: 'set', value: false }, '显式 false 也是用户覆盖');

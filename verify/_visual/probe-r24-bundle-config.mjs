@@ -8,7 +8,7 @@
  * 判据段（设计 §5.3 口径；行身份 = 帮助锚 aria-controls，控件身份 = `id`，读数 = 说明行两段）：
  * ① **放置**：页面是插件页（`[data-plugin-detail="dsh-async-tools"]`）、设置区在插件页内、
  *    排在组件行**之前**，且组件行里**没有** configure 控件；
- * ② 设置区渲染出六组全部字段（`lib/config.js` 的 `SETTING_FIELD_KEYS` 全量；值字段
+ * ② 设置区渲染出八组全部字段（预算／语言／布尔／显示／待答／预设／Token／目标）（`lib/config.js` 的 `SETTING_FIELD_KEYS` 全量；值字段
  *    input/select 按 `id` 前缀取并**排除绑定块复选框**——复选框 id 形如
  *    `plugin-config-boundPresets-<预设id>`；布尔自绘开关（button[role="switch"]，
  *    UI-SETTINGS-AX）同样有 `id`，但按行内帮助锚的 aria-controls 身份读可同时覆盖
@@ -23,9 +23,15 @@
  *    换成 — 占位（不给秒数）；
  * ⑥ 字段帮助（需求 §5.5/§5.6·设计 §5.5）：每个字段各有带圈问号按钮（期望集合＝
  *    全量 `SETTING_FIELD_KEYS`；按钮 type=button、aria-controls=<id>-help、
- *    aria-expanded=false、可访问名走 help.a11yName 模板）；
- *    点击 defaultYieldMs 的按钮 → 展开区（role=region、\n\n 分段 ≥ 2、首段=技术标识行）、
- *    控件 aria-describedby 并入帮助区 id、保存启用状态不变（无副作用）；再点收起。
+ *    aria-expanded=false、可访问名走 help.a11yName 模板）；组级帮助按钮
+ *    （aria-controls=ats-group-<组key>-help）另判：命令与等待组默认展开、内容组
+ *    默认收起、其他组不设（⑥-a2，需求 5.5/5.7.5）；
+ *    点击 defaultYieldMs 的按钮 → 展开区（role=region、\n\n 分段 ≥ 1、首段非空且
+ *    不以配置键行开头）、控件 aria-describedby 并入帮助区 id、保存启用状态不变
+ *    （无副作用）；再点收起；
+ * ⑥-c **组帮助专项**（设计 S06b）：命令与等待组帮助默认展开；点问号收起后无同组
+ *    第二份说明、组标题开合与草稿/保存状态不变，再点恢复（需求 5.5 实页操作口径）。
+ *    本项判据已接线，实跑结果按运行环境记录；未实跑时不得据代码推断为已通过。
  *
  * 证据：判据读数与截图随脚本落盘到本机证据目录（logs/r24-dom.json、shots/r24-0*.png）。
  * 用法：node verify/_visual/probe-r24-bundle-config.mjs
@@ -33,8 +39,8 @@
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, openPage, evaluate, findBrowser, waitFor, screenshot } from './cdp.mjs';
-import { judgeConfigForm, judgeHelpButtons, judgeHelpInteraction, judgePlacement, judgeReadoutFollows, judgeRoundTrip } from '../r24-judgements.mjs';
-import { SETTING_FIELD_KEYS, MS_FIELD_KEYS } from '../../lib/config.js';
+import { judgeConfigForm, judgeGroupHelp, judgeGroupHelpInteraction, judgeHelpButtons, judgeHelpInteraction, judgePlacement, judgeReadoutFollows, judgeRoundTrip } from '../r24-judgements.mjs';
+import { SETTING_FIELD_KEYS, MS_FIELD_KEYS, FIELD_HELP_KEYS } from '../../lib/config.js';
 import { instanceCredentials, loadLocalPlaneOrSkip, tokenEntryUrl } from '../../tools/_local-config.mjs';
 
 const localConfig = await loadLocalPlaneOrSkip('verify/_visual/probe-r24-bundle-config.mjs');
@@ -65,7 +71,9 @@ if (browser === undefined) {
   console.log('找不到 Edge/Chrome。');
   process.exit(2);
 }
-const { port, close } = await launch(browser);
+// 本探针的秒数常量（`4.32 s`／`0.5 s`／`< 0.01 s`）是英文形态：浏览器按 en-US 启动，
+// 让宿主与候选文案走英文（`--lang` 是宿主语言模拟的唯一可靠开关，见 cdp.mjs）。
+const { port, close } = await launch(browser, ['--lang=en-US']);
 let page;
 let failed = 1;
 try {
@@ -78,19 +86,74 @@ try {
     target.click();
     return 'clicked';
   })()`);
+  // 宿主首访提示（Preview notice／Get started／Waiting for sign in）是宿主界面，会挡住点击：
+  // 先按「继续／Continue／关闭」逐个关掉（最多 3 轮），与页面装置 S02h 同口径。
+  const dismissDialog = () => evaluate(page, `(() => {
+    const vis = [...document.querySelectorAll('[role="dialog"], dialog')].filter((d) => d.getClientRects().length > 0);
+    let clicked = 0;
+    for (const d of vis) {
+      const btns = [...d.querySelectorAll('button')];
+      const primary = btns.find((b) => /Continue|Got it|继续|知道了|确认/i.test(b.textContent.trim()));
+      const close = d.querySelector('button[aria-label="Close"],button[aria-label="关闭"]');
+      (primary ?? close ?? btns[btns.length - 1])?.click();
+      clicked += 1;
+    }
+    return clicked;
+  })()`);
+  const ensureNoDialog = async () => {
+    let rounds = 0;
+    while (Number(await dismissDialog()) > 0 && rounds < 3) { await sleep(700); rounds += 1; }
+  };
 
   console.log('· 进插件页（不点任何组件行）');
-  await clickBy(`[...document.querySelectorAll('button,[role=button],a')].find((n) => (n.getAttribute('aria-label') || '') === '插件')`, '插件');
+  await ensureNoDialog();
+  // 宿主导航的可访问名随浏览器语言（浏览器按 en-US 启动）：Plugins／View dsh-async-tools。
+  const nav1 = await clickBy(`[...document.querySelectorAll('button,[role=button],a')].find((n) => /^(Plugins|插件)$/.test((n.getAttribute('aria-label') || '').trim()))`, 'Plugins/插件');
+  if (nav1 !== 'clicked') throw new Error(`宿主导航「Plugins」未找到（${nav1}）`);
   await sleep(2500);
-  await clickBy(`[...document.querySelectorAll('*')].find((n) => (n.getAttribute('aria-label') || '') === '查看 dsh-async-tools')`, '查看 dsh-async-tools');
+  await ensureNoDialog();
+  const nav2 = await clickBy(`[...document.querySelectorAll('*')].find((n) => /^(View|查看) (dsh-async-tools|Async tools|异步工具)$/.test((n.getAttribute('aria-label') || '').trim()))`, 'View/查看 dsh-async-tools');
+  if (nav2 !== 'clicked') throw new Error(`插件详情入口未找到（${nav2}）`);
   await sleep(3000);
+  await waitFor(page, 'document.querySelector("[data-plugin-config]") !== null', (v) => v === true, 15000);
+
+  // 展开全部默认收起的组（与页面装置 S03 同口径）：设置区只渲染已展开组的字段，不展开则
+  // 「八组全取」读不到——组头按 aria-controls=ats-group-<键>（含子组）识别，aria-expanded=false
+  // 才点；最多 3 轮（子组随父组出现）。
+  const expandAll = async () => {
+    let rounds = 0;
+    let clicked = 0;
+    while (rounds < 3) {
+      const n = await evaluate(page, `(() => {
+        const heads = [...document.querySelectorAll('[data-plugin-config] [aria-controls^="ats-group-"]')]
+          .filter((h) => h.getAttribute('aria-expanded') === 'false' && !/-help$/.test(h.getAttribute('aria-controls')));
+        for (const h of heads) h.click();
+        return heads.length;
+      })()`);
+      clicked += n;
+      if (n === 0) break;
+      await sleep(500);
+      rounds += 1;
+    }
+    return clicked;
+  };
+  const expandedCount = await expandAll();
+  console.log(`· 展开默认收起的组：点击 ${String(expandedCount)} 次`);
 
   // ① 放置 + ② 字段身份 + ③ 两段读数：一次取数，三个纯函数判据。
   //    控件身份 = `id` 去前缀；读数长在哪个字段上 = 该字段说明行（aria-describedby 指向的
   //    p）里有没有读数段 span（`.ats-sec-effective`——官方说明行 + 换行 + 两段的结构）。
+  // 期望字段＝SETTING_FIELD_KEYS 去掉只留在 schema 的退役键 askUiSeat（config.js：不在设置页）。
+  const EXPECTED_KEYS = SETTING_FIELD_KEYS.filter((k) => k !== 'askUiSeat');
   const reading = await evaluate(page, `(() => {
     const bundleRoot = document.querySelector('[data-plugin-detail="dsh-async-tools"]');
     const section = document.querySelector('[data-plugin-config]');
+    // 页面上按 id 前缀能捞到的「行内子控件」（绑定块／Token 块里的预设切换开关，id 形如
+    // plugin-config-boundPresets-<预设>、plugin-config-tokenPresetChoices-preset）不是字段行：
+    // 字段键集合由调用方传入（代码侧 SETTING_FIELD_KEYS 去退役键），只认 id 恰为
+    // plugin-config-<键> 的控件本体。
+    const KNOWN = ${JSON.stringify(EXPECTED_KEYS)};
+    const isFieldId = (id) => KNOWN.some((k) => id === 'plugin-config-' + k);
     // 只收控件本体（input/select）并**排除绑定块复选框**——复选框 id 形如
     // plugin-config-boundPresets-<预设id>，按 id 前缀选会误捞进来（说明行 p
     // （*-message）同理不收）。
@@ -99,36 +162,60 @@ try {
     // 覆盖无单一控件本体的 boundPresets 绑定块，行归属即身份）。
     const controls = section === null
       ? []
-      : [...section.querySelectorAll('input[id^="plugin-config-"]:not([type="checkbox"]), select[id^="plugin-config-"]')];
+      : [...section.querySelectorAll('input[id^="plugin-config-"]:not([type="checkbox"]), select[id^="plugin-config-"]')]
+        .filter((c) => isFieldId(c.id));
     const anchorKeys = [];
     const anchorWritable = [];
+    // 字段行身份以**控件本体 id**为准（input/select 与自绘开关 button[role="switch"]
+    // 都带 plugin-config-<键>）。现行候选里不是每个字段都有字段级问号帮助（四个等待
+    // 范围字段共用组说明、Token 块与目标继续开关用常驻说明），不能按帮助按钮锚定。
+    // 只有绑定块 boundPresets 没有单一控件本体：按字段容器里的帮助锚识别，可写读
+    // 恒在的「刷新」按钮（loading 态短暂 disabled，装载稳定后取数；error 态另有「重试」）。
+    const fieldHelpButtons = section === null ? [] : [...section.querySelectorAll('.ats-help-button')]
+      .filter((b) => (b.getAttribute('aria-controls') || '').startsWith('plugin-config-'));
     if (section !== null) {
-      for (const hb of section.querySelectorAll('.ats-help-button')) {
+      for (const sw of section.querySelectorAll('button[role="switch"][id^="plugin-config-"]')) {
+        if (!isFieldId(sw.id)) continue;
+        anchorKeys.push(sw.id.slice('plugin-config-'.length));
+        anchorWritable.push(sw.disabled !== true && sw.getAttribute('aria-disabled') !== 'true');
+      }
+      for (const hb of fieldHelpButtons) {
         const container = hb.closest('.ats-enum-field');
         const key = (hb.getAttribute('aria-controls') || '').replace('plugin-config-', '').replace(/-help$/, '');
-        const sw = container === null ? null : container.querySelector('button[role="switch"]');
-        if (sw !== null) {
-          anchorKeys.push(key);
-          anchorWritable.push(sw.disabled !== true);
-        } else if (!controls.some((c) => c.id === 'plugin-config-' + key)) {
-          // 绑定块行（boundPresets）：可写读恒在的「刷新」按钮（loading 态短暂
-          // disabled，装载稳定后取数；error 态另有「重试」）。
-          const refresh = container === null ? null
-            : [...container.querySelectorAll('button')].find((b) => /^(刷新|Refresh)$/.test(b.textContent.trim()));
-          anchorKeys.push(key);
-          anchorWritable.push(refresh !== undefined && refresh !== null && refresh.disabled !== true);
-        }
+        if (!KNOWN.includes(key)) continue; // 块内子控件（如 tokenPresetChoices-preset）不是字段行
+        if (controls.some((c) => c.id === 'plugin-config-' + key) || anchorKeys.includes(key)) continue;
+        const refresh = container === null ? null
+          : [...container.querySelectorAll('button')].find((b) => /^(刷新|Refresh)$/.test(b.textContent.trim()));
+        anchorKeys.push(key);
+        anchorWritable.push(refresh !== undefined && refresh !== null && refresh.disabled !== true);
+      }
+      // Token 优化块（tokenPresetChoices）：整块编辑块承载、无单一控件本体——块头的预设选择
+      // select 是 id="-preset" 后缀的行内子控件（不是字段行）。按该 select 的 label[for] 找所在
+      // 字段容器，容器内有任一可用控件即视为可写（与 boundPresets 绑定块同口径）。
+      const tokenSelect = document.getElementById('plugin-config-tokenPresetChoices-preset');
+      const tokenBlock = tokenSelect === null ? null : tokenSelect.closest('.ats-enum-field');
+      if (tokenBlock !== null && !anchorKeys.includes('tokenPresetChoices')) {
+        const writableCtl = [...tokenBlock.querySelectorAll('button, input, select')]
+          .find((n) => n.disabled !== true && n.getAttribute('aria-disabled') !== 'true');
+        anchorKeys.push('tokenPresetChoices');
+        anchorWritable.push(writableCtl !== undefined);
       }
     }
     const messageOf = (ctl) => {
-      const described = ctl.getAttribute('aria-describedby') || '';
-      const node = described === '' ? null : document.getElementById(described);
-      return node === null ? null : node;
+      // describedby 可能先指非法原因行／原值行，再指说明段（多段时为 -message、-message-1…）；
+      // 读数长在说明段里，取 described 列表里第一个 -message 系 id。
+      const described = (ctl.getAttribute('aria-describedby') || '').split(/\\s+/).filter(Boolean);
+      for (const id of described) {
+        if (!/-message(-\\d+)?$/.test(id)) continue;
+        const node = document.getElementById(id);
+        if (node !== null) return node;
+      }
+      return null;
     };
     const rowToggle = [...document.querySelectorAll('button,[role=button]')]
-      .find((n) => /^启用组件 dsh-async-tools/.test(n.getAttribute('aria-label') || ''));
+      .find((n) => /^(启用组件|Enable component) dsh-async-tools/.test(n.getAttribute('aria-label') || ''));
     const rowControls = [...document.querySelectorAll('button,[role=button]')]
-      .filter((n) => /^配置 /.test(n.getAttribute('aria-label') || ''))
+      .filter((n) => /^(配置|Configure|Settings) /.test(n.getAttribute('aria-label') || ''))
       .filter((n) => (n.getAttribute('aria-label') || '').includes('dsh-async-tools'))
       .filter((n) => section === null || !section.contains(n));
     const order = section !== null && rowToggle !== undefined && rowToggle !== null
@@ -169,9 +256,11 @@ try {
   const helpReading = await evaluate(page, `(() => {
     const section = document.querySelector('[data-plugin-config]');
     const buttons = section === null ? [] : [...section.querySelectorAll('.ats-help-button')];
+    // controls 保留完整 aria-controls：字段帮助（plugin-config-<键>-help）与组级
+    // 帮助（ats-group-<组key>-help）由判据按前缀分开收集（评审 022-settings 必修②）。
     return {
       helpButtons: buttons.map((b) => ({
-        controls: (b.getAttribute('aria-controls') || '').replace('plugin-config-', '').replace(/-help$/, ''),
+        controls: b.getAttribute('aria-controls') || '',
         type: b.getAttribute('type') || '',
         expanded: b.getAttribute('aria-expanded') === 'true',
         label: b.getAttribute('aria-label') || ''
@@ -180,21 +269,25 @@ try {
   })()`);
   // 判据本体在 `verify/r24-judgements.mjs` 的纯函数里（取数在这里、判据在那里），
   // 这样 `verify/mutate-r24-ui.mjs` 能用变异证明这些判据可被改坏打成红。
-  // **全量**：键集的单一来源是 `lib/config.js` 的 `SETTING_FIELD_KEYS`（六组拼接）。
+  // **全量**：键集的单一来源是 `lib/config.js` 的 `SETTING_FIELD_KEYS`（八组拼接：预算／语言／布尔／显示／待答／预设／Token／目标）。
   // 判据少看几个字段不会报错，只会安静地少测。
-  const EXPECTED_KEYS = [...SETTING_FIELD_KEYS];
   const placementVerdict = judgePlacement(reading, EXPECTED_KEYS);
   check('① 设置区在插件页上、排在组件行之前、组件行里没有 configure 控件',
     placementVerdict.ok, placementVerdict.detail);
   const formVerdict = judgeConfigForm(reading, EXPECTED_KEYS, MS_FIELD_KEYS);
-  check(`②③ 设置区逐项在场且可写（${String(EXPECTED_KEYS.length)} 个字段，六组全取，行身份与代码一致）+ 秒数读数长在 ${String(MS_FIELD_KEYS.length)} 个毫秒字段上（两段口径）`,
+  check(`②③ 设置区逐项在场且可写（${String(EXPECTED_KEYS.length)} 个字段，八组全取，行身份与代码一致）+ 秒数读数长在 ${String(MS_FIELD_KEYS.length)} 个毫秒字段上（两段口径）`,
     formVerdict.ok, `${formVerdict.detail}；标签=${reading.labels.join(', ').slice(0, 130)}`);
   check('②b 绑定块专项：boundPresets 说明行（-message 段）与「刷新」按钮在场',
     reading.bindingMessage === true && reading.bindingRefresh === true,
     `message=${String(reading.bindingMessage)} 刷新=${String(reading.bindingRefresh)}`);
-  const helpVerdict = judgeHelpButtons(helpReading, EXPECTED_KEYS);
-  check(`⑥-a 字段帮助按钮逐项在场（${String(EXPECTED_KEYS.length)} 个，aria-controls 身份核对；需求 §5.5/§5.6）`,
+  const helpVerdict = judgeHelpButtons(helpReading, FIELD_HELP_KEYS);
+  check(`⑥-a 字段帮助按钮逐项在场（${String(FIELD_HELP_KEYS.length)} 个有字段级帮助的字段，aria-controls 身份核对；需求 §5.5/§5.6）`,
     helpVerdict.ok, helpVerdict.detail);
+  // ⑥-a2 组级帮助（需求 5.5/5.7.5）：命令与等待组默认展开、内容组默认收起。
+  const groupHelpVerdict = judgeGroupHelp(helpReading,
+    [{ key: 'commands', expanded: true }, { key: 'agentContent', expanded: false }]);
+  check('⑥-a2 组级帮助按钮：命令与等待组默认展开、内容组默认收起（与字段帮助分开判）',
+    groupHelpVerdict.ok, groupHelpVerdict.detail);
   await screenshot(page, join(SHOTS, 'r24-04-plugin-page-config.png'));
 
   /** 把目标字段写成 `value`（`''` = 清空）；按 id 定位，不按标签文本、不按下标。 */
@@ -259,18 +352,21 @@ try {
       `清空动作=${cleared} 保存动作=${resetClick} 页面=${JSON.stringify(resetState)}`);
     await sleep(1500);
   }
-  /** 基线的两段读数（必须在清掉残留覆盖之后取，否则"读数跟着变"会比对一个过期的起点）。 */
+  /** 基线的两段读数（必须在清掉残留覆盖之后取，否则"读数跟着变"会比对一个过期的起点）。
+   *  READOUT-01（需求 5.4）：无草稿时只显示生效段，输入段不出现。 */
   const baseline = await readBack();
-  check('③b 起始两段读数 = 默认值的换算（清掉残留覆盖之后）',
-    baseline.effective.endsWith(DEFAULT_SECONDS) && baseline.input.endsWith(DEFAULT_SECONDS),
+  check('③b 起始读数 = 默认值的换算（清掉残留覆盖之后；无草稿故无输入段）',
+    baseline.effective.endsWith(DEFAULT_SECONDS) && baseline.input === '',
     `生效段=${JSON.stringify(baseline.effective)} 输入段=${JSON.stringify(baseline.input)}`);
 
   // ④-0 输入读数实时（核心是**不保存**）：键入 4 → 亚 10 ms；键入 4321 → 新值换算。
+  //  亚 10 ms 文案：en 档 "Less than 0.01 s"，zh 档 "< 0.01 s"。
+  const sub10Pattern = /(Less than 0\.01 s|< 0\.01 s)$/;
   const typedSub10 = await typeInto('4');
   await sleep(400);
   const sub10 = await readBack();
   check('④-0a 键入 4（未保存）：输入段当场给亚 10 ms 读数（不得 0 s），生效段不动',
-    typedSub10 === 'typed' && sub10.input.endsWith('< 0.01 s') && !/0 s$/.test(sub10.input)
+    typedSub10 === 'typed' && sub10Pattern.test(sub10.input) && !/0 s$/.test(sub10.input)
       && sub10.effective.endsWith(DEFAULT_SECONDS),
     `动作=${typedSub10} 输入段=${JSON.stringify(sub10.input)}`);
   const typedLive = await typeInto(NEW_VALUE);
@@ -293,12 +389,12 @@ try {
   const roundTrip = judgeRoundTrip(afterSave.controlValue, afterSave.failed, readFileSync(PATCH, 'utf8'), FIELD, NEW_VALUE);
   check('④b 保存后：字段回到生效值、无页脚失败文案、profile patch 出现该覆盖', roundTrip.ok, roundTrip.detail);
   const effLabel = labelOf(baseline.effective);
-  const inpLabel = labelOf(sub10.input) || effLabel;
+  // 保存结算后草稿清空：输入段随之消失（READOUT-01，需求 5.4；页面装置 S12 同口径）。
   const followed = judgeReadoutFollows(baseline, afterSave, {
     effective: `${effLabel}${NEW_SECONDS}`,
-    input: `${inpLabel}${NEW_SECONDS}`
+    input: ''
   });
-  check('④c 保存后生效段跟着变成新值换算、输入段随草稿清空回到生效值（证明卡片订阅了控制器）',
+  check('④c 保存后生效段跟着变成新值换算、输入段随草稿清空消失（证明卡片订阅了控制器）',
     followed.ok, followed.detail);
   await evaluate(page, `document.getElementById('plugin-config-${FIELD}')?.scrollIntoView({ block: 'center' }), true`);
   await sleep(300);
@@ -318,9 +414,9 @@ try {
   const hitFinal = new RegExp(`${FIELD}:\\s*${NEW_VALUE}`).test(readFileSync(PATCH, 'utf8'));
   const restored = judgeReadoutFollows(afterSave, afterRestore, {
     effective: `${effLabel}${DEFAULT_SECONDS}`,
-    input: `${inpLabel}${DEFAULT_SECONDS}`
+    input: ''
   });
-  check('⑤ 复原后落盘覆盖消失、字段回到默认值、两段读数回到默认换算',
+  check('⑤ 复原后落盘覆盖消失、字段回到默认值、生效段回到默认换算、输入段消失',
     restoreAction === 'clicked' && !hitFinal && restored.ok && afterRestore.controlValue === '500',
     `动作=${restoreAction}；复原后仍命中=${String(hitFinal)}；${restored.detail}`);
   await evaluate(page, `document.getElementById('plugin-config-${FIELD}')?.scrollIntoView({ block: 'center' }), true`);
@@ -381,15 +477,91 @@ try {
     saveDisabledBefore: helpInteraction.saveDisabledBefore,
     saveDisabledAfter: closedReading.saveDisabledAfter
   });
-  check('⑥-b 帮助开合：展开区分段渲染+技术标识行首段、aria-expanded/describedby 并入、保存启用状态不变、再点收起',
+  check('⑥-b 帮助开合：展开区分段渲染+首段非空且不含配置键行、aria-expanded/describedby 并入、保存启用状态不变、再点收起',
     helpInteraction.clicked === true && closed === true && interactionVerdict.ok,
     interactionVerdict.detail);
+
+  // ⑥-c 组帮助专项（设计 S06b·需求 5.5）：命令与等待组组帮助默认展开；点问号收起后
+  // 帮助区消失、同组无第二份同文说明，组标题开合与草稿/保存状态不变，再点恢复。
+  // 判据本体在 `judgeGroupHelpInteraction`（纯函数）。读数口径：
+  // - `regionPresent` = 帮助区 `#ats-group-commands-help` 在不在（**开合看它**）；
+  // - `buttonPresent` = 问号按钮在不在（收起后按钮当然还在，不能当开合读数）；
+  // - 找不到保存按钮或目标输入框时写哨兵 `'missing'`/`null`，判据据此判失败，
+  //   不把「没读到」放行成「前后一致」；
+  // - `duplicateText` = 收起后该组卡片里是否还能看到收起前帮助区的整段正文
+  //   （常驻说明残留的实证；不再只数已退役的 `.ats-group-subtitle`）。
+  const groupHelpReadingOf = `(() => {
+    const btn = document.querySelector('[aria-controls="ats-group-commands-help"]');
+    const head = document.querySelector('[aria-controls="ats-group-commands"]');
+    const region = document.getElementById('ats-group-commands-help');
+    const card = head === null ? null : head.closest('.ats-group');
+    const saveBtn = [...document.querySelectorAll('[data-plugin-config] button')]
+      .find((b) => b.disabled !== undefined && /保存|Save/.test(b.textContent || ''));
+    const input = document.getElementById('plugin-config-defaultYieldMs');
+    return {
+      buttonPresent: btn !== null,
+      expanded: btn === null ? false : btn.getAttribute('aria-expanded') === 'true',
+      regionPresent: region !== null,
+      paragraphs: region === null ? 0 : region.querySelectorAll('p').length,
+      firstParagraph: region === null ? '' : (region.querySelector('p')?.textContent || ''),
+      regionText: region === null ? '' : region.textContent.trim(),
+      groupExpanded: head === null ? null : head.getAttribute('aria-expanded') === 'true',
+      saveDisabled: saveBtn === undefined ? 'missing' : saveBtn.disabled === true,
+      draftValue: input === null ? null : input.value,
+      notes: document.querySelectorAll('[data-plugin-config] .ats-group-note.ats-group-subtitle').length,
+      cardText: card === null ? '' : card.textContent
+    };
+  })()`;
+  const groupHelpBefore = await evaluate(page, groupHelpReadingOf);
+  const groupHelpClosedClick = await evaluate(page, `(() => {
+    const btn = document.querySelector('[aria-controls="ats-group-commands-help"]');
+    if (btn === null) return false;
+    btn.click();
+    return true;
+  })()`);
+  await sleep(300);
+  const groupHelpAfterClose = await evaluate(page, groupHelpReadingOf);
+  const groupHelpReopenClick = await evaluate(page, `(() => {
+    const btn = document.querySelector('[aria-controls="ats-group-commands-help"]');
+    if (btn === null) return false;
+    btn.click();
+    return true;
+  })()`);
+  await sleep(300);
+  const groupHelpAfterReopen = await evaluate(page, groupHelpReadingOf);
+  const groupInteractionVerdict = judgeGroupHelpInteraction({
+    open: {
+      present: groupHelpBefore.regionPresent === true,
+      expanded: groupHelpBefore.expanded === true,
+      paragraphs: groupHelpBefore.paragraphs,
+      firstParagraph: groupHelpBefore.firstParagraph
+    },
+    // 收起判据读**帮助区**（region）不在场——问号按钮本身仍在，不能当收起读数。
+    closed: {
+      present: groupHelpAfterClose.regionPresent === true,
+      expanded: groupHelpAfterClose.expanded === true,
+      buttonPresent: groupHelpAfterClose.buttonPresent === true
+    },
+    reopened: { present: groupHelpAfterReopen.regionPresent === true },
+    groupExpandedBefore: groupHelpBefore.groupExpanded,
+    groupExpandedAfter: groupHelpAfterClose.groupExpanded,
+    notesAfterClose: groupHelpAfterClose.notes,
+    duplicateTextAfterClose: groupHelpBefore.regionText !== ''
+      && String(groupHelpAfterClose.cardText).includes(groupHelpBefore.regionText),
+    saveDisabledBefore: groupHelpBefore.saveDisabled,
+    saveDisabledAfter: groupHelpAfterClose.saveDisabled,
+    draftBefore: groupHelpBefore.draftValue,
+    draftAfter: groupHelpAfterClose.draftValue
+  });
+  check('⑥-c 组帮助专项：默认展开、问号收起后无同组第二份说明、组标题开合与草稿/保存不变、再点恢复',
+    groupHelpClosedClick === true && groupHelpReopenClick === true && groupInteractionVerdict.ok,
+    groupInteractionVerdict.detail);
 
   failed = results.filter((r) => !r.ok).length;
   console.log(`\n总判定：${String(results.length - failed)}/${String(results.length)} 通过`);
   mkdirSync(LOGS, { recursive: true });
   writeFileSync(join(LOGS, 'r24-dom.json'),
-    JSON.stringify({ at: new Date().toISOString(), base: BASE, field: FIELD, value: NEW_VALUE, reading, helpReading, helpInteraction, opened, closedReading, baseline, sub10, liveRead, afterSave, emptied, afterRestore, results }, null, 2), 'utf8');
+    JSON.stringify({ at: new Date().toISOString(), base: BASE, field: FIELD, value: NEW_VALUE, reading, helpReading, helpInteraction, opened, closedReading, groupHelpBefore, groupHelpAfterClose, groupHelpAfterReopen, baseline, sub10, liveRead, afterSave, emptied, afterRestore, results }, null, 2), 'utf8');
 } catch (error) {
   console.log('PROBE-ERROR', error instanceof Error ? error.message : String(error));
 } finally {

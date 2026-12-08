@@ -785,7 +785,9 @@ test('G7：Token 块结构——选择器/16 开关/原文预览/停用缺口行
   //    （:423「目录或运行状态不明时说明原因，保留已有选择」）；开关只给服务端
   //    stoppable 条目；present 取证前＝工具列缺口行；confirmed 无驻留证据 ⇒ 只
   //    拼「新会话将使用」、**不**拼「此会话仍按原配置」（取证到 residentOld 才
-  //    拼）；外预设（服务端无该预设目录）⇒ readFailed（草稿保留，不虚报空名单）。
+  //    拼）；外预设被标 foreign ⇒ 空名单句（候选表不适用于它，不冒充可停用，也
+  //    不等同读取失败；已保存引用逐条可撤销）。本包预设被标 foreign、两栏无空
+  //    列表见 G7c。
   stopHead.props.onClick();
   tree = render(props('{}', {}));
   let stopRegion = findNode(tree, (n) => n.props.id === 'plugin-config-tokenPresetChoices-stop');
@@ -1210,6 +1212,110 @@ test('G7：Token 块结构——选择器/16 开关/原文预览/停用缺口行
   assert.ok(!unappliedZhText.includes('独立试装证据未核证') && !unappliedZhText.includes('trial-evidence-missing'),
     '中文界面同样不排原诊断句与原码（原始状态数据仍在数据面）');
 
+  // ⑤e TOKEN-REASON-CODE：逐状态给可读事实句与下一步，原码留作技术详情；不把
+  // 未知说成失败、不自写未核准句（需求 5.7.13／5.7.1）。三种并存的受控锚：
+  // ①缺少试装结果同时带第二状态与部分会话失败；②恢复未确认；③只有部分失败。
+  const multiDiagnostic = '独立试装证据未核证 [trial-evidence-missing]；旧代清理延后 [stale-cleanup-pending]';
+  const stopPresetsMulti = {
+    'dsh-async': {
+      application: {
+        status: 'unconfirmed', savedRevision: 1, diagnostic: multiDiagnostic,
+        restore: { status: 'restore-unconfirmed', diagnostic: multiDiagnostic }
+      },
+      inventoryAvailable: true,
+      restrictFailedSessions: 1,
+      items: stopPresetsResident['dsh-async'].items
+    }
+  };
+  const multiModel = {
+    store: {
+      subscribe: () => () => {},
+      getSnapshot: () => ({ status: 'ready', presets: stopPresetsMulti })
+    },
+    load: () => {}
+  };
+  tree = render({ state: makeState(residentDraft, {}), model, catalog, tokenStop: multiModel });
+  const multiRegion = findNode(tree, (n) => n.props.id === 'plugin-config-tokenPresetChoices-stop');
+  const notesOf = (region) => collect(region, (n) => n.type === 'p' && n.props.className === 'ats-preset-note')
+    .map((n) => String(n.props.children));
+  const detailsOf = (region) => collect(region, (n) => n.type === 'p' && n.props.className === 'ats-preset-id')
+    .map((n) => String(n.props.children));
+  assert.deepEqual(notesOf(multiRegion), ['token.state.applicationUnknown|', 'token.state.trialEvidenceMissing|'],
+    '多状态并存：人读句只有状态句＋已核准的试装缺口句（逐条，不吞成一段）');
+  assert.deepEqual(detailsOf(multiRegion),
+    ['[stale-cleanup-pending]', 'restore=restore-unconfirmed', 'applied-failed 1'],
+    '未核准人读句的状态代码、恢复未确认与部分失败计数留作技术详情（状态标识＋数据）');
+  assert.ok(!JSON.stringify(multiRegion).includes('[trial-evidence-missing]'),
+    '有核准人读句的代码不再作详情重复（原码留在状态数据面）');
+  const multiZhRender = render({ state: makeState(residentDraft, {}), model, catalog, tokenStop: multiModel,
+    t: (key) => (product.DICTIONARIES.zh[key] ?? `${key}|`) });
+  const multiZhRegion = findNode(multiZhRender, (n) => n.props.id === 'plugin-config-tokenPresetChoices-stop');
+  const multiZhNotes = notesOf(multiZhRegion);
+  assert.deepEqual(multiZhNotes, [
+    product.DICTIONARIES.zh['token.state.applicationUnknown'],
+    product.DICTIONARIES.zh['token.state.trialEvidenceMissing']
+  ], '中文界面：状态句＋试装缺口句都用已核准原文（不混入原始诊断散文）');
+  assert.ok(!JSON.stringify(multiZhRegion).includes('独立试装证据未核证'),
+    '多状态并存时不再整段显示原始中文诊断');
+  assert.ok(!JSON.stringify(multiZhRegion).includes('部分会话')
+    && !JSON.stringify(multiZhRegion).includes('部分失败'),
+  '部分会话失败没有核准人读句：不得自写补句（技术上以 applied-failed 详情呈现，缺口登记）');
+  // ②恢复未确认（单独）：状态未确认＋恢复未完成 ⇒ 只用既有状态句，恢复事实为
+  // 技术详情；不得显示「新会话将使用更新后的工具与插件」，也不得说成失败。
+  const stopPresetsRestore = {
+    'dsh-async': {
+      application: {
+        status: 'unconfirmed', savedRevision: 2,
+        diagnostic: '切换读回未完成 [restore-unconfirmed]',
+        restore: { status: 'restore-unconfirmed', diagnostic: '切换读回未完成 [restore-unconfirmed]' }
+      },
+      inventoryAvailable: true,
+      items: stopPresetsResident['dsh-async'].items
+    }
+  };
+  const restoreModel = {
+    store: {
+      subscribe: () => () => {},
+      getSnapshot: () => ({ status: 'ready', presets: stopPresetsRestore })
+    },
+    load: () => {}
+  };
+  tree = render({ state: makeState(residentDraft, {}), model, catalog, tokenStop: restoreModel });
+  const restoreRegion = findNode(tree, (n) => n.props.id === 'plugin-config-tokenPresetChoices-stop');
+  assert.deepEqual(notesOf(restoreRegion), ['token.state.applicationUnknown|'],
+    '恢复未确认：状态句用既有键如实说「尚未确认生效」');
+  assert.deepEqual(detailsOf(restoreRegion), ['[restore-unconfirmed]', 'restore=restore-unconfirmed'],
+    '恢复未确认：诊断代码与恢复状态留作技术详情（无核准人读句）');
+  const restoreText = JSON.stringify(restoreRegion);
+  assert.ok(!restoreText.includes('token.state.newSessionsConfirmed|'),
+    '恢复未确认不得显示「新会话将使用更新后的工具与插件」');
+  assert.ok(!restoreText.includes('token.state.applicationFailed|'),
+    '未确认不写成失败（不把未知说成失败）');
+  // ③只有部分会话失败（整组 confirmed）：状态句照发，失败计数是技术详情；
+  // 人读层不得凭部分失败自造整组失败或整组成功以外的说法。
+  const stopPresetsPartialFail = {
+    'dsh-async': {
+      application: { status: 'confirmed', savedRevision: 2, appliedRevision: 2 },
+      inventoryAvailable: true,
+      restrictFailedSessions: 2,
+      items: stopPresetsResident['dsh-async'].items
+    }
+  };
+  const partialFailModel = {
+    store: {
+      subscribe: () => () => {},
+      getSnapshot: () => ({ status: 'ready', presets: stopPresetsPartialFail })
+    },
+    load: () => {}
+  };
+  tree = render({ state: makeState(residentDraft, {}), model, catalog, tokenStop: partialFailModel });
+  const partialFailRegion = findNode(tree, (n) => n.props.id === 'plugin-config-tokenPresetChoices-stop');
+  assert.deepEqual(notesOf(partialFailRegion),
+    ['token.state.newSessionsConfirmed|', 'token.sessionUnconfirmed|'],
+    '整组 confirmed 的既有两行照发（部分失败不改写状态句）');
+  assert.deepEqual(detailsOf(partialFailRegion), ['applied-failed 2'],
+    '部分会话失败以失败计数详情呈现，不并入人读句');
+
   // ⑤d 待专项决定（分阶段③；设计 §9.5.1——需求方已裁定接受窗口
   // 风险，生产缺省 resolved-accept； undecided 只在测试注入出现）：**待批文案
   // 冻结**——两句暂拟句不渲染（特性开关默认
@@ -1258,7 +1364,7 @@ test('G7：Token 块结构——选择器/16 开关/原文预览/停用缺口行
   //    合法用户覆盖（设计 §5.4.2 与 unset 区分）——不标「保存后将移除自定义值」、
   //    照显「已自定义」徽标与清除按钮，保存后也不常驻标记；真清除档（resetField
   //    暂存 clear／空文本编辑 ⇒ field().overridden 离开 true）才标移除并退场徽标
-  //    与按钮。修前形态反向：'{}' 误标移除、text==='' 反而不标。
+  //    与按钮。反例是标记反向：'{}' 被误标移除、text==='' 反而不标。
   tree = render(props('{}', {}, 'en', 'en', { overridden: true, userHas: true }));
   let headText = JSON.stringify(tree);
   assert.ok(!headText.includes('pendingRemoval|'),
@@ -1486,4 +1592,203 @@ test('G7b：停用状态存储保留 RPC 顶层 hostVersion——缺口明细补
 
   versioned.detach();
   bare.detach();
+});
+
+// ─── G7c 本包自有预设被标 foreign 与空栏状态行（BLIND-SETTINGS-022 (c)）──────────
+// 盲测 022 #4 的页面记录（默认态展开「工具与插件」：原生插件栏写「此预设没有可
+// 在这里停用的项目。」，原生工具栏是没有文字的空列表）对应的都是宿主内置预设
+// standard——没有编辑选择、也没有已保存的 Token 选择时，编辑对象取目录第一项。
+// 服务端把名册在场、本进程读不到候选目录的预设一律标 foreign（`lib/host.js`
+// 的名册循环）：对第三方预设这是正常形态，修前的缺陷是工具栏成了无文字的空
+// 列表；本包自有预设被标 foreign 在盲测里没有出现过（编辑对象为 dsh-async 的
+// 读数都读得出），这里的分支是按同一名册循环做的防御性呈现。按用户可见结果
+// 锚定：本包预设被标 foreign 时两栏都写「无法读取此预设的工具与插件。」（需求
+// 5.7.13「目录读取失败，不显示为空名单」），已保存的停用引用仍可撤销；第三方
+// 预设的 foreign 仍写空名单句、工具栏不再是无文字的空列表；任何一栏都不留无
+// 文字的空列表。断言用真实词典原文。
+test('G7c：本包自有预设被标 foreign ⇒ 按目录读取失败原文呈现；两栏无空列表；第三方预设的 foreign 不变', async () => {
+  // 轻量 React 假件（同 G7：hook 槽跨渲染持久；useSyncExternalStore 每渲染重读快照）。
+  const slots = [];
+  let cursor = 0;
+  const reactShim = {
+    createElement: (type, props, ...children) => ({
+      type,
+      props: { ...(props ?? {}), children: children.length <= 1 ? children[0] : children.flat() }
+    }),
+    useState: (initial) => {
+      const slot = slots[cursor] ?? (slots[cursor] = { ready: false });
+      cursor += 1;
+      if (!slot.ready) { slot.value = typeof initial === 'function' ? initial() : initial; slot.ready = true; }
+      return [slot.value, (next) => { slot.value = typeof next === 'function' ? next(slot.value) : next; }];
+    },
+    useSyncExternalStore: (subscribe, getSnapshot) => {
+      const slot = slots[cursor] ?? (slots[cursor] = { ready: false });
+      cursor += 1;
+      if (!slot.ready) { slot.ready = true; subscribe(() => {}); }
+      slot.value = getSnapshot();
+      return slot.value;
+    }
+  };
+  const product = loadClient(reactShim);
+  const TokenChoicesBlock = product.TokenChoicesBlock;
+  const zh = product.DICTIONARIES.zh;
+  const en = product.DICTIONARIES.en;
+  const edits = [];
+  const model = { actions: () => ({ edit: (...args) => edits.push(args), resetField: () => {} }) };
+  const catalog = {
+    store: {
+      subscribe: () => () => {},
+      getSnapshot: () => ({ status: 'ready', items: [{ id: 'dsh-async', name: '异步模式' }, { id: 'rwkv' }] })
+    },
+    load: () => {}
+  };
+  const findNode = (node, predicate) => {
+    if (node === null || node === undefined || typeof node !== 'object') return undefined;
+    if (predicate(node)) return node;
+    const children = node.props?.children;
+    if (Array.isArray(children)) {
+      for (const child of children) {
+        const hit = findNode(child, predicate);
+        if (hit !== undefined) return hit;
+      }
+      return undefined;
+    }
+    return findNode(children, predicate);
+  };
+  const collect = (node, predicate, out = []) => {
+    if (node === null || node === undefined || typeof node !== 'object') return out;
+    if (predicate(node)) out.push(node);
+    const children = node.props?.children;
+    if (Array.isArray(children)) for (const child of children) collect(child, predicate, out);
+    else collect(children, predicate, out);
+    return out;
+  };
+  const textOf = (node) => {
+    if (node === null || node === undefined) return '';
+    if (typeof node !== 'object') return String(node);
+    const children = node.props?.children;
+    return Array.isArray(children) ? children.map(textOf).join('') : textOf(children);
+  };
+  // 真实状态存储路径：RPC 回执经 createTokenStopState 落快照（不伪造 getSnapshot）。
+  const realStop = async (presets) => {
+    const stopModel = product.createTokenStopState();
+    stopModel.attach({ state: () => Promise.resolve({ ok: true, value: { presets } }) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return stopModel;
+  };
+  // 切到指定预设并展开「工具与插件」，返回停用子组和两栏的行节点。
+  const columns = (tokenStop, editing, draftText, dict) => {
+    const lang = dict === en ? 'en' : 'zh';
+    const state = {
+      shell: { writable: true },
+      fields: {
+        tokenPresetChoices: { text: draftText, overridden: false, invalid: false },
+        agentLang: { text: lang }
+      },
+      effective: { tokenPresetChoices: {}, agentLang: lang },
+      userHas: { tokenPresetChoices: false }
+    };
+    const render = () => {
+      cursor = 0;
+      return TokenChoicesBlock({ t: (key) => dict[key] ?? `${key}|`, state, model, catalog, tokenStop });
+    };
+    let tree = render();
+    const select = () => findNode(tree, (n) => n.type === 'select' && n.props.id === 'plugin-config-tokenPresetChoices-preset');
+    const head = () => findNode(tree, (n) => n.type === 'button'
+      && n.props['aria-controls'] === 'plugin-config-tokenPresetChoices-stop');
+    if (select().props.value !== editing) {
+      select().props.onChange({ target: { value: editing } });
+      tree = render();
+    }
+    if (head().props['aria-expanded'] !== 'true') { head().props.onClick(); tree = render(); }
+    const region = findNode(tree, (n) => n.props.id === 'plugin-config-tokenPresetChoices-stop');
+    const lists = collect(region, (n) => n.type === 'ul' && n.props.className === 'ats-preset-list');
+    const rowsOf = (list) => (Array.isArray(list.props.children) ? list.props.children : [list.props.children])
+      .filter((child) => child !== null && child !== undefined && child.type === 'li');
+    return { region, plugin: rowsOf(lists[0]), tool: rowsOf(lists[1]) };
+  };
+  const rowTexts = (rows) => rows.map(textOf);
+  const noteTexts = (rows) => rows.map((row) => textOf(
+    findNode(row, (n) => n.type === 'span' && n.props.className === 'ats-preset-note')));
+
+  // ① 本包预设被标 foreign（`lib/host.js` 名册循环下发的原形）、没有已保存停用：
+  //    两栏各一行目录读取失败原文，不写空名单句，不给开关。
+  const ownForeign = await realStop({ 'dsh-async': { foreign: true, inventoryAvailable: false, healthy: null, items: [] } });
+  let cols = columns(ownForeign, 'dsh-async', '{}', zh);
+  assert.deepEqual([rowTexts(cols.plugin), rowTexts(cols.tool)],
+    [[zh['token.state.readFailed']], [zh['token.state.readFailed']]],
+    '本包预设被标 foreign：原生插件、原生工具两栏各一行「无法读取此预设的工具与插件。」');
+  assert.equal(JSON.stringify([cols.plugin, cols.tool]).includes(zh['token.state.empty']), false,
+    '不把读不到目录写成「此预设没有可在这里停用的项目。」');
+  assert.equal(collect(cols.region, (n) => n.props.role === 'switch').length, 0, '读不到目录不冒充可停用');
+  cols = columns(ownForeign, 'dsh-async', '{}', en);
+  assert.deepEqual([rowTexts(cols.plugin), rowTexts(cols.tool)],
+    [[en['token.state.readFailed']], [en['token.state.readFailed']]],
+    '英文界面同一行的英文原文');
+
+  // ② 同态下已保存的停用引用逐条可撤销，行内带目录读取失败说明；撤销写整对象。
+  const savedDraft = JSON.stringify({ 'dsh-async': {
+    disabledPlugins: [product.TOKEN_STOP_REFS['workflow-ptc']],
+    disabledTools: [product.TOKEN_STOP_REFS['schedule_view']]
+  } });
+  cols = columns(ownForeign, 'dsh-async', savedDraft, zh);
+  assert.deepEqual([noteTexts(cols.plugin), noteTexts(cols.tool)],
+    [[zh['token.state.readFailed']], [zh['token.state.readFailed']]],
+    '已保存的停用引用按栏各一行，行内说明是目录读取失败原文');
+  const revokeSwitches = collect(cols.region, (n) => n.props.role === 'switch');
+  assert.deepEqual(revokeSwitches.map((n) => n.props['aria-checked']), [true, true], '两条撤销开关初始勾选（已保存事实）');
+  revokeSwitches[0].props.onClick();
+  assert.deepEqual(edits.at(-1)[0], 'tokenPresetChoices');
+  assert.deepEqual(JSON.parse(edits.at(-1)[1]),
+    { 'dsh-async': { disabledTools: [product.TOKEN_STOP_REFS['schedule_view']] } },
+    '撤销插件引用写整对象（保留另一栏引用）');
+
+  // ③ 目录读取失败（就绪回执里没有该预设）：两栏同样各有一行原文（修前工具栏是空列表）。
+  const gone = await realStop({});
+  cols = columns(gone, 'dsh-async', '{}', zh);
+  assert.deepEqual([rowTexts(cols.plugin), rowTexts(cols.tool)],
+    [[zh['token.state.readFailed']], [zh['token.state.readFailed']]],
+    '目录读取失败：工具栏不再是无文字的空列表');
+
+  // ④ 第三方预设的 foreign 不变：空名单句、不是读取失败、无开关——但工具栏不再是空列表。
+  const otherForeign = await realStop({ rwkv: { foreign: true, inventoryAvailable: false, items: [] } });
+  cols = columns(otherForeign, 'rwkv', '{}', zh);
+  assert.deepEqual([rowTexts(cols.plugin), rowTexts(cols.tool)],
+    [[zh['token.state.empty']], [zh['token.state.empty']]],
+    '第三方预设被标 foreign：两栏各一行空名单句');
+  assert.equal(JSON.stringify(cols.region).includes(zh['token.state.readFailed']), false,
+    '第三方预设的 foreign 不写成读取失败');
+  assert.equal(collect(cols.region, (n) => n.props.role === 'switch').length, 0, '第三方预设无停用开关');
+
+  // ⑤ 回归：目录就绪的本包预设照常列出候选，不出现目录不可用的两行说明
+  //    （服务端目录给全量条目——缺条的条目会按「unknown 照列」另走 readFailed）。
+  const ready = await realStop({ 'dsh-async': {
+    application: { status: 'confirmed', savedRevision: 1, appliedRevision: 1 },
+    inventoryAvailable: true,
+    items: [
+      { id: 'workflow-ptc', kind: 'plugin', stop: 'row', state: 'enabled', stoppable: true },
+      { id: 'tool-schedule', kind: 'plugin', stop: 'row', state: 'enabled', stoppable: true },
+      { id: 'time-context', kind: 'plugin', stop: 'row', state: 'enabled', stoppable: true },
+      { id: 'tool-office', kind: 'plugin', stop: 'row', state: 'absent', stoppable: false },
+      { id: 'subagent_codex', kind: 'tool', stop: 'restrict', state: 'absent', stoppable: false },
+      { id: 'subagent_claude_code', kind: 'tool', stop: 'restrict', state: 'absent', stoppable: false },
+      { id: 'schedule_view', kind: 'tool', stop: 'restrict', state: 'enabled', stoppable: true },
+      { id: 'office_convert', kind: 'tool', stop: 'restrict', state: 'absent', stoppable: false },
+      { id: 'office_recalculate', kind: 'tool', stop: 'restrict', state: 'absent', stoppable: false },
+      { id: 'present', kind: 'tool', stop: 'row', state: 'enabled', stoppable: false, reason: 'pending-evidence' }
+    ]
+  } });
+  cols = columns(ready, 'dsh-async', '{}', zh);
+  assert.ok(rowTexts(cols.plugin).join('').includes(zh['token.item.workflow-ptc.label'])
+    && rowTexts(cols.tool).join('').includes(zh['token.item.schedule_view.label']),
+    '目录就绪：两栏列出服务端下发的候选');
+  const readyText = JSON.stringify(cols.region);
+  const unexpected = [zh['token.state.readFailed'], zh['token.state.empty']]
+    .filter((line) => readyText.includes(line));
+  assert.deepEqual(unexpected, [], '目录就绪时不出现目录不可用的说明行');
+
+  ownForeign.detach();
+  gone.detach();
+  otherForeign.detach();
+  ready.detach();
 });

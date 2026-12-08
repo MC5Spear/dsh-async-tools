@@ -25,7 +25,8 @@ import {
   Config, TOOL_NAMES, clamp, resolveConfig, resolveWait, resolveYield,
   assertCrossFieldOrder, setConfigValidationArmed, setConfigValidationDegraded,
   isConfigValidationArmed, degradedSettingsCallback, resolveSettingsValue,
-  isOwnConfigCandidate, DEFAULT_BOUND_PRESETS
+  resolveSettingsReport, isOwnConfigCandidate, DEFAULT_BOUND_PRESETS,
+  captureConfigValidationState, restoreConfigValidationState, NUMERIC_SPECS, ENUM_SPECS
 } from '../lib/config.js';
 import { HOST_SKIP_REASON, loadOfflineSafe } from './_host-gate.mjs';
 import { t } from '../lib/text.js';
@@ -111,28 +112,36 @@ test('双向输入形态：活根（settings 为 Ref）与平铺输入等价（�
   assert.equal(resolveConfig({ silentFailureGuard: { get: () => true } }).silentFailureGuard, true);
 });
 
-test('resolveConfig：askUiSeat 默认 sidebar（需求 §5.2），显式两档原样保留', () => {
+test('resolveConfig：askUiSeat 默认 sidebar（需求 §5.2），退役后任意值不判定（需求 5.1 行 563）', () => {
   setConfigValidationArmed(false);
-  // 默认值翻成 sidebar 是需求 §5.2 的验收点：出厂徽标走侧边栏底栏、不占右下角。
-  // 显式 overlay/sidebar 都必须原样通过——resolve 不是清洗器，用户显式选的值轮不到它改。
+  // 022 线已退役该字段：任何值都不阻止装载或保存、不进判据与明细、设置页不显示。
+  // 默认值仍是 sidebar（schema 兼容读取），显式值原样保留。
   assert.equal(resolveConfig({ toolName: 'async_agent' }).askUiSeat, 'sidebar',
-    '缺省 = sidebar（默认座位的需求锚）');
+    '缺省 = sidebar（schema 兼容默认）');
   assert.equal(resolveConfig({ toolName: 'async_agent', askUiSeat: 'overlay' }).askUiSeat, 'overlay',
     '显式 overlay 保留');
   assert.equal(resolveConfig({ toolName: 'async_agent', askUiSeat: 'sidebar' }).askUiSeat, 'sidebar',
     '显式 sidebar 保留');
-  assert.throws(() => resolveConfig({ toolName: 'async_agent', askUiSeat: 'corner' }),
-    /askUiSeat|invalid|sidebar/i, '枚举外取值在 schema 层被拒（不静默回默认）');
+  assert.equal(resolveConfig({ toolName: 'async_agent', askUiSeat: 'corner' }).askUiSeat, 'corner',
+    '枚举外取值不判定、原样保留（不得因该值阻止装载或保存）');
 });
 
-test('Config 枚举字段在写入层拒绝枚举外值并给原因（需求 §5.1/§5.2）', () => {
-  setConfigValidationArmed(false);
-  // 设置网关（settings/update）按 schema 校验合并后的整份配置——枚举字段用
-  // z.union 字面量集合，枚举外的值在**写入那一刻**被拒。报错带字段路径前缀。
-  // 值校验落在 settings 子树（根平铺键会被 schema 静默丢弃，测不到判据）。
-  assert.throws(() => Config({ settings: { uiLang: 'fr' } }), /uiLang.*(auto|zh|en)/is);
-  assert.throws(() => Config({ settings: { agentLang: 'jp' } }), /agentLang.*(en|zh)/is);
-  assert.throws(() => Config({ settings: { askUiSeat: 'corner' } }), /askUiSeat.*(sidebar|overlay)/is);
+test('枚举字段在武装回调拒绝枚举外值并给原因；schema 透传（需求 §5.1/§5.2）', () => {
+  // 022 字段层放宽（CFG-STARTUP-RECOVERY-022）：枚举判据在武装/降级回调与
+  // resolveConfig 共享的判据源，字段 schema 不再先抛错——启动坏值才能降级。
+  try {
+    setConfigValidationArmed(true);
+    assert.throws(() => Config({ settings: { uiLang: 'fr' } }), /uiLang.*(auto|zh|en)/is);
+    assert.throws(() => Config({ settings: { agentLang: 'jp' } }), /agentLang.*(en|zh)/is);
+    // 退役的 askUiSeat 不判（022）：任意值都不阻止解析。
+    assert.doesNotThrow(() => Config({ settings: { askUiSeat: 'corner' } }),
+      'askUiSeat 退役后不参与判据');
+  } finally {
+    setConfigValidationArmed(false);
+  }
+  // 容忍态 schema 放行枚举外值（启动时活着走到 apply 自检降级）。
+  assert.doesNotThrow(() => Config({ settings: { uiLang: 'fr', agentLang: 'jp' } }),
+    '容忍态字段 schema 透传坏值');
   // 合法值逐档原样通过（resolve 不是清洗器；volatile Ref 经 resolveConfig 拆包后读值）。
   for (const v of ['auto', 'zh', 'en']) assert.equal(resolveConfig({ uiLang: v }).uiLang, v);
   for (const v of ['en', 'zh']) assert.equal(resolveConfig({ agentLang: v }).agentLang, v);
@@ -153,21 +162,45 @@ test('resolveConfig：owningPreset 透传——无默认、非 volatile 的行�
     '嵌套输入的身份字段同样透传');
 });
 
-test('resolveConfig：非法配置 fail-fast', () => {
+test('resolveConfig：非法配置 fail-fast（判据源文案，字段层不再先抛）', () => {
   setConfigValidationArmed(false);
-  // 单值下界由 **schema** 拦（settings 子树字段的 `.min(1)`），错误消息来自
-  // schemastery。这比"到 resolveConfig 才抛"更早、更清楚：设置页用的就是这份
-  // schema，所以非法值在**保存那一刻**就被拒，而不是等到某次工具调用。
-  assert.throws(() => resolveConfig({ toolName: 'async_run', minYieldMs: 0 }), /expected number >= 1/);
-  assert.throws(() => resolveConfig({ toolName: 'async_run', maxWaitMs: -1 }), /expected number >= 1/);
-  assert.throws(() => resolveConfig({ toolName: 'async_run', jobKind: '' }), /expected string/);
-  // 跨字段约束：初始态由 resolveConfig 的运行侧判据承接（武装态另测）。
-  assert.throws(() => resolveConfig({ toolName: 'async_run', minYieldMs: 5000, maxYieldMs: 1000 }), /minYieldMs > maxYieldMs/);
-  assert.throws(() => resolveConfig({ toolName: 'async_run', minWaitMs: 900, maxWaitMs: 800 }), /minWaitMs > maxWaitMs/);
-  assert.throws(() => resolveConfig({ toolName: 'async_run', defaultYieldMs: 1 }), /must lie within/);
-  assert.throws(() => resolveConfig({ toolName: 'async_run', defaultWaitMs: 1 }), /must lie within/);
+  // 设置字段路径只调用判据源（CFG-STARTUP-RECOVERY-022）：单值下界、上界、整数性
+  // 与跨字段约束都由同一段源码判定，错误文案与武装/降级回调逐字一致。
+  assert.throws(() => resolveConfig({ toolName: 'async_run', minYieldMs: 0 }),
+    /type violation: minYieldMs=0 is outside the allowed range \[1, 2147483647\]/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', maxWaitMs: -1 }), (error) => {
+    // 负的 maxWaitMs 必然先与默认 defaultWait/poll 形成冲突（冲突组先于类型组），
+    // range 明细仍须在 issues 里。
+    assert.match(error.message, /cross-field violation/);
+    assert.ok(error.issues.some((issue) => issue.key === 'maxWaitMs' && issue.kind === 'range'));
+    return true;
+  });
+  assert.throws(() => resolveConfig({ toolName: 'async_run', maxWaitMs: 2147483648 }),
+    /maxWaitMs=2147483648 is outside the allowed range/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', maxResultChars: 1.5 }),
+    /maxResultChars must be an integer/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', askTimeoutMs: 5 }),
+    /askTimeoutMs=5 is outside the allowed range \[10000, 600000\]/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', jobKind: '' }),
+    /jobKind must be a non-empty string/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', jobKind: 5 }),
+    /jobKind must be a string/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', subagentProvider: 5 }),
+    /subagentProvider must be a string/);
+  // 跨字段约束：判据源的冲突组先于类型组（每例只制造一个链式违例）。
+  assert.throws(() => resolveConfig({ toolName: 'async_run', minYieldMs: 40000, defaultYieldMs: 30000 }),
+    /cross-field violation: minYieldMs=40000 > defaultYieldMs=30000/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', maxYieldMs: 1000 }),
+    /defaultYieldMs=20000 > maxYieldMs=1000/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', minWaitMs: 40000, defaultWaitMs: 30000 }),
+    /minWaitMs=40000 > defaultWaitMs=30000/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', defaultYieldMs: 1 }),
+    /minYieldMs=20000 > defaultYieldMs=1/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', defaultWaitMs: 1 }),
+    /minWaitMs=20000 > defaultWaitMs=1/);
   // 嵌套输入与平铺输入同一套判据。
-  assert.throws(() => resolveConfig({ settings: { minWaitMs: 900, maxWaitMs: 800 } }), /minWaitMs > maxWaitMs/);
+  assert.throws(() => resolveConfig({ settings: { defaultWaitMs: 700000, maxWaitMs: 600000 } }),
+    /defaultWaitMs=700000 > maxWaitMs=600000/);
 });
 
 test('schemastery 嵌套禁令：volatile 子树内的字段再挂 volatile 在 resolve 期抛错（设计 §5.1 静态依据）', async () => {
@@ -223,35 +256,38 @@ test('自续序列化：transform callback 经两跳 schema 投影仍可校验�
   }
 });
 
-test('武装态：五条链式不等式在 schema 层拒绝，消息双侧字段名齐备（设计 §5.1/§5.4）', () => {
+test('武装态：五条链式不等式在判据源拒绝，消息双侧字段名齐备（设计 §5.1/§5.4）', () => {
   setConfigValidationArmed(true);
   try {
     assert.equal(isConfigValidationArmed(), true, '武装状态位可读');
     const cases = [
-      [{ minYieldMs: 5000, maxYieldMs: 1000 }, /minYieldMs=5000 > maxYieldMs=1000/],
-      [{ defaultYieldMs: 1, minYieldMs: 1000 }, /defaultYieldMs=1 outside \[minYieldMs=1000, maxYieldMs=600000\]/],
-      [{ minWaitMs: 500, maxWaitMs: 100 }, /minWaitMs=500 > maxWaitMs=100/],
-      [{ defaultWaitMs: 1 }, /defaultWaitMs=1 outside \[minWaitMs=20000, maxWaitMs=600000\]/],
-      [{ pollIntervalMs: 900, maxWaitMs: 100 }, /pollIntervalMs=900 > maxWaitMs=100/]
+      // 每例只制造一个链式违例，避免默认值带出别的冲突。
+      [{ minYieldMs: 40000, defaultYieldMs: 30000 }, /minYieldMs=40000 > defaultYieldMs=30000/],
+      [{ defaultYieldMs: 700000, maxYieldMs: 600000 }, /defaultYieldMs=700000 > maxYieldMs=600000/],
+      [{ minWaitMs: 40000, defaultWaitMs: 30000 }, /minWaitMs=40000 > defaultWaitMs=30000/],
+      [{ defaultWaitMs: 700000, maxWaitMs: 600000 }, /defaultWaitMs=700000 > maxWaitMs=600000/],
+      [{ minWaitMs: 1, defaultWaitMs: 100, maxWaitMs: 100, pollIntervalMs: 900 }, /pollIntervalMs=900 > maxWaitMs=100/]
     ];
     for (const [value, pattern] of cases) {
       assert.throws(() => Config({ settings: { ...value } }), (error) => {
         assert.match(error.message, /^\[async-tools\] cross-field violation: /);
         assert.match(error.message, pattern);
+        assert.ok(Array.isArray(error.issues) && error.issues.length > 0, 'issues 随错误附带');
         return true;
       }, `武装态必须拒绝 ${JSON.stringify(value)}`);
     }
     // 多条违例合并为一条消息（'; ' 连接；默认值自身会带出区间违例，中间项不逐字断言）。
     assert.throws(
-      () => Config({ settings: { minYieldMs: 5000, maxYieldMs: 1000, minWaitMs: 500, maxWaitMs: 100 } }),
-      /minYieldMs=5000 > maxYieldMs=1000[^\n]*;[^\n]*minWaitMs=500 > maxWaitMs=100/
+      () => Config({ settings: { minYieldMs: 40000, defaultYieldMs: 30000, minWaitMs: 40000, defaultWaitMs: 30000 } }),
+      /minYieldMs=40000 > defaultYieldMs=30000[^\n]*;[^\n]*minWaitMs=40000 > defaultWaitMs=30000/
     );
-    // 初始态对照：同款非法值放行（启动容错），运行侧第二道防线仍拒。
+    // 初始态对照：同款非法值放行（启动容错），运行侧判据源仍拒。
     setConfigValidationArmed(false);
     const tolerated = Config({ settings: { defaultWaitMs: 1 } });
     assert.equal(tolerated.settings.get().defaultWaitMs, 1, '初始态原样放行非法值');
-    assert.throws(() => resolveConfig({ settings: { defaultWaitMs: 1 } }), /must lie within/,
-      '初始态的运行侧判据（assertCrossFieldOrder）仍拒绝');
+    assert.throws(() => resolveConfig({ settings: { defaultWaitMs: 1 } }),
+      /cross-field violation: minWaitMs=20000 > defaultWaitMs=1/,
+      '初始态的运行侧判据源仍拒绝');
   } finally {
     setConfigValidationArmed(false);
   }
@@ -269,13 +305,13 @@ test('降级态（回调三形＋降级基线）：基线等值放行、不同�
   assert.equal(callback(again), again, '基线等值输入放行（原样重存同一非法值＝放行）');
 
   // ② 与基线不同的非法值 → 拒绝，消息与武装态同形（带值、双侧字段名）。
-  assert.throws(() => callback({ ...baseline, defaultWaitMs: 2 }), /cross-field violation: defaultWaitMs=2 outside/);
-  assert.throws(() => callback({ ...baseline, minWaitMs: 999999 }), /cross-field violation: minWaitMs=999999 > maxWaitMs/);
+  assert.throws(() => callback({ ...baseline, defaultWaitMs: 2 }), /cross-field violation: minWaitMs=20000 > defaultWaitMs=2/);
+  assert.throws(() => callback({ ...baseline, minWaitMs: 999999 }), /cross-field violation: minWaitMs=999999 >/);
 
   // ②b 只改其他合法字段、不修复非法字段（设计 §8.2 验收形态）：合并结果与
   // 基线不等（pollIntervalMs 变了）但非法字段仍在（defaultWaitMs=1）——照拒。
   //    「先把非法字段修好再改别的」是唯一出路，不能靠改无关字段绕过降级。
-  assert.throws(() => callback({ ...baseline, pollIntervalMs: 700 }), /cross-field violation: defaultWaitMs=1 outside/,
+  assert.throws(() => callback({ ...baseline, pollIntervalMs: 700 }), /cross-field violation: minWaitMs=20000 > defaultWaitMs=1/,
     '只改其他合法字段（非法字段原样）的提交照常拒绝');
 
   // ③ 与基线不同的合法值 → 放行（降级不拦合法修复）。
@@ -293,7 +329,7 @@ test('降级态（回调三形＋降级基线）：基线等值放行、不同�
   const revived = new Function(`return ${serialized}`)();
   assert.equal(typeof revived, 'function', '经 toJSON 自续表达式复活为函数');
   assert.equal(revived({ ...baseline }).defaultWaitMs, 1, '复活副本对基线等值输入放行且携带原值');
-  assert.throws(() => revived({ ...baseline, defaultWaitMs: 2 }), /cross-field violation: defaultWaitMs=2/,
+  assert.throws(() => revived({ ...baseline, defaultWaitMs: 2 }), /cross-field violation: minWaitMs=20000 > defaultWaitMs=2/,
     '复活副本对与基线不同的非法值照常拒绝');
   assert.ok(!/BASELINE\s*=\s*\[native/.test(String(callback)), '基线以 JSON 字面量嵌入源码（不引用闭包）');
 
@@ -307,6 +343,194 @@ test('降级态（回调三形＋降级基线）：基线等值放行、不同�
     '两形状解析值对降级回调同等放行（基线等值）');
 });
 
+test('CFG-STARTUP-RECOVERY-022 §8.1：resolveSettingsReport——合法投影／逐字段明细／整体损坏恰一条', () => {
+  setConfigValidationArmed(false);
+  // 合法：settingsRaw 是补齐默认值的对象，value 是 23 键扁平投影，issues 空。
+  const ok = resolveSettingsReport({});
+  assert.equal(Object.keys(ok.value).length, 23, 'value 覆盖 23 个设置键');
+  assert.deepEqual(ok.issues, [], '合法 settings 无明细');
+  assert.equal(typeof ok.settingsRaw, 'object', 'settingsRaw 是对象');
+  assert.equal(ok.value.pollIntervalMs, 500, '投影值与 schema 默认一致');
+
+  // 逐字段：range／conflict／type（数值、枚举与布尔同取值）／list 各自成条，
+  // 冲突组先于类型组。
+  const mixed = resolveSettingsReport({ settings: {
+    pollIntervalMs: -5, minWaitMs: 999999, defaultWaitMs: 1,
+    jobKind: 7, uiLang: 'fr', silentFailureGuard: 'x', boundPresets: 'nope'
+  } });
+  const kinds = mixed.issues.map((issue) => issue.kind);
+  assert.ok(kinds.includes('conflict'), '跨字段冲突成条');
+  assert.ok(kinds.includes('range'), '越界成条');
+  assert.ok(kinds.includes('type'), '类型／枚举成条');
+  const boolIssue = mixed.issues.find((issue) => issue.key === 'silentFailureGuard');
+  assert.equal(boolIssue?.kind, 'type', '布尔类型错的 kind 是 type（设计 §4.6：与页面侧、回执同取值）');
+  assert.ok(kinds.includes('list'), '名单形状成条');
+  assert.ok(kinds.indexOf('conflict') < kinds.indexOf('type'), '冲突组先于类型组（设计 §4.6）');
+  // 类型组先于布尔组、布尔组先于名单组：kind 同为 type，按条目位置判组序。
+  const numericTypeAt = mixed.issues.findIndex((issue) => issue.kind === 'type' && issue.key !== 'silentFailureGuard');
+  const boolAt = mixed.issues.indexOf(boolIssue);
+  assert.ok(numericTypeAt !== -1 && numericTypeAt < boolAt, '类型组先于布尔组');
+  assert.ok(boolAt < kinds.indexOf('list'), '布尔组先于名单组');
+  const conflict = mixed.issues.find((issue) => issue.kind === 'conflict');
+  assert.equal(conflict.key, 'minWaitMs', '冲突条目的 key 是左侧字段');
+  assert.deepEqual(conflict.peers, ['defaultWaitMs'], '冲突条目带对侧字段');
+
+  // 整体损坏：settings 非普通对象时恰好一条 key:null 的 corrupt，不逐字段判。
+  for (const raw of ['foo', [], 5]) {
+    const report = resolveSettingsReport({ settings: raw });
+    assert.equal(report.issues.length, 1, `${JSON.stringify(raw)} 恰一条明细`);
+    assert.equal(report.issues[0].key, null, '整体损坏没有字段键');
+    assert.equal(report.issues[0].kind, 'corrupt');
+    assert.equal(report.issues[0].rawReadable, true, `${JSON.stringify(raw)} 可序列化`);
+    assert.deepEqual(report.settingsRaw, raw, 'settingsRaw 保留原始值（不投影成逐字段坏值）');
+    assert.equal(Object.keys(report.value).length, 23, '基线载体仍是全键投影');
+    assert.equal(report.value.pollIntervalMs, undefined, '非对象时投影全 undefined');
+  }
+  // settings: null 等价缺席（物化为默认对象），不视为损坏。
+  const nullReport = resolveSettingsReport({ settings: null });
+  assert.deepEqual(nullReport.issues, [], 'settings:null 不登记损坏');
+  assert.equal(nullReport.value.pollIntervalMs, 500, 'settings:null 走默认');
+
+  // rawReadable=false：JSON.stringify 抛错的值（BigInt）仍原样进 raw。
+  const badRaw = resolveSettingsReport({ settings: 10n });
+  assert.equal(badRaw.issues.length, 1, 'BigInt settings 恰一条整体损坏');
+  assert.equal(badRaw.issues[0].rawReadable, false, '不可序列化的原值标 rawReadable=false');
+  assert.equal(badRaw.issues[0].raw, 10n, '原值仍是同一值（不猜替代表示）');
+});
+
+test('CFG-STARTUP-RECOVERY-022 §8.1：启动自检七样本逐档 kind／raw／文案（含上界两样本）；数值表与枚举表对账', async () => {
+  const limits = await import('../lib/budget-limits.js');
+  const saved = captureConfigValidationState();
+  try {
+    setConfigValidationArmed(false);
+    // 七样本各自单键覆盖出厂值（不制造旁的违例），逐档核对明细与判据源文案；
+    // 第五列是同字段的边界合法值（闭区间端点或同型合法值），必须不成条。
+    // 设计 §1.2 点名的上界样本 `maxYieldMs:3000000000000`、`maxResultChars:2000000`
+    // 都在 `range` 档——旧 `assertPositive` 只验正有限数，这两个样本会漏判。
+    const cases = [
+      ['pollIntervalMs', -5, 'range', 'pollIntervalMs=-5 is outside the allowed range [1, 2147483647]', 1],
+      ['maxWaitMs', 2147483648, 'range', 'maxWaitMs=2147483648 is outside the allowed range [1, 2147483647]', 2147483647],
+      ['maxYieldMs', 3000000000000, 'range', 'maxYieldMs=3000000000000 is outside the allowed range [1, 2147483647]', 2147483647],
+      ['askTimeoutMs', 5, 'range', 'askTimeoutMs=5 is outside the allowed range [10000, 600000]', 10000],
+      ['maxResultChars', 1.5, 'type', 'maxResultChars must be an integer, got 1.5', 1000000],
+      ['maxResultChars', 2000000, 'range', 'maxResultChars=2000000 is outside the allowed range [1, 1000000]', 1000000],
+      ['subagentProvider', 5, 'type', 'subagentProvider must be a string, got number 5', 'spawn']
+    ];
+    for (const [key, value, kind, message, legal] of cases) {
+      const report = resolveSettingsReport({ settings: { [key]: value } });
+      assert.deepEqual(report.issues.map((issue) => [issue.key, issue.kind, issue.raw, issue.rawReadable, issue.message]),
+        [[key, kind, value, true, message]], `${key}=${JSON.stringify(value)} 恰一条明细`);
+      // 启动自检抛同一句（resolveConfig 与判据源同文案），issues 带同一条目。
+      assert.throws(() => resolveConfig({ toolName: 'async_run', settings: { [key]: value } }),
+        (error) => error.message.includes(message)
+          && error.issues.some((issue) => issue.key === key && issue.kind === kind),
+        `${key} 启动自检的拒绝消息带判据源原文`);
+      // 容忍态 schema 放行该值（活着走到 apply 自检才会降级，修复入口不死）。
+      assert.doesNotThrow(() => Config({ toolName: 'async_run', settings: { [key]: value } }),
+        `${key} 容忍态 schema 放行`);
+      // 边界合法值不成条（闭区间端点）。
+      assert.deepEqual(resolveSettingsReport({ settings: { [key]: legal } }).issues, [],
+        `${key}=${JSON.stringify(legal)}（边界合法值）不成条`);
+    }
+
+    // 数值表对账：判据源内联的 `NUMERIC_SPECS` ↔ `lib/budget-limits.js` 的
+    // `FIELD_MIN`／`FIELD_MAX`（键序、下界、上界逐项相等；整数档只有
+    // `maxResultChars`）。页面内联表的一侧在 two-planes T23c 对账。
+    assert.deepEqual(NUMERIC_SPECS.map(([key]) => key), Object.keys(limits.FIELD_MAX),
+      '数值字段键集与顺序同 budget-limits');
+    assert.deepEqual(Object.keys(limits.FIELD_MAX), Object.keys(limits.FIELD_MIN),
+      'budget-limits 的上下界键集相同');
+    for (const [key, min, max, integer] of NUMERIC_SPECS) {
+      assert.equal(max, limits.FIELD_MAX[key], `${key} 判据源上界 = budget-limits 上界`);
+      assert.equal(min, limits.FIELD_MIN[key], `${key} 判据源下界 = budget-limits 下界`);
+    }
+    assert.deepEqual(NUMERIC_SPECS.filter(([, , , integer]) => integer).map(([key]) => key), ['maxResultChars'],
+      '整数档字段只有 maxResultChars');
+    assert.ok(NUMERIC_SPECS.every(([, , , integer]) => integer === true || integer === false), '整数标记是布尔');
+
+    // 枚举表：键集、值域与判据源实际判定一致（值域内不成条、值域外 type 条目）。
+    assert.deepEqual(ENUM_SPECS.map(([key]) => key), ['uiLang', 'agentLang'], '022 线枚举字段只有两个语言字段（askUiSeat 退役不判）');
+    for (const [key, values] of ENUM_SPECS) {
+      assert.ok(values.length > 0, `${key} 值域非空`);
+      for (const value of values) {
+        assert.deepEqual(resolveSettingsReport({ settings: { [key]: value } }).issues, [], `${key}=${value} 合法`);
+      }
+      const outside = resolveSettingsReport({ settings: { [key]: 'not-an-option' } });
+      assert.deepEqual(outside.issues.map((issue) => [issue.key, issue.kind, issue.raw]),
+        [[key, 'type', 'not-an-option']], `${key} 值域外成 type 条目`);
+    }
+    assert.deepEqual(resolveSettingsReport({ settings: { askUiSeat: 'corner' } }).issues, [],
+      '退役的 askUiSeat 任意值不判（不进枚举表）');
+  } finally {
+    restoreConfigValidationState(saved);
+  }
+});
+
+test('CFG-STARTUP-RECOVERY-022 §8.1：整体损坏降级基线＋CORRUPT_RAW 放行子句（两跳自续）', () => {
+  setConfigValidationArmed(false);
+  const corruptBaseline = resolveSettingsValue({ settings: 'foo' });
+  assert.ok(Object.values(corruptBaseline).every((value) => value === undefined),
+    '整体损坏的基线是全部 undefined（只作载体）');
+  const corruptCallback = degradedSettingsCallback(corruptBaseline, 'foo');
+  assert.equal(corruptCallback('foo'), 'foo', '与损坏原值相同 → 放行（loader 未变值再解析）');
+  assert.throws(() => corruptCallback('bar'), /type violation: settings must be an object, got "bar"/,
+    '与损坏原值不同 → 判据源拒绝');
+  // 回调接收 schema 已解析的 settings 值（全键对象），不是稀疏 raw。
+  const repair = corruptCallback(resolveSettingsValue({ settings: { pollIntervalMs: 500 } }));
+  assert.equal(repair.pollIntervalMs, 500, '不同但合法的对象放行（降级不拦合法修复）');
+  assert.throws(() => corruptCallback(resolveSettingsValue({ settings: { pollIntervalMs: -5 } })),
+    /type violation: .*pollIntervalMs/, '不同且非法的对象仍拒绝');
+
+  // 两跳自续：toJSON 表达式复活后 CORRUPT_RAW 子句仍在。
+  const serialized = JSON.parse(JSON.stringify({ cb: corruptCallback })).cb;
+  const revived = new Function(`return ${serialized}`)();
+  assert.equal(typeof revived, 'function', '整体损坏回调可自续序列化');
+  assert.equal(revived('foo'), 'foo', '复活副本仍放行相同损坏原值');
+  assert.throws(() => revived('bar'), /settings must be an object/, '复活副本仍拒绝不同值');
+
+  // 字段级降级基线（合法对象但含冲突）不适用 CORRUPT_RAW 子句。
+  const fieldBaseline = resolveSettingsValue({ settings: { defaultWaitMs: 1 } });
+  const fieldCallback = degradedSettingsCallback(fieldBaseline);
+  assert.equal(fieldCallback({ ...fieldBaseline }).defaultWaitMs, 1, '对象基线等值放行');
+  assert.throws(() => fieldCallback('foo'), /settings must be an object/, '对象基线对非对象输入走判据源');
+
+  // 超长原值（> 4096 字符）不嵌放行子句：回调源码里没有这段文本，同一原值
+  // 照常被拒（自包含源码不被无界原文撑大；等值重存由 loader 原值未变这一路
+  // 兜住——真实链见进程内用例）。
+  const longRaw = `x${'y'.repeat(4200)}`;
+  const longCallback = degradedSettingsCallback(resolveSettingsValue({ settings: longRaw }), longRaw);
+  assert.equal(String(longCallback).includes(longRaw), false, '超长原值不嵌进回调源码');
+  assert.equal(String(longCallback).includes('CORRUPT_RAW = null'), true, '超长原值的 CORRUPT_RAW 是 null');
+  assert.throws(() => longCallback(longRaw), /type violation: settings must be an object, got "xy/,
+    '超长原值等值重存照常被拒');
+  // 对照：JSON 文本恰好 4096 字符（含两个引号，即 4094 字符的字符串）仍嵌子句
+  // 并放行；再多一字符就不嵌。
+  const edgeRaw = 'z'.repeat(4094);
+  assert.equal(JSON.stringify(edgeRaw).length, 4096, '前置：边界样本的 JSON 文本恰好 4096 字符');
+  const edgeCallback = degradedSettingsCallback(resolveSettingsValue({ settings: edgeRaw }), edgeRaw);
+  assert.equal(edgeCallback(edgeRaw), edgeRaw, 'JSON 文本恰好 4096 字符的原值仍嵌子句放行');
+  assert.equal(String(degradedSettingsCallback(resolveSettingsValue({ settings: 'z'.repeat(4095) }), 'z'.repeat(4095)))
+    .includes('CORRUPT_RAW = null'), true, 'JSON 文本 4097 字符即不嵌');
+});
+
+test('CFG-STARTUP-RECOVERY-022 §8.1：settings 非对象的 resolveConfig 守卫与判据源同文案', () => {
+  setConfigValidationArmed(false);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', settings: 'foo' }),
+    /\[async-tools\] type violation: settings must be an object, got "foo"/);
+  assert.throws(() => resolveConfig({ toolName: 'async_run', settings: [] }),
+    /type violation: settings must be an object, got \[\]/);
+  assert.doesNotThrow(() => resolveConfig({ toolName: 'async_run', settings: null }),
+    'settings:null 等价缺席（不拒绝）');
+  // 武装回调与 resolveConfig 同文案（同一判据源）。
+  try {
+    setConfigValidationArmed(true);
+    assert.throws(() => Config({ settings: 'foo' }),
+      /\[async-tools\] type violation: settings must be an object, got "foo"/);
+  } finally {
+    setConfigValidationArmed(false);
+  }
+});
+
 test('降级态切换：setConfigValidationDegraded 置未武装；setConfigValidationArmed(true) 清基线再武装（设计 §5.1）', () => {
   try {
     const baseline = resolveSettingsValue({ settings: { defaultWaitMs: 1 } });
@@ -314,14 +538,14 @@ test('降级态切换：setConfigValidationDegraded 置未武装；setConfigVali
     assert.equal(isConfigValidationArmed(), false, '降级记作未武装');
     const again = Config({ settings: { defaultWaitMs: 1 } });
     assert.equal(again.settings.get().defaultWaitMs, 1, '活 schema 节点挂降级回调：基线等值 resolve 放行（行不死）');
-    assert.throws(() => Config({ settings: { defaultWaitMs: 2 } }), /cross-field violation: defaultWaitMs=2/,
+    assert.throws(() => Config({ settings: { defaultWaitMs: 2 } }), /cross-field violation: minWaitMs=20000 > defaultWaitMs=2/,
       '活 schema 节点挂降级回调：与基线不同的非法值拒绝');
 
     // 合法修复 → 换回无基线武装回调：同一份基线等值输入现在照常拒绝
     // （原样重存只在降级期间放行）。
     setConfigValidationArmed(true);
     assert.equal(isConfigValidationArmed(), true, '合法修复后重新武装');
-    assert.throws(() => Config({ settings: { defaultWaitMs: 1 } }), /cross-field violation: defaultWaitMs=1/,
+    assert.throws(() => Config({ settings: { defaultWaitMs: 1 } }), /cross-field violation: minWaitMs=20000 > defaultWaitMs=1/,
       '清基线后原样重存不再放行（武装态对一切非法输入拒绝）');
   } finally {
     setConfigValidationArmed(false);
@@ -600,6 +824,21 @@ test('武装态：布尔开关类型检查拒绝非布尔并给字段名与实�
       (error) => /^(\[async-tools\] cross-field violation:)/.test(error.message) && !/type violation/.test(error.message),
       '跨字段违例优先报出（类型检查不抢既有文案）'
     );
+    // 同一次拒绝的结构化明细两桶都在：冲突条目在前并带 peers，布尔类型条目
+    // （kind＝type）在后——消息只报第一桶，明细不丢第二桶（设置卡两处标记得
+    // 同源）。resolveConfig 同形。
+    for (const reject of [
+      () => Config({ settings: { defaultWaitMs: 1, askTakeover: 'X' } }),
+      () => resolveConfig({ toolName: 'async_run', settings: { defaultWaitMs: 1, askTakeover: 'X' } })
+    ]) {
+      assert.throws(reject, (error) => {
+        assert.deepEqual(error.issues.map((issue) => [issue.key, issue.kind, issue.raw]), [
+          ['minWaitMs', 'conflict', 20000], ['askTakeover', 'type', 'X']
+        ], 'issues：冲突条目在前、布尔类型条目在后');
+        assert.deepEqual(error.issues[0].peers, ['defaultWaitMs'], '冲突条目带 peers');
+        return true;
+      }, '消息只报冲突桶，issues 两桶俱全');
+    }
     // 合法 true/false 照常通过（resolve 不是清洗器）。
     const legal = Config({ settings: { silentFailureGuard: true, askTakeover: false } });
     assert.equal(legal.settings.get().silentFailureGuard, true, '合法 true 放行');
@@ -1060,7 +1299,8 @@ test('进程内（真实链）：投影形态、写入拒绝与行身份字段�
     const { default: z } = await import('@deepseek-ai/schemastery');
     const rehydrated = z(view.schema);
     const settingsNode = rehydrated.dict?.settings;
-    const innerKeys = Object.keys(settingsNode?.inner?.dict ?? {}).sort();
+    const unionBranch = settingsNode?.inner?.list?.find((node) => node?.dict !== undefined);
+    const innerKeys = Object.keys(unionBranch?.dict ?? {}).sort();
     assert.equal(rehydrated.type, 'object', 'form 根为普通对象');
     assert.equal(settingsNode?.type, 'transform', 'settings 子树是 transform 节点');
     assert.equal(innerKeys.length, 23, '内层 23 字段键齐（21 可编辑 + 退役 askUiSeat + Token 优化两键 + 目标继续一键）');
@@ -1215,7 +1455,7 @@ test('进程内（真实链）：三形启动、降级基线与运行中非法�
     const rawBefore = { ...entry.options.config?.settings };
     await assert.rejects(
       () => settings.update(ns, { settings: { defaultWaitMs: 2 } }),
-      /cross-field violation: defaultWaitMs=2/
+      /cross-field violation: minWaitMs=20000 > defaultWaitMs=2/
     );
     assert.equal(liveSettings()?.defaultWaitMs, 30000, '活 Ref 保留旧值（edit 落盘前被拒）');
     assert.deepEqual(entry.options.config?.settings, rawBefore, 'patch 文件不动（拒绝不落盘）');
@@ -1251,7 +1491,7 @@ test('进程内（真实链）：三形启动、降级基线与运行中非法�
     //     会放行落盘、本断言必红（那正是本版要移除的容忍窗形态）。
     await assert.rejects(
       () => settings.update(ns, { settings: { defaultWaitMs: 2 } }),
-      /cross-field violation: defaultWaitMs=2/
+      /cross-field violation: minWaitMs=20000 > defaultWaitMs=2/
     );
     assert.equal(liveSettings()?.defaultWaitMs, 30000, '主行活 Ref 不动（基线来自 t1，主行值原样保留）');
 
@@ -1497,5 +1737,378 @@ test('进程内（真实链）：启动损坏布尔→降级运行、原值显�
     setConfigValidationArmed(false);
     chain.clearSnapshot();
     chain.clearDegraded();
+  }
+});
+
+/** 真实链上的告警读数：宿主日志缓冲里每条消息的「来源名：正文」（跨本包与 loader 两处告警）。 */
+function loggerTextsOf(ctx) {
+  return (ctx.logger?.buffer ?? []).map((message) => {
+    const body = (message.args ?? []).map((arg) => (arg instanceof Error ? arg.message : String(arg))).join(' ');
+    return `${message.name}: ${body}`;
+  });
+}
+
+const RECOVERY_CHAIN_ANCHORS = () => Promise.all([
+  loadOfflineSafe('@deepseek-ai/cordis'),
+  loadOfflineSafe('@deepseek-ai/cordis-plugin-loader'),
+  loadOfflineSafe('@deepseek-ai/dsh-config-editor'),
+  loadOfflineSafe('@deepseek-ai/dsh-settings'),
+  loadOfflineSafe('@deepseek-ai/dsh-app-boot')
+]);
+
+test('进程内（真实链·CFG-STARTUP-RECOVERY-022 §8.1 B1／B2／R5）：整份回退、确有差异的 volatile 提交零告警、四样本逐档降级、超长原值等值重存被拒且行不死', async (t) => {
+  const anchors = await RECOVERY_CHAIN_ANCHORS();
+  if (anchors.some((m) => m === undefined)) {
+    t.skip(HOST_SKIP_REASON);
+    return;
+  }
+  const chain = await getChain();
+  const { standin, settings, loader, ctx } = chain;
+  const { readDegradedMode, readDegradedIssues, readFixLocations, readSnapshot } = await import('../lib/settings.js');
+  const pluginSpec = relative(join(WORK, 'comp'), join(HERE, '_host-row-standin.mjs')).split(sep).join('/');
+  /** 用例内创建的运行时行 → 收尾修复值（对象＝就地覆盖到现值；`'whole-object'`＝整份换成合法对象）。 */
+  const settlePatches = new Map();
+  /**
+   * 模拟新进程初态（回调复位容忍）后装载一行持久值给定的宿主行。运行时行只做
+   * 拒绝类与就地提交类写入（落盘类写入会触发 reconcile 拆运行时行，见 A-F10）。
+   */
+  const bootRow = async (id, persisted) => {
+    setConfigValidationArmed(false);
+    await loader.create({ id, name: pluginSpec, config: { settings: persisted } }, 'include');
+    await loader.await();
+    settlePatches.set(id, {});
+    return loader.resolve(`include:${id}`);
+  };
+  /**
+   * 收尾：把用例内创建的运行时行修成合法值后拆除。带着非法原文被拆的行会在
+   * 后续任何一次落盘 reconcile 时被重解析（装置事实）——合法原文让那次重解析
+   * 无害，不污染后续用例的模块级状态。
+   */
+  const settleRows = async () => {
+    for (const [id, repair] of [...settlePatches]) {
+      let entry;
+      try {
+        entry = loader.resolve(`include:${id}`);
+      } catch {
+        settlePatches.delete(id);
+        continue;
+      }
+      settlePatches.delete(id);
+      if (entry === undefined || entry.fiber?.state !== 2) continue;
+      const current = entry.options.config?.settings;
+      const next = repair === 'whole-object' || current === null || typeof current !== 'object' || Array.isArray(current)
+        ? { ...BASE_SETTINGS }
+        : { ...current, ...repair };
+      await entry.update({ ...entry.options, config: { settings: next } });
+      await loader.await();
+      entry.parent.remove(id);
+    }
+    await loader.await();
+  };
+  const liveOf = (entry) => entry.fiber?.effectiveConfig?.settings?.get?.();
+  const updateSettingsOf = (entry, patch) => entry.update({
+    ...entry.options,
+    config: { ...entry.options.config, settings: { ...entry.options.config.settings, ...patch } }
+  });
+  const stderrChunks = [];
+  const realStderrWrite = process.stderr.write.bind(process.stderr);
+  process.stderr.write = (chunk) => { stderrChunks.push(String(chunk)); return true; };
+  try {
+    const factory = resolveSettingsValue({});
+    // ── B1 整份回退：两坏一好——pollIntervalMs 越界、maxResultChars 是合法自定义值。
+    const whole = await bootRow('f04-cfg-whole', { ...BASE_SETTINGS, pollIntervalMs: -5, maxResultChars: 50000 });
+    assert.equal(whole.fiber?.state, 2, '整份回退下行激活（修复入口不死）');
+    assert.equal(standin.STATE.wirings.at(-1)?.degraded, true, '该行装配侧自检失败（降级接线）');
+    assert.equal(readDegradedMode(), 'startup', '模式＝startup');
+    assert.deepEqual(readSnapshot(), factory,
+      '回退是整份出厂值——合法的自定义值不保留（逐字段回退会让 maxResultChars 留下 50000）');
+    assert.equal(readSnapshot().maxResultChars, 12000, '合法自定义的 maxResultChars 在降级期也按出厂值运行');
+    assert.deepEqual(readDegradedIssues().map((issue) => [issue.key, issue.kind, issue.raw, issue.rawReadable, issue.message]),
+      [['pollIntervalMs', 'range', -5, true, 'pollIntervalMs=-5 is outside the allowed range [1, 2147483647]']],
+      '明细恰一条 pollIntervalMs——合法自定义值不成条');
+    assert.match(String(chain.readDegraded()), /type violation: pollIntervalMs=-5 is outside the allowed range/,
+      '降级详情是判据源原文');
+    const viewWhole = settings.describe().find((row) => row.ns === 'f04-cfg-whole');
+    assert.equal(viewWhole?.value?.settings?.pollIntervalMs, -5, '值投影保留坏原值（修复依据）');
+    assert.equal(viewWhole?.value?.settings?.maxResultChars, 50000, '值投影保留合法自定义值（原样可改）');
+    const decodeWhole = await clientValidate(viewWhole.schema, viewWhole.value);
+    assert.equal(decodeWhole.ok, true, `降级态表单可渲染：${decodeWhole.message ?? ''}`);
+    assert.equal(readFixLocations()?.profilePatch, join(WORK, 'profile', 'cordis.patch.yml'), '修复位置：profile 补丁的实际路径');
+    assert.equal(readFixLocations()?.homePatch, join(WORK, 'home', 'cordis.patch.yml'), '修复位置：HOME 补丁的拼接口径');
+    assert.equal(readFixLocations()?.cliPatches, undefined, '测试进程没有 --patch：cliPatches 缺席');
+
+    // ── B2／R5：确有差异的 volatile 提交（补一个与出厂值相等的键——物化后的值
+    //    不变、原文不同，loader 走 `_commitVolatile`）。与降级基线等值：跳过自检，
+    //    本包与 loader 两处告警各零条、明细与快照不动、行不重挂。
+    const appliesBefore = standin.STATE.applies;
+    let internalConfigCalls = 0;
+    const offCounter = whole.fiber.ctx.on('internal/config', (fiber, next) => {
+      internalConfigCalls += 1;
+      return next();
+    });
+    let warnsBefore = loggerTextsOf(ctx).length;
+    let stderrBefore = stderrChunks.length;
+    await updateSettingsOf(whole, { agentManageGoal: false });
+    await loader.await();
+    offCounter();
+    assert.equal(internalConfigCalls, 1, '这次提交确实走到 volatile 就地提交（internal/config waterfall 被调用一次）');
+    assert.equal(whole.options.config.settings.agentManageGoal, false, '原文已补上该键（确有差异）');
+    assert.equal(standin.STATE.applies, appliesBefore, '未重挂（就地提交路径）');
+    assert.equal(whole.fiber?.state, 2, '行保持激活');
+    let newWarns = loggerTextsOf(ctx).slice(warnsBefore);
+    assert.equal(newWarns.filter((line) => /volatile config update failed/.test(line)).length, 0,
+      `loader 的「volatile config update failed」零条：${JSON.stringify(newWarns)}`);
+    assert.equal(newWarns.filter((line) => /最近提交的原始值自检失败/.test(line)).length, 0,
+      `本包的「最近提交的原始值自检失败」零条：${JSON.stringify(newWarns)}`);
+    assert.deepEqual(stderrChunks.slice(stderrBefore), [], '模型可见告警零条（stderr）');
+    assert.match(String(chain.readDegraded()), /type violation: pollIntervalMs=-5/, '降级详情未被改写');
+    assert.deepEqual(readDegradedIssues().map((issue) => issue.key), ['pollIntervalMs'], '明细不变');
+    assert.equal(readSnapshot().maxResultChars, 12000, '快照仍是出厂值');
+    assert.equal(readDegradedMode(), 'startup', '模式不变');
+
+    // 对照腿（证明告警捕获通道有效）：与基线不同的非法值——照常拒绝并两处告警，
+    // 活 Ref 不动、行不死、明细保留启动时的坏值。
+    warnsBefore = loggerTextsOf(ctx).length;
+    stderrBefore = stderrChunks.length;
+    await updateSettingsOf(whole, { pollIntervalMs: -7 });
+    await loader.await();
+    newWarns = loggerTextsOf(ctx).slice(warnsBefore);
+    assert.ok(newWarns.some((line) => /最近提交的原始值自检失败.*pollIntervalMs=-7/.test(line)),
+      `对照腿：本包登记「最近提交的原始值自检失败」：${JSON.stringify(newWarns)}`);
+    assert.ok(newWarns.some((line) => /volatile config update failed/.test(line)),
+      `对照腿：loader 记「volatile config update failed」：${JSON.stringify(newWarns)}`);
+    assert.ok(stderrChunks.slice(stderrBefore).some((chunk) => chunk.includes('最近提交的设置未生效')),
+      '对照腿：模型可见告警在场');
+    assert.equal(whole.fiber?.state, 2, '对照腿：被拒的提交不打死行');
+    assert.equal(liveOf(whole)?.pollIntervalMs, -5, '对照腿：活 Ref 保持原值（不吃进 -7）');
+    assert.deepEqual(readDegradedIssues().map((issue) => [issue.key, issue.raw]), [['pollIntervalMs', -5]],
+      '对照腿：明细仍是启动时的持久坏值（未落盘的坏值不替换明细）');
+    assert.equal(readDegradedMode(), 'startup', '对照腿：启动降级期间模式不改写成 runtime');
+
+    // 修复：pollIntervalMs 改回合法值——就地提交生效，降级清空、重新武装，
+    // 快照按用户的完整合法值运行（合法自定义 maxResultChars=50000 回来）。
+    await updateSettingsOf(whole, { pollIntervalMs: 500 });
+    await loader.await();
+    assert.equal(whole.fiber?.state, 2, '修复提交后行激活');
+    assert.equal(isConfigValidationArmed(), true, '合法提交后重新武装');
+    assert.equal(readDegradedMode(), undefined, '修复后模式清空');
+    assert.equal(chain.readDegraded(), undefined, '修复后降级详情清空');
+    assert.deepEqual(readDegradedIssues(), [], '修复后明细清空');
+    assert.equal(readFixLocations(), undefined, '修复后修复位置清空');
+    assert.equal(readSnapshot().pollIntervalMs, 500, '快照按修复值运行');
+    assert.equal(readSnapshot().maxResultChars, 50000, '快照按用户的合法自定义值运行（整份恢复，不是只恢复被修的键）');
+    assert.equal(liveOf(whole)?.maxResultChars, 50000, '活 Ref 同步');
+    const viewFixed = settings.describe().find((row) => row.ns === 'f04-cfg-whole');
+    assert.equal(viewFixed?.value?.settings?.pollIntervalMs, 500, '值投影显示修复值');
+
+    // ── 四样本逐档降级：上界、整数性、ask 下界、provider 类型——各自只成自己的一条。
+    //    每行记下修复值：收尾前先修成合法值再拆（带上非法原文被拆的运行时行会在
+    //    后续任何一次落盘 reconcile 时被重解析——合法原文让这次重解析无害）。
+    /** @type {[string, object, string, string, string, unknown][]} */
+    const samples = [
+      ['f04-cfg-upper', { maxWaitMs: 2147483648 }, 'maxWaitMs', 'range', 'maxWaitMs=2147483648 is outside the allowed range [1, 2147483647]', 600000],
+      ['f04-cfg-int', { maxResultChars: 1.5 }, 'maxResultChars', 'type', 'maxResultChars must be an integer, got 1.5', 12000],
+      ['f04-cfg-ask', { askTimeoutMs: 5 }, 'askTimeoutMs', 'range', 'askTimeoutMs=5 is outside the allowed range [10000, 600000]', 60000],
+      ['f04-cfg-provider', { subagentProvider: 5 }, 'subagentProvider', 'type', 'subagentProvider must be a string, got number 5', 'spawn']
+    ];
+    for (const [id, patch, key, kind, message, repair] of samples) {
+      const row = await bootRow(id, { ...BASE_SETTINGS, ...patch });
+      settlePatches.set(id, { [key]: repair });
+      assert.equal(row.fiber?.state, 2, `${key}：行激活`);
+      assert.equal(readDegradedMode(), 'startup', `${key}：模式＝startup`);
+      assert.deepEqual(readDegradedIssues().map((issue) => [issue.key, issue.kind, issue.raw, issue.message]),
+        [[key, kind, patch[key], message]], `${key}：明细恰一条`);
+      assert.ok(String(chain.readDegraded()).includes(message), `${key}：降级详情带判据源原文`);
+      assert.deepEqual(readSnapshot(), factory, `${key}：整份回退`);
+      const view = settings.describe().find((entry) => entry.ns === id);
+      assert.equal(view?.value?.settings?.[key], patch[key], `${key}：值投影保留原值`);
+      const decode = await clientValidate(view.schema, view.value);
+      assert.equal(decode.ok, true, `${key}：降级态表单可渲染：${decode.message ?? ''}`);
+    }
+
+    // ── B5 超长原值（JSON 文本 > 4096 字符）：不嵌放行子句。
+    //    真实链事实：标量形态的「等值重存」在 loader 眼里是无差异提交——
+    //    `Entry.update` 不进 `_commitVolatile`（没有告警、行不死、明细与活 Ref
+    //    不动）。「同一超长值到了回调手里会被拒」由单元锚覆盖（本文件
+    //    CORRUPT_RAW 用例的 `longCallback`）；与超长原值不同的候选在这里照常
+    //    自检登记并被拒。
+    const longRaw = `x${'y'.repeat(4200)}`;
+    const overlong = await bootRow('f04-cfg-long', longRaw);
+    settlePatches.set('f04-cfg-long', 'whole-object');
+    assert.equal(overlong.fiber?.state, 2, '超长原值：行激活');
+    assert.deepEqual(readDegradedIssues().map((issue) => [issue.key, issue.kind, issue.rawReadable]),
+      [[null, 'corrupt', true]], '超长原值：仍恰一条 corrupt 明细（rawReadable 为真）');
+    assert.equal(readDegradedIssues()[0].raw, longRaw, '明细的 raw 是完整原值');
+    let longCalls = 0;
+    const offLong = overlong.fiber.ctx.on('internal/config', (fiber, next) => {
+      longCalls += 1;
+      return next();
+    });
+    warnsBefore = loggerTextsOf(ctx).length;
+    stderrBefore = stderrChunks.length;
+    await overlong.update({ ...overlong.options, config: { settings: longRaw } });
+    await loader.await();
+    offLong();
+    assert.equal(longCalls, 0, '等值重存无差异：loader 不提交（不进 volatile 就地提交）');
+    assert.deepEqual(loggerTextsOf(ctx).slice(warnsBefore), [], '等值重存：两处告警零条');
+    assert.deepEqual(stderrChunks.slice(stderrBefore), [], '等值重存：模型可见告警零条');
+    assert.equal(overlong.fiber?.state, 2, '等值重存：行不死');
+    assert.equal(liveOf(overlong), longRaw, '等值重存：活 Ref 保持原值');
+    assert.deepEqual(readDegradedIssues().map((issue) => issue.key), [null], '明细保留启动时的损坏条目');
+    assert.equal(readDegradedMode(), 'startup', '模式仍是 startup');
+    // 形态相同、值不同的另一份长串：确有差异的提交——没有放行子句，照常自检
+    // 登记并被拒（两处告警），活 Ref 与明细不动、行不死。
+    const otherLong = `x${'z'.repeat(4200)}`;
+    warnsBefore = loggerTextsOf(ctx).length;
+    stderrBefore = stderrChunks.length;
+    await overlong.update({ ...overlong.options, config: { settings: otherLong } });
+    await loader.await();
+    newWarns = loggerTextsOf(ctx).slice(warnsBefore);
+    assert.ok(newWarns.some((line) => /最近提交的原始值自检失败/.test(line)),
+      `另一份长串：本包登记自检失败：${JSON.stringify(newWarns)}`);
+    assert.ok(newWarns.some((line) => /volatile config update failed/.test(line)), '另一份长串：loader 记拒绝');
+    assert.ok(stderrChunks.slice(stderrBefore).some((chunk) => chunk.includes('最近提交的设置未生效')),
+      '另一份长串：模型可见告警在场');
+    assert.equal(overlong.fiber?.state, 2, '另一份长串被拒：行不死');
+    assert.equal(liveOf(overlong), longRaw, '另一份长串被拒：活 Ref 保持原值');
+    assert.deepEqual(readDegradedIssues().map((issue) => [issue.key, issue.raw]), [[null, longRaw]],
+      '明细仍是启动时的原值');
+
+    // ── 收尾：逐行修成合法值（降级清空、重新武装）后拆除。
+    await settleRows();
+    assert.equal(isConfigValidationArmed(), true, '最后一次合法修复后重新武装');
+    assert.equal(readDegradedMode(), undefined, '收尾后模式清空');
+    assert.deepEqual(readDegradedIssues(), [], '收尾后明细清空');
+  } finally {
+    process.stderr.write = realStderrWrite;
+    try {
+      await settleRows();
+    } catch { /* 收尾失败不掩盖用例本体结论；下一用例各自复位 */ }
+    setConfigValidationArmed(false);
+    chain.clearSnapshot();
+    chain.clearDegraded();
+  }
+});
+
+test('进程内（真实链·CFG-STARTUP-RECOVERY-022 §8.1 B3／B4）：整体损坏的字符串与数组形态——降级、原值在场、一次整份 set 往返自愈', async (t) => {
+  const anchors = await RECOVERY_CHAIN_ANCHORS();
+  if (anchors.some((m) => m === undefined)) {
+    t.skip(HOST_SKIP_REASON);
+    return;
+  }
+  const { readDegradedMode, readDegradedIssues, readFixLocations, readSnapshot, clearSnapshot, clearDegraded } = await import('../lib/settings.js');
+  const pluginSpec = relative(join(WORK, 'comp'), join(HERE, '_host-row-standin.mjs')).split(sep).join('/');
+  const factory = resolveSettingsValue({});
+  const booted = [];
+  /**
+   * 独立组合：宿主行在文件层（bundle 的 insert 补丁引入），组合文件里的持久值
+   * 就是整体损坏——这样 settings RPC 的整份 set 能落到文件层并往返。
+   */
+  const bootCorrupt = async (tag, settingsYaml) => {
+    const profileDir = join(WORK, `profile-${tag}`);
+    const homeDir = join(WORK, `home-${tag}`);
+    const compDir = join(WORK, `comp-${tag}`);
+    prepareProfile(profileDir, 'host', 'f04-cfg-host', pluginSpec);
+    prepareDir(compDir);
+    writeFileSync(join(compDir, 'cordis.yml'), `- id: f04-cfg-host\n  name: ${pluginSpec}\n  config:\n    settings: ${settingsYaml}\n`);
+    setConfigValidationArmed(false);
+    const ctx = await bootComposition(profileDir, homeDir, compDir, 'cordis.yml');
+    booted.push(ctx);
+    return { ctx, profileDir, homeDir };
+  };
+  try {
+    for (const [tag, settingsYaml, rawValue, shown] of [
+      ['str', '"foo"', 'foo', '"foo"'],
+      ['arr', '[1, 2]', [1, 2], '[1,2]']
+    ]) {
+      const { ctx, profileDir, homeDir } = await bootCorrupt(tag, settingsYaml);
+      const loader = ctx.get('loader');
+      const settingsService = ctx.get('settings');
+      const rowOf = () => loader.resolve('include:f04-cfg-host');
+      assert.equal(rowOf()?.fiber?.state, 2, `${tag}：整体损坏的宿主行激活（loader 接受该形态并走到 apply）`);
+      assert.equal(readDegradedMode(), 'startup', `${tag}：模式＝startup`);
+      assert.deepEqual(readDegradedIssues().map((issue) => [issue.key, issue.kind, issue.raw, issue.rawReadable, issue.message]),
+        [[null, 'corrupt', rawValue, true, `settings must be an object, got ${shown}`]], `${tag}：恰一条 corrupt 明细`);
+      assert.deepEqual(readSnapshot(), factory, `${tag}：整份回退`);
+      assert.equal(readFixLocations()?.profilePatch, join(profileDir, 'cordis.patch.yml'), `${tag}：profile 补丁路径`);
+      assert.equal(readFixLocations()?.homePatch, join(homeDir, 'cordis.patch.yml'), `${tag}：HOME 补丁路径`);
+      const view = settingsService.describe().find((row) => row.ns === 'f04-cfg-host');
+      assert.deepEqual(view?.value?.settings, rawValue, `${tag}：值投影保留整份原值`);
+      const decode = await clientValidate(view.schema, view.value);
+      assert.equal(decode.ok, true, `${tag}：降级态表单可渲染：${decode.message ?? ''}`);
+
+      // 往返：一次 `set ['settings']` 落成合法对象——降级清空、重新武装、快照与
+      // 活 Ref 按新值运行。
+      await settingsService.mutate('f04-cfg-host', [{ op: 'set', path: ['settings'], value: { ...BASE_SETTINGS, pollIntervalMs: 700 } }]);
+      await loader.await();
+      assert.equal(rowOf()?.fiber?.state, 2, `${tag}：整份 set 后行激活`);
+      assert.equal(readDegradedMode(), undefined, `${tag}：往返后模式清空`);
+      assert.deepEqual(readDegradedIssues(), [], `${tag}：往返后明细清空`);
+      assert.equal(readFixLocations(), undefined, `${tag}：往返后修复位置清空`);
+      assert.equal(isConfigValidationArmed(), true, `${tag}：往返后重新武装`);
+      assert.equal(readSnapshot().pollIntervalMs, 700, `${tag}：快照按新值运行`);
+      assert.equal(rowOf()?.fiber?.effectiveConfig?.settings?.get?.()?.pollIntervalMs, 700, `${tag}：活 Ref 吃进新值`);
+      const viewAfter = settingsService.describe().find((row) => row.ns === 'f04-cfg-host');
+      assert.equal(viewAfter?.value?.settings?.pollIntervalMs, 700, `${tag}：值投影显示新值`);
+      // 自愈后的武装态：把整体损坏再存回去照常拒绝、不落盘。
+      await assert.rejects(
+        () => settingsService.mutate('f04-cfg-host', [{ op: 'set', path: ['settings'], value: rawValue }]),
+        (error) => /settings must be an object/.test(error.message),
+        `${tag}：自愈后整体损坏值不再放行`
+      );
+      assert.equal(rowOf()?.fiber?.effectiveConfig?.settings?.get?.()?.pollIntervalMs, 700, `${tag}：被拒的回退不动活 Ref`);
+    }
+
+    // 数组形态的另一条修复路（宿主事实）：文件层主行上逐字段 set 也能自愈——
+    // settings 服务把用户补丁层写成 `settings: {pollIntervalMs: 700}`，整键替换
+    // 组合层里的损坏标量，生效值是补齐默认值的合法对象。运行时行（不在组合层）
+    // 没有这条路：宿主路径操作对数组下标报错——整份损坏只能整份修（见下）。
+    {
+      const { ctx } = await bootCorrupt('arr2', '[1, 2]');
+      const loader = ctx.get('loader');
+      const settingsService = ctx.get('settings');
+      await settingsService.mutate('f04-cfg-host', [{ op: 'set', path: ['settings', 'pollIntervalMs'], value: 700 }]);
+      await loader.await();
+      assert.equal(loader.resolve('include:f04-cfg-host')?.fiber?.state, 2, '文件层主行逐字段 set 后行激活');
+      assert.equal(readDegradedMode(), undefined, '文件层主行逐字段 set 后模式清空');
+      assert.deepEqual(readDegradedIssues(), [], '文件层主行逐字段 set 后明细清空');
+      assert.equal(isConfigValidationArmed(), true, '文件层主行逐字段 set 后重新武装');
+      assert.equal(readSnapshot().pollIntervalMs, 700, '文件层主行逐字段 set 后快照按新值运行');
+      const patchText = readFileSync(settingsService.documentPath, 'utf8');
+      assert.match(patchText, /settings:\s*\n\s*pollIntervalMs: 700/, '用户补丁层整键替换了损坏标量');
+      // 等值重存（loader 原值未变的再解析同一路）：CORRUPT_RAW 子句放行——
+      // 就地提交等值数组，两处告警零条、行不死、明细保留。
+      setConfigValidationArmed(false);
+      await loader.create({ id: 'f04-cfg-arr', name: pluginSpec, config: { settings: [1, 2] } }, 'include');
+      await loader.await();
+      const row = loader.resolve('include:f04-cfg-arr');
+      assert.equal(row.fiber?.state, 2, '数组形态运行时行激活');
+      assert.deepEqual(readDegradedIssues().map((issue) => [issue.key, issue.kind]), [[null, 'corrupt']], '数组形态恰一条 corrupt');
+      // 运行时行的逐字段 set：宿主把该行视作被覆盖层，直接拒写。
+      await assert.rejects(
+        () => settingsService.mutate('f04-cfg-arr', [{ op: 'set', path: ['settings', 'pollIntervalMs'], value: 700 }]),
+        /out of range|overridden/,
+        '运行时行的逐字段 set 被拒（整份损坏只能整份修）'
+      );
+      const warnsBefore = loggerTextsOf(ctx).length;
+      await row.update({ ...row.options, config: { settings: [1, 2] } });
+      await loader.await();
+      assert.deepEqual(loggerTextsOf(ctx).slice(warnsBefore), [], '等值数组重存：两处告警零条（CORRUPT_RAW 子句放行）');
+      assert.equal(row.fiber?.state, 2, '等值数组重存：行不死');
+      assert.deepEqual(readDegradedIssues().map((issue) => issue.key), [null], '等值重存后明细保留启动时的损坏条目');
+      // 整份替换成合法对象：就地提交生效，降级清空。
+      await row.update({ ...row.options, config: { settings: { ...BASE_SETTINGS } } });
+      await loader.await();
+      assert.equal(row.fiber?.state, 2, '整份替换后行激活');
+      assert.equal(readDegradedMode(), undefined, '整份替换后模式清空');
+      assert.deepEqual(readDegradedIssues(), [], '整份替换后明细清空');
+      assert.equal(isConfigValidationArmed(), true, '整份替换后重新武装');
+      row.parent.remove('f04-cfg-arr');
+    }
+  } finally {
+    setConfigValidationArmed(false);
+    clearSnapshot();
+    clearDegraded();
+    for (const ctx of booted) await ctx.dispose?.();
   }
 });

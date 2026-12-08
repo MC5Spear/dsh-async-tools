@@ -26,7 +26,7 @@ import { JOB_RESULT_EVENT } from '../lib/delivery-sources.js';
 import { t } from '../lib/text.js';
 import { subagentContract } from '../lib/host-contract.js';
 import { AgentTarget, resetAgentBaselines, describeEntry } from '../lib/wait-agent-target.js';
-import { checkedTool, descendantRows, inboxPayload, unpinSubagentForm } from './_helpers.mjs';
+import { assertOutputShape, checkedTool, descendantRows, inboxPayload, unpinSubagentForm, validateJsonSchemaValue } from './_helpers.mjs';
 
 // delivery.js 静态依赖 @deepseek-ai/dsh-llm（宿主链）——离线守卫禁止测试文件
 // 静态闭包触达宿主链，与 workflow/wait 同走 loadOfflineSafe 动态装载。
@@ -3546,12 +3546,18 @@ hostTest('L9 装载中途抛错：行注销恒执行、已就位处置器执行�
   assert.equal(rig1.state.onCalls.length, 0, '早期形零监听（五清理项全跳过）');
   assert.equal(ledger.claimedDisposers.size, 0, 'claimed 无残留');
 
-  // 时点一（早期，另一形）：resolveConfig 跨字段违例抛错——同档断言。
+  // 时点一（早期，另一形）：resolveConfig 的判据源对跨字段违例抛错——同档断言。
+  // 文案是需求 5.7.4 的冲突原文（`左键=左值 > 右键=右值`）：冲突条目的对侧字段
+  // 是链式配对的右键——`minYieldMs` 的对侧是 `defaultYieldMs`（不是 `maxYieldMs`），
+  // `error.issues` 的冲突条目与之同判。
   resetDeliveryLedger();
   const rig1b = rowRig();
   assert.throws(() => applyRow(rig1b.ctx, {
     toolName: 'async_run', settings: { minYieldMs: 30000, maxYieldMs: 25000 }
-  }), /minYieldMs(?:=\d+)? > maxYieldMs/, '跨字段违例在 resolveConfig 抛错（容忍自检回调与 assertCrossFieldOrder 两种文案）');
+  }), (error) => /cross-field violation: minYieldMs=30000 > defaultYieldMs=20000/.test(error.message)
+    && !/type violation/.test(error.message)
+    && error.issues.some((issue) => issue.key === 'minYieldMs' && issue.kind === 'conflict'),
+  '跨字段违例在 resolveConfig 抛错（判据源冲突原文；issues 带冲突条目）');
   runRowDisposers(rig1b.state);
   assert.equal(ledger.rowsCount(), 0, '行出册无泄漏');
   assert.equal(rig1b.state.onCalls.length, 0, 'resolveConfig 形同样零监听');
@@ -4404,6 +4410,42 @@ hostTest('REC-J：等待出口注记两分——续段附带给 partialDelivered
   }
 });
 
+hostTest('WAIT-FAILED-OUTPUT-01：空输出失败作业的后续查询带「已交付」注记，failed 出口仍须通过 output.schema（修前必红）', async () => {
+  const rig = await buildRig('fail-note');
+  try {
+    // 作业在启动阶段失败：没有退出码、没有输出（真机形态）。首访交付失败状态，
+    // 第二次查询终态已交付、注释走 alreadyDelivered 分支——failed 出口因此可能
+    // 携带 note；修前 failed 的 oneOf 分支没有 note，宿主报输出格式不合法，失败
+    // 详情随整条结果一起丢失（WAIT-FAILED-OUTPUT-01）。
+    const jobId = rig.ctx.jobs.start({
+      kind: 'at-r57-cmd', label: 'failed before output', owner: rig.parent.id,
+      run() {
+        return { cancel() {}, done: Promise.resolve({ status: 'failed', detail: 'spawn ENOENT' }) };
+      }
+    });
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+    const first = await rig.waiter.execute(waitArgs(jobId), rig.exec());
+    assert.equal(first.status, 'failed', '前置：启动失败的终态如实返回');
+    assert.equal(first.output, '', '前置：失败作业没有输出');
+    const second = await rig.waiter.execute(waitArgs(jobId), rig.exec());
+    assert.equal(second.status, 'failed', '查询仍按失败终态返回');
+    assert.match(second.note ?? '', /already finished|先前已交付/,
+      '前置：failed 出口确实携带「已交付」注记');
+    // checkedTool 已对每次返回做 output.schema 校验；这里显式再验一次，让本用例
+    // 的回归目标（failed 分支缺 note ⇒ 匹配 0 支）在断言信息里直说。
+    assertOutputShape(rig.waiter, second, 'failed + note');
+    // 活性证明：把同一取值交给「删掉 note 的 failed 分支」（修前形态）必须被判
+    // 违规——否则上面两条断言对 schema 缺口恒真。
+    const schema = JSON.parse(JSON.stringify(rig.waiter.output.schema));
+    const failedBranch = schema.oneOf.find((branch) => branch.properties?.status?.const === 'failed');
+    delete failedBranch.properties.note;
+    const violations = validateJsonSchemaValue(schema, JSON.parse(JSON.stringify(second)), 'value');
+    assert.ok(violations.length > 0, '修前 failed 分支缺 note 的形态必须被判违规');
+  } finally {
+    await rig.dispose();
+  }
+});
+
 
 // ── CRE 系列（ACCEPT-BATCH-01，设计 §2.6「批次与窗口」：创建认领）──────────
 // 创建类调用（async_run/async_workflow）在 execute 入口登记「在途创建」（0.2.2
@@ -4955,6 +4997,158 @@ hostTest('RN-E：同批重复释放或重查——第二次触发零新 send；�
   assert.equal(rig.calls.inject.length, 14, '重复 readSettled 零新 send');
   assert.match(textOf(rig.calls.inject[13]), /2 more settled job|另有 2 个/,
     '聚合计数＝2（14/15），不因重查放大');
+});
+
+// ═══ COPY-S01：完成消息折叠标题的计数与措辞（需求 5.7.10 表）═══
+//
+// 标题只数**实际呈现的已就绪结果**：延后说明、读取失败注记都不算结果。
+// 四情形分别为单结果点名作业、多结果报数量、仅延后提醒报待领取、其余报更新。
+// 修前形态（可辨反例）：一律「async job result × {count}」，count 取 queue.length
+// ——把延后项与读错注记一并算成结果；单结果不点名作业。
+hostTest('COPY-S01a：单个就绪结果标题点名该作业（用宿主作业 ID）', async () => {
+  const rig = sRig({});
+  await rig.readyJob('job-copy-s01-a1', 'A1-BODY');
+  assert.equal(rig.calls.inject.length, 1, '前置：单个就绪结果一条完成消息');
+  assert.equal(rig.calls.inject[0].source.summary, 'Job result: job-copy-s01-a1',
+    '单个结果用该作业实际 ID');
+});
+
+hostTest('COPY-S01b：多个就绪结果——空闲合并消息报「{数量} 份作业结果」（两语）', async () => {
+  {
+    const rig = sRig({ status: 'idle' });
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-copy-s01-b1', 'B1-BODY');
+    await rig.readyJob('job-copy-s01-b2', 'B2-BODY');
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, '前置：空闲路径合并为一条 followup');
+    assert.equal(rig.calls.followup[0].source.summary, '2 job results',
+      '两份就绪结果计数 2');
+  }
+  {
+    const rig = sRig({ status: 'idle', lang: 'zh' });
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-copy-s01-b3', 'B3-BODY');
+    await rig.readyJob('job-copy-s01-b4', 'B4-BODY');
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, '前置：zh 空闲路径合并为一条 followup');
+    assert.equal(rig.calls.followup[0].source.summary, '2 份作业结果',
+      'zh 计数档逐字');
+  }
+});
+
+hostTest('COPY-S01c：延后项不计——10 份就绪＋2 份延后合并标题报 10', async () => {
+  const rig = sRig({ status: 'idle' });
+  const token = ledger.claimWait(rig.OWNER);
+  for (let i = 1; i <= 12; i += 1) {
+    await rig.readyJob(`job-copy-s01-c${String(i).padStart(2, '0')}`, `C-${String(i)}`);
+  }
+  await ledger.releaseWait(token, rig.OWNER);
+  assert.equal(rig.calls.followup.length, 1, '前置：空闲路径合并为一条 followup');
+  const message = rig.calls.followup[0];
+  assert.equal(message.source.summary, '10 job results',
+    `延后 2 项不计（实得 ${String(message.source.summary)}）`);
+  const text = textOf(message);
+  assert.equal((text.match(/C-\d+/g) ?? []).length, 10, '正文实际呈现 10 份结果');
+  assert.match(text, /job-copy-s01-c11/, '第 11 项以延后说明在场（未丢）');
+  assert.match(text, /job-copy-s01-c12/, '第 12 项以延后说明在场（未丢）');
+});
+
+hostTest('COPY-S01d：仅待领取——单条延后提醒标题报待领取，不报 1 份结果', async () => {
+  const rig = sRig({});
+  const token = ledger.claimWait(rig.OWNER);
+  for (let i = 1; i <= 11; i += 1) {
+    await rig.readyJob(`job-copy-s01-d${String(i).padStart(2, '0')}`, `D-${String(i)}`);
+  }
+  await ledger.releaseWait(token, rig.OWNER);
+  assert.equal(rig.calls.inject.length, 11, '前置：10 条结果＋1 条延后说明');
+  assert.equal(rig.calls.inject[10].source.summary, 'Job result pending',
+    '通知仅含延后提醒＝待领取');
+});
+
+hostTest('COPY-S01e：读取失败不算结果——读错注记标题报更新', async () => {
+  const rig = sRig({});
+  ledger.noteJobStarted(rig.ctx, rig.config, 'job-copy-s01-e1', rig.OWNER);
+  const entry = ledger.jobs.get('job-copy-s01-e1');
+  entry.terminal = { status: 'completed' };
+  rig.ctx.jobs.read = async () => { throw new Error('copy-s01 read failed'); };
+  await ledger.readSettled('job-copy-s01-e1');
+  assert.equal(entry.readFailed, true, '前置：读取失败定论');
+  assert.equal(rig.calls.inject.length, 1, '前置：失败注记一条');
+  assert.match(textOf(rig.calls.inject[0]), /\[read failed\]|\[读取失败\]/,
+    '前置：注记含失败标记');
+  assert.equal(rig.calls.inject[0].source.summary, 'Job result update',
+    '读错只报更新，不冒充结果数');
+});
+
+hostTest('COPY-S01f：completed＋无输出（仅状态）——标题报更新，两语都不报作业结果', async () => {
+  // 正常投递分支同样接收空正文合成条目（状态行、结局行、诊断行齐备），但它
+  // 不是「实际呈现的结果」。判据取 `items[].text` 是否非空，不取投递分支或
+  // summaryKind 的字面值。
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang });
+    await rig.readyJob('job-copy-s01-f1', '');
+    assert.equal(rig.calls.inject.length, 1, `${lang}：仅状态完成消息恰一条`);
+    assert.equal(rig.calls.inject[0].source.summary,
+      lang === 'en' ? 'Job result update' : '作业结果更新',
+      `${lang}：completed＋无输出只报更新，不报作业结果或结果计数`);
+  }
+});
+
+hostTest('COPY-S01g：两个真实结果＋一个读取失败——计数只数 2，读错不计（两语）', async () => {
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang, status: 'idle' });
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-copy-s01-g1', 'G1-BODY');
+    await rig.readyJob('job-copy-s01-g2', 'G2-BODY');
+    ledger.noteJobStarted(rig.ctx, rig.config, 'job-copy-s01-g3', rig.OWNER);
+    ledger.jobs.get('job-copy-s01-g3').terminal = { status: 'completed' };
+    rig.ctx.jobs.read = async () => { throw new Error('copy-s01-g read failed'); };
+    await ledger.readSettled('job-copy-s01-g3');
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, `${lang}：同窗合并一条完成消息`);
+    assert.match(textOf(rig.calls.followup[0]), /\[read failed\]|\[读取失败\]/,
+      `${lang}：读错注记在同一载体内（前置）`);
+    assert.equal(rig.calls.followup[0].source.summary,
+      lang === 'en' ? '2 job results' : '2 份作业结果',
+      `${lang}：两个真实结果计 2，读错注记不计数`);
+  }
+});
+
+hostTest('COPY-S01h：单个真实结果＋延后提醒——仍点名该结果，不因延后降为更新（两语）', async () => {
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang, status: 'idle', budget: 1 });
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-copy-s01-h1', 'X'); // 恰好耗尽 1 字符预算
+    await rig.readyJob('job-copy-s01-h2', 'Y'); // 剩余为零 → 整条延后
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, `${lang}：同窗合并一条完成消息`);
+    const text = textOf(rig.calls.followup[0]);
+    assert.match(text, /job-copy-s01-h2/, `${lang}：h2 以延后说明在场（前置）`);
+    assert.equal(rig.calls.followup[0].source.summary,
+      lang === 'en' ? 'Job result: job-copy-s01-h1' : '作业结果：job-copy-s01-h1',
+      `${lang}：至少一个真实结果时点名该作业，延后项只影响正文到达而不改写标题`);
+  }
+});
+
+hostTest('COPY-S01i：单个真实结果＋一个读取失败——仍点名该结果，读错不计成 2（两语）', async () => {
+  for (const lang of ['en', 'zh']) {
+    const rig = sRig({ lang, status: 'idle' });
+    const token = ledger.claimWait(rig.OWNER);
+    await rig.readyJob('job-copy-s01-i1', 'I1-BODY');
+    ledger.noteJobStarted(rig.ctx, rig.config, 'job-copy-s01-i2', rig.OWNER);
+    ledger.jobs.get('job-copy-s01-i2').terminal = { status: 'completed' };
+    rig.ctx.jobs.read = async () => { throw new Error('copy-s01-i read failed'); };
+    await ledger.readSettled('job-copy-s01-i2');
+    await ledger.releaseWait(token, rig.OWNER);
+    assert.equal(rig.calls.followup.length, 1, `${lang}：同窗合并一条完成消息`);
+    const text = textOf(rig.calls.followup[0]);
+    assert.match(text, /I1-BODY/, `${lang}：真实结果正文在场（前置）`);
+    assert.match(text, /\[read failed\]|\[读取失败\]/,
+      `${lang}：读错注记在同一载体内（前置）`);
+    assert.equal(rig.calls.followup[0].source.summary,
+      lang === 'en' ? 'Job result: job-copy-s01-i1' : '作业结果：job-copy-s01-i1',
+      `${lang}：单个真实结果点名该作业，读错注记不计成「2 份结果」`);
+  }
 });
 
 hostTest('RN-F：两处关批点后配额复位——单独触发得新批条目交付（非说明）；再次超限时 3＋1 按新批重计、聚合计数只含新批成员', async () => {
@@ -12741,6 +12935,11 @@ hostTest('S9 忙路径接受点释放认领抛错：该条视为已接受，只�
     assert.equal(b.buffer, 'B'.repeat(20), 'B 正文退回缓冲');
     assert.deepEqual(bookOf(rig.OWNER), { spent: 60, spentItems: 1, remaining: 40, items: 1 }, '只退 B 的计费与名额');
     assert.ok(warn.lines.some((line) => line.includes('claim release refused')), '诊断行记录接受点抛错');
+    // DELIVERY-LOG-01：A 已被宿主接受，日志不得把它写成整条发送失败。
+    assert.ok(warn.lines.some((line) => line.includes('1/2 already accepted by the host')),
+      '日志写明第 1 条已接受');
+    assert.ok(!warn.lines.some((line) => line.includes('completion delivery for at-s-owner failed:')),
+      '已接受形态不得写成 failed（误报发送失败）');
     await rrReview(rig);
     const texts = rig.calls.inject.map(messageText);
     assert.equal(occurrences(texts, 'A'.repeat(60)), 1, 'A 正文合计恰一次（修前回滚后再投：2 次）');
@@ -12782,6 +12981,12 @@ hostTest('S10 空闲路径 followup 后释放认领抛错：零回滚、合并�
     assert.deepEqual(acceptedTail(rig), [1, 200, 2], '尾部 1 条：合并消息 id、200 字符、2 条目（修前合并登记被删：0 条）');
     assert.equal([...subject.unclaimedSends.keys()][0], merged.id, '合并消息的尾部登记在册');
     assert.ok(warn.lines.some((line) => line.includes('claim release refused')), '诊断行记录接受点抛错');
+    // DELIVERY-LOG-01：整队合并消息已被宿主接受（followup 正常返回），日志须
+    // 写明 2/2 已接受，不得写成发送失败。
+    assert.ok(warn.lines.some((line) => line.includes('2/2 already accepted by the host')),
+      '日志写明整队 2/2 已接受');
+    assert.ok(!warn.lines.some((line) => line.includes('completion delivery for at-s-owner failed:')),
+      '已接受形态不得写成 failed（误报发送失败）');
     // 领取合并消息、越过代边界（输入代记账按未领取尾部重置），再点名续取 B 的余段。
     const remainderB = b.buffer;
     rig.claimInbox();

@@ -13,12 +13,13 @@
  *    不写死档位。**不做官方设置页运行时并排取样**：官方设置对话框控件是另一
  *    组件族（灰底药丸 36px），拿它并排只会制造假红——官方同族证据见第 ② 段
  *    的主题令牌实证。
- * 2. **结构判据**（设计 §5.3 的真机环境）：六组全部字段（`lib/config.js` 的
- *    `SETTING_FIELD_KEYS` 现读，六组全量 20；末行是 boundPresets 绑定块，身份
- *    同样经行内帮助锚读出）各 = label 行（for 绑定）+
- *    整行控件 + 说明行（aria-describedby 指向）；相邻字段之间 0.5px 分隔线（读计算样式）；
- *    页脚只有「保存」一个动作按钮；字段区合法的其余按钮只有枚举的「恢复默认」
- *    与绑定块的「刷新」（error 态另有「重试」）。
+ * 2. **结构判据**（设计 §5.3 的真机环境）：有字段级问号帮助的字段（`lib/config.js`
+ *    的 `FIELD_HELP_KEYS` 现读，**15 行**；22 个可编辑字段中 4 个等待范围字段由
+ *    命令与等待组组级帮助承载、Token 两字段与目标继续字段不设字段级帮助）各 =
+ *    label 行（for 绑定）+ 整行控件 + 说明行（aria-describedby 指向）；
+ *    相邻**帮助锚行**之间 0.5px 分隔线（读计算样式；无字段帮助的行不进入锚集，
+ *    分隔线判据只覆盖锚行相邻对）；页脚只有「保存」一个动作按钮；字段区合法的
+ *    其余按钮只有枚举的「恢复默认」与绑定块的「刷新」（error 态另有「重试」）。
  * 3. **截图**（给人看 + 给有视觉功能的子代理审）：每主题两张视口图——顶部一张＋
  *    内层容器滚到底一张（卡片在内层滚动容器里，`captureBeyondViewport` 对"只有
  *    内层容器滚"的页面无效，页脚与末尾字段必须真滚到位再拍）＋浅色枚举展开图
@@ -38,16 +39,18 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { launch, openPage, evaluate, findBrowser, waitFor, screenshot } from './cdp.mjs';
-import { SETTING_FIELD_KEYS, MS_FIELD_KEYS } from '../../lib/config.js';
+import { FIELD_HELP_KEYS, MS_FIELD_KEYS } from '../../lib/config.js';
 import { instanceCredentials, loadLocalPlaneOrSkip, tokenEntryUrl } from '../../tools/_local-config.mjs';
 
 const localConfig = await loadLocalPlaneOrSkip('verify/_visual/probe-card-visual.mjs');
 const { base: BASE, token } = instanceCredentials(localConfig);
 const SHOTS = join(localConfig.evidenceDir, 'shots');
 const LOGS = join(localConfig.evidenceDir, 'logs');
-// **全量**：`lib/config.js` 的 `SETTING_FIELD_KEYS`（六组拼接）是键集的单一来源，
-// 加组时探针自动跟随。判据少看几个字段不会报错，只会安静地少测。
-const EXPECTED_KEYS = [...SETTING_FIELD_KEYS];
+// **字段帮助锚集**：`lib/config.js` 的 `FIELD_HELP_KEYS`（15 个有字段级问号帮助的
+// 字段）是行身份判据的单一来源；组级帮助按钮不属于字段帮助（按 aria-controls
+// 前缀过滤）。判据少看几个字段不会报错，只会安静地少测——T18h 用渲染结果与
+// 本清单双向锚定，漂移即红。
+const EXPECTED_KEYS = [...FIELD_HELP_KEYS];
 
 const results = [];
 /**
@@ -118,10 +121,15 @@ try {
     // （说明行 p（*-message）同理不收）。
     const controls = [...section.querySelectorAll('input[id^="plugin-config-"]:not([type="checkbox"]), select[id^="plugin-config-"]')];
     // 字段行锚 = 帮助按钮（.ats-help-button）所在的 .ats-enum-field 容器——值字段、
-    // 布尔字段（自绘开关，UI-SETTINGS-AX）与 boundPresets 绑定块都有；20 个容器即
-    // 20 行（19 个 FieldShell 字段＋绑定块）。
+    // 布尔字段（自绘开关，UI-SETTINGS-AX）与 boundPresets 绑定块中**有字段级帮助**
+    // 的 15 行（22 个可编辑字段里 4 个等待范围字段由命令与等待组组级帮助承载、
+    // Token 两字段与目标继续字段不设字段级帮助，这 7 行不进入锚集）。**组级帮助按钮**
+    // （命令与等待组、内容组，aria-controls=ats-group-*-help）不在字段行内，按前缀
+    // 排除，否则 null 行会连带弄错分隔线数量（评审 022-settings 必修②）。
     // 布尔字段判定 = 行内有 button[role="switch"]（与 probe-r24 的口径一致）。
-    const helpButtons = [...section.querySelectorAll('.ats-help-button')];
+    const allHelpButtons = [...section.querySelectorAll('.ats-help-button')];
+    const helpButtons = allHelpButtons.filter((b) => (b.getAttribute('aria-controls') || '').startsWith('plugin-config-'));
+    const groupHelpButtons = allHelpButtons.filter((b) => (b.getAttribute('aria-controls') || '').startsWith('ats-group-'));
     const keyOfHelp = (n) => (n.getAttribute('aria-controls') || '').replace('plugin-config-', '').replace(/-help$/, '');
     const fieldRows = helpButtons.map((hb) => hb.closest('.ats-enum-field'));
     const booleanRows = fieldRows.filter((row) => row !== null && row.querySelector('button[role="switch"]') !== null);
@@ -136,6 +144,11 @@ try {
     return {
       found: true,
       keys: helpButtons.map(keyOfHelp),
+      // 组级帮助按钮只作日志读数（字段身份与分隔线判据只看 plugin-config- 前缀）。
+      groupHelp: groupHelpButtons.map((b) => ({
+        controls: b.getAttribute('aria-controls') || '',
+        expanded: b.getAttribute('aria-expanded') === 'true'
+      })),
       labelFor: [...section.querySelectorAll('label[for^="plugin-config-"]')].map((n) => n.getAttribute('for')),
       // 布尔字段的可见标签是 .ats-enum-label 文本（自绘开关自带 id，label[for]
       // 绑定成立；这里证明可见标签文本在场，绑定形态由 AX/结构判据承担）。

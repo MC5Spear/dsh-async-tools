@@ -272,10 +272,8 @@ const PROSE_ALLOWLIST = {
     { needle: 'host subagent contract form unknown', why: '不变量破坏时的 fail-loud 断言（形态记忆值越界的防御分支，正常路径不可达；模型侧文案在 text.js 的 error.hostContractUnknown）' }
   ],
   'config.js': [
-    { needle: 'must be a positive finite number', why: '配置校验错误（操作者一侧：降级 stderr 说明；同层 schemastery 文案也是英文）' },
-    { needle: 'must lie within', why: '同上（跨字段顺序）' },
-    { needle: 'uiLang must be one of', why: '同上（语言字段值域）' },
-    { needle: 'agentLang must be', why: '同上（语言字段值域）' },
+    { needle: 'must be a positive finite number', why: '独立对照探针 `assertPositive` 的拒绝文案（操作者一侧；022 线启动自检不再经过它——设置字段由判据源独占——保留导出给 021 线的 R4 直测与两侧对照，不是面向模型的文案）' },
+    { needle: 'must lie within', why: '同上（跨字段顺序的独立对照探针 `assertCrossFieldOrder`）' },
     { needle: 'jobKind must be a non-empty string', why: '同上' },
     { needle: '[async-tools] cross-field violation', why: '跨字段校验错误的组装前缀（操作者一侧：武装/降级回调的 schema 拒绝与降级 stderr，与前缀拼 detail 的 must lie within 同类；detail 部分来自 error.message 变量，本就不过字面量层）' },
     { needle: '[async-tools] type violation', why: '布尔类型检查错误的组装前缀（操作者一侧：武装/降级回调的 schema 拒绝，与 cross-field violation 同一形态——自包含回调不能引用词典，序列化链约束见 makeSelfSustaining）' },
@@ -283,6 +281,8 @@ const PROSE_ALLOWLIST = {
     { needle: 'const BASELINE', why: '降级回调的 Function 构造源码模板（一段 JS 源码片段，不是面向模型的文案——模板内嵌的拒绝前缀经上一条豁免，五查判据由两形同值对账测试与 armed 形锁定）' },
     { needle: 'tokenChoicesError(value)', why: 'tokenPresetChoices wire 判据的 Function 构造源码模板（同 const BASELINE 一类：一段 JS 源码片段、不是面向模型的文案；武装/降级回调与 resolveConfig 三侧共用同一段源码构造，判据与拒绝文案由 config 测试三侧对账锁定）' },
     { needle: 'use strict"; return (', why: '模块侧判据函数的 Function 构造前缀（把上面同一段判据源码构造成 resolveConfig 消费的模块函数——同 const BASELINE 一类的源码模板，不是文案）' },
+    { needle: 'var __issues = collectIssues(v);', why: '判据源的抛错收尾（Function 构造源码模板的一段 JS，不是文案；拒绝前缀与逐条 message 由同一段判据源码生成，同类登记见 const BASELINE）' },
+    { needle: 'return collectIssues(v);', why: '判据源的明细形收尾（同上，Function 构造源码模板；供 resolveSettingsReport 取结构化明细）' },
     { needle: 'use strict";', why: '武装/降级回调的 Function 构造前缀（同 const BASELINE 一类的源码模板，不是文案）' }
   ],
   'settings.js': [
@@ -314,6 +314,8 @@ const PROSE_ALLOWLIST = {
     { needle: 'operationId must be', why: '同上（envelope 校验可选字段类型断言）' },
     { needle: 'operationId is required', why: '同上（写操作必带操作 ID 的协议要求断言）' },
     { needle: 'generation must be', why: '同上（可选代字段类型断言）' },
+    { needle: 'discover takes only', why: '同上（发现读取 envelope 校验：自有键恰为 action 一个——协议形状断言，非文案；ASK-SESSION-DISCOVERY-022）' },
+    { needle: 'discoverItems requires', why: '不变量破坏时的 fail-loud 断言（判可见函数缺席只可能是调用方写错，正常路径不可达；与 goal.js 的 goal engine already attached 同类，不进模型上下文）' },
     { needle: 'preset check failed', why: '操作者一侧 stderr 审计（audit 助手内部走 process.stderr）' },
     { needle: 'root re-check failed', why: '同上（判定④三态之一的审计行）' },
     { needle: 'failed for batch', why: '同上（迟到注入投递失败/可逆卸载交还失败的审计行——通道名 followup/inject 在模板里插值，故用稳定片段）' },

@@ -41,8 +41,8 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { launch, openPage, evaluate, findBrowser, waitFor, screenshot } from './cdp.mjs';
-import { judgePlacement, judgeConfigForm, judgeHelpButtons } from '../r24-judgements.mjs';
-import { SETTING_FIELD_KEYS, MS_FIELD_KEYS } from '../../lib/config.js';
+import { judgePlacement, judgeConfigForm, judgeHelpButtons, judgeGroupHelp } from '../r24-judgements.mjs';
+import { SETTING_FIELD_KEYS, MS_FIELD_KEYS, FIELD_HELP_KEYS } from '../../lib/config.js';
 
 const args = process.argv.slice(2);
 const argOf = (name) => {
@@ -381,8 +381,10 @@ try {
   const helpReading = await evaluate(page, `(() => {
     const section = document.querySelector('[data-plugin-config]');
     const buttons = section === null ? [] : [...section.querySelectorAll('.ats-help-button')];
+    // controls 保留完整 aria-controls：字段帮助（plugin-config-<键>-help）与组级
+    // 帮助（ats-group-<组key>-help）由判据按前缀分开收集（评审 022-settings 必修②）。
     return { helpButtons: buttons.map((b) => ({
-      controls: (b.getAttribute('aria-controls') || '').replace('plugin-config-', '').replace(/-help$/, ''),
+      controls: b.getAttribute('aria-controls') || '',
       type: b.getAttribute('type') || '',
       expanded: b.getAttribute('aria-expanded') === 'true',
       label: b.getAttribute('aria-label') || ''
@@ -392,8 +394,13 @@ try {
   check('BP-0① 设置区在插件页、排在组件行之前、组件行无 configure 控件', placementVerdict.ok, placementVerdict.detail);
   const formVerdict = judgeConfigForm(reading, VALUE_FIELD_KEYS, MS_FIELD_KEYS);
   check(`BP-0②③ 值字段 ${String(VALUE_FIELD_KEYS.length)} 枚逐项在场可写＋毫秒读数两段口径`, formVerdict.ok, formVerdict.detail);
-  const helpVerdict = judgeHelpButtons(helpReading, SETTING_FIELD_KEYS);
-  check(`BP-0④ 字段帮助按钮 ${String(SETTING_FIELD_KEYS.length)} 枚逐项在场（含 boundPresets）`, helpVerdict.ok, helpVerdict.detail);
+  const helpVerdict = judgeHelpButtons(helpReading, FIELD_HELP_KEYS);
+  check(`BP-0④ 字段帮助按钮 ${String(FIELD_HELP_KEYS.length)} 枚逐项在场（有字段级帮助的字段，含 boundPresets）`, helpVerdict.ok, helpVerdict.detail);
+  // 组级帮助（需求 5.5/5.7.5）：命令与等待组默认展开、内容组默认收起；其他组不设。
+  const groupHelpVerdict = judgeGroupHelp(helpReading,
+    [{ key: 'commands', expanded: true }, { key: 'agentContent', expanded: false }]);
+  check('BP-0④b 组级帮助：命令与等待组默认展开、内容组默认收起（组标题旁问号，不混入字段帮助）',
+    groupHelpVerdict.ok, groupHelpVerdict.detail);
   check(`BP-0b 绑定复选框不计入单值字段（绑定块 ${String(reading.boundCheckboxes)} 个复选框、值字段集不含 boundPresets）`,
     reading.keys.includes('boundPresets') === false && reading.count === VALUE_FIELD_KEYS.length,
     `值字段=${reading.keys.join(',')}`);
