@@ -8170,6 +8170,12 @@ async function makeAskPanelRig(options = {}) {
       scopeListeners.forEach((fn) => fn());
       await flush();
     },
+    /** 整体替换设置 scope 快照并通知（值层／用户层任意形状；走 applyConfig）。 */
+    setSnap: async (next) => {
+      snap = next;
+      scopeListeners.forEach((fn) => fn());
+      await flush();
+    },
     /** 树内字符串收集（makeMiniReact 的 children 在元素顶层，两处都要走）。 */
     textsOf: (node) => {
       const parts = [];
@@ -10657,6 +10663,95 @@ hostTest('J74j（服务端）：extend 只延集合内仍 open／未过期批次
   rig.registry.disposeAll();
   await assert.rejects(pend1, isAskAborted);
   await assert.rejects(pend2, isAskAborted);
+});
+
+hostTest('J74k（服务端，ASK-EXTEND-TARGET-TIME-022）：extend 采用点击时刻的 askExtendMs——载荷带值时不再读处理时刻的快照；缺省保持旧客户端口径（现读快照）；越界或坏类型按 bad-envelope 拒绝零副作用；同 ID 重放（异 askExtendMs）只读原回执、不再延长；点击后新到的批次保留原期限', async () => {
+  const clock = makeClock();
+  const rig = makeRegistry({ timeoutMs: 60_000, clock: clock.now });
+  rig.setSnapshot({ askTakeover: true, askTimeoutMs: 60_000, askExtendMs: 7000, agentLang: 'en' });
+  const service = new AskTakeoverService({ reflect: { provide() {} } }, rig.registry);
+  const agent = fakeAgent('session-j74k');
+  const pend1 = registry_take(rig, agent, 'q1');
+  const [batch1] = [...rig.registry.batches.values()];
+  const tag = String(rig.registry.serviceGeneration).replace(/[^0-9a-zA-Z]/g, '').slice(0, 8);
+  const envelopeFor = (id, extra = {}) => ({
+    action: 'extend', sessionId: agent.id, operationId: id,
+    generation: rig.registry.serviceGeneration, ...extra
+  });
+  // 点击时观察到 12000；点击后、处理前设置改成 3000——仍按点击时刻的 12000 延长。
+  rig.setSnapshot({ askTakeover: true, askTimeoutMs: 60_000, askExtendMs: 3000, agentLang: 'en' });
+  const before1 = batch1.expiresAt;
+  const opA = makeOperationId(tag, rig.registry.now());
+  assert.deepEqual(await service.extend(envelopeFor(opA, { askExtendMs: 12000 })), { extended: 1 });
+  assert.equal(batch1.expiresAt, before1 + 12000, '采用点击时刻的时长，不用处理时刻的快照 3000');
+  // 同 ID 重放带不同的 askExtendMs：只读原回执、不再延长。
+  assert.deepEqual(await service.extend(envelopeFor(opA, { askExtendMs: 99999 })), { extended: 1 }, '同 ID 重放回原回执');
+  assert.equal(batch1.expiresAt, before1 + 12000, '重放不再延长');
+  // 缺省：旧客户端口径——现读快照（此刻是 3000）。
+  const opOld = makeOperationId(tag, rig.registry.now());
+  assert.deepEqual(await service.extend(envelopeFor(opOld)), { extended: 1 });
+  assert.equal(batch1.expiresAt, before1 + 15000, '缺省 askExtendMs 按旧口径现读快照');
+  // 越界／坏类型：bad-envelope、零副作用、不登记操作。
+  for (const bad of [0, -1, 1.5, '7000', null, 2 ** 31, Number.MAX_SAFE_INTEGER]) {
+    const opBad = makeOperationId(tag, rig.registry.now());
+    const expiresBefore = batch1.expiresAt;
+    await assert.rejects(() => service.extend(envelopeFor(opBad, { askExtendMs: bad })),
+      (error) => error.code === 'async-tools/bad-envelope', `非法 askExtendMs 拒绝：${String(bad)}`);
+    assert.equal(batch1.expiresAt, expiresBefore, `非法 askExtendMs（${String(bad)}）零副作用`);
+    assert.equal(rig.registry.operations.get(opBad), undefined, '非法载荷不登记操作');
+  }
+  // 点击后新到的批次：不在点击时集合内，保留原期限。
+  const pend2 = registry_take(rig, agent, 'q2');
+  const batch2 = [...rig.registry.batches.values()].find((b) => b !== batch1);
+  const before2 = batch2.expiresAt;
+  const opB = makeOperationId(tag, rig.registry.now());
+  assert.deepEqual(await service.extend(envelopeFor(opB, { batchIds: [batch1.batchId], askExtendMs: 5000 })), { extended: 1 });
+  assert.equal(batch1.expiresAt, before1 + 20000, '点击前在等待的批次按点击时刻的时长延长');
+  assert.equal(batch2.expiresAt, before2, '点击后新到的批次保留原期限');
+  rig.registry.disposeAll();
+  await assert.rejects(pend1, isAskAborted);
+  await assert.rejects(pend2, isAskAborted);
+});
+
+test('J74k（客户端，ASK-EXTEND-TARGET-TIME-022）：加时载荷带点击时观察到的 askExtendMs——取自设置快照的生效值层（值层缺席时用户层）；点击后设置改动不改已发出的载荷、下一次点击才带新值；快照无可采用的值（缺席／越界／坏类型）时不带该字段', async () => {
+  const rig = await makeAskPanelRig();
+  const q1 = rig.it('b1', 'q1', 's1', 9000, [{ label: 'a' }]);
+  rig.renderPanel('s1');
+  await rig.resolve(deliveredFrame([q1]));
+  const clickExtend = async (plan) => {
+    rig.plan('extend', plan);
+    await new Promise((resolve) => { rig.model.actions.extendSession('s1', resolve); });
+    await rig.flush();
+    return rig.actionLog.extend[rig.actionLog.extend.length - 1];
+  };
+  // 缺席：不带字段（服务端按旧客户端口径现读快照）。
+  let payload = await clickExtend({ resolve: { ok: true, value: { extended: 1 } } });
+  assert.equal('askExtendMs' in payload, false, '快照无 askExtendMs：载荷不带该字段');
+  // 值层 12000：载荷带 12000；点击后、兑现前设置改成 3000，已发出的载荷不改写。
+  await rig.setSnap({ status: 'ready', value: { askTakeover: true, askExtendMs: 12000 }, user: {} });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const held = clickExtend({ resolve: gate });
+  await rig.flush();
+  payload = rig.actionLog.extend[rig.actionLog.extend.length - 1];
+  assert.equal(payload.askExtendMs, 12000, '载荷带点击时观察到的加时时长');
+  await rig.setSnap({ status: 'ready', value: { askTakeover: true, askExtendMs: 3000 }, user: {} });
+  assert.equal(payload.askExtendMs, 12000, '点击后设置改动不改已发出的载荷');
+  release({ ok: true, value: { extended: 1 } });
+  await held;
+  payload = await clickExtend({ resolve: { ok: true, value: { extended: 1 } } });
+  assert.equal(payload.askExtendMs, 3000, '下一次点击带新值');
+  // 越界／坏类型：不带字段。
+  for (const bad of [0, -5, 1.5, '7000', 2 ** 31, null]) {
+    await rig.setSnap({ status: 'ready', value: { askTakeover: true, askExtendMs: bad }, user: {} });
+    payload = await clickExtend({ resolve: { ok: true, value: { extended: 1 } } });
+    assert.equal('askExtendMs' in payload, false, `坏值 ${String(bad)}：不带字段`);
+  }
+  // 值层缺席、用户层有合法值：采用用户层。
+  await rig.setSnap({ status: 'ready', value: { askTakeover: true }, user: { askExtendMs: 8000 } });
+  payload = await clickExtend({ resolve: { ok: true, value: { extended: 1 } } });
+  assert.equal(payload.askExtendMs, 8000, '值层缺席时采用用户层的合法值');
+  rig.model.dispose();
 });
 
 test('J77：作答未发出——事实句＋（题仍可处理时）重试句＋「知道了」；不借用无法确认句；按钮立即可用（设计 §6，修前红）', async () => {

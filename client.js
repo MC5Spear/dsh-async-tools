@@ -5679,6 +5679,10 @@ function createAskModel(ctx, remote) {
   var lifecycle = 0;
   var readSeq = 0;
   var appliedReadSeq = 0;
+  // 点击时观察到的加时时长（ASK-EXTEND-TARGET-TIME-022）：随设置快照更新（applyConfig），
+  // 加时请求把它随载荷带到服务端——服务端采用点击时刻的值，而不是处理时刻的
+  // 生效快照；null＝无可采用的值（请求不带该字段，服务端按旧客户端口径现读）。
+  var observedExtendMs = null;
   // 新题已播集合与播报序号（ASK-ANNOUNCE-01）：复合键 batchId/questionId——与
   // lostAnswers/undelivered 的去重键、AskItem 的渲染键同一体系。按会话分册
   // （设计 §4.4）：集合只在**该会话自己的**成功读取路径（代数检查通过后）变更：
@@ -6670,13 +6674,30 @@ function createAskModel(ctx, remote) {
     var takeover = user.askTakeover !== undefined ? user.askTakeover : value.askTakeover;
     return {
       enabled: takeover === true,
-      uiLang: uiLangOf(snap)
+      uiLang: uiLangOf(snap),
+      // 加时时长（ASK-EXTEND-TARGET-TIME-022）：点击时观察到的 askExtendMs——优先
+      // 生效值层，其次用户层；只收字段界内的安全整数，其余（缺席、越界、坏类型）
+      // 为 null：请求不带该字段，服务端保持旧客户端的兼容口径（现读快照）。
+      extendMs: observedExtendMsOf(value, user)
     };
+  }
+
+  /** 点击时观察到的加时时长（ASK-EXTEND-TARGET-TIME-022）：字段界
+   *  [FIELD_MIN.askExtendMs, FIELD_MAX.askExtendMs] 内的安全整数才采用，否则 null。 */
+  function observedExtendMsOf(valueLayer, userLayer) {
+    var candidates = [valueLayer.askExtendMs, userLayer.askExtendMs];
+    for (var i = 0; i < candidates.length; i += 1) {
+      var candidate = candidates[i];
+      if (Number.isSafeInteger(candidate)
+        && candidate >= FIELD_MIN.askExtendMs && candidate <= FIELD_MAX.askExtendMs) return candidate;
+    }
+    return null;
   }
 
   function applyConfig(config) {
     state.enabled = config.enabled;
     state.uiLang = config.uiLang;
+    observedExtendMs = config.extendMs;
     if (config.enabled && timer === null) {
       // 重新开启推进代数并立即首查（设计 §4.3）：上个开启期的在途回执作废，
       // 新生命周期从当次状态起算，不等到第一个轮询间隔。发现读取的失败计数
@@ -7667,6 +7688,10 @@ function createAskModel(ctx, remote) {
           generation: state.generation === null ? undefined : state.generation
         };
         if (batchIds !== null) extendPayload.batchIds = batchIds;
+        // 点击时刻的加时时长（ASK-EXTEND-TARGET-TIME-022）：设置在点击后、处理前被
+        // 改时，服务端仍按这里带的值延长；没有可采用的值时不带，服务端按旧客户端
+        // 口径现读生效快照。
+        if (observedExtendMs !== null) extendPayload.askExtendMs = observedExtendMs;
         remote.extend(extendPayload).then(function (result) {
           // 封套与载荷先行（§4.3，RPC-SHAPE/R-02——与提交族同判）：可证写前拒绝
           //（error 对象且 code ∈ 已知零副作用码集）＝明确拒绝；合法 ok:true 还须
