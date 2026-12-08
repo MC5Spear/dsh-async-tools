@@ -5,7 +5,7 @@
  *
  * 根 Agent 发 `ask_user_question` 时，人不在浏览器前 ⇒ 问题悬空到会话超时。需求 §4
  * 让本包两预设的提问在开关打开时浮上全局待答界面：窗口内作答原样回流、窗口耗尽
- * 放行（合成空选答案，不代答）、迟到作答以**通知形**（自声明 `source.kind` +
+ * 按空答案集放行（不代答；未答与不答走独立的结算系统通知）、迟到作答以**通知形**（自声明 `source.kind` +
  * `form:'notice'` + `summary`，正文自含完整题目内容）经 `agent.followup()` 注入
  * （需求 §4.4）。总开关默认关——关时判定①恒不满足，零行为变化。
  *
@@ -16,8 +16,8 @@
  * | J1 开关关 → next()、注册表空 | 默认关被架空 ⇒ 未同意就劫持提问通道 |
  * | J2–J5 四条件缺一 → next()；agents 缺席仍接管 | 边界漏风 ⇒ 计划评审/标准预设也被接管 |
  * | J6 窗口内作答逐字段回流 | answers 形状漂移 ⇒ ask() 解析失败静默饿死 |
- * | J7 超时合成（en/zh） | 忘合成/代答 ⇒ 模型卡死或谎报用户选择 |
- * | J8 等待中 abort 形状 | ASK_ABORTED 被合成答案盖过 ⇒ 中止语义丢失 |
+ * | J7 到期放行（en/zh） | 漏发空答案集/代答/写占位 ⇒ 模型卡死或谎报用户选择 |
+ * | J8 等待中 abort 形状 | ASK_ABORTED 被退回的答案集盖过 ⇒ 中止语义丢失 |
  * | J9 超时后 abort 无操作 | 监听器泄漏 ⇒ 悬空抛错或重复注入 |
  * | J10 齐答撤定时器、无双结 | 双结 ⇒ 两个 resolve 竞速，answers 互相覆盖 |
  * | J11 迟到作答 followup 恰一次、通知形、正文自含题目内容 | steer/inject 通道/重复注入/题目内容缺字段 ⇒ 插话判定误命中、死信、压缩后模型失忆 |
@@ -564,7 +564,7 @@ hostTest('J7：超时 → answers 只含真实作答（en/zh 两档；§12.1 未
   }
 });
 
-hostTest('J8：等待中 abort → ASK_ABORTED 形状拒绝，合成答案不出现', async () => {
+hostTest('J8：等待中 abort → ASK_ABORTED 形状拒绝，退回的答案集不出现', async () => {
   const agent = fakeAgent();
   const { registry, timer } = makeRegistry();
   const controller = new AbortController();
@@ -7581,14 +7581,14 @@ hostTest('J26（ASK-PENDING-IDENTITY）：待领账本按批次＋题号对账�
 //
 // | 判据 | 挡的缺陷形式 |
 // |---|---|
-// | E1 批过滤与到期点（open 且 now<expiresAt 才延） | 已结/expired 批被复活 ⇒ 合成答案迟到翻案 |
+// | E1 批过滤与到期点（open 且 now<expiresAt 才延） | 已结/expired 批被复活 ⇒ 到期放行被迟到翻案 |
 // | E2 重挂定时器（撤旧挂新，ms=新剩余；分段封顶） | 元数据延了定时器没延 ⇒ 加时是假的 |
 // | E3 提前触发哑火（真钟未到 → 重挂不结清） | 早触发把在窗批放行 ⇒ 加时无效 |
 // | E4 服务接口 extend（单层包裹 {extended:n}） | 载荷/参数名漂移 ⇒ 宿主收双包裹 |
 // | E5 跨会话隔离 | 会话 A 的加时平移会话 B 的批次 |
 // | E6 出窗批返 0（不复活；新批照常全额计时） | 过窗加时 ⇒ 悬死批或新批继承错窗口 |
 // | E7 客户端组头按钮（extend 裸传 + 失败面板顶报错 + 成功立即轮询） | 双动作按钮回潮、失败静默、期限显示滞后 |
-// | E8 时钟调度边界（到期前不结、恰一次合成、重复投递哑火；extend 后按新剩余） | 武装 delay 与 expiresAt 脱钩 ⇒ 元数据正确行为错误 |
+// | E8 时钟调度边界（到期前不结、恰一次到期放行、重复投递哑火；extend 后按新剩余） | 武装 delay 与 expiresAt 脱钩 ⇒ 元数据正确行为错误 |
 
 /**  中止形状断言（plain object，非 Error——按 code 判）。 */
 const isAskAborted = (error) => error?.name === 'UserQuestionError' && error?.code === 'ASK_ABORTED';
@@ -7601,7 +7601,7 @@ function makeClock(start = 1_000_000) {
 
 /**
  * 时钟调度替身：armed 项记 `dueAt = now + ms`，`advance()` 按到期序（同一时刻按
- * 武装序）触发**未撤销**项——「到期前不结、到期恰一次合成」两边界判据靠它
+ * 武装序）触发**未撤销**项——「到期前不结、到期恰一次放行」两边界判据靠它
  * 可失败：把 take/extend 的武装 delay 改错（缩短/重置全窗口）而保留
  * expiresAt 元数据时，手动 fire 推不红，按到期序推进才红。`fakeTimer` +
  * 手动 `fire()` 一族照旧使用；本族也保留 `fire()`（直发路径防御），
@@ -7830,7 +7830,7 @@ hostTest('E3：到期回调提前触发（真钟未到）→ 哑火重挂，不�
   const rearmed = rig.timer.armed[rig.timer.armed.length - 1];
   assert.equal(rearmed.ms, 5000 - 1000 + 7000, '重挂 ms = 剩余（相对触发时刻）');
 
-  // 走到新到期点 → 正常合成放行（延长后的窗口真实生效）。
+  // 走到新到期点 → 正常到期放行（延长后的窗口真实生效）。
   clock.advance(5000 - 1000 + 7000);
   rig.timer.fire(rig.timer.armed.length - 1);
   const answers = await pending;
@@ -7893,7 +7893,7 @@ hostTest('E5：跨会话隔离——A 加时不动 B 的到期点与定时器', 
   assert.equal(batchB.expiresAt, bExpiresAt, 'B 的到期点不动');
   assert.equal(bTimer.cancelled, false, 'B 的 timer 未被撤（撤的只是 A 的）');
 
-  // B 按原窗口到期合成（A 的加时不推迟 B）。A 的原装 timer 在 B 之前武装且
+  // B 按原窗口到期放行（A 的加时不推迟 B）。A 的原装 timer 在 B 之前武装且
   // 已被撤销——真钟 1_005_000 时误触发它只会哑火重挂（E3 口径），不影响 B。
   clock.advance(5000);
   rig.timer.fire(1);
@@ -7931,7 +7931,7 @@ hostTest('E6：出窗批 extend 返 0（不复活）；随后新批照常全额�
   await pending2;
 });
 
-hostTest('E8：时钟调度边界——到期前不结、恰一次合成、重复投递哑火；extend 后按新剩余到期', async () => {
+hostTest('E8：时钟调度边界——到期前不结、恰一次到期放行、重复投递哑火；extend 后按新剩余到期', async () => {
   const { clock, timer } = makeScheduledClock();
   const rig = makeRegistry({ timeoutMs: 5000, timer, clock: clock.now });
   rig.setSnapshot({ askTakeover: true, askTimeoutMs: 5000, askExtendMs: 3000, agentLang: 'en' });

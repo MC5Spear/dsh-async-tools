@@ -4368,6 +4368,34 @@ test('T18t-d（设计 §5.7／§4.5／§5.6）：保存失败三档与修复位�
   assert.ok(disagreements > 0, '样本里有「原始 null 被页面按坏值报、物化后不报」的轮次（上面的物化对账不是空转）');
 });
 
+test('T18t-i（VERIFY-SETTINGS-SAVE-021）：保存调用自身抛错（服务端可能已处理、回执丢失）——回执 unconfirmed、不自动重试；草稿与最近确认的值层都在，后续编辑清除未确认', async () => {
+  const rig = await makeBadConfigRig();
+  try {
+    // 前置：有一个可保存的草稿。探针与页面各建一个卡片模型，这里只验证模型层
+    // 回执与草稿；页面把 unconfirmed 渲染成 saveArea.unconfirmed 的连接点见
+    // SaveArea 的 receipt 分支，真实页面的可见结果仍需冷启动/断连复验。
+    rig.probe.actions.edit('askTakeover', 'true');
+    assert.deepEqual(rig.probe.store.getSnapshot().planOps.askTakeover,
+      { op: 'set', path: ['askTakeover'], value: true }, '前置：草稿在计划里');
+    let saves = 0;
+    rig.probe.model.save = () => { saves += 1; throw new Error('receipt lost after server handled'); };
+    await rig.probe.actions.save();
+    await rig.settle();
+    assert.equal(saves, 1, '保存调用恰一次（异常后不自动重试）');
+    assert.deepEqual(rig.probe.receiptStore.getSnapshot(), { kind: 'unconfirmed' },
+      '回执丢失＝unconfirmed，不冒充 saved 或 failed');
+    const after = rig.probe.store.getSnapshot();
+    assert.deepEqual(after.planOps.askTakeover,
+      { op: 'set', path: ['askTakeover'], value: true }, '草稿仍在（未被回执丢失清掉）');
+    assert.equal(after.base.askTakeover, false, '最近确认的值层仍是出厂 false（未被草稿冒充）');
+    rig.probe.actions.edit('askTakeover', 'false');
+    assert.deepEqual(rig.probe.receiptStore.getSnapshot(), { kind: 'none' },
+      '后续编辑清除未确认提示，再次保存前先由用户对账');
+  } finally {
+    rig.dispose();
+  }
+});
+
 test('T18t-e（设计 §5.4／需求 5.7.5）：说明行的空行分段在非降级、启动降级与运行中降级下一致——目标继续的「已知限制」独占一行，降级期读数接在其后', async () => {
   // `hint.agentManageGoal` 是唯一含空行分段的两段说明。降级期非毫秒字段的说明以
   // children 数组交给字段壳（说明、换行、生效段），分段必须在三种状态下同样成立——
@@ -5531,12 +5559,12 @@ test('T18c（R24/R25·设计 §5.6）：界面文案对账——5.7.4–5.7.7 �
   for (const stale of ['job id', 'yield_ms', 'first-wait', 'Overridden', 'Effective:']) {
     assert.ok(!enAll.includes(stale), `en 词典不得残留旧术语「${stale}」`);
   }
-  // ⑥ 模型侧术语锚（lib/text.js 不在本轮改面，只钉界面/模型两侧不串档）：
+  // ⑥ 模型侧术语锚（lib/text.js 不参与界面文案改动，只钉界面/模型两侧不串档）：
   //    模型侧 zh 的「作业编号」在场（服务端仍用），界面侧同词在场（hint 用）。
   const { TEXT } = await import('../lib/text.js');
   const zhModel = Object.values(TEXT.zh ?? {}).join('\n');
   assert.ok(zhModel.includes('作业编号') || Object.keys(TEXT).length === 0,
-    '模型侧 zh 文案统一术语「作业编号」在场（lib/text.js 未随本轮改动）');
+    '模型侧 zh 文案统一术语「作业编号」在场（lib/text.js 不在界面文案改动范围内）');
   // ⑦ 帮助不显示配置键（UI-HELP-EMPTY-01，需求 5.6／5.7）：help.*／hint.*／
   //    groupHelp.* 的正文里不得出现任何字段键名——键名只留在手动配置参考；
   //    空帮助的问号由 resolveCopy 缺键回退承担（渲染入口 `help === undefined`
@@ -5568,10 +5596,20 @@ test('T18c-g（目标继续文案）：开关标签、常驻说明、已知限�
   assert.equal(DICT.en.agentManageGoal, 'Let the agent resume a paused goal', 'en 标签逐字');
   const zh = DICT.zh['hint.agentManageGoal'];
   const en = DICT.en['hint.agentManageGoal'];
-  assert.equal(zh, '这个功能默认关闭。打开后，Agent 可以在原来的会话里接着做已经暂停的目标，不用再请用户确认。打开开关不会自动启动任务，已经用掉的轮次也不会清零。Agent 不能用这个功能继续被 DSH 标为「受阻」的目标。\n\n已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。',
+  assert.equal(zh, '这个功能默认关闭。打开后，Agent 可以在原来的会话里接着做已经暂停的目标，不用再请用户确认。内置预设和自建预设都按同一规则适用；其他会话里的目标不会被继续。模型套餐额度和 DSH 目标的轮次是两回事：套餐额度用完可能让 Agent 停止运行，目标轮次由 DSH 自己的限制决定；打开开关或继续目标都不会增加轮次，也不会恢复套餐额度。打开开关不会自动启动任务，已经用掉的轮次也不会清零。Agent 不能用这个功能继续被 DSH 标为「受阻」的目标。\n\n已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。',
     'zh 常驻说明＋已知限制两段逐字');
-  assert.equal(en, 'This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked.\n\nKnown limitation: With this feature on, the agent can resume a goal even if you paused it yourself.',
+  assert.equal(en, 'This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. The same rule applies to built-in and custom presets, and goals in other sessions are not resumed. A model plan quota and a DSH goal’s rounds are different things: running out of quota may stop the agent, while the goal’s rounds follow DSH’s own limits. Turning this on or resuming a goal adds no rounds and restores no quota. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked.\n\nKnown limitation: With this feature on, the agent can resume a goal even if you paused it yourself.',
     'en 常驻说明＋已知限制两段逐字');
+  // GOAL-HELP-FOLLOWUP：两条常驻说明各自补的事实必须在场——自建预设与不同
+  // 会话的适用范围、模型套餐额度与 DSH 目标轮次的区别（需求 §3.5）。
+  assert.match(zh, /内置预设和自建预设都按同一规则适用；其他会话里的目标不会被继续/,
+    'zh：自建预设与不同会话适用范围在场');
+  assert.match(zh, /模型套餐额度和 DSH 目标的轮次是两回事[\s\S]*都不会增加轮次，也不会恢复套餐额度/,
+    'zh：套餐额度与目标轮次分开说明');
+  assert.match(en, /built-in and custom presets, and goals in other sessions are not resumed/,
+    'en：自建预设与不同会话适用范围在场');
+  assert.match(en, /model plan quota and a DSH goal’s rounds are different things[\s\S]*adds no rounds and restores no quota/,
+    'en：套餐额度与目标轮次分开说明');
   assert.equal(DICT.zh['goal.authorizationUnknown'], '暂时无法确认目标继续设置。现在准备的模型请求不能使用本插件继续目标。DSH 原有权限不变。',
     'zh 授权无法确认行逐字');
   assert.equal(DICT.en['goal.authorizationUnknown'], 'The goal continuation setting couldn’t be verified. Model requests prepared now can’t use this plugin to resume a goal. Existing DSH permissions are unchanged.',

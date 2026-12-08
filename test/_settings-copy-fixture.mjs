@@ -93,7 +93,9 @@ export const FIXTURE = {
     'hint.maxResultChars': '限制同一次送给 Agent 的结果内容总量。多项结果共用上限；太长时会标明哪些内容被省略。',
     'hint.workflowProgressLog': '开启后，后台作业的结果读取可附阶段进度；首次等待内直接完成的编排只返回完成信息与最终结果，不附这些进度。界面里的原始记录仍可查看。',
     'hint.fullCommandEcho': '开启后，交付后台结果时可附上命令或脚本原文；原文和结果共用字符上限。',
-    'hint.agentManageGoal': '这个功能默认关闭。打开后，Agent 可以在原来的会话里接着做已经暂停的目标，不用再请用户确认。打开开关不会自动启动任务，已经用掉的轮次也不会清零。Agent 不能用这个功能继续被 DSH 标为「受阻」的目标。\n\n已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。',
+    // GOAL-HELP-FOLLOWUP：补自建预设/不同会话的适用范围，以及模型套餐额度与
+    // DSH 目标轮次的区别（需求 §3.5 原文事实；表外增补，随 issues 条目复核）。
+    'hint.agentManageGoal': '这个功能默认关闭。打开后，Agent 可以在原来的会话里接着做已经暂停的目标，不用再请用户确认。内置预设和自建预设都按同一规则适用；其他会话里的目标不会被继续。模型套餐额度和 DSH 目标的轮次是两回事：套餐额度用完可能让 Agent 停止运行，目标轮次由 DSH 自己的限制决定；打开开关或继续目标都不会增加轮次，也不会恢复套餐额度。打开开关不会自动启动任务，已经用掉的轮次也不会清零。Agent 不能用这个功能继续被 DSH 标为「受阻」的目标。\n\n已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。',
     'hint.subagentProvider': '选择由哪项服务创建子代理。此处不选模型。',
     'hint.jobKind': '用于在作业列表和日志中识别命令作业。',
     'hint.silentFailureGuard': '在已选预设中，如果命令没有输出且有迹象表明它可能没运行，会提示 Agent 先检查。',
@@ -292,7 +294,7 @@ export const FIXTURE = {
     'hint.maxResultChars': 'Limits how much result text is sent to the agent at once. Results delivered together share the limit, and shortened results show what was omitted.',
     'hint.workflowProgressLog': 'When on, reading a background job\'s result may include phase progress; a workflow that finishes within the first wait returns only its completion info and final result, without these updates. Original records are still available in the interface.',
     'hint.fullCommandEcho': 'Include the original command or script with background results. It shares the same character limit as the result text.',
-    'hint.agentManageGoal': 'This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked.\n\nKnown limitation: With this feature on, the agent can resume a goal even if you paused it yourself.',
+    'hint.agentManageGoal': 'This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. The same rule applies to built-in and custom presets, and goals in other sessions are not resumed. A model plan quota and a DSH goal’s rounds are different things: running out of quota may stop the agent, while the goal’s rounds follow DSH’s own limits. Turning this on or resuming a goal adds no rounds and restores no quota. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked.\n\nKnown limitation: With this feature on, the agent can resume a goal even if you paused it yourself.',
     'hint.subagentProvider': 'Choose the service that starts subagents. This does not select a model.',
     'hint.jobKind': 'Identifies command jobs in job lists and logs.',
     'hint.silentFailureGuard': 'For selected presets, tell the agent to check when a command has no output and may not have run.',

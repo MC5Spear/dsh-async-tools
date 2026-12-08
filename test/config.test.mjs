@@ -1595,7 +1595,7 @@ test('进程内（真实链）：三形启动、降级基线与运行中非法�
   }
 });
 
-test('进程内（真实链）：启动坏值整份回退——上界／枚举／整体损坏三行各自降级、按出厂默认运行、问题条目随登记给出；等值再提交不改降级，合法修复自愈（UI-SETTINGS-STARTUP-RECOVERY-01）', async (t) => {
+test('进程内（真实链）：启动坏值整份回退——上界／下界／枚举／整体损坏四行各自降级、按出厂默认运行、问题条目随登记给出；等值再提交不改降级，合法修复自愈（UI-SETTINGS-STARTUP-RECOVERY-01）', async (t) => {
   const anchors = await Promise.all([
     loadOfflineSafe('@deepseek-ai/cordis'),
     loadOfflineSafe('@deepseek-ai/cordis-plugin-loader'),
@@ -1619,6 +1619,10 @@ test('进程内（真实链）：启动坏值整份回退——上界／枚举�
   try {
     const rows = [
       ['f04-bad-range', { settings: { maxResultChars: 2000000 } }, [['maxResultChars', 'range', 2000000, true]]],
+      // UI-SETTINGS-STARTUP-RECOVERY-01 的实际复现值：pollIntervalMs 下界为负值时，
+      // 设置行仍须装载、设置目录仍有该行、工具按出厂默认运行（修前形态：宿主启动
+      // 正常但插件设置行缺席，用户找不到修复入口）。
+      ['f04-bad-negative', { settings: { pollIntervalMs: -5 } }, [['pollIntervalMs', 'range', -5, true]]],
       ['f04-bad-enum', { settings: { askUiSeat: 'corner' } }, [['askUiSeat', 'type', 'corner', true]]],
       ['f04-corrupt', { settings: 'foo' }, [[null, 'corrupt', 'foo', true]]]
     ];
