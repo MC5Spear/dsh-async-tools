@@ -1877,7 +1877,7 @@ hostTest('async_run（prep 诊断·未上报结局·不是目录）：killed 形
 // ── WAIT-ITEMS-01 残余／WAIT-ID-BOUND-01（022 缺陷轮 B 组；锚 ID 与修前红
 // 判据见各用例注释。）─────────────────────────────────────────────────────────
 
-hostTest('async_run（WAIT-ITEMS-01 残余）：代内条目已满时命令在首等内完成——真实返回不携带额外完成条目、整条延后并保留领取出口（修前红＝零字符份额仍直付完成条目且记已交付）', async () => {
+hostTest('async_run（WAIT-ITEMS-01 残余）：代内条目已满时命令在首等内完成——真实返回不携带额外完成条目、整条延后并保留领取出口', async () => {
   // 修前形态锚定必红：满批时 openFirstWaitShare 返回 0 份额，但调用方不区分
   // 「条目满」与「字符预算 0」——0 份额仍构造并返回完成条目（第 11 条进同
   // 一次模型输入），且 noteFirstWaitEnded('delivered') 把结果记成已交付。
@@ -1912,7 +1912,7 @@ hostTest('async_run（WAIT-ITEMS-01 残余）：代内条目已满时命令在�
     '正文已按 settled 读取入账本缓冲（超额项保留可续取路径，不重跑原作业）');
 });
 
-hostTest('async_run（WAIT-ID-BOUND-01）：让出渲染的分隔标题按行预算约束长编号——结构化 job_id 原样保留（修前红＝`── <job_id> ──` 完整原始编号直插）', async () => {
+hostTest('async_run（WAIT-ID-BOUND-01）：让出渲染的分隔标题按行预算约束长编号——结构化 job_id 原样保留', async () => {
   const f = fakeCtx();
   const tool = createRunTool(f.ctx, config);
   const longJobId = `foreign-kind-${'x'.repeat(280)}`;

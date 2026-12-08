@@ -2606,7 +2606,7 @@ hostTest('WAIT-REL-MIX-01：混合目标（已证作业＋关系未证子代理�
   }
 });
 
-hostTest('WAIT-STEER-PREP-01：已证目标的 relay 消费唤醒信号后同窗口用户插话到达——修前插话被拖延、修后按插话及时交回', async () => {
+hostTest('WAIT-STEER-PREP-01：已证目标的 relay 消费唤醒信号后同窗口用户插话到达——插话按既有路径及时交回，不因 relay 已消费唤醒信号而拖延', async () => {
   resetAgentBaselines();
   // 修前红：准备期唤醒观察是一次性信号——非用户唤醒（本例：sender 为**已证**
   // 目标的 relay，合法命中）消费后 wakeSpent 置位，同一挂起查询的后续周期不再
@@ -3281,7 +3281,7 @@ hostTest('W-SPIN-B：自旋防线出口与预算到期同款三档取键——�
   }
 });
 
-hostTest('W-RACE-TERM：终态竞速不丢——已结算未消费的作业终态保持竞速候选，ready 先序后下一轮交回（SOL-REQ-03 修前红）', async () => {
+hostTest('W-RACE-TERM：终态竞速不丢——已结算未消费的作业终态保持竞速候选，ready 先序后下一轮交回', async () => {
   // 竞速候选纪律（设计 §3.2.4）：作业事件通道的终态 resolve 完成后，若同轮
   // 竞速被先序信号（内容就绪事件）赢走、循环只 continue，下一轮候选必须保留
   // 该已结算条目——Promise 已 resolve 不阻塞竞速。过滤掉它会令终态事实再无
@@ -4216,7 +4216,7 @@ hostTest('RR-R10c（WAIT-READ-NOTICE-ROLLBACK-01）：宿主明确拒绝「读�
   }
 });
 
-hostTest('REC-K：完成消息载体回滚凭据四字段——装配后增量经原路保留（V2 防退化锚，修前红）', async () => {
+hostTest('REC-K：完成消息载体回滚凭据四字段——装配后增量经原路保留', async () => {
   // 预算 8 < 正文 32 ⇒ 完成消息按截断形态装配（text≠original）——删凭据的
   // original 走「text 拼接」分支会把截断文本混进缓冲（红），删 remainder 丢
   // 装配后增量（红）：两字段同时受锚。
@@ -4256,7 +4256,7 @@ hostTest('REC-K：完成消息载体回滚凭据四字段——装配后增量�
   assert.equal(delivered[0].truncated, true, '预算 8 仍截断（前置：本批未整条交清）');
 });
 
-hostTest('REC-L：读取失败注记回滚保非空缓冲——凭据不带 original（B1 防复发锚，修前红）', async () => {
+hostTest('REC-L：读取失败注记回滚保非空缓冲——凭据不带 original', async () => {
   const rig = sRig({ injectFailsAt: 1 });
   const token = ledger.claimWait(rig.OWNER);
   ledger.noteJobStarted(rig.ctx, rig.config, 'job-rec-l', rig.OWNER);
@@ -4474,7 +4474,7 @@ hostTest('REC-J：等待出口注记两分——续段附带给 partialDelivered
   }
 });
 
-hostTest('WAIT-FAILED-OUTPUT-01：空输出失败作业的后续查询带「已交付」注记，failed 出口仍须通过 output.schema（修前必红）', async () => {
+hostTest('WAIT-FAILED-OUTPUT-01：空输出失败作业的后续查询带「已交付」注记，failed 出口仍须通过 output.schema', async () => {
   const rig = await buildRig('fail-note');
   try {
     // 作业在启动阶段失败：没有退出码、没有输出（真机形态）。首访交付失败状态，
@@ -5342,7 +5342,7 @@ hostTest('RN-G：聚合活计数与关批竞速——deferFlush 先登记后冲�
 // 逐字一致），信号在场时不另投退出码行——按规范节实现，退出码可见性由本组
 // T1 的无信号退出码断言与 T5 结构化字段覆盖。
 
-hostTest('T1 受控反例两语：killed＋SIGTERM＋非零退出码＋唯一诊断文本全部可见（修前红）', async () => {
+hostTest('T1 受控反例两语：killed＋SIGTERM＋非零退出码＋唯一诊断文本全部可见', async () => {
   for (const lang of ['en', 'zh']) {
     const rig = sRig({ lang });
     const token = ledger.claimWait(rig.OWNER);
@@ -5898,7 +5898,7 @@ hostTest('T8 真实注册表：准入上限与领取窗口解耦——触顶拒�
 // ── FD 系列（RA-FOREIGN-DISCOVERY）：构造不预注册＋账本内对账＋清单资格──────
 // 本组四例（FD-A/B/C/G）按「修前红」纪律先于实现编写：对未改 lib 代码必须红。
 
-hostTest('FD-A：无效作业 id 拒绝不落账——构造不预注册，账本零残留（修前红）', async () => {
+hostTest('FD-A：无效作业 id 拒绝不落账——构造不预注册，账本零残留', async () => {
   // 修前形态：JobTarget 构造先 noteJobStarted 再校验——查无抛错已留残条
   //（terminal 空）。本断言对旧代码必红（设计 §1.2.1）。
   const rig = await buildRig('fd-a', []);
@@ -5917,7 +5917,7 @@ hostTest('FD-A：无效作业 id 拒绝不落账——构造不预注册，账�
   }
 });
 
-hostTest('FD-B：FD-A 拒绝后无目标等待——清单证无工作即 no-work 交回，不因残留条目挂起（修前红）', async () => {
+hostTest('FD-B：FD-A 拒绝后无目标等待——清单证无工作即 no-work 交回，不因残留条目挂起', async () => {
   // FD-A 的缺陷连带：残条 terminal 空让 waitWorthyWork 的账本资格段判「有工作」
   // → 无目标等待挂起到预算到期。修后资格只来自清单非终态行与目录运行行。
   const rig = await buildRig('fd-b', []);
@@ -5941,7 +5941,7 @@ hostTest('FD-B：FD-A 拒绝后无目标等待——清单证无工作即 no-wor
   }
 });
 
-hostTest('FD-C：外来 running→completed 静默翻转——无目标正等待经对账发现交付正文（修前红）', async () => {
+hostTest('FD-C：外来 running→completed 静默翻转——无目标正等待经对账发现交付正文', async () => {
   // 修前形态：发现跳过账本内条目（`if (ledger.jobs.has(row.id)) continue`），
   // 外来作业一经观察入账就再也走不到终态读取。修后对账双向：账本内 terminal 空
   // ＋清单行已终态 → 补读取并就绪广播（设计 §1.2.3）。
@@ -6014,7 +6014,7 @@ hostTest('FD-C2：外来翻转发生在挂起后——周期复查路径经对�
   }
 });
 
-hostTest('FD-G：清单查询失败＋在册本包运行作业——按未确认交回，不因账本挂起（修前红）', async () => {
+hostTest('FD-G：清单查询失败＋在册本包运行作业——按未确认交回，不因账本挂起', async () => {
   // 修前形态：jobs.list 抛错后账本资格段改判「有工作」→ 挂起到预算。修后
   // waitWorthyWork 不再用账本判资格（清单抛错＝条件未确认，如实交回）。
   // 注意 jobsList 覆盖走 buildRig 的对象展开会丢原型方法（workflow 需要
@@ -6045,7 +6045,7 @@ hostTest('FD-G：清单查询失败＋在册本包运行作业——按未确认
 
 // ── RC 系列（RESULT-RECOVERY-01）：送达确认与有限恢复──────────────────────
 
-hostTest('RC-B2：改写取消时序——副本标记 returned 不被 turn-stopping 确认清除，恢复出口可用（修前红）', async () => {
+hostTest('RC-B2：改写取消时序——副本标记 returned 不被 turn-stopping 确认清除，恢复出口可用', async () => {
   // M1 确认豁免（设计 §3.2）：出口时 exec.signal 中止的等待载体副本，回合随后
   // 正常收尾时 turn-stopping 照常发出——若按确认列字面处理会清掉唯一副本。副本
   // 记录装配调用的 exec.signal，监听内复检中止即按退回标记（R3 收窄）。修前无
@@ -6221,7 +6221,7 @@ hostTest('ZW-A：混合五目标零等待真时钟 ≤1200 ms；慢/挂起/失�
   }
 });
 
-hostTest('ZW-C2（WAIT-F02）：零等待检查窗口内用户插话先到——立即 interrupted 交回，不等窗口耗尽（修前红＝约一秒后仍以 unconfirmed 返回）', async () => {
+hostTest('ZW-C2（WAIT-F02）：零等待检查窗口内用户插话先到——立即 interrupted 交回，不等窗口耗尽', async () => {
   // WAIT-F02：零等待的统一检查窗口内，用户插话与在途查询竞速——取消已有
   // 竞速成员（ZW-C），插话修前不在成员之列：共享 listChildren 挂起时窗口
   // （ZERO_WAIT_CHECK_MS=1000ms）耗尽按 unconfirmed 交回，真实中断原因
@@ -8076,7 +8076,7 @@ const captureAfterRollback = (owner) => {
   return { readings, restore: () => { ledger.undoClaim = realUndo; } };
 };
 
-hostTest('RR-R1 忙路径紧预算：裁剪交付的完成消息被拒后回滚退还字符与名额，同窗让位复查投出正文；关批后领取余量、各标记恰一次、宿主读取恰一次（修前红）', async () => {
+hostTest('RR-R1 忙路径紧预算：裁剪交付的完成消息被拒后回滚退还字符与名额，同窗让位复查投出正文；关批后领取余量、各标记恰一次、宿主读取恰一次', async () => {
   // RB-1 形态：预算 60、正文 66，主体忙、无活等待；结算走完成消息路径，首次 inject
   // 被拒。修前回滚后 remaining = 0、items = 1（spent 60、spentItems 1）——同窗的
   // 让位复查只能发一条延后说明、正文零交付。修后同窗投出截断 60 的正文、0 条
@@ -8113,7 +8113,7 @@ hostTest('RR-R1 忙路径紧预算：裁剪交付的完成消息被拒后回滚�
   assert.equal(reads.count(), 1, '宿主读取恰一次（领取余量不重读）');
 });
 
-hostTest('RR-R2 忙路径充裕预算：同一正文连续两次被拒，每次回滚都退还，第三次恰交付一次（修前红）', async () => {
+hostTest('RR-R2 忙路径充裕预算：同一正文连续两次被拒，每次回滚都退还，第三次恰交付一次', async () => {
   // RB-2 形态：修前每次失败占一个条目名额并扣一份字符（两次被拒后 spent 16、
   // spentItems 2），余量被零交付的尝试逐步吃掉。
   const rig = sRig({ budget: 4000 });
@@ -8137,7 +8137,7 @@ hostTest('RR-R2 忙路径充裕预算：同一正文连续两次被拒，每次�
     '只有已接受的装配计费');
 });
 
-hostTest('RR-R3 空闲合并被拒（紧预算）：整队回滚退还两条的字符与名额；下一次复查合并为一条、两正文恰一次、0 条说明（修前红）', async () => {
+hostTest('RR-R3 空闲合并被拒（紧预算）：整队回滚退还两条的字符与名额；下一次复查合并为一条、两正文恰一次、0 条说明', async () => {
   // RB-3／RB-4 形态：主体空闲，整队合并成一条 followup 投递，被拒即整队回滚。修前
   // 回滚后 remaining = 0、items = 2，同窗复查只剩两条延后说明。
   const rig = sRig({ budget: 60, status: 'idle' });
@@ -8164,7 +8164,7 @@ hostTest('RR-R3 空闲合并被拒（紧预算）：整队回滚退还两条的�
   assert.equal(rig.calls.followup.length, 2, '此后不再重投');
 });
 
-hostTest('RR-R4 等待出口装配后抛错：回滚退还；出口收尾的让位复查经完成消息投出正文，点名续取交齐余量、不重读宿主（修前红）', async () => {
+hostTest('RR-R4 等待出口装配后抛错：回滚退还；出口收尾的让位复查经完成消息投出正文，点名续取交齐余量、不重读宿主', async () => {
   // RB-5 形态：结算落在等待窗口内，等待出口装配截断条目后的下一次 entryFor 抛错
   // （接缝同 RC-G6-c）→ 出口 catch 按 lastCollected 回滚 → finally 的清理经
   // releaseWait 紧随一次让位复查。修前回滚不退还，复查开批时本代额度已被同一次
@@ -8234,7 +8234,7 @@ hostTest('RR-R4 等待出口装配后抛错：回滚退还；出口收尾的让�
   }
 });
 
-hostTest('RR-R5 让位批次回滚（账本级）：回滚后视图回到全额；注销持有的另一等待时同窗复查投出 Y、W 正文与 Z 的说明各一条；关批后 Z 经等待载体恰一次（修前红）', async () => {
+hostTest('RR-R5 让位批次回滚（账本级）：回滚后视图回到全额；注销持有的另一等待时同窗复查投出 Y、W 正文与 Z 的说明各一条；关批后 Z 经等待载体恰一次', async () => {
   // RB-9 形态：预算 100，Y 60、W 40 进批，Z 50 延后；让位出口的活等待注销后抛错
   // 回滚（持有的另一等待在场，此刻不复查、不关批）。修前回滚后 remaining = 0，
   // 同窗复查投出 3 条说明、0 条正文。
@@ -8370,7 +8370,7 @@ const rr6Review = async (rig, rollback) => {
   });
 };
 
-hostTest('RR-R6a 让出批次回滚（async_workflow 真实工具）：releaseWait 抛错后回滚退还，同窗复查投出两条正文各恰一次（修前红）', async () => {
+hostTest('RR-R6a 让出批次回滚（async_workflow 真实工具）：releaseWait 抛错后回滚退还，同窗复查投出两条正文各恰一次', async () => {
   // 预算 600（装置选项；两条默认结局形态的正文合计约 56 字符）。RC-G6-5 走到过
   // 这段回滚但不断言记账；本线此前没有让出批次回滚的用例。
   const rig = await buildRig('rr6a', [], { maxResultChars: 600 });
@@ -8385,7 +8385,7 @@ hostTest('RR-R6a 让出批次回滚（async_workflow 真实工具）：releaseWa
   }
 });
 
-hostTest('RR-R6b 让出批次回滚（async_run 真实工具）：releaseWait 抛错后回滚退还，同窗复查投出两条正文各恰一次（修前红）', async () => {
+hostTest('RR-R6b 让出批次回滚（async_run 真实工具）：releaseWait 抛错后回滚退还，同窗复查投出两条正文各恰一次', async () => {
   // 命令是 150 ms 后退出的真实 node 进程（T7 的形态），20 ms 首次预算内不结算 → 让出。
   const rig = await buildRig('rr6b', [], { maxResultChars: 600, runTool: true });
   const detachLedger = ledger.attachClaimedListener(rig.ctx);
@@ -8431,7 +8431,7 @@ hostTest('RR-R7 同代内关批后的迟到凭据不退：spent 与旧视图都�
   await ledger.releaseWait(token2, rig.OWNER);
 });
 
-hostTest('RR-R8 同一份凭据连续两次回滚只退一次（修前红）', async () => {
+hostTest('RR-R8 同一份凭据连续两次回滚只退一次', async () => {
   const rig = sRig({ budget: 100 });
   const token = ledger.claimWait(rig.OWNER);
   await rig.readyJob('job-rr8a', 'A8-'.repeat(10)); // 30 字符
@@ -8448,7 +8448,7 @@ hostTest('RR-R8 同一份凭据连续两次回滚只退一次（修前红）', a
   await ledger.releaseWait(token, rig.OWNER);
 });
 
-hostTest('RR-R9 恢复切片被拒：退还切片字符与条目名额，游标回退，recoveryAssembled 保持；关批后下一批重装全文（修前红）', async () => {
+hostTest('RR-R9 恢复切片被拒：退还切片字符与条目名额，游标回退，recoveryAssembled 保持；关批后下一批重装全文', async () => {
   // 恢复条目的退还在恢复流身份校验之前执行，依赖两个前提：recoveryAssembled 不随
   // 回滚复位（被拒的恢复条目留到下一批再装）；同一批视图至多装配一个恢复条目。
   const rig = sRig({ budget: 100 });
@@ -8484,7 +8484,7 @@ hostTest('RR-R9 恢复切片被拒：退还切片字符与条目名额，游标�
     '下一批重装全文');
 });
 
-hostTest('RR-R10a 读取失败注记经完成消息被拒：名额恢复（注记零字符）、占位复位；复查重投注记恰一次（修前红）', async () => {
+hostTest('RR-R10a 读取失败注记经完成消息被拒：名额恢复（注记零字符）、占位复位；复查重投注记恰一次', async () => {
   const rig = sRig({ budget: 4000 });
   const realRead = rig.ctx.jobs.read;
   let failures = 1;
@@ -8514,7 +8514,7 @@ hostTest('RR-R10a 读取失败注记经完成消息被拒：名额恢复（注�
   assert.equal(channel.accepted().length, 1, '占位已置：不再重投');
 });
 
-hostTest('RR-R10b 读取失败注记经等待批次装配后出口回滚：名额恢复、占位复位；出口收尾的复查重投注记恰一次（修前红）', async () => {
+hostTest('RR-R10b 读取失败注记经等待批次装配后出口回滚：名额恢复、占位复位；出口收尾的复查重投注记恰一次', async () => {
   const rig = sRig({ budget: 4000 });
   const token = ledger.claimWait(rig.OWNER);
   const realRead = rig.ctx.jobs.read;
@@ -8576,7 +8576,7 @@ hostTest('RR-R12 代边界后的迟到凭据不退：新代的 spent／spentItem
   await ledger.releaseWait(token2, rig.OWNER);
 });
 
-hostTest('RR-R13 空闲合并被拒的整队回滚退还本代额度：同窗（不越过代边界）复查的合并消息恰一条，省略中段整段交付（修前红）', async () => {
+hostTest('RR-R13 空闲合并被拒的整队回滚退还本代额度：同窗（不越过代边界）复查的合并消息恰一条，省略中段整段交付', async () => {
   // RC-G5 的同窗一腿：整队回滚后先关批（视图置空，下一视图从 spent 派生）再复查，
   // 不发 pre-step。修后回滚把省略中段与 S 的计费退回，spent 为 0；修前 spent 虚高，
   // 新视图被压到不足一段省略中段。
@@ -8625,7 +8625,7 @@ hostTest('RR-R13 空闲合并被拒的整队回滚退还本代额度：同窗（
   }
 });
 
-hostTest('RR-R14 忙路径部分回滚只退失败项：已接受的 A 照常计费，回滚后 spent = A、spentItems = 1；下一次复查只补投 B（修前红）', async () => {
+hostTest('RR-R14 忙路径部分回滚只退失败项：已接受的 A 照常计费，回滚后 spent = A、spentItems = 1；下一次复查只补投 B', async () => {
   const rig = sRig({ injectFailsAt: 2, budget: 100 });
   const token = ledger.claimWait(rig.OWNER);
   await rig.readyJob('job-rr14a', 'A'.repeat(30));
@@ -8648,7 +8648,7 @@ hostTest('RR-R14 忙路径部分回滚只退失败项：已接受的 A 照常计
   assert.equal(rig.calls.inject.length, 3, '此后不再重投');
 });
 
-hostTest('RR-R15a 回显份额随正文一并退还：等待载体与完成消息载体两次被拒后计费都回到装配前，重投时原文重附（修前红）', async () => {
+hostTest('RR-R15a 回显份额随正文一并退还：等待载体与完成消息载体两次被拒后计费都回到装配前，重投时原文重附', async () => {
   const rig = sRig({ budget: 200, fullCommandEcho: true });
   const token = ledger.claimWait(rig.OWNER);
   await rig.readyJob('job-rr15a', 'BODY_RR15A', undefined, undefined,
@@ -8679,7 +8679,7 @@ hostTest('RR-R15a 回显份额随正文一并退还：等待载体与完成消�
     '已接受的装配照常计费');
 });
 
-hostTest('RR-R15b 空正文条目的回显份额退还：完成消息被拒后计费与名额回到装配前，重投时原文重附（修前红）', async () => {
+hostTest('RR-R15b 空正文条目的回显份额退还：完成消息被拒后计费与名额回到装配前，重投时原文重附', async () => {
   const rig = sRig({ budget: 200, fullCommandEcho: true });
   const channel = refuseInject(rig, 1);
   await rig.readyJob('job-rr15b', '', undefined, undefined,
@@ -9320,7 +9320,7 @@ hostTest('RC-U：清除与丢失边界——行卸载清份额/游标/丢失清�
 // ── RC-V～RC-Z（SOL-RC-01／SOL-RC-02：稳定份额身份、清空出口的流校正、
 // 部分确认档）──────────────────────────────────────────────────────────────
 
-hostTest('RC-V：稳定份额身份——份额清空（确认）后序号不复位、流记录同步清理，新份额自位置 0 完整服务（修前红）', async () => {
+hostTest('RC-V：稳定份额身份——份额清空（确认）后序号不复位、流记录同步清理，新份额自位置 0 完整服务', async () => {
   // 份额身份与恢复流的不变量：同一主体×作业的份额序号按单调计数终身递增
   //（确认／到期／逐出清空在册份额都不复位）；在册份额清空的出口同步清流
   // 记录。可观察后果：份额清空后再登记的新份额，恢复流从新份额位置 0 起
@@ -9384,7 +9384,7 @@ hostTest('RC-V：稳定份额身份——份额清空（确认）后序号不复
   }
 });
 
-hostTest('RC-W：清空出口清流——到期清扫、条数逐出与推进定案清空在册份额时，恢复流记录一并移除（修前红）', async () => {
+hostTest('RC-W：清空出口清流——到期清扫、条数逐出与推进定案清空在册份额时，恢复流记录一并移除', async () => {
   // 在册份额清空的其余出口（期限惰性清扫／条数逐出／推进定案）同样同步清
   // 流记录：滞留游标指向已不存在的份额，序号单调后新份额必取更大序号、自
   // 位置 0 服务——旧位置不再有语义，滞留只会让「流取尽」误判与序号语义漂移。
@@ -9495,7 +9495,7 @@ hostTest('RC-W：清空出口清流——到期清扫、条数逐出与推进定
   }
 });
 
-hostTest('RC-X：部分确认档——作业级确认在场而丢失清单非空 → 第 3 档 partialConfirmed 逐条列 lost；丢失清单空才第 2 档（修前红）', async () => {
+hostTest('RC-X：部分确认档——作业级确认在场而丢失清单非空 → 第 3 档 partialConfirmed 逐条列 lost；丢失清单空才第 2 档', async () => {
   // 份额聚合确认的档位口径：confirmedAt 只说明「此前已有份额送达」——其他
   // 份额到期或被逐出（丢失清单非空）时，后段确认不能掩盖前段不可用，按
   // 第 3 档如实说明缺失（partialConfirmed＝此前另有份额已确认送达），不伪
@@ -9527,7 +9527,7 @@ hostTest('RC-X：部分确认档——作业级确认在场而丢失清单非空
   }
 });
 
-hostTest('RC-Y：部分确认档渲染——入口终态分支与事实注记未准入分支按 recoveryPartialConfirmed 逐条列 lost（修前红）', async () => {
+hostTest('RC-Y：部分确认档渲染——入口终态分支与事实注记未准入分支按 recoveryPartialConfirmed 逐条列 lost', async () => {
   // 渲染侧两处（lib/wait.js）：入口终态分支的事实注记（factBefore≠null）与
   // 事实注记未准入、说明单独成注的分支（factBefore=null＋领取组在场）都按
   // partialConfirmed 选 wait.recoveryPartialConfirmed 词典键并逐条列丢失
@@ -9595,7 +9595,7 @@ hostTest('RC-Y：部分确认档渲染——入口终态分支与事实注记未
   }
 });
 
-hostTest('RC-Z：部分确认档渲染——零等待主出口按 partialConfirmed 列 lost，不误称全部已交付（修前红）', async () => {
+hostTest('RC-Z：部分确认档渲染——零等待主出口按 partialConfirmed 列 lost，不误称全部已交付', async () => {
   // 渲染侧第三处（lib/wait.js 零等待主出口的 deliveredNotes else 链）：入口
   // 快照运行中、检查窗口内转终态的目标，主出口按 partialConfirmed 选
   // recoveryPartialConfirmed 并逐条列 lost——tier2 的 alreadyDelivered 会把
@@ -9648,7 +9648,7 @@ hostTest('RC-Z：部分确认档渲染——零等待主出口按 partialConfirm
   }
 });
 
-hostTest('PJ-DISPOSE：无主分册作业行卸载清恢复四表——按裸 id 命中（修前：按分册键删＝漏清红）', async () => {
+hostTest('PJ-DISPOSE：无主分册作业行卸载清恢复四表——按裸 id 命中', async () => {
   // 分册键与恢复键不同源（PUBLIC-JOB-01 分册）：无主外来作业在账本以
   // `jobId\0owner` 分册键在册，而恢复四表（份额／流游标／丢失清单／序号
   // 计数）按裸 jobId 登记。行卸载清恢复账目必须按裸 id 命中——按分册键删
@@ -9706,7 +9706,7 @@ hostTest('PJ-DISPOSE：无主分册作业行卸载清恢复四表——按裸 id
   }
 });
 
-hostTest('PJ-DISPOSE-B：主体保留条件含在途创建认领——只余认领（无作业/等待/待投递）时行卸载不删主体；认领释放后无窗口成员才可删（修前：卸载即删主体＝红）', async () => {
+hostTest('PJ-DISPOSE-B：主体保留条件含在途创建认领——只余认领（无作业/等待/待投递）时行卸载不删主体；认领释放后无窗口成员才可删', async () => {
   // 准备期窗口成员（ACCEPT-BATCH-01）：在途创建认领与活等待同列——行卸载的
   // 主体保留条件必须把它算进去（与 #deliverIfNoWait／closeBatchIfIdle 的
   // 同窗判据一致）。卸载窄窗内删主体会丢开批与占位，随后并行新调用重建主体、
@@ -10093,7 +10093,7 @@ hostTest('RC-I：首等直付登记恢复副本——改写取消后可恢复', 
   }
 });
 
-hostTest('RC-J：出口中止的登记现查——装配时信号已中止即置 returned（修前红）', async () => {
+hostTest('RC-J：出口中止的登记现查——装配时信号已中止即置 returned', async () => {
   // 残余窗口（中止竞速窗口）：装配后、回合收尾前中止＋同回合续段再装配——无
   // 登记现查时新装配不带标记，份额级退回判据漏保护该份额。修后 #registerRecovery
   // 在登记时现查 signal.aborted，中止窗口内的装配直接带 returned 落册。
@@ -10199,7 +10199,7 @@ hostTest('RC-K：恢复条目回滚＝游标回退——undoClaim 不写作业�
 // ── RC-GEN／RC-AA～RC-AD（§2.6 修订：输入代记账、迟到回滚身份校验、
 // 恢复出口第 3 档与交付事实解耦）────────────────────────────────────────
 
-hostTest('RC-GEN：输入代记账——两次组稿之间合计封顶、关批不重置、pre-step 重置、turn-stopping 不重置、中止空闲结转（R-B1 修前红）', async () => {
+hostTest('RC-GEN：输入代记账——两次组稿之间合计封顶、关批不重置、pre-step 重置、turn-stopping 不重置、中止空闲结转', async () => {
   // §2.6「共同输入的预算记账」：记账单位是输入代（代边界＝该主体的
   // agent/pre-step——宿主每步模型组稿恰发一次、先于模型调用），不是批次
   // ——两次组稿之间交付的本包计费内容（正文份额、恢复条目正文切片、回显
@@ -10346,7 +10346,7 @@ hostTest('RC-GEN：输入代记账——两次组稿之间合计封顶、关批�
 // ── GB 系列（WAIT-BUDGET-01：代重置保留未领取尾部——领取与步骤事件之间结算
 // 的正文不再因步骤事件清零而漏计；开放批视图随步骤丢弃）──────────────────────
 
-hostTest('GB-1（19/10 反例锚）：领取后组稿间隙注入 A→pre-step 重置为未领取尾部→B 按 full−A 开额；同输入合计 ≤ 上限（修前红＝清零后 B 取满、合计 19）', async () => {
+hostTest('GB-1（19/10 反例锚）：领取后组稿间隙注入 A→pre-step 重置为未领取尾部→B 按 full−A 开额；同输入合计 ≤ 上限', async () => {
   // 宿主时序（rc.1 dsh-agent-loop 源码事实）：每步 preStep() 先 inbox.claim()
   // （逐消息发 agent/inbox/claimed），后 await 组稿间隙，再 agent/pre-step，
   // 最后模型调用——间隙内结算注入的完成消息（nextStep）要到下一步骤 claim 才
@@ -10383,7 +10383,7 @@ hostTest('GB-1（19/10 反例锚）：领取后组稿间隙注入 A→pre-step �
   }
 });
 
-hostTest('GB-2：零额开放批跨步骤滞留——pre-step 丢弃批视图，续取按新代全额装配（修前红＝首次续取仍延后）', async () => {
+hostTest('GB-2：零额开放批跨步骤滞留——pre-step 丢弃批视图，续取按新代全额装配', async () => {
   resetDeliveryLedger();
   const ctx = new Context();
   ledger.registerRow(ctx);
@@ -10407,7 +10407,7 @@ hostTest('GB-2：零额开放批跨步骤滞留——pre-step 丢弃批视图，
   }
 });
 
-hostTest('GB-3：条目满批跨步骤滞留——pre-step 后续取得新条目配额（修前红＝仍延后）', async () => {
+hostTest('GB-3：条目满批跨步骤滞留——pre-step 后续取得新条目配额', async () => {
   resetDeliveryLedger();
   const ctx = new Context();
   ledger.registerRow(ctx);
@@ -10486,7 +10486,7 @@ test('GB-5（文案一致性）：延后三键的领取时机句带「按剩余�
   }
 });
 
-hostTest('GB-6（WAIT-ITEMS-01）：代记账条目结转——①后 10 空正文结算→pre-step（spentItems＝尾部 10）→再 10 个：后到条目整条延后（修前红＝同窗 20 条状态行）', async () => {
+hostTest('GB-6（WAIT-ITEMS-01）：代记账条目结转——①后 10 空正文结算→pre-step（spentItems＝尾部 10）→再 10 个：后到条目整条延后', async () => {
   // 可辨反例：同一次后续领取不应收 20 条真实终态状态行（上限 10）。字符预算不
   // 约束空正文条目——条目占用单独记账：pre-step 把 spentItems 重置为未领取尾部
   // 条目数，新代批视图按其结转、满批判定不变（说明配额仍 3＋1，结转不放大）。
@@ -10528,7 +10528,7 @@ hostTest('GB-6（WAIT-ITEMS-01）：代记账条目结转——①后 10 空正�
 // spillOverflow 定向 id ≥60 超限（noTarget 不含 id、恒 ≤200，.minimal 为不可达
 // 的末档）；zh 各键相应阈值更高。
 
-hostTest('NI-1a：readFailed／spillOverflow 渲染点分档——短 id 定向完整、超限落 .noTarget／.minimal（修前红＝clampNote 截出无效调用串）', async () => {
+hostTest('NI-1a：readFailed／spillOverflow 渲染点分档——短 id 定向完整、超限落 .noTarget／.minimal', async () => {
   // readFailed：{jobId} 在模板中出现两次（正文点名＋定向示例）。按现文案
   // 实测阈值：en 定向变体 id ≤33、id ≥38 直落
   // .minimal（en 的 .noTarget 恒超界——该档为不可达中间档，分档规则语言无关、
@@ -10574,7 +10574,7 @@ hostTest('NI-1a：readFailed／spillOverflow 渲染点分档——短 id 定向�
     'spillOverflow 超限 id：落 .noTarget（出路完整、无截断调用串）');
 });
 
-hostTest('NI-1b：deferredNotice 渲染点分档——短 id 定向、44 字符 id 落 .noTarget、超长 id 落聚合形（修前红＝截断）', async () => {
+hostTest('NI-1b：deferredNotice 渲染点分档——短 id 定向、44 字符 id 落 .noTarget、超长 id 落聚合形', async () => {
   const deferredNoticeLine = async (jobId) => {
     const rig = sRig({ budget: 10 }); // 忙路径：完成消息逐条 inject
     // 首作业耗尽批预算（25 字符截为 10）→ 第二作业非空正文整条延后 → 逐条说明。
@@ -10659,7 +10659,7 @@ function preStepPayload(owner, turn, step) {
   };
 }
 
-hostTest('PRESTEP-CHAIN-01a：黑盒直调 waterfall——续接恰一次、下游决定原样转达（首步无账目／后续步复位两腿＋拒绝／改写／错误转达；修前红＝续接 0 次、返回 undefined）', async () => {
+hostTest('PRESTEP-CHAIN-01a：黑盒直调 waterfall——续接恰一次、下游决定原样转达', async () => {
   // 宿主以 waterfall 模式分派 agent/pre-step（rc.1 dsh-agent-loop 的
   // preStep：waterfall("agent/pre-step", {messages, ...position, signal,
   // modelSelection}, 内置续接)）——监听器签名 (payload, next)，不调用 next
@@ -10762,7 +10762,7 @@ agentEventsTest('PRESTEP-CHAIN-01b：载体路径腿——经行 ctx 注册的�
   }
 });
 
-hostTest('RC-AA：迟到回滚身份校验——流已前进不动游标只丢自身记录；流已移除零操作（修前红）', async () => {
+hostTest('RC-AA：迟到回滚身份校验——流已前进不动游标只丢自身记录；流已移除零操作', async () => {
   // §2.6「回退以推进凭据与流前缀一致为前提」：undoClaim 的恢复回滚先验身份——
   // 凭据份额序＝当前流份额序且其后无新推进才回退游标；流已在新份额上（迟到
   // 凭据）只丢弃该凭据自身的推进记录、不动游标（已按可能重复警示交回的内容
@@ -10829,7 +10829,7 @@ hostTest('RC-AA：迟到回滚身份校验——流已前进不动游标只丢�
   }
 });
 
-hostTest('RC-AB：合法回滚对照——凭据与流前缀一致才回退；同份额更后推进＝迟到（修前红）', async () => {
+hostTest('RC-AB：合法回滚对照——凭据与流前缀一致才回退；同份额更后推进＝迟到', async () => {
   // RC-AA 的对照锚：身份校验放行的形态照常回退（回滚能力未被身份校验误伤）；
   // 同一份额上存在更后推进（装配后流已越过凭据区间）时按迟到分档——不回退。
   // 凭据与推进记录按现行形态携带装配实例（CORE-LEG-B-01：三重身份＝份额序＋
@@ -10884,7 +10884,7 @@ hostTest('RC-AB：合法回滚对照——凭据与流前缀一致才回退；�
 // ── RC-AI（CORE-LEG-B-01：恢复回滚的装配实例三重身份——同区间重装形态下
 // 「份额序＋份额内区间」两重身份失效，装配实例标识补齐区分）──────────────
 
-hostTest('RC-AI-1：同区间重装后旧凭据二次回滚——游标不回退、新装配的推进记录保留、下一片自流当前位置续取（修前红）', async () => {
+hostTest('RC-AI-1：同区间重装后旧凭据二次回滚——游标不回退、新装配的推进记录保留、下一片自流当前位置续取', async () => {
   // §2.6 三重身份：份额 P 的装配合法回滚后，同区间再次装配（新装配的凭据区
   // 间与 P 相同、起点恰为 P 的回滚起点），P 的迟到第二次回滚凭据与流位置一
   // 致、其后没有「区间更靠后」的新推进可判迟到——修前两重身份核对会再次回
@@ -11063,7 +11063,7 @@ hostTest('RC-AI-3：合法回滚对照——携带实例的现行有效凭据正
   }
 });
 
-hostTest('RC-AI 保守腿：无实例标识旧凭据（热更边界）按份额序与区间作废自身记录、不回退游标（修前红）', async () => {
+hostTest('RC-AI 保守腿：无实例标识旧凭据（热更边界）按份额序与区间作废自身记录、不回退游标', async () => {
   // 计数器引入前的在册凭据（热更边界）没有装配实例可核对——保守处理：按份
   // 额序与区间定位作废自身推进记录，不回退游标（回退需要三重身份证实，缺实
   // 例时无法证实；宁可保留已交回内容不重取）。修前红＝两重身份一致即回退
@@ -11098,7 +11098,7 @@ hostTest('RC-AI 保守腿：无实例标识旧凭据（热更边界）按份额�
   }
 });
 
-hostTest('RC-AC：运行中份额过期＝第 3 档如实说明缺失——与交付事实解耦、不伪造终态（修前红）', async () => {
+hostTest('RC-AC：运行中份额过期＝第 3 档如实说明缺失——与交付事实解耦、不伪造终态', async () => {
   // §2.6 恢复出口第 3 档解耦：丢失清单非空即如实说明缺失——运行中作业（无整体
   // 交付事实）同样进第 3 档：报当前状态（仍在运行）＋已过期份额序号＋留存线索
   // （如有），不伪造终态、不伪称已送达；零等待出口 note 给运行中缺失说明
@@ -11162,7 +11162,7 @@ hostTest('RC-AC：运行中份额过期＝第 3 档如实说明缺失——与�
   }
 });
 
-hostTest('RC-AD：运行中丢失份额后——后续增量照常装配，丢失清单不阻断增量游标（修前红）', async () => {
+hostTest('RC-AD：运行中丢失份额后——后续增量照常装配，丢失清单不阻断增量游标', async () => {
   // §2.6 第 3 档解耦的推论：已知缺失（丢失清单）与增量交付互不干扰——份额
   // 过期只说明该份额不可恢复，后续新增量照常经正常批次路径装配前进；有未交付
   // 内容时恢复请求按续取优先（null），不重发过期份额、不因丢失清单阻断。
@@ -11214,7 +11214,7 @@ hostTest('RC-AD：运行中丢失份额后——后续增量照常装配，丢�
   }
 });
 
-hostTest('ZW-E：零等待清单失败形态同样恰一次——入口失败后出口对账不再补查（修前红）', async () => {
+hostTest('ZW-E：零等待清单失败形态同样恰一次——入口失败后出口对账不再补查', async () => {
   // 修前形态：入口 jobs.list 抛错后 sharedRows 留空，batchOutcome 把 undefined
   // 当「未提供」传给对账发现再次现查——失败形态恰两次。修后空集哨兵关闭补查。
   const rig = await buildRig('zw-e', []);
@@ -11611,7 +11611,7 @@ hostTest('PJ-2：有主作业可见性拒绝走查无口径——error.foreignJo
   assert.throws(() => t('zh', 'error.foreignJob'), /missing text key/, 'zh 档 error.foreignJob 已删除');
 });
 
-hostTest('PJ-3：无主公开运行作业零等待读得当前增量——读取凭据带主体（R-B2 修前红）', async () => {
+hostTest('PJ-3：无主公开运行作业零等待读得当前增量——读取凭据带主体', async () => {
   // §2.6 分账条（R-B2／W2）：零等待与等待路径对运行中作业的增量读取凭据携带
   // 调用主体——裸键只命中本包创建的主表条目，读不到无主公开作业的分册游标，
   // 主体有权访问的无主公开运行作业在零等待下读不到当前增量（修前红＝受控
@@ -12004,7 +12004,7 @@ hostTest('HR-5：通道调用抛错（跨主体拒绝形态）——按未取得
   assert.equal(ledger.jobs.get('job-hr-5').bodyDisposition, 'held', '按 held 档如实说明（不把拒绝写成已交付）');
 });
 
-hostTest('HR-6：首见即终态不挂保活链＋同批多目标双恢复——observedSettlement 不得被挂链误置（修前红）', async () => {
+hostTest('HR-6：首见即终态不挂保活链＋同批多目标双恢复——observedSettlement 不得被挂链误置', async () => {
   resetDeliveryLedger();
   // ① 首见即终态（证据行已证终态）：入账不挂链——挂链后 jobs.wait 立即以终态
   // 视图释放，#beat 会误置 observedSettlement（抑制前提不成立：结算发生在
@@ -12270,7 +12270,7 @@ hostTest('RA-BARRIER-LATE-ROW：重查周期后清单在场目标＝关系证据
 // ── RA-UNCONFIRMED-EXIT（F02，设计 §3.2.6：未证实关系的子代理目标在全部
 // 出口都以 unknown 呈现——关系证据未取得前不读注册表现读猜测）────────────
 
-hostTest('RA-UNCONFIRMED-EXIT-A：屏障在途取消——未证实目标行报 unknown 且全程零注册表读取（修前红＝现读注册表冒认 running）', async () => {
+hostTest('RA-UNCONFIRMED-EXIT-A：屏障在途取消——未证实目标行报 unknown 且全程零注册表读取', async () => {
   resetAgentBaselines();
   // F02：目标的关系证据（目录行/结算通知）未取得时，注册表现读的 running/idle
   // 都是对未证实关系的猜测——目标可能不是本主体的子代理，注册表按 id 现读
@@ -12307,7 +12307,7 @@ hostTest('RA-UNCONFIRMED-EXIT-A：屏障在途取消——未证实目标行报 
   }
 });
 
-hostTest('RA-UNCONFIRMED-EXIT-B：屏障在途用户插话——未证实目标行报 unknown 且全程零注册表读取（修前红）', async () => {
+hostTest('RA-UNCONFIRMED-EXIT-B：屏障在途用户插话——未证实目标行报 unknown 且全程零注册表读取', async () => {
   resetAgentBaselines();
   // F02 同判据的插话出口：屏障查询在途窗口内用户插话到达并切断校验（§3.2.2
   // 只有用户插话切断）——中断出口对未走完的目标同样不读注册表、报 unknown。
@@ -12698,7 +12698,7 @@ hostTest('RA-BASELINE-LIFECYCLE：存在屏障确认查无清除已报告登记'
 // ── WAIT-F03／WAIT-ITEMS-01 残余／WAIT-ID-BOUND-01／WAIT-NOTES-BATCH-01 ──────
 // （022 缺陷轮 B 组＋A 组补完；锚 ID 与修前红判据见各用例注释。）
 
-hostTest('ZW-D（WAIT-F03）：混合目标＝已确认运行作业＋关系查询未确认子代理——保留未知标记并按剩余预算等待已确认工作（修前红＝屏障窗口耗尽即整体 unconfirmed 提前退出、不利用剩余预算）', async () => {
+hostTest('ZW-D（WAIT-F03）：混合目标＝已确认运行作业＋关系查询未确认子代理——保留未知标记并按剩余预算等待已确认工作', async () => {
   // 修前形态锚定必红：屏障校验遍里 timedOutIds 非空（子代理关系查询挂起）时
   // 无条件整体返回 unconfirmed——已确认运行的作业目标从不进入竞速循环，剩余
   // 预算（预算 8 s、屏障三周期约 6 s 后仍余约 2 s）被整体丢弃。修复＝保留
@@ -12737,7 +12737,7 @@ hostTest('ZW-D（WAIT-F03）：混合目标＝已确认运行作业＋关系查�
   }
 });
 
-hostTest('FW-DEFER（WAIT-ITEMS-01 残余）：代内条目已满时编排在首等内结算——真实返回不携带额外完成条目、整条延后并保留领取出口（修前红＝仍直付第 11 条终态条目且记已交付）', async () => {
+hostTest('FW-DEFER（WAIT-ITEMS-01 残余）：代内条目已满时编排在首等内结算——真实返回不携带额外完成条目、整条延后并保留领取出口', async () => {
   // 修前形态锚定必红：openFirstWaitShare 满批返回 0 份额，但调用方不区分
   // 「条目满」与「字符预算 0」——份额 0 仍构造并返回终态条目（状态行/结局
   // 线索照常进模型输入＝第 11 条），且 noteFirstWaitEnded('delivered') 把
@@ -12789,7 +12789,7 @@ hostTest('FW-DEFER（WAIT-ITEMS-01 残余）：代内条目已满时编排在首
   }
 });
 
-hostTest('IDB-1（WAIT-ID-BOUND-01）：统一等待渲染的分隔标题与目标行按行预算约束长编号——结构化 ID 原样保留（修前红＝完整原始编号直插行内、行长随编号长度增长）', async () => {
+hostTest('IDB-1（WAIT-ID-BOUND-01）：统一等待渲染的分隔标题与目标行按行预算约束长编号——结构化 ID 原样保留', async () => {
   // 修前形态锚定必红：renderTargetLines 与 outputs 分隔标题 `── <job_id> ──`
   // 都直接插值完整原始编号——合法超长 jobKind／外来作业编号（如 293 字符）
   // 使预算外标识随编号长度增长（附带条目的状态行已 clampNote 裁短，这两处
@@ -12824,7 +12824,7 @@ hostTest('IDB-1（WAIT-ID-BOUND-01）：统一等待渲染的分隔标题与目�
   }
 });
 
-hostTest('IDB-2（WAIT-ID-BOUND-01）：编排让出渲染的分隔标题同受行预算约束（修前红＝`── <job_id> ──` 完整原始编号直插）', async () => {
+hostTest('IDB-2（WAIT-ID-BOUND-01）：编排让出渲染的分隔标题同受行预算约束', async () => {
   resetAgentBaselines();
   const rig = await buildRig('idb2', []);
   try {
@@ -12845,7 +12845,7 @@ hostTest('IDB-2（WAIT-ID-BOUND-01）：编排让出渲染的分隔标题同受�
   }
 });
 
-hostTest('NB-GEN（WAIT-NOTES-BATCH-01）：延后说明的配额与去重随共同输入（代级）记账——同代多次等待清理不重复注入同一作业的延后提示、3＋1 配额不随批重建复位、pre-step 正常复位（修前红＝配额挂批对象、关批即重置）', async () => {
+hostTest('NB-GEN（WAIT-NOTES-BATCH-01）：延后说明的配额与去重随共同输入（代级）记账——同代多次等待清理不重复注入同一作业的延后提示、3＋1 配额不随批重建复位、pre-step 正常复位', async () => {
   // 修前形态锚定必红：#pushBoundedDeferredNote 的配额与去重状态挂在批对象
   // （subject.batch.deferredNotes），同一输入代内每次等待清理（claim→release→
   // 关批→下次复查重开批）都重建临时批对象——同一作业的延后提示被重复注入、

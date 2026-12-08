@@ -1332,7 +1332,7 @@ hostTest('G-DEF-4c（`when` 被调用但返回值被忽略＋无 disposer）：�
   bench.dispose();
 });
 
-hostTest('G-DEF-4d（无 disposer＋忽略 when＋探针抛错/超时）：fail-closed 进入不可用形态，零许可/零绑定/零指引/零写', async () => {
+hostTest('G-DEF-4d：fail-closed 进入不可用形态，零许可/零绑定/零指引/零写', async () => {
   for (const [facts, label] of [
     ['ignores-when-error', '探针抛错'],
     ['ignores-when-hang', '探针超时']
@@ -1350,7 +1350,7 @@ hostTest('G-DEF-4d（无 disposer＋忽略 when＋探针抛错/超时）：fail-
   }
 });
 
-hostTest('G-DEF-4e（无 disposer＋忽略 when＋探针返回不可解析）：fail-closed 进入不可用形态，零写', async () => {
+hostTest('G-DEF-4e：fail-closed 进入不可用形态，零写', async () => {
   const bench = makeBench({ agent: { interfaceFacts: 'ignores-when-odd' } });
   await bench.ready();
   bench.host.dispatch('agent/created', { agent: bench.agent });

@@ -26,7 +26,7 @@ function countFiles(dir, extension) {
   return entries.filter((entry) => String(entry).endsWith(extension)).length;
 }
 
-test('S1 check-syntax：TARGETS 必须覆盖 verify/（探针不进测试与打包，语法检查在这里覆盖探针脚本）', () => {
+test('S1 check-syntax：TARGETS 必须覆盖 verify/', () => {
   const hasVerify = TARGETS.some(([dir, extension]) => dir === 'verify' && extension === '.mjs');
   assert.equal(hasVerify, true, `TARGETS 必须含 ['verify', '.mjs']，实际：${JSON.stringify(TARGETS)}`);
   // 「登记了目录」不等于「有东西可扫」——verify/ 清空时 collect 返回空集、

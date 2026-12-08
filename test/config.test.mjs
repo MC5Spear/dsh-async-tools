@@ -1087,7 +1087,7 @@ test('internal/config 原料层：本包候选的显式空允许集合抛错拒�
   setConfigValidationArmed(false);
 });
 
-test('internal/config 行归属甄别（N-CFG-01）：设置子树判据只对本包 Fiber 自检，外来行带 settings 形状不登记降级（修前红＝仅凭形状甄别）', async () => {
+test('internal/config 行归属甄别（N-CFG-01）：设置子树判据只对本包 Fiber 自检，外来行带 settings 形状不登记降级', async () => {
   setConfigValidationArmed(false);
   const { readDegraded, clearDegraded } = await import('../lib/settings.js');
   // 修前形态锚定必红：归属甄别只有 `isOwnConfigCandidate`（形状判据——候选带

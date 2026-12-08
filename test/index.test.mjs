@@ -1029,7 +1029,7 @@ test('T19b：外来作业事件订阅——agent/created 从本行 ctx 的 jobs.
   await fork.dispose();
 });
 
-test('FD-EVT：外来事件订阅从行 ctx 取枢纽——Agent ctx 的 jobs getter 抛错不再触碰；订阅到账面驱动 registered／settled；注销双挂幂等；枢纽缺席降级枚举（修前：经 agent.ctx 访问即抛＝订阅全灭红）', async (t) => {
+test('FD-EVT：外来事件订阅从行 ctx 取枢纽——Agent ctx 的 jobs getter 抛错不再触碰；订阅到账面驱动 registered／settled；注销双挂幂等；枢纽缺席降级枚举', async (t) => {
   const host = await loadHost();
   if (host === undefined || Context === undefined) {
     t.skip(HOST_SKIP_REASON);
@@ -1671,7 +1671,7 @@ test('RT-4（READOUT-01）：启动降级 → 与基线等值重存仍 startup �
   }
 });
 
-test('RT-5（READOUT-01 返修）：仅宿主行等值合法提交经 internal/config 成功路径清 runtime 降级；工具行解析与降级基线重放不清，非法提交仍保留，startup 不受影响', async (t) => {
+test('RT-5：仅宿主行等值合法提交经 internal/config 成功路径清 runtime 降级；工具行解析与降级基线重放不清，非法提交仍保留，startup 不受影响', async (t) => {
   // 缺陷：运行中拒绝只在 internal/config 失败分支登记 runtime；等值合法写回
   // 与现值深度相等，loader `_commitVolatile` 不刷新 refs、不发
   // `loader/volatile-update`（rc.5 loader 静态核读），旧清降级点因此不可达。
