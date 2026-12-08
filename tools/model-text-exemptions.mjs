@@ -447,6 +447,9 @@ const USE_EXEMPTIONS = {
         { literal: "status notice for batch ${batch.batchId} acceptance unknown (${lastChannel === 'followup' ? 'followup queue not reconcilable' : 'inbox absent or unreadable'}): ${String(error?.message ?? error)}", anchors: [
           { text: "audit(`status notice for batch ${batch.batchId} acceptance unknown (${lastChannel === 'followup' ? 'followup queue not reconcilable' : 'inbox absent or unreadable'}): ${String(error?.message ?? error)}`);", count: 1 },
         ] },
+        { literal: "late ${kind} ${viaFollowup ? 'followup' : 'inject'} threw for batch ${batchId}: ${String(error?.message ?? error)}${acceptedAnyway ? ' (notice found in the inbox; treated as delivered)' : ''}", anchors: [
+          { text: "audit(`late ${kind} ${viaFollowup ? 'followup' : 'inject'} threw for batch ${batchId}: ${String(error?.message ?? error)}${acceptedAnyway ? ' (notice found in the inbox; treated as delivered)' : ''}`);", count: 1 },
+        ] },
         { literal: "status claim for batch ${item.batchId} remains unknown at expiry (TTL)", anchors: [
           { text: "audit(`status claim for batch ${item.batchId} remains unknown at expiry (TTL)`);", count: 1 },
         ] },
