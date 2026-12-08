@@ -1833,9 +1833,9 @@ hostTest('J56c-EVICT-UNLOCK（九轮收尾 ①）：已执行＋直回执丢失�
       .find((b) => b.sessionId === 's-j56c');
     assert.ok(liveBatch !== undefined, '前置：s-j56c 有在窗真批（open＋未答）');
     const deadlineBefore = liveBatch.expiresAt;
-    // ASK-EXTEND-TARGET-TIME-021：客户端随加时请求发送点击时面板可见的在窗批次
-    // 快照——在窗真批必须出现在 state.items 里，点击才把它带上（空快照按新语义
-    // 不会加时任何未显示批次）。
+    // ASK-EXTEND-TARGET-TIME-021：客户端随加时请求发送点击时刻（服务端按接单
+    // 时刻选择点击时仍在等待的批）与在窗批次快照（供旧服务端求交）——在窗真批
+    // 出现在 state.items 里，点击才有可加时的目标。
     const stateValue = { serverNow: now, items: [{ batchId: liveBatch.batchId,
       sessionId: 's-j56c', questionId: 'q1', question: '题', options: [{ label: 'a' }],
       multiSelect: false, receivedAt: now, expiresAt: liveBatch.expiresAt, phase: 'open' }],
@@ -2702,8 +2702,8 @@ hostTest('J57e-ABSENT-LATE（九轮收尾 ②）：真实服务迟到执行（�
       .find((b) => b.sessionId === 's-j57e');
     assert.ok(liveBatch !== undefined, '前置：s-j57e 有在窗真批（open＋未答）');
     const deadlineBefore = liveBatch.expiresAt;
-    // ASK-EXTEND-TARGET-TIME-021：点击时面板须显示该在窗批次，客户端才会把它
-    // 纳入 targetBatchIds 快照（空快照不会加时未显示的批次）。
+    // ASK-EXTEND-TARGET-TIME-021：点击时面板显示在窗批次，客户端随请求带上点击
+    // 时刻（权威选择依据）与批次快照（旧服务端兼容）。
     const stateValue = { serverNow: now, items: [{ batchId: liveBatch.batchId,
       sessionId: 's-j57e', questionId: 'q1', question: '题', options: [{ label: 'a' }],
       multiSelect: false, receivedAt: now, expiresAt: liveBatch.expiresAt, phase: 'open' }],
@@ -7914,6 +7914,90 @@ hostTest('E1c-EXTEND-CLICK-MS（ASK-EXTEND-TARGET-TIME-021）：点击时刻的�
   }
 });
 
+hostTest('E1d-EXTEND-CLICKED-AT（ASK-EXTEND-TARGET-TIME-021）：点击时刻优先——点击前已接单但未轮询到的批也延长，点击后接单的批保持原期限；异形/过旧/超前拒绝零执行', async () => {
+  const clock = makeClock();
+  const rig = makeRegistry({ timeoutMs: 5000, clock: clock.now });
+  rig.setSnapshot({ askTakeover: true, askTimeoutMs: 5000, askExtendMs: 7000, agentLang: 'en' });
+  const agent = fakeAgent('s-clicked-at');
+  const pendingA = registry_take(rig, agent, 'q1'); // 1_000_000 接单
+  clock.advance(10);
+  const pendingUnread = registry_take(rig, agent, 'q2'); // 1_000_010 接单——点击前已在等待，但面板还没轮询到
+  clock.advance(10);
+  const clickedAt = clock.now(); // 1_000_020
+  clock.advance(10);
+  const pendingPost = registry_take(rig, agent, 'q3'); // 点击之后才接单
+  const batches = [...rig.registry.batches.values()].filter((batch) => batch.sessionId === 's-clicked-at');
+  assert.equal(batches.length, 3, '前置：同会话三批（两批点击前、一批点击后）');
+  const batchA = batches[0];
+  const batchUnread = batches[1];
+  const batchPost = batches[2];
+  const beforeA = batchA.expiresAt;
+  const beforeUnread = batchUnread.expiresAt;
+  const beforePost = batchPost.expiresAt;
+  const service = makeAskService({}, rig.registry);
+  const opId = makeAskOperationId('t', clickedAt);
+  try {
+    // 点击时的面板快照只含 A（B 已接单但轮询迟滞未显示）。只靠快照会漏掉 B；
+    // clickedAt 按接单时刻选择，B 必须一起延长。
+    const first = await service.extend(envelopeOf(service, 'extend', {
+      sessionId: 's-clicked-at', operationId: opId, targetBatchIds: [batchA.batchId],
+      clickedAt, extendMs: 4000
+    }));
+    assert.equal(first.extended, 2, '点击前已在等待的两批都延长（修前红：B 不在快照内被漏掉）');
+    assert.equal(batchA.expiresAt, beforeA + 4000, '点击时已显示的在窗批延长');
+    assert.equal(batchUnread.expiresAt, beforeUnread + 4000, '点击前已接单但未轮询到的批同样延长');
+    assert.equal(batchPost.expiresAt, beforePost, '点击后接单的批保持自己的初始期限（不被本次加时带到）');
+    // 同 ID 同载荷重放：只读原回执，不二次加时。
+    const replay = await service.extend(envelopeOf(service, 'extend', {
+      sessionId: 's-clicked-at', operationId: opId, targetBatchIds: [batchA.batchId],
+      clickedAt, extendMs: 4000
+    }));
+    assert.equal(replay.extended, 2, '同 ID 同载荷重放读原回执');
+    assert.equal(batchA.expiresAt, beforeA + 4000, '重放不二次加时（A）');
+    assert.equal(batchUnread.expiresAt, beforeUnread + 4000, '重放不二次加时（B）');
+    // 同 ID 异 clickedAt：操作账本摘要冲突，零执行。
+    await assert.rejects(
+      service.extend(envelopeOf(service, 'extend', {
+        sessionId: 's-clicked-at', operationId: opId, clickedAt: clickedAt + 1, extendMs: 4000
+      })),
+      (error) => error?.code === 'async-tools/operation-conflict');
+    assert.equal(batchA.expiresAt, beforeA + 4000, '异 clickedAt 的同 ID 请求零执行');
+    // 异形、过旧、超前：bad-envelope 拒绝且零执行。
+    const guards = [
+      ['非整数', 'soon'],
+      ['小数', clickedAt + 0.5],
+      ['非正', 0],
+      ['过旧', clickedAt - 5 * 60 * 1000 - 1],
+      ['超前超过容忍', clock.now() + 60_000 + 1]
+    ];
+    for (const [label, bad] of guards) {
+      await assert.rejects(
+        service.extend(envelopeOf(service, 'extend', {
+          sessionId: 's-clicked-at', operationId: makeAskOperationId('t', clock.now()), clickedAt: bad, extendMs: 4000
+        })),
+        (error) => error?.code === 'async-tools/bad-envelope'
+          && error.details?.action === 'extend' && error.details?.sessionId === 's-clicked-at',
+        `${label} clickedAt 拒绝零执行`);
+      assert.equal(batchA.expiresAt, beforeA + 4000, `${label}：A 不可变`);
+      assert.equal(batchUnread.expiresAt, beforeUnread + 4000, `${label}：B 不可变`);
+      assert.equal(batchPost.expiresAt, beforePost, `${label}：点击后批次不可变`);
+    }
+    // 旧客户端（无 clickedAt）：仍按快照收窄——快照内批延长，快照外批不动。
+    const legacy = await service.extend(envelopeOf(service, 'extend', {
+      sessionId: 's-clicked-at', targetBatchIds: [batchA.batchId], extendMs: 1000
+    }));
+    assert.equal(legacy.extended, 1, '旧客户端无 clickedAt：按快照兼容口径');
+    assert.equal(batchA.expiresAt, beforeA + 5000, '快照内批按旧口径延长');
+    assert.equal(batchUnread.expiresAt, beforeUnread + 4000, '旧口径不触达快照外的批');
+    assert.equal(batchPost.expiresAt, beforePost, '旧口径也不触达点击后批');
+  } finally {
+    rig.registry.disposeAll();
+    await assert.rejects(pendingA, isAskAborted);
+    await assert.rejects(pendingUnread, isAskAborted);
+    await assert.rejects(pendingPost, isAskAborted);
+  }
+});
+
 hostTest('E2：extend 撤旧定时器并按新剩余重挂——剩余越过 2^31-1 时分段封顶', async () => {
   const clock = makeClock();
   const rig = makeRegistry({ timeoutMs: 5000, clock: clock.now });
@@ -8211,7 +8295,10 @@ test('E7：客户端组头延长按钮——extend 裸传 {sessionId}＋批次�
   assert.equal(sentExtend.sessionId, 's-ext', '组键 sessionId 裸传');
   assert.ok(typeof sentExtend.operationId === 'string' && sentExtend.operationId.length > 0, 'operationId 每次新生成（位置参数 = 载荷本身）');
   assert.deepEqual(sentExtend.targetBatchIds, ['B1'],
-    '点击时在窗批次的身份快照随请求带上（ASK-EXTEND-TARGET-TIME-021：点击后新到的批次不被加时）');
+    '点击时在窗批次的身份快照随请求带上（ASK-EXTEND-TARGET-TIME-021：供旧服务端求交）');
+  assert.ok(Number.isSafeInteger(sentExtend.clickedAt) && sentExtend.clickedAt > 0
+    && sentExtend.clickedAt <= Date.now(),
+    '点击时刻随请求带上（同机同钟；新服务端据此选择点击时仍在等待的批）');
   assert.ok(stateCalls.length > stateCallsBefore, '成功 → 立即补一次轮询（新期限经 serverNow 校准显示）');
   assert.equal(model.store.getSnapshot().callFailed, null, '同一操作已对账后无残留提示');
 
@@ -12986,8 +13073,9 @@ test('AF-56（ASK-EXTEND-TARGET-TIME-021）：加时请求带点击时刻的 ask
       sent = await extendOnce();
       assert.equal(sent.extendMs, 60000, `${label}：带默认 60000`);
     }
-    // ⑤ 其余载荷不变：批次快照、世代、协议照旧。
+    // ⑤ 其余载荷不变：批次快照、点击时刻、世代、协议照旧。
     assert.deepEqual(sent.targetBatchIds, ['b-shape'], '批次快照照旧带上');
+    assert.ok(Number.isSafeInteger(sent.clickedAt) && sent.clickedAt > 0, '点击时刻照旧带上');
     assert.equal(sent.protocol, ASK_SESSION_PROTOCOL, '协议照旧');
     assert.equal(sent.generation, 7, '世代照旧');
   } finally {

@@ -6251,11 +6251,14 @@ function createAskModel(ctx, remote) {
         if (onDone) onDone(false);
         return;
       }
+      // 点击时刻（ASK-EXTEND-TARGET-TIME-021）：同机同钟，随请求带给服务端作为
+      // 「点击时仍在内」的权威按接单时刻判据——面板快照可能因轮询迟滞漏掉已在
+      // 等待的批，只靠快照会把它们漏在本次加时之外。
+      var clickedAt = Date.now();
       // 点击时刻的批次身份快照（ASK-EXTEND-TARGET-TIME-021，需求 §4.3 第 471 行）：
-      // 只把面板此刻显示为仍在等待（phase==='open'）的该会话批次带给服务端，服务端
-      // 与自身在窗集合求交——点击后、请求抵达前新接管的批次不在快照内，不会被
-      // 这次加时带到。重复题按 batchId 去重；空快照表示「本次点击没有可加时批次」，
-      // 回执 extended:0 是有效结果（不猜服务端有未显示的批次）。
+      // 只把面板此刻显示为仍在等待（phase==='open'）的该会话批次带给服务端——新
+      // 服务端优先用 clickedAt，快照供旧服务端求交。重复题按 batchId 去重；空快照
+      // 表示「本次点击面板没有可加时批次」，回执 extended:0 是有效结果。
       var targetBatchIds = [];
       var seenBatchIds = {};
       var visibleItems = Array.isArray(state.items) ? state.items : [];
@@ -6276,7 +6279,7 @@ function createAskModel(ctx, remote) {
         lifecycle: lifecycle, sessionGeneration: sessionScopes.get(sessionId),
         generation: state.generation, sessionId: sessionId,
         scope: { scope: "session" },
-        at: Date.now(), question: null, state: 'unconfirmed'
+        at: clickedAt, question: null, state: 'unconfirmed'
       };
       if (!recordUnconfirmedOp(record)) {
         fail('extendRefused', { refused: true });
@@ -6306,6 +6309,9 @@ function createAskModel(ctx, remote) {
         request = remote.extend(sessionId, {
           action: "extend", protocol: ASK_SESSION_PROTOCOL, sessionGeneration: record.sessionGeneration, sessionId: sessionId, operationId: operationId,
           targetBatchIds: targetBatchIds,
+          // 点击时刻（ASK-EXTEND-TARGET-TIME-021）：服务端按它选择点击时仍在等待
+          // 的批（不再只信轮询快照），并作为操作账本摘要的一部分。
+          clickedAt: clickedAt,
           // 点击时刻的加时时长（ASK-EXTEND-TARGET-TIME-021）：服务端按它加时，不再
           // 在处理时读设置——点击后、请求抵达前改设置不影响这一次加时。
           extendMs: extendMs,
