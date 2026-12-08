@@ -10,13 +10,13 @@ Run long commands and start subagents in the background so the DSH agent can mov
 
 | Component | Version declared by the package |
 | --- | --- |
-| Plugin version | `0.2.12-alpha.2+dsh.0.2.2` |
+| Plugin version | `0.2.12-alpha.3+dsh.0.2.2` |
 | Supported dsh host versions | `0.2.2-rc.1`, `0.2.2-rc.2`, `0.2.2-rc.3`, `0.2.2-rc.4`, `0.2.2-rc.5` |
 
 This alpha is for use in an isolated DSH instance, not a stable release. It requires Node.js 24.9 or newer. Only the five listed DSH versions can load this package; final `0.2.2` is not one of them. The older `0.2.11-alpha.1` does not support `rc.4` or `rc.5`, so check the full version after installing. This round’s main real-host checks were on `0.2.2-rc.5`; those results do not cover all other versions. See [known issues (Chinese)](<docs/issues.md>) and [runtime prerequisites](<docs/user-reference.en.md#1-installation-identity-and-prerequisites>) for what has been tested and limits on Linux and other environments.
 
-- **Async questions are off by default.** When enabled, the plugin handles eligible ordinary questions. Answer in the panel above the message box of the session that asked the question, not in the old sidebar or pop-up. For work that needs approvals, keep the plugin-wide switch off or start with a preset not selected under **Presets**. Permission requests still use DSH’s built-in approval controls. See [finding and answering questions](<docs/user-reference.en.md#6-question-takeover-and-silent-failures>).
-- **Resume goals from DSH’s goal bar.** This version does not offer `async_goal`, even with the plugin’s goal continuation setting on.
+- **Async questions are off by default.** When enabled, answer eligible ordinary questions in the panel above the message box of the session that asked them. Approvals and plan reviews still use DSH’s own controls. See [Enable the panel and find questions](<docs/user-reference.en.md#enable-the-panel-and-find-questions>).
+- **Let the agent resume paused goals.** This is off by default. When enabled, eligible agents can also resume goals you paused yourself. To resume goals only by hand, leave it off and use DSH’s goal bar. See [Resume a stopped goal](<docs/user-reference.en.md#resume-a-stopped-goal>).
 - **Token optimization is off by default.** It can add short instructions for the agent. You can also save choices to turn off tools or plugins, but saving does not turn them off; applying those choices requires a trusted isolated trial. Do not use this setting for access control. See [Token optimization](<docs/user-reference.en.md#token-optimization>).
 
 ## Install and confirm loading

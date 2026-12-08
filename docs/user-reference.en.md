@@ -16,7 +16,7 @@ This is an alpha for isolated instances. The table lists which DSH versions can 
 
 | Component | Current applicable version |
 | --- | --- |
-| Plugin version | `0.2.12-alpha.2+dsh.0.2.2` |
+| Plugin version | `0.2.12-alpha.3+dsh.0.2.2` |
 | Supported dsh host versions | `0.2.2-rc.1`, `0.2.2-rc.2`, `0.2.2-rc.3`, `0.2.2-rc.4`, `0.2.2-rc.5` |
 
 The host is the DSH instance that loads the plugin. One artifact can load on the five listed versions. It does not load on final `0.2.2`, unlisted prereleases, or the `0.2.1` and `0.2.0` lines.
@@ -35,7 +35,7 @@ Existing profiles can retain old dependency copies, lockfiles, or installation s
 
 Linux command execution and one-time permission escalation have not been tested on a real machine. macOS and remote environments have not been verified either. Check the command permissions, waiting, and result delivery you need in an isolated session first. The [known issues (Chinese)](<issues.md>) give the checks completed on each DSH version.
 
-The plugin’s question panel has not been tested with a real input method, screen reader, touchscreen, or reconnect. Try selecting and submitting an answer before relying on those interactions. If the panel stops working, check the session that asked the question. A connection error does not prove an answer failed to arrive, and a chat message cannot replace an approval.
+The question panel has not been fully tested with real input methods, screen readers, or touchscreens. Some disconnection and recovery cases have been tested, but result checks for submitting, skipping, and extending after reconnecting or refreshing are not fully verified. See [Missing acknowledgement or failed submission](<#missing-acknowledgement-or-failed-submission>) for connection problems.
 
 When a tool call is canceled, DSH can replace its return with a cancellation error, leaving the Agent without the result body already generated. The plugin offers [limited recovery copies](<#a-tool-result-may-not-have-arrived-request-a-recovery-copy>), but cancellation and recovery at that instant have not been verified on a real host. Save important output promptly. If recovery fails, inspect the original UI records and any retained-output paths attached to the result; do not automatically repeat a task with side effects.
 
@@ -141,7 +141,7 @@ Do independent work while the task runs, and wait when its result is needed. Eve
 3. Select **Save** at the bottom. If saving is blocked, use **Go to first error** to open the group and focus the field. A failed save keeps your edits on this page; note anything you need to keep before leaving or reloading.
 4. After **Settings saved**, check the current values and **Customized** indicators. Ordinary settings apply to later actions without a restart. Check [Token optimization](<#token-optimization>) separately for whether tools or plugins actually turned off.
 
-Writes are allowed only through the host's local loopback address. If the page is read-only or uses another address, follow its guidance to a writable entry.
+Writes are allowed only through the host’s local loopback address. If the page is read-only or uses another address, follow its guidance to a writable entry. A launch patch can fix a setting at a higher priority than the settings page. If a valid edit still will not save, ask the instance maintainer to check the launch patch and correct or remove that setting there first.
 
 Settings can come from three places, in descending priority: **user overrides** saved through the form, preset values in DSH composition files, and plugin factory defaults. A field present in the user layer is an override even if it equals the default.
 
@@ -213,7 +213,7 @@ A minimum is not a mandatory delay. Completion or an eligible message still retu
 
 | Field | Type | Default | Saved range | Unit | Purpose and effective time |
 | --- | --- | --- | --- | --- | --- |
-| `agentManageGoal` | boolean | `false` | true / false | — | Setting retained; even when on, this candidate does not provide `async_goal`; see [Goal continuation](<#resume-a-stopped-goal>) |
+| `agentManageGoal` | boolean | `false` | true / false | — | Lets eligible agents resume a paused goal in its original session; see [Goal continuation](<#resume-a-stopped-goal>) |
 | `tokenOptimization` | boolean | `false` | true / false | — | Applies saved optional instructions for each preset to later requests |
 | `tokenPresetChoices` | object | `{}` | Choices keyed by preset ID; an empty object is allowed | — | Choose instructions and tool or plugin stop selections per preset. Saving does not confirm that guidance was sent or that a stop took effect |
 
@@ -231,11 +231,13 @@ The default list contains the two shipped presets; both switches default to off.
 
 Candidates come from the DSH preset registry; Refresh reads them again. Bound IDs that are currently absent remain available for removal. Failed-to-load entries show the host's reason and cannot be newly selected, but existing bindings can be removed. A failed registry read preserves saved bindings instead of displaying the failure as an empty list. While the directory is loading or has failed to load, entries checked in this editing session but not yet saved are listed alongside saved bindings, annotated with the current read state; a temporarily unreadable directory does not hide selections being drafted.
 
-Select Refresh to update the candidate list without saving settings or discarding selection drafts. Refreshing during a read schedules an update after that read finishes. Retry as prompted if an error appears; existing bindings remain removable. If loading persists or retries fail, keep the error details and ask the instance maintainer to check the preset directory service. Record unsaved drafts before reopening or reloading the page, because reloading discards them.
+Select Refresh to update the candidate list without saving settings or discarding selection drafts. If a read is in progress, wait for it to finish before trying again. Retry as prompted if an error appears; existing bindings remain removable. If loading persists or retries fail, keep the error details and ask the instance maintainer to check the preset directory service. Record unsaved drafts before reopening or reloading the page, because reloading discards them.
 
 ### Resume a stopped goal
 
-**This candidate does not provide the plugin’s `async_goal` tool.** The setting remains off by default, and turning it on does not add the tool. If an old call reports that it is unsupported, use the DSH goal bar or native commands. The plugin does not start a new turn, schedule a reminder, or replace native goal operations. See the [current issues (Chinese)](<issues.md>).
+In the plugin settings, turn on **Let the agent resume a paused goal** and save. In a session with DSH’s built-in goal tools, the original session’s main agent can use `async_goal` when it calls tools directly. The session does not need to be selected under **Presets**. The goal must show as **Paused** in DSH and have rounds left. The original session must run after saving; the switch does not start work or reset rounds.
+
+This also applies to goals you paused yourself. If you want to decide when to resume, leave the switch off and use DSH’s goal bar. Turning it off prevents new model requests from using the feature; a request already granted permission can still finish. If the agent cannot confirm a resume, check the goal status in the original session.
 
 ### Token optimization
 
@@ -562,17 +564,17 @@ For custom presets that supply child-model defaults, see [child defaults and sel
 
 ### Enable the panel and find questions
 
-DSH handles questions by default. To try the plugin panel, select the session’s preset under **Presets**, then turn on **Enable async questions** and save. The plugin can handle new ordinary questions from the main agent. Subagent questions, plan reviews, and approvals keep using DSH’s built-in controls. **For work that needs approvals, turn the plugin-wide switch off beforehand or use a preset not selected under Presets.** Unselecting a preset does not withdraw questions already taken over. Turning off the main switch can hide the panel without cancelling the questions. Deal with any waiting questions in the original session first. The panel and a DSH approval card have not been fully tested side by side.
+DSH handles questions by default. To use the plugin panel, select the session’s preset under **Presets**, then turn on **Enable async questions** and save. The plugin can handle new ordinary questions from the main agent. Subagent questions, plan reviews, and approvals still use DSH’s built-in controls. If you cannot find the approval card or see its details, leave it unapproved. For later work, use a preset not selected for takeover, or finish any pending questions before turning takeover off.
 
 Open the session that asked the question. Look for **Questions** above the message box. This is the plugin’s panel, not DSH’s built-in question card, so do not use the built-in reopen button in the tool record to answer. If the session list does not show a waiting-for-answer indicator, check the session directly; a session you have not opened may not show an indicator. **Can still answer** means the agent has stopped waiting, but the question is still available.
 
-The panel is hidden when there are no questions. If it was open when the last question was handled, it may briefly show that there is nothing left to answer before it disappears. Collapsing and reopening normally preserves the current selections and draft. A failed read or disconnect can disrupt them; do not rely on an old count. If a submission or extension is not confirmed, check the original session before trying again.
+The panel hides when there are no questions or results to review. Collapsing it neither stops the countdown nor submits an answer. Reopen it to continue with the same questions. If the connection drops, the panel can keep the last questions and drafts visible; it reads the questions again when the connection returns.
 
 ### Answer or ignore
 
 Single-choice questions accept one preset option or the custom answer. Multiple-choice questions can combine choices; custom text is an independent answer, not a note appended to an option. Nothing starts selected, including recommendations.
 
-The custom answer uses a multiline input below its title and choice control, about three lines high and vertically resizable. Clicking it or typing non-whitespace text selects the custom option. Moving keyboard focus into it alone does not change selection. Enter inserts a line break; use the button to submit. Submission is temporarily disabled during IME composition. After composition ends, submit explicitly again; nothing is sent automatically.
+Custom answers use a multiline field. If the question has options and the field is hidden, select **Custom answer** first. Clicking the field or entering nonblank text selects the custom option. Moving keyboard focus into it does not change the selection. Enter inserts a line break; use the button to submit. Submission is temporarily disabled during IME composition. After composition ends, submit explicitly again; nothing is sent automatically.
 
 Deselecting the custom option can retain its draft without sending it. Clearing a selected custom answer keeps it selected, so enter valid text or deselect it. No selection, or a selected whitespace-only custom answer, prevents submission even when a multiple-choice question has other choices. Select the separate **Skip** button to leave a question unanswered.
 
@@ -582,17 +584,19 @@ Answer text and line breaks are delivered unchanged. Unselected options and draf
 
 Questions from one call share a deadline, 60 seconds by default. When takeover ends, the tool returns only answers the user actually submitted. Expiry and an explicit skip produce a separate status notice. The tool result omits unanswered questions rather than inserting `selected=[]` placeholders. The read-only record may omit the notice, and the model may not be able to distinguish it from a user message by source. Neither expiry nor skipping grants permission. If a decision is needed, check the original session.
 
-For more time, use the session group's extension action. It adds askExtendMs, default 60 seconds, to each batch still active at click time. New questions are unaffected, and expired calls are not reopened. If confirmation is missing, refresh and check the actual deadline before clicking again.
+For more time, choose **Extend wait** in the panel. By default, it adds 60 seconds to the deadline of each batch still waiting for an answer. It does not affect new questions or reopen expired calls. A successful extension updates the countdown without a separate confirmation message.
 
 After expiry, questions can still be answered or ignored in the panel. A notification returns to the original session with the full question, options and descriptions, actual answer or ignore state, and time. If the session is idle with no pending late-answer notice, this answer starts a turn. If the session is running or already has such a notice waiting to start, the answer arrives at a later message-claim point. Untargeted async_wait calls wake only after the host accepts the notification; waits targeting jobs or children are not interrupted by unrelated answers.
 
 ### Missing acknowledgement or failed submission
 
-Check the submission response and session results. If delivery explicitly failed, follow the instructions or reply in the original session. A missing acknowledgement does not mean nothing was sent. Even if the panel still allows another click, check the original session and refreshed state first. If the question is confirmed gone and the answer was not delivered, reply in the original session.
+After **Submit** or **Skip**, a quick result appears right away. If it takes longer, the button shows a waiting icon. While the panel is checking the result, it queries the same action without sending it again. Both **Submit** and **Skip** can be unavailable for that question for several minutes after a connection error. You can still handle other questions.
 
-The server keeps pending questions only in memory. The same browser tab can keep drafts, selections, and whether the panel is open, but that cannot bring back a question removed on the server. The plugin clears unanswered questions more than 24 hours past expiry only when it handles a new batch. With no new batch, questions can remain longer; 24 hours is not a fixed deadline for late answers.
+Retry only if you know the original action did not take effect and the question is still available. A connection error on a late answer can produce an incorrect failure notice. Dismissing an unconfirmed result does not mean the action failed. In particular, choosing **Extend wait** again can add more time if the first extension took effect. If the panel says it can no longer handle the question and an answer is still needed, send a message in the current session.
 
-When the plugin's takeover service unloads normally, unfinished questions return to an available host flow; if hand-back is unavailable, they are canceled. Restarting the instance loses in-memory records and does not guarantee that the original question cards return. Expired calls are not handed back. Before restarting or uninstalling, finish pending answers or write important answers into the original session.
+After refreshing the same tab, return to the session to check the original action instead of submitting again. The record is local to that tab; opening a new tab will not recover its notice. Restarting DSH clears pending questions kept in memory. The plugin clears unanswered questions more than 24 hours past expiry only when it handles a new batch. With no new batch, questions can remain longer; 24 hours is not a fixed deadline for late answers.
+
+When the plugin is disabled or reloaded, questions still waiting for answers return to DSH when possible. Look for the built-in card in the session that asked the question. Expired questions do not return. If the session still needs an answer and there is no card, reply in the conversation.
 
 If a question call is rejected as a whole, check that questions is an array and that no question has duplicate options with identical labels and descriptions. The same label with different descriptions is allowed. A multi-question batch is not partially handled.
 
