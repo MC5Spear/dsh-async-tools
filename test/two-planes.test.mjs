@@ -5340,6 +5340,61 @@ test('T22-R9（CFG-STARTUP-RECOVERY-022／UI-SETTINGS-READOUT-01·需求 5.7.4�
   }
 });
 
+test('T22-R10（UI-PRESET-ERROR-FOCUS-022·需求 5.7.4）：名单坏值可经保存区「转到第一个错误」聚焦到「适用预设」组区域并关联人读原因；Token 选择块同样有可聚焦落点', async () => {
+  const rig = await makeRecoveryRig();
+  const { product } = rig;
+  const F = product.FIELD_DEFAULTS;
+  // 假 DOM 只记录 getElementById／focus，验证定位路径与落点 id（真实几何由实页核）。
+  const focusScenario = async (badValue, expectedId) => {
+    const { runtime } = rig.runtimeWith({
+      settings: { ...F, ...badValue }, degraded: 'none', issues: []
+    });
+    await drainMicrotasks();
+    const ctl = rig.makeController({
+      value: { settings: { ...F, ...badValue } }, base: {}, user: { settings: {} }
+    });
+    const render = rig.mountCard(runtime, ctl.controller);
+    let tree;
+    try {
+      tree = rig.openAll(render);
+      const block = rig.saveBlockOf(tree);
+      assert.ok(block !== undefined, '保存区阻止清单在场');
+      const go = collectByType(block, 'button')[0];
+      assert.equal(rig.text(go), rig.t('saveArea.goToFirstError'), '保存区提供定位按钮');
+      const target = rig.byId(tree, expectedId);
+      assert.ok(target !== undefined, `${expectedId} 是定位落点`);
+      assert.equal(target.props.tabIndex, -1, '落点可编程聚焦（tabIndex=-1）');
+      const focuses = [];
+      const prevDoc = globalThis.document;
+      const prevRaf = globalThis.requestAnimationFrame;
+      globalThis.document = { getElementById: (id) => ({
+        focus: () => focuses.push(id), scrollIntoView: () => {}
+      }) };
+      globalThis.requestAnimationFrame = (fn) => { fn(); };
+      try {
+        go.props.onClick();
+      } finally {
+        globalThis.document = prevDoc;
+        globalThis.requestAnimationFrame = prevRaf;
+      }
+      assert.deepEqual(focuses, [expectedId], '键盘定位落到该字段');
+    } finally {
+      rig.unmount();
+    }
+    return tree;
+  };
+  const presetTree = await focusScenario(
+    { boundPresets: ['dsh-async', 'dsh-async'] }, 'plugin-config-boundPresets');
+  const group = rig.byId(presetTree, 'plugin-config-boundPresets');
+  assert.equal(group.props.role, 'group', '名单字段是可聚焦的组区域');
+  assert.equal(group.props['aria-labelledby'], 'plugin-config-boundPresets-title', '组名指向可见标题');
+  assert.ok(String(group.props['aria-describedby']).includes('plugin-config-boundPresets-reason'),
+    '组区域关联原因行（聚焦后可读到原因，不只读到字段名）');
+  assert.equal(rig.text(rig.byId(presetTree, 'plugin-config-boundPresets-reason')),
+    rig.t('invalidListDuplicateId'), '重复 ID 的人读原因与保存区清单同源');
+  await focusScenario({ tokenPresetChoices: [] }, 'plugin-config-tokenPresetChoices');
+});
+
 test('T22-R2（CFG-STARTUP-RECOVERY-022 §8.1 T18s·设计 §5.6）：整体损坏 "foo"／[1,2]——页面侧恰一条 key:null、无草稿字段统一标出、卡级原值行、合法草稿让位、保存恰一次 set ["settings"]', async () => {
   const rig = await makeRecoveryRig();
   const { product, zh } = rig;

@@ -2793,10 +2793,22 @@ function PresetBindingBlock(props) {
     : issue.rawReadable === false ? t("needsFixUnreadable")
       : t("needsFixValue").replace("{原值}", rawDisplayText(issue.raw));
   var factId = id + "-fact";
+  var reason = reasonOf(state, t, FIELD_BY_KEY.boundPresets);
+  var reasonId = id + "-reason";
   var blockInvalid = fieldState.invalid === true
     || persistentBlockedOf(state, "boundPresets") || corruptFieldMark(state, "boundPresets");
+  // 块级定位入口（UI-PRESET-ERROR-FOCUS-022）：保存区的「转到第一个错误」按
+  // `plugin-config-<字段键>` 取元素并 focus；名单字段没有单值控件，把可聚焦的
+  // 组区域放在该 id 上，键盘从保存区直达本字段，组名与原因经 aria 关联读出。
+  var describedBy = messageId
+    + (needsFix === undefined ? "" : " " + factId)
+    + (reason === undefined ? "" : " " + reasonId);
   return React.createElement("div", {
     className: "ats-enum-field", key: "boundPresets",
+    id: id, tabIndex: -1,
+    role: "group",
+    "aria-labelledby": titleId,
+    "aria-describedby": describedBy,
     "aria-invalid": blockInvalid ? true : undefined
   },
     React.createElement("div", { className: "ats-enum-head" },
@@ -2829,6 +2841,11 @@ function PresetBindingBlock(props) {
     needsFix === undefined ? null : React.createElement("p", {
       id: factId, className: "ats-enum-message ats-field-fact"
     }, needsFix),
+    // 名单类坏值的人读原因（需求 5.6：不只显示配置键；保存区清单同源）——只在
+    // 有批准原文的类别出现，并与组区域 aria-describedby 关联，定位后可直接读到。
+    reason === undefined ? null : React.createElement("p", {
+      id: reasonId, className: "ats-enum-message"
+    }, reason),
     React.createElement("p", { id: messageId, className: "ats-enum-message" },
       (hint !== undefined ? hint + "\n" : "")
       + (effective.length > 0
@@ -3584,6 +3601,10 @@ function TokenChoicesBlock(props) {
     || corruptFieldMark(state, "tokenPresetChoices");
   return React.createElement("div", {
     className: "ats-enum-field", key: "tokenPresetChoices",
+    id: id, tabIndex: -1,
+    role: "group",
+    "aria-label": t("preset.chooseEntry"),
+    "aria-describedby": tokenNeedsFix === undefined ? messageId : tokenFactId + " " + messageId,
     "aria-invalid": tokenBlockInvalid ? true : undefined
   },
     React.createElement("div", { className: "ats-enum-head" },
