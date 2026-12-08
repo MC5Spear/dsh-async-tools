@@ -2064,6 +2064,64 @@ hostTest('W-WAKE-A：有目标等待不以迟到作答提前结束（作答留�
   }
 });
 
+hostTest('W-READ-BUDGET（WAIT-READ-DEADLINE-01）：到期出口里同时完成的外来作业读取悬挂——按预算放行、注记列编号、原编号保留；读取完成后零等待按编号取到', async () => {
+  const rig = await buildRig('read-budget', [], { pollIntervalMs: 20 });
+  let releaseRead;
+  const gate = new Promise((resolve) => { releaseRead = resolve; });
+  const readCalls = [];
+  // 建后在真注册表实例上包装 list／read（整替 `{...ctx.jobs}` 会丢原型上的
+  // start 等方法——W-EXP-C2 注释）：真行 + 一条账本外已终态的外来行；外来行的
+  // 读取悬挂（受控放行），其余转交原函数。
+  const realList = rig.ctx.jobs.list.bind(rig.ctx.jobs);
+  const realRead = rig.ctx.jobs.read.bind(rig.ctx.jobs);
+  rig.ctx.jobs.list = (owner) => [...realList(owner), { id: 'ext-rb-slow', status: 'completed', exitCode: 0 }];
+  rig.ctx.jobs.read = async (jobId, owner) => {
+    readCalls.push(jobId);
+    if (jobId === 'ext-rb-slow') { await gate; return { chunks: [{ channel: 'stdout', text: 'RB-BODY-外来正文' }] }; }
+    return realRead(jobId, owner);
+  };
+  try {
+    const wf = await rig.workflow.execute(WF_ARGS, rig.exec());
+    assert.equal(wf.status, 'running');
+    const startedAt = Date.now();
+    const outcome = await rig.waiter.execute(
+      { wait_ms: 200, targets: [{ kind: 'job', id: wf.job_id }] }, rig.exec()
+    );
+    const elapsed = Date.now() - startedAt;
+    assert.equal(outcome.status, 'running', '到期按目标仍在运行交回');
+    assert.ok(elapsed < 2000, `到期出口不被悬挂读取拖住（修前红：永久不返回）——实际 ${elapsed}ms`);
+    assert.ok(readCalls.includes('ext-rb-slow'), '前置：外来行的读取确实发起');
+    assert.ok(outcome.note.includes('ext-rb-slow'), `注记如实列出未读完的编号（修前红：无注记）NOTE=${outcome.note}`);
+    assert.ok(outcome.note.includes('call async_wait(targets=[{kind:"job", id:"..."}], wait_ms=0) to read them'),
+      '指路按编号零等待重查');
+    assert.ok(outcome.targets.some((row) => row.kind === 'job' && row.id === wf.job_id && row.status === 'running'),
+      '目标行仍在（不重跑原任务）');
+    assert.equal((outcome.delivered ?? []).some((row) => row.job_id === 'ext-rb-slow'), false,
+      '未读完的行不按空结果入批');
+
+    // 读取完成后：正文不丢——无活等待时经完成消息进收件箱（带正文，不再按
+    // 「0 chars」空壳投出）；随后按编号零等待读到已交付终态（不重跑）。点名
+    // 已交付作业触发的恢复副本（RESULT-RECOVERY-01，自带「可能重复」标注）是
+    // 既有设计，不计入本缺陷的重复判据。
+    releaseRead();
+    await sleep(60);
+    const resumed = await rig.waiter.execute(
+      { wait_ms: 0, targets: [{ kind: 'job', id: 'ext-rb-slow' }] }, rig.exec()
+    );
+    assert.equal(resumed.status, 'completed', '读取完成后按编号零等待读到终态');
+    const viaMessage = [...rig.followups, ...rig.injections]
+      .filter((message) => JSON.stringify(message).includes('RB-BODY-外来正文')).length;
+    assert.equal(viaMessage, 1,
+      `正文经完成消息恰一次到达（修前红：在途条目按「0 chars」空壳投出并置事实，正文永久丢失）message=${viaMessage}`);
+    assert.ok(![...rig.followups, ...rig.injections].some((message) => JSON.stringify(message).includes('completed (0 chars)')),
+      '没有「0 chars」空壳完成消息');
+    assert.ok(!String(resumed.note ?? '').includes('still being read'), '读完后不再出未读完注记');
+  } finally {
+    releaseRead();
+    await rig.dispose();
+  }
+});
+
 hostTest('W-MIX-A：终态作业＋查无子代理的混合目标 → 全部资格校验先于终态读取（拒绝）', async () => {
   // RA-AGENT-RECHECK：查无先经三周期短暂不可见重查（10ms 轮询）再拒绝——
   // 判据不变：校验遍拒绝先于终态作业的读取交付。
@@ -8465,6 +8523,58 @@ hostTest('RC-G6-7：读取失败注记经等待批次装配后出口回滚——
     rcG6AssertRolledBack(a, { via: 'first-wait', partial: true }, a.middle, 'RC-G6-7');
     assert.equal(a.entry.readFailedNoted, false, '注记占位复位（通知没送达，允许下一载体重投）');
   } finally {
+    warn.restore();
+    await rig.dispose();
+  }
+});
+
+hostTest('RC-G6-8（WAIT-READ-NOTICE-ROLLBACK-01）：读取失败注记被拒后通道恢复——按原编号零等待点名仍可见注记与重试出路、不把未知正文当已送达；确实送达后的点名不重投', async () => {
+  const rig = await buildRig('rc-g6-readfail-requery', [], { maxResultChars: 600 });
+  const warn = captureWarn();
+  const realInject = rig.parent.inject;
+  try {
+    const a = await rcG6FirstWaitDirect(rig, 'rc-g6-readfail-rq-a', RC_G6_PROOF);
+    a.entry.readFailed = true;
+    // ① 拒绝：完成消息投递抛错 → 回滚退额度、占位复位。
+    rig.parent.inject = () => { throw new Error('rc-g6-8 inject refused'); };
+    await ledger.releaseWait(ledger.claimWait(rig.parent.id), rig.parent.id);
+    assert.equal(a.entry.readFailedNoted, false, '被拒不留下已提示标记');
+    assert.equal(rig.injections.length, 0, '前置：注记确实未发出');
+    // ② 通道恢复后按原编号零等待点名：注记与重试出路照常可见，不被上次的拒绝吞掉。
+    rig.parent.inject = realInject;
+    const outcome = await rig.waiter.execute(
+      { wait_ms: 0, targets: [{ kind: 'job', id: a.jobId }] }, rig.exec()
+    );
+    const rendered = rig.waiter.output.render(undefined, outcome).map((part) => part.text).join('\n');
+    // 点名即重查：宿主读取此刻成功 → 省略中段实际交付（比注记更好的结局）；
+    // 读取仍失败 → 注记与重试出路。两档都不被上一次拒绝吞掉。
+    const recovered = rendered.includes('A_MID');
+    const noted = /\[read failed\]/i.test(rendered);
+    assert.ok(recovered || noted, `按原编号重查可见结果或注记（修前红：被拒后不再提示）RENDERED=${rendered}`);
+    if (recovered) {
+      assert.equal(a.entry.readFailed, false, '读取成功清失败标志');
+      assert.ok(!/\[read failed\]/i.test(rendered), '读到正文时不出失败注记');
+    } else {
+      assert.ok(rendered.includes('async_wait(targets=[{kind:"job",id:"' + a.jobId + '"}],wait_ms=0)')
+        || rendered.includes('async_wait(targets=[{kind:"job", id:"' + a.jobId + '"}], wait_ms=0)'),
+        '重试出路按原编号给出');
+      assert.ok(/consumption unconfirmed/i.test(rendered), '注记明说正文去向未确认（不把未知正文当已送达）');
+      assert.deepEqual(a.entry.deliveredFact, { via: 'first-wait', partial: true },
+        '注记不置已交付事实——未知正文没被当成已送达');
+      assert.equal(a.entry.buffer, a.middle, '缓冲逐字不变');
+    }
+    // ③ 再点名一次：同一失败不重投（不堆积）／已交付的续段不重复交付。
+    const again = await rig.waiter.execute(
+      { wait_ms: 0, targets: [{ kind: 'job', id: a.jobId }] }, rig.exec()
+    );
+    const renderedAgain = rig.waiter.output.render(undefined, again).map((part) => part.text).join('\n');
+    assert.equal((renderedAgain.match(/\[read failed\]/gi) ?? []).length, 0,
+      '第二次点名不重投同一失败注记（注记已装配／读取已成功）');
+    if (recovered) {
+      assert.equal((renderedAgain.match(/A_MID/g) ?? []).length, 0, '已交付的中段不再重复交付');
+    }
+  } finally {
+    rig.parent.inject = realInject;
     warn.restore();
     await rig.dispose();
   }

@@ -1511,6 +1511,40 @@ hostTest('async_run（COPY-RESULT-LOCATION-01）：首等直付被份额裁剪�
   assert.ok(!note.includes('](http'), '未证宿主支持跨页导航——不造链接');
 });
 
+hostTest('async_run（WAIT-S01）：首等直付被截断——结果附 job_id 与一行续取说明（按编号零等待领取省略段）；未截断不附；宿主输出校验通过', async () => {
+  const f = fakeCtx();
+  freezeTimers(f.ctx);
+  // ① 截断：60 字符按 40 裁剪。
+  const { proc } = fakeProc({ text: 'x'.repeat(60) });
+  f.installShellExecute(() => Promise.resolve(proc));
+  const small = createRunTool(f.ctx, resolveConfig({ toolName: 'async_run', maxResultChars: 40 }));
+  const cut = await small.execute({ command: 'wait-s01', description: 'wait s01' }, exec);
+  assert.equal(cut.status, 'completed');
+  assert.equal(cut.truncated, true, '前置：确被裁剪');
+  assert.ok(typeof cut.job_id === 'string' && cut.job_id !== '', '截断结果附 job_id（修前红：键缺席）');
+  const note = String(cut.note ?? '');
+  assert.ok(note.includes('Call async_wait(targets=[{kind:"job", id:"' + cut.job_id + '"}], wait_ms=0) to read the omitted part.'),
+    '续取说明带同一编号');
+  // 编号确实在册：作业注册表里有它（不是造出来的句柄）。
+  const views = f.jobsFake.views();
+  assert.ok(views.some((view) => view?.id === cut.job_id), 'job_id 是在册作业编号');
+  // 结构经 output schema 校验（宿主在结算时校验——这里直接按 schema 的 completed 分支核形状）。
+  const branch = small.output.schema.oneOf.find((b) => b.properties.status.const === 'completed');
+  assert.ok(branch.properties.job_id !== undefined && branch.additionalProperties === false,
+    'completed 分支声明可选 job_id（additionalProperties:false 下不声明即校验失败）');
+  for (const key of Object.keys(cut)) assert.ok(key in branch.properties, `返回键 ${key} 在 schema 内`);
+  // ② 未截断：不附 job_id、不出续取行（新批、上限足够）。
+  const { proc: proc2 } = fakeProc({ text: 'short' });
+  f.installShellExecute(() => Promise.resolve(proc2));
+  const roomy = createRunTool(f.ctx, resolveConfig({ toolName: 'async_run', maxResultChars: 4000 }));
+  const otherExec = { ...exec, agent: { ...exec.agent, id: 'agent-wait-s01-other' } };
+  const whole = await roomy.execute({ command: 'wait-s01-full', description: 'wait s01 full' }, otherExec);
+  assert.equal(whole.status, 'completed');
+  assert.equal(whole.truncated, false, '前置：未截断');
+  assert.equal('job_id' in whole, false, '未截断不附 job_id');
+  assert.equal(String(whole.note ?? '').includes('read the omitted part'), false, '未截断不出续取行');
+});
+
 hostTest('async_run（RA-FIRSTWAIT-LEAK）：终态分支结算构造失败也注销等待登记——残留活等待会压住后续完成消息', async () => {
   // 缺陷形态（验收 RA-FIRSTWAIT-LEAK）：directWithTail 抛错路径原样重抛，
   // 但 claimWait 的登记未注销——#deliverIfNoWait 永远视为主体仍有等待，
@@ -1739,7 +1773,9 @@ hostTest('async_run（prep 诊断·未上报结局排除）：缺省 workdir 与
     const note = 'subprocess failed before reporting an outcome: Error: spawn node.exe ENOENT';
     const tool = createRunTool(f.ctx, config);
 
-    // ① 缺省 workdir：无请求可核对（无新信息），不加诊断。
+    // ① 缺省 workdir：无请求可核对（无新信息），不加诊断——但结局仍要说清
+    //    「进程没有启动」（WAIT-FAILED-OUTPUT-01）：无码无信号的 killed 在 detail
+    //    首行给可读原因，宿主注记原文留在 output。
     const bare = fakeProc({ text: `[stderr]\n${note}`, spawnFailed: note, autoResolve: false });
     f.installShellExecute(() => Promise.resolve(bare.proc));
     const barePending = tool.execute(
@@ -1750,7 +1786,15 @@ hostTest('async_run（prep 诊断·未上报结局排除）：缺省 workdir 与
     const bareResult = await barePending;
     assert.equal(bareResult.status, 'killed');
     assert.ok(!String(bareResult.detail).includes('Requested workdir'), '缺省 workdir 不加诊断');
+    assert.ok(String(bareResult.detail).startsWith('The subprocess did not start'),
+      'WAIT-FAILED-OUTPUT-01：无退出码无信号 ⇒ 结局首行说明进程没有启动（修前红：detail 缺席）');
+    assert.ok(!/^exit code:/m.test(String(bareResult.detail)) && !/^signal:/m.test(String(bareResult.detail)),
+      '不编造退出码或信号行');
     assert.ok(bareResult.output.includes(note), '注记原样保留');
+    // 后台结算出口同一文本。
+    const bareViews = f.jobsFake.views();
+    assert.equal(bareViews.at(-1).status, 'killed', '后台结算同样按 killed');
+    assert.equal(bareViews.at(-1).detail, bareResult.detail, '两条出口同一结局文本');
 
     // ② 真实 kill（带信号）：注记前缀即便巧合在场，无码无信号的合取也不成立。
     const killed = fakeProc({ text: 'partial output before kill', autoResolve: false });
