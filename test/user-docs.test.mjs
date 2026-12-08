@@ -59,13 +59,19 @@ const cases = [
   ['参数正文表漏必需预算行', box => box.edit('docs/user-reference.en.md', text => text.replace(/^\|\s*`wait_ms`\s*\|[^\r\n]*\r?\n/gm, ''))],
   ['设置范围错写而其它行保留正确边界', box => box.edit('docs/user-reference.en.md', text => text.replace(/^(\|\s*`defaultYieldMs`\s*\|[^\n]+)$/m, row => row.replace('2147483647', '2147483646')))]
 ];
-// ask 答案归属语义（裁定①，原 selected=[] 字面判据）：语义缺失反例——语义
-// 整句缺失仍红；等义改写正例见下方独立用例（证明判据不冻结词面）。
-for (const [name, file, from, to] of [
-  ['ask 答案归属语义缺失（中文）', 'docs/user-reference.md', '工具只返回用户实际提交的答案', '工具返回处理结果'],
-  ['ask 答案归属语义缺失（英文）', 'docs/user-reference.en.md', 'returns only answers the user actually submitted', 'returns a result']
+// ask 答案归属语义（裁定①，原 selected=[] 字面判据）。用例按语义句形定位现行句，
+// 不钉某一句自然语言原文：句形与检查器同一家族（tools/check-user-docs.mjs 的
+// submittedOnly），用户稿改写措辞时用例不随之过时。语义缺失反例——把首个命中的
+// 句形换成无语义的话，检查器仍须红；等义改写正例见下方独立用例（证明判据不冻结词面）。
+const ANSWER_OWNERSHIP = {
+  'docs/user-reference.md': /只返回(?:用户)?(?:实际|真正)提交的答案/,
+  'docs/user-reference.en.md': /returns? only (?:the )?answers (?:that )?the user (?:actually )?submitted/
+};
+for (const [name, file, stripped] of [
+  ['ask 答案归属语义缺失（中文）', 'docs/user-reference.md', '返回处理结果'],
+  ['ask 答案归属语义缺失（英文）', 'docs/user-reference.en.md', 'returns a result']
 ]) cases.push([name, box => box.edit(file, text => {
-  const changed = text.replace(from, to);
+  const changed = text.replace(ANSWER_OWNERSHIP[file], stripped);
   assert.ok(changed !== text, '必须实际改动答案归属句（现行句未命中）');
   return changed;
 })]);
@@ -84,18 +90,20 @@ test('用户资料：等义措辞和正常附加说明不冻结散文', t => {
 });
 test('ask 答案归属等义改写不冻结散文（裁定①正例：语义在场即过，不要求旧字面）', t => {
   const box = sandbox(t);
-  // 中英两处等义改写：实际→真正（zh）、补 that（en）——语义仍在场，判据必须
-  // 放行；「selected=[]」旧字面不恢复也照常通过。两处都断言确实命中现行句，
-  // 防止文案再改后本正例空转（布尔断言，失败时不打印整份用户稿）。
-  box.edit('docs/user-reference.md', text => {
-    const changed = text.replace('工具只返回用户实际提交的答案', '工具只返回用户真正提交的答案');
-    assert.ok(changed !== text, '中文等义改写必须命中现行答案归属句');
-    return changed;
-  });
-  box.edit('docs/user-reference.en.md', text => {
-    const changed = text.replace('returns only answers the user actually submitted', 'returns only the answers that the user actually submitted');
-    assert.ok(changed !== text, '英文等义改写必须命中现行答案归属句');
-    return changed;
+  // 中英两处等义改写：在命中的句形内只换一个可选部分（zh 实际↔真正；en 在 answers
+  // 与 the user 之间添删 that，按原文二选一），语义仍在场、句形不变，判据必须放行；
+  // 「selected=[]」旧字面不恢复也照常通过。每处都断言确实命中并确实改动现行句，防止
+  // 文案再改后本正例空转（布尔断言，失败时不打印整份用户稿）。
+  const PARAPHRASES = {
+    'docs/user-reference.md': current => (current.includes('实际') ? current.replace('实际', '真正') : current.replace('真正', '实际')),
+    'docs/user-reference.en.md': current => (current.includes('answers that the user') ? current.replace('answers that the user', 'answers the user') : current.replace('answers the user', 'answers that the user'))
+  };
+  for (const [file, paraphrase] of Object.entries(PARAPHRASES)) box.edit(file, text => {
+    const current = ANSWER_OWNERSHIP[file].exec(text)?.[0];
+    assert.ok(current, `${file} 现行答案归属句未命中`);
+    const next = paraphrase(current);
+    assert.ok(next !== current, `${file} 等义改写未改动现行句`);
+    return text.replace(current, next);
   });
   const result = box.run();
   assert.equal(result.code, 0, result.out);

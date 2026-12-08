@@ -138,6 +138,7 @@ const ALLOWLIST = {
     { needle: '宿主行忽略持久化的非法设置', why: '首次装载降级的 stderr 通告，操作者一侧' },
     { needle: '设置变更广播失败', why: '悬空动态 import 的 .catch warn，操作者一侧（快照已落，只影响描述刷新转达）' },
     { needle: '降级警示的描述刷新失败', why: '降级登记（markDegraded）同款动态 import 的 .catch warn，操作者一侧（登记已落，只影响警示段刷新转达）' },
+    { needle: '降级解除的描述刷新失败', why: '降级自愈（markRecovered）同款动态 import 的 .catch warn，操作者一侧（登记已清，只影响描述刷新转达）' },
     { needle: '最近提交的原始值自检失败', why: 'internal/config waterfall 降级通告的 logger.warn，操作者一侧（同 volatile 提交后配置自检失败一条的通道）' },
     { needle: '最近提交的设置未生效', why: '同上通道的 stderr 通告（emitLifecycleNotice），操作者一侧（同 volatile 提交未生效一条）' }
   ],
@@ -332,7 +333,9 @@ const PROSE_ALLOWLIST = {
   ],
   'host.js': [
     { needle: 'host snapshot source', why: '`ctx.effect` 的标签（诊断侧，进 Fiber 树与日志，不进模型上下文）' },
-    { needle: 'ask takeover wiring', why: '同上（提问接管接线的 effect 标签）' }
+    { needle: 'ask takeover wiring', why: '同上（提问接管接线的 effect 标签）' },
+    { needle: 'async-tools: settings state service', why: '同上（设置状态服务挂载的 effect 标签——与 goal.js 的 goal status service 同类）' },
+    { needle: 'official question gateway unavailable', why: 'askRegistry.relinquish 的理由串，只拼进 stderr 审计行（ask takeover relinquished (…)），不进模型上下文' }
   ],
   'ask-takeover.js': [
     { needle: 'was aborted before the user answered', why: '契约串：与原生 ask() 的 ASK_ABORTED 形状逐字一致，改一字即失配（不是文案）' },
@@ -356,7 +359,16 @@ const PROSE_ALLOWLIST = {
     { needle: 'sessionId must be a non-empty string', why: '同上（envelope sessionId 校验错误）' },
     { needle: 'operationId must be a non-empty string', why: '同上（envelope operationId 校验错误）' },
     { needle: 'operationIds must be a non-empty array of at most 32', why: '同上（receipts 批量上限校验错误）' },
-    { needle: 'refresh the panel and re-read state', why: '同上（stale-generation 可读拒绝的指引段——面板侧由 client 词典键 ask.* 组稿展示，本串只进 stderr/控制台）' }
+    { needle: 'refresh the panel and re-read state', why: '同上（stale-generation 可读拒绝的指引段——面板侧由 client 词典键 ask.* 组稿展示，本串只进 stderr/控制台）' },
+    // RemoteError 的 message 只进网关错误体供取证：客户端按 error.code 与 details 分派
+    // （不读 message），模型上下文不经此处。下列各条与上面的 envelope 校验错误同类。
+    { needle: 'A matching Remote invocation is required', why: '协议诊断（async-tools/invocation-required：调用没有带官方 Remote 授权——客户端按错误码分派）' },
+    { needle: 'Question control is unavailable', why: '同上（async-tools/ask-unavailable：提问服务不可用）' },
+    { needle: 'Question submission requires a matching Session identity', why: '同上（写口 envelope 校验：Session 身份与协议不匹配，经 async-tools/bad-envelope 返回）' },
+    { needle: 'Question action access denied', why: '同上（remote-access/denied：资源无效或策略未放行两处同句；客户端按 details.action 核对后保持未确认）' },
+    { needle: 'The original question Session is no longer attached', why: '同上（async-tools/session-stale：提问会话已不挂在本面板——客户端按错误码判会话失效）' },
+    { needle: 'action or generation mismatch', why: '同上（receipts envelope 的 action／generation 校验明细，经 bad() 组进 bad-envelope）' },
+    { needle: 'Question state access denied', why: '同上（remote-access/denied：非 owner 且无 global 许可时的 state 读拒绝，details.action 带端点）' }
   ],
   'wait.js': [
     { needle: 'wait concluded', why: '内部中止原因（喂给 raceAbort 的 Error，只在进程内传播；原 wait-job 同款条目随文件并入）' },
