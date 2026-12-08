@@ -4059,7 +4059,7 @@ function collectAskNotes(state, now) {
     (Array.isArray(list) ? list : []).forEach(function (entry) {
       var key = entry.batchId + "/" + entry.questionId;
       finish(entry.settled === true ? "settled" : kind, {
-        action: "answer", opId: null, at: listTimes[key] ?? 0,
+        action: entry.action === "ignore" ? "ignore" : "answer", opId: null, at: listTimes[key] ?? 0,
         sessionId: typeof entry.sessionId === "string" ? entry.sessionId : null,
         batchId: entry.batchId, questionId: entry.questionId, question: entry.question,
         locked: false, reasonKey: null, dismiss: { method: method, args: [entry.batchId, entry.questionId] }
@@ -4527,6 +4527,9 @@ function createAskModel(ctx, remote) {
     if (state.lostAnswers.some(function (lost) { return lost.batchId + "/" + lost.questionId === key; })) return;
     state.lostAnswers = [...state.lostAnswers.slice(-19), {
       batchId: item.batchId, questionId: item.questionId, question: item.question,
+      // 动作随条目保存：丢失的是作答还是「不答」，决定未送达行说「回答」还是
+      // 「「不答」」（需求 5.7.7 按动作分句；旧服务端无此字段按作答）。
+      action: item.action === "ignore" ? "ignore" : "answer",
       ...(typeof item.sessionId === "string" ? { sessionId: item.sessionId } : {})
     }];
     noteListTime(key);
@@ -4545,6 +4548,7 @@ function createAskModel(ctx, remote) {
     if (state.undelivered.some(function (und) { return und.batchId + "/" + und.questionId === key; })) return;
     state.undelivered = [...state.undelivered.slice(-19), {
       batchId: item.batchId, questionId: item.questionId, question: item.question, sessionId: item.sessionId,
+      action: item.action === "ignore" ? "ignore" : "answer",
       ...(settled === true ? { settled: true } : {})
     }];
     noteListTime(key);
@@ -5077,7 +5081,7 @@ function createAskModel(ctx, remote) {
           releaseResendSuppression(opId);
           if (settledElsewhere) {
             recordUndelivered({ batchId: record.scope.batchId, questionId: record.scope.questionId,
-              question: record.question, sessionId: record.sessionId }, true);
+              question: record.question, sessionId: record.sessionId, action: record.action }, true);
           }
           if (fromAbsentPool) {
             absentExtendOps.delete(opId);
@@ -5138,7 +5142,7 @@ function createAskModel(ctx, remote) {
           // 名单行需要题身份：记录自带（作答／不答族）；题干已随撤权清空时行只留动作句。
           if (record.scope !== null && typeof record.scope === "object") {
             recordLost({ batchId: record.scope.batchId, questionId: record.scope.questionId,
-              question: record.question, sessionId: record.sessionId });
+              question: record.question, sessionId: record.sessionId, action: record.action });
           }
           changed = true;
         } else if (entry.state === 'inflight') {
@@ -5297,6 +5301,7 @@ function createAskModel(ctx, remote) {
       if (state.lostAnswers.some(function (item) { return item.batchId + "/" + item.questionId === key; })) return;
       state.lostAnswers = [...state.lostAnswers.slice(-19), {
         batchId: lost.batchId, questionId: lost.questionId, question: lost.question,
+        action: lost.action === "ignore" ? "ignore" : "answer",
         ...(typeof lost.sessionId === "string" ? { sessionId: lost.sessionId } : {})
       }];
       noteListTime(key);
@@ -5974,7 +5979,7 @@ function createAskModel(ctx, remote) {
             // 逐操作账本同步终局（ASK-SUBMISSION-SCOPE-01）：failed＝确定未执行
             // （可重投，不抑制）；undelivered/accepted-gone＝确定已执行（按各自
             // 事实落档，不抑制——防重投约束只在结果未知时在场）。
-            if (outcome === "failed") { finalizeOp(operationId, 'failed', value, record); recordLost(item); }
+            if (outcome === "failed") { finalizeOp(operationId, 'failed', value, record); recordLost({ ...item, action: 'answer' }); }
             if (outcome === "gone") {
               // gone 三态（§4.1 限量终局记录／需求 §4.4）：可证的「已清扫」
               //（undelivered）→ 未送达名单（无法在面板重试）；有证终局（final
@@ -6169,7 +6174,7 @@ function createAskModel(ctx, remote) {
               }
               else if (value.final !== undefined) {
                 finalizeOp(operationId, 'accepted', value, record, undefined, true);
-                recordUndelivered(item, true);
+                recordUndelivered({ ...item, action: 'ignore' }, true);
               }
             }
             finish(false);

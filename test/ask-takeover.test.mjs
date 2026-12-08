@@ -4204,8 +4204,8 @@ test('J18：客户端模型行为——准入控制/轮询/裸传/失败路径�
     await Promise.resolve();
     assert.equal(doneFlag2, false, 'failed → onDone(false)（不冒充成功）');
     assert.deepEqual(model.store.getSnapshot().lostAnswers,
-      [{ batchId: 'ask-1-x', questionId: 'q1', question: '题目', sessionId: 's1' }],
-      '没送达的迟到答案记名进 lostAnswers（面板报错名单；携带所属会话 id 供「打开会话直接回复」的恢复入口）');
+      [{ batchId: 'ask-1-x', questionId: 'q1', question: '题目', action: 'answer', sessionId: 's1' }],
+      '没送达的迟到答案记名进 lostAnswers（面板报错名单；携带所属会话 id 与动作，作答行说「回答」）');
     // 复合键去重——同 questionId 不同批次的两条丢失**都**要记（单 questionId
     // 键会吞第二条）。
     const item2 = { ...item, batchId: 'ask-2-y' };
@@ -4221,7 +4221,7 @@ test('J18：客户端模型行为——准入控制/轮询/裸传/失败路径�
     // 消除动作：dismissLost 逐条收走（「知道了」）。
     model.actions.dismissLost('ask-1-x', 'q1');
     assert.deepEqual(model.store.getSnapshot().lostAnswers,
-      [{ batchId: 'ask-2-y', questionId: 'q1', question: '题目', sessionId: 's1' }], '消除指定条');
+      [{ batchId: 'ask-2-y', questionId: 'q1', question: '题目', action: 'answer', sessionId: 's1' }], '消除指定条');
     model.actions.dismissLost('ask-2-y', 'q1');
     assert.equal(model.store.getSnapshot().lostAnswers.length, 0, '消除后面板回到消隐口径');
     // RPC ok:false（带 error 对象——gateway 契约形状，明确拒绝）→ onDone(false)，
@@ -4243,8 +4243,8 @@ test('J18：客户端模型行为——准入控制/轮询/裸传/失败路径�
     await Promise.resolve();
     await Promise.resolve();
     assert.deepEqual(model.store.getSnapshot().lostAnswers,
-      [{ batchId: 'ask-9-z', sessionId: 's1', questionId: 'q7', question: '题 7' }],
-      '服务端 lost 名单随轮询并入面板报错（补醒失败可被人看到）');
+      [{ batchId: 'ask-9-z', sessionId: 's1', questionId: 'q7', question: '题 7', action: 'answer' }],
+      '服务端 lost 名单随轮询并入面板报错（无 action 的旧服务端条目按作答）');
     await intervals[0].fn();
     await Promise.resolve();
     await Promise.resolve();
@@ -4257,6 +4257,73 @@ test('J18：客户端模型行为——准入控制/轮询/裸传/失败路径�
     model.dispose();
   } finally {
     // 假窗并进 eval 引导对象，无需还原 globalThis。
+  }
+});
+
+test('J18b（ASK-ACTION-FEEDBACK-01）：回执重查 failed 与 state().lost 都携带动作——「不答」丢失不再以作答措辞出现', async () => {
+  fixtureScopes.clear();
+  fixtureScopes.add('s1');
+  const react = makeMiniReact();
+  const intervals = [];
+  const product = await loadClientProduct(react, {
+    setInterval: (fn) => { intervals.push(fn); return intervals.length; },
+    clearInterval() {}
+  });
+  const snap = { status: 'ready', value: { askTakeover: true, askUiSeat: 'overlay', uiLang: 'zh' }, user: {} };
+  const scope = { getSnapshot: () => snap, subscribe: () => () => {} };
+  const item = {
+    batchId: 'b-ignore', sessionId: 's1', questionId: 'q1', question: '题一',
+    options: [{ label: 'a' }], multiSelect: false, receivedAt: 0, expiresAt: 90_000, phase: 'open'
+  };
+  let ignorePayload = null;
+  let receiptCalls = 0;
+  const D = product.DICTIONARIES.zh;
+  const model = product.createAskModel({ configForms: { get: () => scope }, uiWorkspace: { openSession() {} } }, {
+    state: async () => ({ ok: true, value: {
+      serverNow: 1, generation: 1, items: [item],
+      // 服务端补醒失败名单：本会话的一条「不答」丢失（普通轮询即并入）。
+      lost: [{ batchId: 'b-lost', sessionId: 's1', questionId: 'q2', question: '题二', action: 'ignore' }],
+      capabilities: { operations: 1, receipts: 1 }
+    } }),
+    // 直回执丢失：无可读确认 → 客户端按 operationId 重查。
+    ignore: (submission) => { ignorePayload = submission; return undefined; },
+    receipts: async (submission) => {
+      receiptCalls += 1;
+      const opId = ignorePayload === null ? undefined : ignorePayload.operationId;
+      if (opId === undefined || !submission.operationIds.includes(opId)) {
+        return { ok: true, value: { action: 'receipts', generation: 1, sessionId: submission.sessionId, receipts: {} } };
+      }
+      return { ok: true, value: { action: 'receipts', generation: 1, sessionId: submission.sessionId, receipts: {
+        [opId]: { state: 'failed', receipt: {
+          action: 'ignore', generation: 1, operationId: opId, sessionId: submission.sessionId,
+          batchId: ignorePayload.batchId, questionId: ignorePayload.questionId, outcome: 'failed'
+        } }
+      } } };
+    }
+  });
+  try {
+    await flush();
+    const dones = [];
+    model.actions.ignore(item, (ok) => { dones.push(ok); });
+    await flush();
+    assert.equal(dones[0], false, '直回执丢失：onDone(false)，不冒充成功');
+    await intervals[0]();
+    await flush();
+    const lost = model.store.getSnapshot().lostAnswers;
+    const byQuestion = (questionId) => lost.find((entry) => entry.questionId === questionId);
+    assert.equal(byQuestion('q1')?.action, 'ignore',
+      '回执重查 failed 的「不答」保留动作（receipts 调用 ' + receiptCalls + ' 次）');
+    assert.equal(byQuestion('q2')?.action, 'ignore', '服务端 lost 名单的动作随轮询并入');
+    const view = askPanelView(react, product, model);
+    const lostText = view.notes.filter((note) => note.kind === 'lost').map((note) => note.text).join('\n');
+    assert.ok(lostText.includes(D['ask.undeliveredSkip']),
+      '题仍在列的不答丢失行说「「不答」未送达。」（修前红：按作答说「回答未送达」）');
+    assert.ok(lostText.includes(D['ask.undeliveredSkipFinal']),
+      '题已离场的不答丢失行说「「不答」未送达，无法在面板里重试。」');
+    assert.ok(!lostText.includes(D['ask.undeliveredPanel']) && !lostText.includes(D['ask.undeliveredFinal']),
+      '两行都不冒用作答措辞');
+  } finally {
+    model.dispose();
   }
 });
 
@@ -4421,8 +4488,8 @@ test('J23（失败三分）：明确拒绝 ≠ 未收到确认；延长失败先
   await Promise.resolve();
   assert.equal(done, false);
   assert.deepEqual(model.store.getSnapshot().undelivered,
-    [{ batchId: 'ask-3-a', questionId: 'q3', question: '题目', sessionId: 's1', settled: true }],
-    '有证终局的 gone：记一条有证终局条目（settled 标记）——不说未送达');
+    [{ batchId: 'ask-3-a', questionId: 'q3', question: '题目', sessionId: 's1', action: 'answer', settled: true }],
+    '有证终局的 gone：记一条有证终局条目（settled 标记＋动作）——不说未送达');
   assert.equal(model.store.getSnapshot().opConfirmations.length, confirmationsBefore,
     '有证终局的 gone 本次没有投递：不出成功确认行');
   // ASK-ACTION-FEEDBACK-01：有证终局的 gone 也不出未确认行。
@@ -4448,8 +4515,8 @@ test('J23（失败三分）：明确拒绝 ≠ 未收到确认；延长失败先
   await Promise.resolve();
   assert.equal(done, false);
   assert.deepEqual(model.store.getSnapshot().undelivered,
-    [{ batchId: 'ask-3-a', questionId: 'q3', question: '题目', sessionId: 's1' }],
-    '记录缺席的 gone：未送达名单逐字记入（复合键）');
+    [{ batchId: 'ask-3-a', questionId: 'q3', question: '题目', sessionId: 's1', action: 'answer' }],
+    '记录缺席的 gone：未送达名单逐字记入（复合键＋动作）');
   // 轮询清空 items（记录不在，state() 不再列出）——未送达名单必须保留：
   // 座位渲染条件（askHasFace）计名单，报错不能随条目清空闪没（需求 §4.4 判据）。
   stateResult = { ok: true, value: { serverNow: 12_000, items: [], lost: [], generation: 3, capabilities: { operations: 1, receipts: 1 } } };
@@ -7215,8 +7282,8 @@ hostTest('J22-④：补醒失败 → 滞留条目转 lost 名单（复合键去�
   await flush();
   assert.deepEqual(registry.stateItems().lost, [{
     batchId: items[0].batchId, questionId: 'q1', question: '问题文本 q1',
-    sessionId: 's-sweepfail'
-  }], '补醒失败 → lost 名单（含题目内容供面板报错；携带所属会话 id 供恢复入口）');
+    sessionId: 's-sweepfail', action: 'answer'
+  }], '补醒失败 → lost 名单（含题目内容与动作供面板按作答/不答分句；携带所属会话 id 供恢复入口）');
   assert.equal(registry.lateLedger.length, 0, '转 lost 后账本出清');
 });
 
@@ -7556,6 +7623,30 @@ hostTest('J25c-LATE-CONSTRUCT（ASK-LATE-DELIVERY-RECEIPT-01）：通知构造�
   assert.equal(agent.injectCalls.filter((message) => message.source?.kind === LATE_ANSWER_SOURCE).length, 1,
     '重试恰一条迟到通知（到期状态通知另计）');
   assert.equal(registry.stateItems().items.some((entry) => entry.questionId === 'q1'), false, '送达后正常出列');
+});
+
+hostTest('J25d-LOST-ACTION（ASK-ACTION-FEEDBACK-01）：lost 名单保留动作——补投失败的「不答」不再以作答措辞出现', async () => {
+  for (const action of ['answer', 'ignore']) {
+    const agent = fakeAgent('s-lost-' + action);
+    const { registry } = makeRegistry();
+    const pending = registry.take(makeRequest(agent, [Q('q1'), Q('q2')]), agent);
+    pending.catch(() => {});
+    const items = registry.stateItems().items;
+    const first = items.find((item) => item.questionId === 'q1');
+    assert.equal(action === 'answer'
+      ? registry.submitAnswer({ batchId: first.batchId, questionId: 'q1', selected: [0], sessionId: agent.id })
+      : registry.submitIgnore({ batchId: first.batchId, questionId: 'q1', sessionId: agent.id }),
+    'delivered', `${action}：窗口内先落定一题，另一题保持 open（部分已决批）`);
+    // 撤权补投走宿主通道：两条通道都抛错且收件箱可读、同 id 缺席 ⇒ 拒收
+    //（通道选择随状态/未领取数变化，不能只堵 followup）。
+    agent.followup = () => { throw new Error('spawn EPERM'); };
+    agent.inject = () => { throw new Error('spawn EPERM'); };
+    registry.relinquish('test');
+    const lost = registry.stateItems().lost;
+    assert.equal(lost.length, 1, `${action}：补投失败进 lost 名单`);
+    assert.equal(lost[0].action, action === 'ignore' ? 'ignore' : 'answer',
+      `${action}：lost 条目保留动作（界面据此选「回答／「不答」未送达」）`);
+  }
 });
 
 hostTest('J26（ASK-PENDING-IDENTITY）：待领账本按批次＋题号对账——同摘要不同批次领取其一后，账本只留未领取项', async () => {
