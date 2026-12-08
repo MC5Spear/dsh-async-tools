@@ -350,6 +350,8 @@ const PROSE_ALLOWLIST = {
     { needle: 'status notice for batch', why: '状态通知接受或接受未知的 stderr 审计，不进模型上下文' },
     { needle: 'normal accept', why: '经 inject 正常接受的审计原因' },
     { needle: 'accepted after error', why: '投递抛错但按身份查见消息的审计原因' },
+    { needle: 'accepted by host before the error', why: '操作者一侧 stderr 审计（迟到通知投递抛错后按消息身份核对收件箱，查见消息已在箱内——audit 助手内部走 process.stderr，不进模型上下文；同格的 not found in the inbox 分支由下一条登记）' },
+    { needle: 'not found in the inbox', why: '同上（同一审计模板的另一分支：收件箱可读且按身份缺席，按拒收回滚；audit 只进 stderr，不进模型上下文）' },
     { needle: 'status claim for batch', why: '待领登记到期时，领取仍无法确认的 stderr 审计' },
     { needle: 'status pending watch degraded', why: '空闲观察失败、领取状态未知的 stderr 审计' },
     { needle: 'ask takeover relinquished', why: '同上（可逆卸载交还的审计行——reason/batchId 皆插值）' },
