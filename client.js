@@ -2200,7 +2200,8 @@ function createSettingsRuntime() {
  *   「选择预设」入口（`preset.chooseEntry`，aria-expanded/aria-controls 指向
  *   目录区——完整列表默认收起，不让长列表挤走其他首屏操作）；
  * - 目录区（仅入口展开时渲染）：状态行（loading／目录确空／失败＋重试——失败
- *   按服务暂不可用／目录内容无效／其余读取失败三档分述，UI-PRESET-DIAGNOSIS-01；
+ *   按服务暂不可用与其余读取失败两档可读分述；目录内容无效暂无批准的单独句，
+ *   按同一失败事实呈现，UI-PRESET-DIAGNOSIS-01；
  *   读取中或失败且无目录数据时另附「只显示已有选择与未保存的修改」）
  *   ＋条目行（目录项 = 原生 checkbox＋宿主显示名称＋ID 小字；`broken` 项已
  *   绑定可取消、未绑定禁选，诊断经可操作的「查看详情」入口点开在本行下方看
@@ -2408,12 +2409,13 @@ function PresetBindingBlock(props) {
         ? React.createElement("p", { className: "ats-enum-message" }, t("preset.empty"))
         : catalogState.status === "error"
         ? React.createElement("p", { className: "ats-enum-message", "aria-invalid": true },
-          // UI-PRESET-DIAGNOSIS-01 三档分述：服务暂不可用（宿主网关拒绝）／目录
-          // 内容无效（回执不是预设清单）／读取失败（其余错误）——单条预设装载
-          // 失败在条目行按 broken 呈现，不混进目录级状态行。
+          // UI-PRESET-DIAGNOSIS-01 两档可读分述：服务暂不可用（宿主网关拒绝）与
+          // 其余读取失败。目录内容无效（回执不是预设清单）同样落在「无法读取
+          // 预设列表」这一已批准事实上——需求 5.7.6 没有单独批准的坏目录句，
+          // 不能自拟；三档的区分保留在读取状态（malformed）供诊断，不另造文案。
           catalogState.unavailable === true
             ? t("preset.unavailable")
-            : catalogState.malformed === true ? t("preset.malformed") : t("preset.failed"),
+            : t("preset.failed"),
           " ",
           React.createElement("button", {
             type: "button", className: "ats-enum-reset",
@@ -3387,7 +3389,7 @@ var DICTIONARIES = {
     "hint.maxResultChars": "限制同一次送给 Agent 的结果内容总量。多项结果共用上限；太长时会标明哪些内容被省略。",
     "hint.workflowProgressLog": "开启后，后台作业的结果读取可附阶段进度；首次等待内直接完成的编排只返回完成信息与最终结果，不附这些进度。界面里的原始记录仍可查看。",
     "hint.fullCommandEcho": "开启后，交付后台结果时可附上命令或脚本原文；原文和结果共用字符上限。",
-    "hint.agentManageGoal": "这个功能默认关闭。打开后，Agent 可以在原来的会话里接着做已经暂停的目标，不用再请用户确认。内置预设和自建预设都按同一规则适用。例如，在自建预设的会话里暂停目标后，回到该会话即可让 Agent 继续；其他会话里的目标不会被这次继续带到。模型套餐额度和 DSH 目标的轮次是两回事：套餐额度用完可能让 Agent 停止运行，目标轮次由 DSH 自己的限制决定；打开开关或继续目标都不会增加轮次，也不会恢复套餐额度。打开开关不会自动启动任务，已经用掉的轮次也不会清零。Agent 不能用这个功能继续被 DSH 标为「受阻」的目标。\n\n已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。",
+    "hint.agentManageGoal": "这个功能默认关闭。打开后，Agent 可以在原来的会话里接着做已经暂停的目标，不用再请用户确认。打开开关不会自动启动任务，已经用掉的轮次也不会清零。Agent 不能用这个功能继续被 DSH 标为「受阻」的目标。\n\n已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。",
     "hint.subagentProvider": "选择由哪项服务创建子代理。此处不选模型。",
     "hint.jobKind": "用于在作业列表和日志中识别命令作业。",
     "hint.silentFailureGuard": "在已选预设中，如果命令没有输出且有迹象表明它可能没运行，会提示 Agent 先检查。",
@@ -3451,7 +3453,6 @@ var DICTIONARIES = {
     "preset.failed": "无法读取预设列表。",
     "preset.partialOnly": "当前只显示已有选择和未保存的修改。",
     "preset.unavailable": "预设列表服务暂不可用。",
-    "preset.malformed": "预设目录内容无效，无法列出。",
     "preset.refresh": "刷新",
     "preset.retry": "重试",
     "preset.broken": "此预设未能加载。",
@@ -3600,7 +3601,7 @@ var DICTIONARIES = {
     "hint.maxResultChars": "Limits how much result text is sent to the agent at once. Results delivered together share the limit, and shortened results show what was omitted.",
     "hint.workflowProgressLog": "When on, reading a background job's result may include phase progress; a workflow that finishes within the first wait returns only its completion info and final result, without these updates. Original records are still available in the interface.",
     "hint.fullCommandEcho": "Include the original command or script with background results. It shares the same character limit as the result text.",
-    "hint.agentManageGoal": "This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. The same rule applies to built-in and custom presets. For example, after pausing a goal in a session that uses a custom preset, returning to that session lets the agent resume it; goals in other sessions are not resumed by that action. A model plan quota and a DSH goal’s rounds are different things: running out of quota may stop the agent, while the goal’s rounds follow DSH’s own limits. Turning this on or resuming a goal adds no rounds and restores no quota. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked.\n\nKnown limitation: With this feature on, the agent can resume a goal even if you paused it yourself.",
+    "hint.agentManageGoal": "This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked.\n\nKnown limitation: With this feature on, the agent can resume a goal even if you paused it yourself.",
     "hint.subagentProvider": "Choose the service that starts subagents. This does not select a model.",
     "hint.jobKind": "Identifies command jobs in job lists and logs.",
     "hint.silentFailureGuard": "For selected presets, tell the agent to check when a command has no output and may not have run.",
@@ -3665,7 +3666,6 @@ var DICTIONARIES = {
     "preset.failed": "Couldn’t load the preset list.",
     "preset.partialOnly": "Only saved selections and unsaved changes are shown.",
     "preset.unavailable": "The preset list service is unavailable.",
-    "preset.malformed": "The preset catalog is malformed and can’t be listed.",
     "preset.refresh": "Refresh",
     "preset.retry": "Retry",
     "preset.broken": "This preset couldn’t load.",
