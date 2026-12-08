@@ -1074,17 +1074,28 @@ test('G7：Token 块结构——选择器/16 开关/原文预览/停用缺口行
   assert.ok(partialText.includes('applied-evidence agent-applied:schedule_view'),
     '逐会话实际停用证据行照发（局部事实可见，不冒充整组）');
 
-  // ⑤b+ 分阶段/分离腿：勾选未应用不冒充联动；版本段随
-  // hostVersion 下发；清单不可读不给新增动作、已存引用改行内撤销。
-  // (a) 勾选 enabled 条目 ⇒ 该行无「一并关闭」（联动只在服务端取证 stopped/父
-  //     停用才发——保存未应用不冒充生效；已停行照发）。
+  // ⑤b+ 分阶段/分离腿：勾选未应用在保存前列出将一并关闭的入口（需求 :656
+  // 保存前预告，是预告不是生效声明）；版本段随 hostVersion 下发；清单不可读
+  // 不给新增动作、已存引用改行内撤销。
+  // (a) 勾选 enabled 条目 ⇒ 该行有「一并关闭」预告，但不得出现「已停用」；
+  //     服务端取证 stopped 的行照发联动（对照）。
   const checkedDraft = '{"dsh-async":{"disabledPlugins":[{"path":["delegation","workflow-ptc"],"module":"@deepseek-ai/dsh-workflow-ptc"}]}}';
   tree = render({ state: makeState(checkedDraft, {}), model, catalog, tokenStop: residentModel });
   const checkedRegion = findNode(tree, (n) => n.props.id === 'plugin-config-tokenPresetChoices-stop');
   const rowOf = (aRegion, rowId) => findNode(aRegion, (n) => n.type === 'li' && n.props.key === rowId);
   const checkedRowText = JSON.stringify(rowOf(checkedRegion, 'workflow-ptc'));
-  assert.ok(!checkedRowText.includes('token.effect.alsoTurnsOff|'),
-    '已勾选但未应用（enabled）⇒ 该行不发「一并关闭」联动行');
+  assert.ok(checkedRowText.includes('token.effect.alsoTurnsOff|'),
+    '已勾选未应用（enabled）⇒ 保存前列出将一并关闭的入口（需求 :656）');
+  assert.ok(!checkedRowText.includes('token.state.disabled|'),
+    '已勾选未应用不冒充「已停用」');
+  // 真词典腿：预告行用锁定原文并完成占位符替换（受影响入口 async_workflow 非
+  // 候选行，按原 id 列出）。
+  const realCheckedRender = render({ state: makeState(checkedDraft, {}), model, catalog, tokenStop: residentModel,
+    t: (key) => (product.DICTIONARIES.en[key] ?? `${key}|`) });
+  const realCheckedRow = JSON.stringify(rowOf(findNode(realCheckedRender,
+    (n) => n.props.id === 'plugin-config-tokenPresetChoices-stop'), 'workflow-ptc'));
+  assert.ok(realCheckedRow.includes('Also turns off: async_workflow'),
+    '保存前预告用真词典正文并列出将一并关闭的实际入口');
   const stoppedRowText = JSON.stringify(rowOf(checkedRegion, 'tool-office'));
   assert.ok(stoppedRowText.includes('token.effect.alsoTurnsOff|'),
     '服务端取证 stopped 的行照发联动（对照）');

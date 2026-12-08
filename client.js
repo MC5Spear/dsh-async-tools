@@ -3150,32 +3150,33 @@ function TokenChoicesBlock(props) {
     for (var f = 0; f < failed.length; f += 1) set[failed[f]] = true;
     return set;
   }
-  // 联动说明（需求 :1289／设计 :994-:997；盲审 P2增量；四轮返修 P2②）：停用/
-  // 父停用态下按 `token.effect.*` **锁定词典键**呈现——「一并关闭：{工具列表}」
-  // 与逐条「仍可用」说明。**实际供应由服务端核对基线行后随条目下发**
+  // 联动说明（需求 :1289／:656；设计 :994-:997）：停用/父停用态与已勾选待保存
+  // 行都按 `token.effect.*` **锁定词典键**呈现——「一并关闭：{工具列表}」与逐条
+  // 「仍可用」说明。**实际供应由服务端核对基线行后随条目下发**
   // （item.affects／item.retained＝`[{id, supplied}]`）：客户端只列 supplied
   // 为真的入口，不再查候选目录（联动入口多不在候选表里，旧查法恒 unknown）。
-  // **联动只在确有影响时发**（盲审第三轮 P2③）：只有服务端取证 stopped／
-  // parent-disabled 才列；已勾选未应用（enabled/scheduled/unknown 等）不冒充
-  // 联动生效，保留说明同理。不新增词典原文。
+  // 联动入口只在确有影响时列；已勾选但尚未应用的行同样在保存前列出将受影响的
+  // 入口（需求 :656「在保存前注明」，是预告不是生效声明），保留说明仍只随
+  // 服务端取证 stopped／parent-disabled 发。不新增词典原文。
+  function alsoTurnsOffOf(serverItem) {
+    if (serverItem === null || !Array.isArray(serverItem.affects)) return null;
+    var names = [];
+    for (var a = 0; a < serverItem.affects.length; a += 1) {
+      var row = serverItem.affects[a];
+      if (row === null || typeof row !== "object" || row.supplied !== true) continue;
+      var affectId = String(row.id);
+      names.push(DICTIONARIES[previewLang]["token.item." + affectId + ".label"] || affectId);
+    }
+    return names.length > 0 ? t("token.effect.alsoTurnsOff").replace("{工具列表}", names.join("、")) : null;
+  }
   function effectNotesOf(item, state) {
     if (state !== "stopped" && state !== "parent-disabled") return null;
     var effects = item.effects;
     var serverItem = serverItemOf(item.id);
     if (effects === undefined || effects === null || serverItem === null) return null;
     var notes = [];
-    var also = Array.isArray(serverItem.affects) ? serverItem.affects : [];
-    if (also.length > 0) {
-      var names = [];
-      for (var a = 0; a < also.length; a += 1) {
-        if (also[a] === null || typeof also[a] !== "object" || also[a].supplied !== true) continue;
-        var affectId = String(also[a].id);
-        names.push(DICTIONARIES[previewLang]["token.item." + affectId + ".label"] || affectId);
-      }
-      if (names.length > 0) {
-        notes.push(t("token.effect.alsoTurnsOff").replace("{工具列表}", names.join("、")));
-      }
-    }
+    var alsoNote = alsoTurnsOffOf(serverItem);
+    if (alsoNote !== null) notes.push(alsoNote);
     var retained = Array.isArray(effects.retained) ? effects.retained : [];
     var serverRetained = Array.isArray(serverItem.retained) ? serverItem.retained : [];
     for (var r = 0; r < retained.length; r += 1) {
@@ -3261,6 +3262,12 @@ function TokenChoicesBlock(props) {
       }
     }
     var notes = effectNotesOf(item, state);
+    // 保存前预告（需求 :656）：已勾选、尚未经服务端取证生效的条目，也列出
+    // 保存后实际会一并关闭的入口；措辞沿用「一并关闭」锁定原文，不写生效声明。
+    if (notes === null && checked && (state !== "stopped" && state !== "parent-disabled")) {
+      var pendingThenOff = alsoTurnsOffOf(serverItem);
+      if (pendingThenOff !== null) notes = [pendingThenOff];
+    }
     var isToolRef = anchor.tool !== undefined;
     return React.createElement("li", { key: item.id, className: "ats-preset-item" },
       actionable
