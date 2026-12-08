@@ -12003,6 +12003,22 @@ function panelLevelRowsOf(rig, sessionId, className) {
   return panelBodyOf(rig.assertPanelWithAnnouncer(rig.renderPanel(sessionId), '面板')).children
     .filter((child) => child?.props?.className === className);
 }
+/** 目标节点相对面板根的子树路径（从面板起的子节点序号序列），找不到返回 null。
+ *  迷你 React 没有排版：路径不变是「元素仍在同一父序列、前面没有插入／删除兄弟」
+ *  的结构判据，也是矩形不变的必要前提；实际像素矩形只能由实页复测（J81a 节注）。 */
+function pathInPanel(root, target) {
+  const walk = (node, trail) => {
+    if (node === target) return trail;
+    const children = Array.isArray(node?.children) ? node.children
+      : node?.props?.children !== undefined ? [node.props.children] : [];
+    for (let i = 0; i < children.length; i += 1) {
+      const hit = walk(children[i], trail.concat(i));
+      if (hit !== null) return hit;
+    }
+    return null;
+  };
+  return walk(root, []);
+}
 /** 「无法确认……」＋「正在核对结果。」；题已离场的孤儿行在中间带「 · 题干」。 */
 const hintText = (rig, action = 'answer', withQuestion = false) => rig.en[
   action === 'ignore' ? 'ask.ignoreFailed' : action === 'extend' ? 'ask.extendFailed' : 'ask.callFailed']
@@ -12101,7 +12117,7 @@ test('J80b（ASK-ACTION-FEEDBACK-01）：两个显示时点——399 毫秒起�
   }
 });
 
-test('J80c（ASK-ACTION-FEEDBACK-01）：提示行文字——题下「无法确认是否已标记为不答。」＋「正在核对结果。」；题离场后同一行到面板顶部并带题干', async () => {
+test('J80c（ASK-ACTION-FEEDBACK-01）：提示行文字——题下「无法确认是否已标记为不答。」＋「正在核对结果。」；题离场后同一行排到条目区末尾并带题干', async () => {
   // 反例：行立即出现，或写成不分动作的一句核对语。
   const rig = await makeAskPanelRig();
   const { key, opId } = await holdAction(rig, 'ignore');
@@ -12111,7 +12127,7 @@ test('J80c（ASK-ACTION-FEEDBACK-01）：提示行文字——题下「无法确
   assert.equal(p.note().props['data-op'], opId);
   assert.equal(buttonLabel(p.skip()), rig.en['ask.ignore'], '标签不变');
   assert.equal(resultAnnounceOf(rig), hintText(rig, 'ignore'), '提示行出现时播报一次');
-  // 题离场、收尾窗口过后：登记成为孤儿，行到面板顶部并带题干；仍是同一操作的一行，
+  // 题离场、收尾窗口过后：登记成为孤儿，行到条目区末尾并带题干；仍是同一操作的一行，
   // 等待进度不重演（不足提示时点的孤儿不成行，见 J80l）。
   await rig.pollAndResolve(deliveredFrame([]));
   await rig.fireAllTimers();
@@ -12426,9 +12442,9 @@ test('J80l（ASK-ACTION-FEEDBACK-01）：只有面板级行时面板按同一时
   rig2.model.dispose();
 });
 
-test('J80m（ASK-ACTION-FEEDBACK-01）：提示在场时可靠结果到达——提示行即刻换成确认行并播报一次；题卡离场前保持锁定；题离场后确认行留在该题原位', async () => {
-  // 反例：没有确认行、成功后立即解锁；题离场后确认行渲染在全部题卡之前（三题时
-  // 中间题的确认行跳到面板顶部）。
+test('J80m（ASK-ACTION-FEEDBACK-01）：提示在场时可靠结果到达——提示行即刻换成确认行并播报一次；题卡离场前保持锁定；题离场后确认行排到条目区末尾', async () => {
+  // 反例：没有确认行、成功后立即解锁；题离场后确认行插在剩余题卡之间，出现与
+  // 退场都推移仍在场的题卡与动作按钮。
   const rig = await makeAskPanelRig();
   const { key, q1 } = await holdAction(rig);
   const q0 = rig.it('b1', 'q0', 's1', 9000, [{ label: 'a' }]);
@@ -12456,18 +12472,19 @@ test('J80m（ASK-ACTION-FEEDBACK-01）：提示在场时可靠结果到达——
   const seq = rig.model.store.getSnapshot().resultAnnounce.s1.seq;
   assert.equal(resultAnnounceOf(rig), rig.en['ask.submitted'], '重渲文本不变');
   assert.equal(rig.model.store.getSnapshot().resultAnnounce.s1.seq, seq, '同文不重复播报');
-  // 题离场：确认行留在该题原位——上一题 q0 的题卡之后、下一题 q2 的题卡之前。
-  // 标题行下的状态格是条目容器的第一个直接子元素（J81e 钉住），不参与这里的次序。
+  // 题离场：确认行不插在剩余题卡之间——排到条目区末尾，题卡与其动作按钮不因
+  // 这条行出现／退场而移动。标题行下的状态格是条目容器的第一个直接子元素
+  //（J81e 钉住），不参与这里的次序。
   await rig.pollAndResolve(deliveredFrame([q0, q2]));
   const layout = () => panelBodyOf(rig.assertPanelWithAnnouncer(rig.renderPanel('s1'), '面板'))
     .children.filter((child) => child?.props?.className !== 'ats-ask-hintslot')
     .map((child) => child?.type === rig.product.AskItem
       ? 'card:' + child.props.item.questionId
       : child?.props?.className === 'ats-ask-note' ? 'note' : 'other');
-  assert.deepEqual(layout(), ['card:q0', 'note', 'card:q2'], '确认行落在上一题与下一题之间');
-  // 下一题也离场：确认行继续留在原处（其后没有在线的题时排在题卡之后）。
+  assert.deepEqual(layout(), ['card:q0', 'card:q2', 'note'], '确认行排在剩余题卡之后');
+  // 下一题也离场：确认行仍在条目区末尾（只剩一张题卡时同样不插到它之前）。
   await rig.pollAndResolve(deliveredFrame([q0]));
-  assert.deepEqual(layout(), ['card:q0', 'note'], '下一题离场后确认行留在上一题之后');
+  assert.deepEqual(layout(), ['card:q0', 'note'], '下一题离场后确认行仍在题卡之后');
   assert.equal(rig.model.store.getSnapshot().pendingByQuestion[key], undefined, '题卡离场即解除锁定');
   // 收起：确认行退场；再展开不回来、不补播（只有未决操作的等待显示按已过时长恢复）。
   const seqBeforeCollapse = rig.model.store.getSnapshot().resultAnnounce.s1.seq;
@@ -13781,7 +13798,7 @@ test('J82a（ASK-ACTION-FEEDBACK-01）：提示不早于 7000 毫秒——提交
   }
 });
 
-test('J82b（ASK-ACTION-FEEDBACK-01）：题仍在列表里时本题的故障行落在该题卡的状态格里——明确拒绝、请求未发出、转档后保持锁定的行都紧跟这道题的动作行，条目容器的直接子元素序列不变、别的题卡不多出行，两个按钮经 aria-describedby 指向格内的行；题离场后同一行回到面板顶部、未确认档附题干（需求 4.2.5、4.3）', async () => {
+test('J82b（ASK-ACTION-FEEDBACK-01）：题仍在列表里时本题的故障行落在该题卡的状态格里——明确拒绝、请求未发出、转档后保持锁定的行都紧跟这道题的动作行，条目容器的直接子元素序列不变、别的题卡不多出行，两个按钮经 aria-describedby 指向格内的行；题离场后同一行排到条目区末尾、未确认档附题干（需求 4.2.5、4.3）', async () => {
   // 反例：题级故障行作为条目容器的直接子元素排在全部题卡之前——面板长、窄屏滚到
   // 下面的题时，刚点的那道题的结果落在视口外，行出现时还把题卡整体推下去。
   const clock = useFakeClock();
@@ -13843,13 +13860,13 @@ test('J82b（ASK-ACTION-FEEDBACK-01）：题仍在列表里时本题的故障行
           assert.ok(describedOf(rig.findByClass(card2, cls)).includes(slot2.rows[0].props.id),
             `${label}：本题的 ${cls} 经 aria-describedby 指向格内的行`);
         }
-        // 题离场：没有题卡可挂，同一行回到面板顶部（标题行下的状态格之后、题卡之前）。
+        // 题离场：没有题卡可挂，同一行排到条目区末尾——不插在剩余题卡之前。
         await rig.pollAndResolve(deliveredFrame([q1]));
         const orphanBody = panelBodyOf(rig.assertPanelWithAnnouncer(rig.renderPanel('s1'), '题离场'));
         const orphanShape = askChildShape(orphanBody);
         const orphanRows = orphanBody.children.filter((child) => child?.props?.className === 'ats-ask-failed');
         assert.equal(orphanShape[0], 'ats-ask-hintslot', `${label}：题离场后标题行下的状态格仍在最前`);
-        assert.deepEqual(orphanShape, ['ats-ask-hintslot', 'ats-ask-failed', 'AskItem'], `${label}：题离场后的故障行排在题卡之前`);
+        assert.deepEqual(orphanShape, ['ats-ask-hintslot', 'AskItem', 'ats-ask-failed'], `${label}：题离场后的故障行排在剩余题卡之后`);
         assert.equal(orphanRows[0]?.props['data-note-kind'], kind, `${label}：题离场后仍是同一种行`);
         if (label === '转档后保持锁定') {
           assert.equal(rowText(orphanRows[0]), rig.en['ask.callFailed'] + ' · 题 q2', '未确认档离场后附题干作辨认锚');
@@ -13922,6 +13939,101 @@ test('J82c（ASK-ACTION-FEEDBACK-01）：data-pending 只标在本按钮自己�
     assert.deepEqual(marksOf(p.skip()), [undefined, undefined, undefined], '「知道了」解除后：不答不带任何锁定标注');
   } finally {
     rig2.model.dispose();
+    clock.restore();
+  }
+});
+
+test('J82j（ASK-ACTION-FEEDBACK-01）：题在核对中离场——孤儿提示行排到条目区末尾，不插到仍在场的题之前；q2 的题卡与提交／不答／加时三按钮在面板内的结构位置不变、面板开合不变；末题离场且面板已收起时不自行展开', async () => {
+  // 反例：提示行出现时按面板顶部插入——排在 q2 之前，q2 的题卡与按钮随之下移。
+  // 迷你 React 没有排版：这里断言的「结构位置」是矩形不变的父序列前提（元素在
+  // 同一父序列、前面没有增删）；像素矩形由实页复测。
+  const clock = useFakeClock();
+  try {
+    const rig = await makeAskPanelRig();
+    try {
+      const q1 = rig.it('b1', 'q1', 's1', 90_000, [{ label: 'a' }]);
+      const q2 = rig.it('b1', 'q2', 's1', 90_000, [{ label: 'a' }]);
+      rig.renderPanel('s1');
+      await rig.resolve(deliveredFrame([q1, q2]));
+      rig.plan('answer', { hang: true });
+      rig.renderItem(rig.itemEl('q1').props);
+      const p = itemParts(rig);
+      p.pickFirst();
+      p.submit().props.onClick();
+      await rig.flush();
+      const opId = rig.actionLog.answer.at(-1).operationId;
+      // 题在提示时点前离场：先没有孤儿行，q2 是条目容器的最后一张题卡。
+      await rig.pollAndResolve(deliveredFrame([q2]));
+      const panelOf = () => rig.assertPanelWithAnnouncer(rig.renderPanel('s1'), '题离场后');
+      const pathsOf = (panel) => {
+        const body = panelBodyOf(panel);
+        const card = body.children.find((child) => child?.type === rig.product.AskItem
+          && child.props.item.questionId === 'q2');
+        assert.ok(card !== undefined, '前置：q2 题卡仍在场');
+        return {
+          card: pathInPanel(panel, card),
+          submit: pathInPanel(panel, rig.findByClass(card, 'ats-ask-submit')),
+          skip: pathInPanel(panel, rig.findByClass(card, 'ats-ask-skip')),
+          extend: pathInPanel(panel, rig.findByClass(panel, 'ats-ask-extend')),
+          header: pathInPanel(panel, rig.findByClass(panel, 'ats-ask-headrow')),
+          cardShape: askChildShape(card)
+        };
+      };
+      const before = pathsOf(panelOf());
+      ['card', 'submit', 'skip', 'extend', 'header'].forEach((name) => {
+        assert.ok(Array.isArray(before[name]), `前置：${name} 在面板树内可定位`);
+      });
+      assert.deepEqual(before.card, [1, 1], '前置：q2 题卡紧跟状态格（面板树：标题行、条目区、状态格、题卡）');
+      const snapshotBefore = rig.model.store.getSnapshot();
+      assert.equal(snapshotBefore.panelCollapsedBySession.s1, false, '前置：面板展开');
+      assert.equal(panelLevelRowsOf(rig, 's1', 'ats-ask-note').length, 0, '提示时点前：没有孤儿行');
+      // 到 7 秒：孤儿提示行出现，必须排到 q2 之后。
+      clock.advance(rig.product.ASK_UNCONFIRMED_HINT_MS);
+      await rig.fireAllTimers();
+      const panel = panelOf();
+      const body = panelBodyOf(panel);
+      const rows = body.children.filter((child) => child?.props?.className === 'ats-ask-note');
+      assert.equal(rows.length, 1, '到提示时点：孤儿提示行恰一条');
+      assert.equal(rows[0].props['data-op'], opId, '行的操作编号对应 q1 的这次提交');
+      assert.equal(String(rows[0].children), hintText(rig, 'answer', true), '行仍是「无法确认…… · 题干」＋核对句');
+      assert.equal(body.children[body.children.length - 1], rows[0], '孤儿行是条目容器的最后一个子节点');
+      assert.equal(body.children[0]?.props?.className, 'ats-ask-hintslot', '标题行下的状态格仍在最前');
+      assert.equal(body.children[1]?.type, rig.product.AskItem, 'q2 题卡紧跟状态格，未被孤儿行挤后');
+      assert.deepEqual(pathsOf(panel), before, 'q2 题卡与提交／不答／加时三按钮的结构位置不变');
+      assert.equal(rig.model.store.getSnapshot().panelCollapsedBySession.s1, false, '提示行出现不改面板开合');
+    } finally {
+      rig.model.dispose();
+    }
+    // 末题离场：面板此前已由用户收起——只剩孤儿状态时不自行展开，用户展开后才看到行。
+    const rig2 = await makeAskPanelRig();
+    try {
+      const q1 = rig2.it('b1', 'q1', 's1', 90_000, [{ label: 'a' }]);
+      rig2.renderPanel('s1');
+      await rig2.resolve(deliveredFrame([q1]));
+      rig2.plan('answer', { hang: true });
+      rig2.renderItem(rig2.itemEl('q1').props);
+      const p2 = itemParts(rig2);
+      p2.pickFirst();
+      p2.submit().props.onClick();
+      await rig2.flush();
+      rig2.model.actions.togglePanel('s1', true);
+      assert.equal(rig2.model.store.getSnapshot().panelCollapsedBySession.s1, true, '前置：面板已收起');
+      await rig2.pollAndResolve(deliveredFrame([]));
+      clock.advance(rig2.product.ASK_UNCONFIRMED_HINT_MS);
+      await rig2.fireAllTimers();
+      const collapsedPanel = rig2.assertPanelWithAnnouncer(rig2.renderPanel('s1'), '末题离场、面板收起');
+      assert.deepEqual(askChildShape(collapsedPanel), ['ats-ask-headrow'], '收起时只有标题行，条目区不渲染');
+      assert.equal(panelBodyOf(collapsedPanel), undefined, '末题离场后不自行展开条目区');
+      assert.equal(rig2.model.store.getSnapshot().panelCollapsedBySession.s1, true, '面板仍是收起态');
+      // 用户手动展开：孤儿行作为唯一的结果行排在末尾（此处也就是状态格之后）。
+      rig2.model.actions.togglePanel('s1', false);
+      const expandedBody = panelBodyOf(rig2.assertPanelWithAnnouncer(rig2.renderPanel('s1'), '手动展开'));
+      assert.equal(expandedBody.children.at(-1)?.props['data-note-kind'], 'checking', '手动展开后孤儿行仍在末尾');
+      assert.equal(expandedBody.children.at(-1)?.props['data-op'], rig2.actionLog.answer[0].operationId);
+    } finally {
+      rig2.model.dispose();
+    }
+  } finally {
     clock.restore();
   }
 });

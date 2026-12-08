@@ -7470,11 +7470,12 @@ function createAskModel(ctx, remote) {
     if (settleRefreshFaults(touched)) transferredFaults = true;
     if (seenChanged || prunedCollapsed || prunedDrafts || transferredFaults || retiredDiscovered) persistAskState();
     // 收起快照：成功会话按本帧批次重算（自动展开与修剪都可能已改变收起集合）；
-    // 无批次的会话不立快照（空集「全收起」恒真的退化值会把空态收尾面板折成收起
-    // 态）；失败会话沿用上一帧快照（设计 §4.4「不动」）。
+    // 无批次的会话不立新快照——沿用上一帧用户选择：空态收尾与离场提示／结果行
+    // 出现时不得把已收起的面板自行展开；空集「全收起」恒真的退化值也不立。
+    // 失败会话沿用上一帧快照（设计 §4.4「不动」）。
     var collapsedSnapshot = Object.assign({}, state.panelCollapsedBySession);
     batchesBySession.forEach(function (set, sid3) {
-      if (set.size === 0) { delete collapsedSnapshot[sid3]; return; }
+      if (set.size === 0) return;
       var allCollapsed = true;
       set.forEach(function (batchId) {
         if (!collapsedBatches.has(batchId)) allCollapsed = false;
@@ -9179,8 +9180,8 @@ function AskPanel(props) {
   var pendingByQuestion = state.pendingByQuestion ?? {};
   var pendingExtendHere = typeof (state.pendingExtendBySession ?? {})[sessionKey] === "string";
   var locks = state.askLocks ?? { byQuestion: {}, bySession: {} };
-  // 成功确认行（设计 §3.2）：题仍在列表的挂在题卡下；题已离场的留在该题原位
-  //（渲染处按后继定位，见下方「题已离场的成功确认行」）。
+  // 成功确认行（设计 §3.2）：题仍在列表的挂在题卡下；题已离场的排到条目区末尾
+  //（见下方「离场行排末尾」），不插在剩余题卡之间。
   var confirmationByQuestion = {};
   var panelConfirmations = [];
   (Array.isArray(state.askConfirmations) ? state.askConfirmations : []).forEach(function (confirmation) {
@@ -9191,7 +9192,7 @@ function AskPanel(props) {
     else panelConfirmations.push(confirmation);
   });
   // 孤儿在途：题已离场而提交／不答的登记仍在（回执未确认）——没有题可挂在题下，
-  // 面板顶部要有行说明，不让锁着的重试入口凭空消失。
+  // 条目区末尾要有行说明，不让锁着的重试入口凭空消失。
   var pendingOrphans = Object.keys(pendingByQuestion).filter(function (key) {
     var parts = key.split("\u0000");
     if (parts[0] !== sessionKey) return false;
@@ -9295,10 +9296,6 @@ function AskPanel(props) {
   var unmountFocusKeyRef = React.useRef(null);
   var prevKeysRef = React.useRef(null);
   var nextKeyAfterRef = React.useRef({});
-  // 题离场时的后继（题键 → 上一帧题序里它之后第一张仍在线的题，无则 null）：与
-  // nextKeyAfterRef 同一份计算，但不被焦点落定的 effect 消费——离场题的确认行每帧
-  // 都按它定位；题重新在场时删除旧映射。
-  var successorByKeyRef = React.useRef({});
   var firstOptionByKeyRef = React.useRef(new Map());
   var keys = items.map(function (it) {
     return draftKeyOf(sessionKey, it.batchId, it.questionId);
@@ -9321,11 +9318,9 @@ function AskPanel(props) {
   // 其旧映射（该题未离场，旧保留值不再适用），effect 消费后删除。
   Object.keys(nextKeyAfter).forEach(function (lostKey) {
     nextKeyAfterRef.current[lostKey] = nextKeyAfter[lostKey];
-    successorByKeyRef.current[lostKey] = nextKeyAfter[lostKey];
   });
   keys.forEach(function (presentKey) {
     delete nextKeyAfterRef.current[presentKey];
-    delete successorByKeyRef.current[presentKey];
   });
   React.useEffect(function () {
     var lostKey = unmountFocusKeyRef.current;
@@ -9458,6 +9453,10 @@ function AskPanel(props) {
   var extendRows = [];
   var faultsByQuestion = {};
   var orphanFaultNodes = [];
+  // 题已离场的提示与结果行：全部排到条目区末尾（见下方「离场行排末尾」），不占用
+  // 仍在场题卡之前的位置——否则一条孤儿行出现或退场会把其余题卡与其动作按钮下推／
+  // 上移，违反「等待反馈本身不改变按钮尺寸、位置或换行」。
+  var detachedRows = [];
   visibleFaults.forEach(function (fault) {
     var rowId = askFaultDomId(fault);
     var qKey = typeof fault.batchId === "string" && typeof fault.questionId === "string"
@@ -9534,27 +9533,27 @@ function AskPanel(props) {
   // 没有加时按钮，不加占位，加时行按普通行排。
   if (shellOnly) body.push.apply(body, extendRows);
   else body.push(askHintSlot(extendRows, [t("ask.extendFailed") + " " + t("ask.checking")]));
-  // 题已离场的故障行没有题卡可挂：排在标题行下的状态格之后、题卡之前。
-  body.push.apply(body, orphanFaultNodes);
-  // 孤儿在途行（设计 §4.6／§4.9）：题已离场而登记仍在——没有题可挂在题下，在面板
-  // 顶部按动作分句说明（加时在途行在标题行下的状态格里）。孤儿行拼「 · 」与题干
-  //（公开快照 pendingByQuestion[key].question，登记时已截到 200 字符）；题干缺失时
-  // 省略该段、行仍成立。行 id 按 operationId 编码，孤儿与加时统一；孤儿行不关联
-  // 任何按钮。
+  // 离场行排末尾（ASK-ACTION-FEEDBACK-01）：题已离场的孤儿在途提示、故障行、名单行
+  // 与确认行都没有题卡可挂；插在剩余题卡之前会在出现／退场时推移仍在场的题卡与
+  // 动作按钮。统一收进 detachedRows，在全部题卡之后渲染。行的内容、出路句与
+  // 「知道了」不变；题仍在场时仍旧就近落该题卡的状态格。
+  detachedRows.push.apply(detachedRows, orphanFaultNodes);
+  // 孤儿在途行（设计 §4.6／§4.9）：题已离场而登记仍在——按动作分句说明；孤儿行拼
+  //「 · 」与题干（公开快照 pendingByQuestion[key].question，登记时已截到 200 字符）；
+  // 题干缺失时省略该段、行仍成立。行 id 按 operationId 编码，孤儿与加时统一；孤儿行
+  // 不关联任何按钮。
   pendingOrphans.forEach(function (key) {
     var indexEntry = pendingByQuestion[key];
     var question = typeof indexEntry.question === "string" && indexEntry.question !== ""
       ? " · " + indexEntry.question : "";
-    body.push(React.createElement("p", {
+    detachedRows.push(React.createElement("p", {
       key: "pending-" + key,
       id: askPendingDomId(indexEntry.operationId),
       className: "ats-ask-note", "data-tone": "neutral", role: "status",
       "data-note-kind": "checking", "data-op": indexEntry.operationId
     }, askWithChecking(t(askUnconfirmedKey(indexEntry.action)) + question, t, readFailed)));
   });
-  // 题已离场的成功确认行（设计 §3.2、§3.5）留在该题的原位：渲染在「该题离场时的
-  // 下一题」题卡之前——上一题之后、下一题之前；下一题也离场时沿后继继续后推，其后
-  // 没有在线的题（含面板重挂、没有后继记录）时排在全部题卡之后。停留时间照旧。
+  // 题已离场的成功确认行（设计 §3.2、§3.5）同样排在全部题卡之后；停留时间照旧。
   var confirmationNode = function (confirmation) {
     return React.createElement("p", {
       key: "confirmed-" + confirmation.operationId,
@@ -9562,32 +9561,19 @@ function AskPanel(props) {
       "data-note-kind": "submitted", "data-op": confirmation.operationId
     }, t(confirmation.action === "ignore" ? "ask.skipped" : "ask.submitted"));
   };
-  var anchoredConfirmations = {};
-  var trailingConfirmations = [];
   panelConfirmations.forEach(function (confirmation) {
-    var cursor = draftKeyOf(sessionKey, confirmation.batchId, confirmation.questionId);
-    var visited = {};
-    while (cursor !== null && !keys.includes(cursor)
-      && Object.prototype.hasOwnProperty.call(successorByKeyRef.current, cursor) && visited[cursor] !== true) {
-      visited[cursor] = true;
-      cursor = successorByKeyRef.current[cursor];
-    }
-    if (cursor !== null && keys.includes(cursor)) {
-      (anchoredConfirmations[cursor] = anchoredConfirmations[cursor] ?? []).push(confirmation);
-    } else {
-      trailingConfirmations.push(confirmation);
-    }
+    detachedRows.push(confirmationNode(confirmation));
   });
   // 名单行靠近对应的题（ASK-ACTION-FEEDBACK-01）：题仍在列表时，行落进该题卡的状态格
   //（题下、按钮之后）——在这道题上操作就在这道题上看到结果，键盘按自然顺序读到并
-  // 关闭；题已离场的行留在条目区前部，靠题干辨认。两种名单同一道题只会有一行
+  // 关闭；题已离场的行排到条目区末尾，靠题干辨认。两种名单同一道题只会有一行
   //（J82g），howto 行跟随它的丢失行。
   var listNodesByQuestion = {};
   var listTarget = function (entry) {
     var present = items.some(function (it) {
       return it.batchId === entry.batchId && it.questionId === entry.questionId;
     });
-    if (!present) return body;
+    if (!present) return detachedRows;
     var key = draftKeyOf(sessionKey, entry.batchId, entry.questionId);
     return (listNodesByQuestion[key] ??= []);
   };
@@ -9631,9 +9617,6 @@ function AskPanel(props) {
   // 回调由面板算好传入。
   items.forEach(function (item, index) {
     var key = draftKeyOf(sessionKey, item.batchId, item.questionId);
-    (anchoredConfirmations[key] ?? []).forEach(function (confirmation) {
-      body.push(confirmationNode(confirmation));
-    });
     body.push(React.createElement(AskItem, {
       key: item.batchId + "/" + item.questionId, item: item, t: t, ask: ask,
       serverNow: serverNow, fetchedAt: readState === undefined ? 0 : readState.fetchedAt,
@@ -9654,9 +9637,7 @@ function AskPanel(props) {
       }
     }));
   });
-  trailingConfirmations.forEach(function (confirmation) {
-    body.push(confirmationNode(confirmation));
-  });
+  body.push.apply(body, detachedRows);
   // 空态收尾（需求 5.7.7）：曾在等的题全清——延迟撤下窗口内的告别行；窗口过后
   // lingerBySession 清位、面板位为 false、只剩播报区（见上方无题消隐判定），不保留
   // 常驻入口。stale 态的空面板不走这条（设计 §4.4：失败会话撤下不经延迟窗口）。
