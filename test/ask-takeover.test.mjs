@@ -185,7 +185,7 @@ const Q = (id, extra = {}) => ({
  * **自走钟**：`fire()` 把假钟推到该次武装的到期时刻，旧 J 族（纯 fire 驱动
  * 到期）零迁移；显式注入 clock 的用例（E 族/K13 后继）不受影响。
  * emit 默认记进 `emitted` 数组（J22 事件判据）。 */
-function makeRegistry({ timeoutMs = 5000, agentLang = 'en', timer, clock } = {}) {
+function makeRegistry({ timeoutMs = 5000, agentLang = 'en', timer, clock, createUserMessage: makeMessage } = {}) {
   let snapshot = { askTakeover: true, askTimeoutMs: timeoutMs, agentLang };
   const emitted = [];
   // `#onExpiry` 有真期限复验（需求 §4.3：未到 expiresAt 的触发只重挂不结清）——冻结在
@@ -215,7 +215,8 @@ function makeRegistry({ timeoutMs = 5000, agentLang = 'en', timer, clock } = {})
     timer: effective,
     readSnapshot: () => snapshot,
     emit: (name, payload) => { emitted.push({ name, payload }); },
-    now: clock ?? (() => fakeNow)
+    now: clock ?? (() => fakeNow),
+    ...(typeof makeMessage === 'function' ? { createUserMessage: makeMessage } : {})
   });
   return {
     registry,
@@ -7521,6 +7522,42 @@ hostTest('J25b-LATE-RECEIPT（ASK-LATE-DELIVERY-RECEIPT-01）：投递抛错三�
   }
 });
 
+hostTest('J25c-LATE-CONSTRUCT（ASK-LATE-DELIVERY-RECEIPT-01）：通知构造抛错不留下「已答但没送达」——回滚 open、failed 回执可重查，恢复后重试恰送一条', async () => {
+  const agent = fakeAgent('s-construct');
+  let throwNow = true;
+  const { registry, timer } = makeRegistry({
+    createUserMessage: (input) => {
+      if (throwNow) throw new Error('notice source is invalid');
+      return { id: 'msg-construct-1', ...input };
+    }
+  });
+  const pending = registry.take(makeRequest(agent, [Q('q1')]), agent);
+  timer.fire(0);
+  await pending;
+  const item = registry.stateItems().items.find((entry) => entry.questionId === 'q1');
+  const service = makeAskService({}, registry);
+  const failedOp = makeAskOperationId('t', 1_000_000);
+  const receipt = await service.answer(envelopeOf(service, 'answer',
+    { sessionId: 's-construct', batchId: item.batchId, questionId: 'q1', selected: [0], operationId: failedOp }));
+  assert.equal(receipt.outcome, 'failed', '构造失败＝没有送达：failed 回执');
+  assert.ok(registry.stateItems().items.some((entry) => entry.questionId === 'q1'),
+    '题回滚为 open——不能停在 answered 却零投递');
+  assert.equal(agent.injectCalls.filter((message) => message.source?.kind === LATE_ANSWER_SOURCE).length, 0,
+    '构造失败时没有任何迟到通知交给宿主通道（到期状态通知另计）');
+  const requery = await service.receipts(envelopeOf(service, 'receipts',
+    { sessionId: 's-construct', operationIds: [failedOp] }));
+  assert.equal(requery.receipts[failedOp].state, 'failed', '直回执丢失后按 operationId 重查读到 failed 终局');
+  // 构造恢复后重试：重新投递，恰一条通知。
+  throwNow = false;
+  const again = await service.answer(envelopeOf(service, 'answer',
+    { sessionId: 's-construct', batchId: item.batchId, questionId: 'q1', selected: [0],
+      operationId: makeAskOperationId('t', 1_000_001) }));
+  assert.equal(again.outcome, 'late', '构造恢复后重试 → 真送达');
+  assert.equal(agent.injectCalls.filter((message) => message.source?.kind === LATE_ANSWER_SOURCE).length, 1,
+    '重试恰一条迟到通知（到期状态通知另计）');
+  assert.equal(registry.stateItems().items.some((entry) => entry.questionId === 'q1'), false, '送达后正常出列');
+});
+
 hostTest('J26（ASK-PENDING-IDENTITY）：待领账本按批次＋题号对账——同摘要不同批次领取其一后，账本只留未领取项', async () => {
   // 同批题号、同答案的两条迟到通知 summary 逐字相同：按字符串相等推定身份时，
   // 领取其一后收件箱仍留同串摘要，两条都判「未领取」——已领取项滞留账本，
@@ -12917,9 +12954,8 @@ test('AF-57（ASK-EXTEND-FEEDBACK-FLASH-021）：加时异常路径就地一致�
       const rows = view.notes.map((note) => [note.kind, note.text, note.toneAttr]);
       assert.deepEqual(rows.filter(([kind]) => kind !== 'extendNoWaiting'), [], `${label}：除无在窗题事实句外零行——不出错误句、不出成功句`);
       const noWaiting = rows.filter(([kind]) => kind === 'extendNoWaiting');
-      if (noWaiting.length > 0) {
-        assert.deepEqual(noWaiting, [['extendNoWaiting', NO_WAITING, 'neutral']], `${label}：事实句中性色、不附重试`);
-      }
+      assert.deepEqual(noWaiting, [['extendNoWaiting', NO_WAITING, 'neutral']],
+        `${label}：事实句中性色、不附重试（确认 extended:0 ⇒ 恰一行，不允许零行）`);
       assert.equal(view.text.includes(AF_ZH.extendDenied), false, `${label}：不出加时拒绝句`);
       assert.equal(view.text.includes(AF_ZH.submitted), false, `${label}：不出成功确认句`);
       const that = otherLook(view);
