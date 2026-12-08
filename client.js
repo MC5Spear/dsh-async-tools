@@ -7639,11 +7639,13 @@ function createAskModel(ctx, remote) {
           // 拒收）：服务端已按终局落定，客户端立即结清在途、落同键未确认故障行
           //（可关闭），不补读、不派生核对行、不持续重查；重试只会得到记录缺席。
           if (outcome === "unconfirmed") {
-            if (transferPendingToFault(operationId, false)) {
-              persistAskState();
-              notify();
-            }
-            release(false);
+            guarded(function () {
+              if (transferPendingToFault(operationId, false)) {
+                persistAskState();
+                notify();
+              }
+            });
+            guarded(function () { release(false); });
             return;
           }
           // 载荷形状：outcome ∈ delivered／late／gone／failed；其余＝无有效确认——

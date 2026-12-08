@@ -12939,7 +12939,7 @@ test('J80t（ASK-ACTION-FEEDBACK-01）：同一道题先未送达、后成功—
   }
 });
 
-test('J80v（ASK-ACTION-RECEIPT-022）：服务端回 unconfirmed＝终局——作答与不答都立即结清在途、题卡内出可关闭的未确认行，不补读、不派生核对行、不持续重查；重查带终局标记同样收尾', async () => {
+test('J80y（ASK-ACTION-RECEIPT-022）：服务端回 unconfirmed＝终局——作答与不答都立即结清在途、题卡内出可关闭的未确认行，不补读、不派生核对行、不持续重查；重查带终局标记同样收尾', async () => {
   const rig = await makeAskPanelRig();
   try {
     const q1 = rig.it('b1', 'q1', 's1', 90_000, [{ label: 'a' }]);
