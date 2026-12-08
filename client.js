@@ -6043,11 +6043,12 @@ function createAskModel(ctx, remote) {
             finish(false);
             return;
           }
-          // 成功载荷只认四种结果（§4.3「操作回执先验结构再判事实」）：
-          // delivered／late 为成功，failed 与 gone 按各自事实落档；其余值（缺席、
-          // 未知串、'inflight' 等服务端重放形态）＝无有效确认，走未确认出口。
-          // failed 与 gone 三态同属确定结果：先置「结果已定」再落账、记名单——
-          // 此后的通知或回调抛错由末端处理归还忙态，不改报未确认。
+          // 成功载荷认五种终局（§4.3「操作回执先验结构再判事实」）：
+          // unconfirmed 是服务端已落的未确认终局（上分支结清在途、只出可关闭
+          // 结果行）；delivered／late 为成功，failed 与 gone 按各自事实落档；
+          // 其余值（缺席、未知串、'inflight' 等服务端重放形态）＝无有效确认，
+          // 走未确认出口。failed 与 gone 三态同属确定结果：先置「结果已定」再
+          // 落账、记名单——此后的通知或回调抛错由末端处理归还忙态，不改报未确认。
           if (outcome !== "delivered" && outcome !== "late") {
             if (outcome !== "failed" && outcome !== "gone") { unconfirmed(); return; }
             settled = true;
@@ -6239,11 +6240,12 @@ function createAskModel(ctx, remote) {
             finish(false);
             return;
           }
-          // 成功载荷只认四种结果（§4.3「操作回执先验结构再判事实」）：
-          // delivered／late 为成功，failed 与 gone 按各自事实落档；其余值（缺席、
-          // 未知串、'inflight' 等服务端重放形态）＝无有效确认，走未确认出口。
-          // failed 与 gone 三态同属确定结果：先置「结果已定」再落账、记名单——
-          // 此后的通知或回调抛错由末端处理归还忙态，不改报未确认。
+          // 成功载荷认五种终局（§4.3「操作回执先验结构再判事实」）：
+          // unconfirmed 是服务端已落的未确认终局（上分支结清在途、只出可关闭
+          // 结果行）；delivered／late 为成功，failed 与 gone 按各自事实落档；
+          // 其余值（缺席、未知串、'inflight' 等服务端重放形态）＝无有效确认，
+          // 走未确认出口。failed 与 gone 三态同属确定结果：先置「结果已定」再
+          // 落账、记名单——此后的通知或回调抛错由末端处理归还忙态，不改报未确认。
           if (outcome !== "delivered" && outcome !== "late") {
             if (outcome !== "failed" && outcome !== "gone") { unconfirmed(); return; }
             settled = true;
