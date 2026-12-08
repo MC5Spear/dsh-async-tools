@@ -803,7 +803,7 @@ hostTest('J11-d：空闲但自家 followup 尚未开跑（收件箱有未领取�
     '闩住回合顺走滞留件后转空闲：观察对账为空，不叠加第二条提醒（每消息恰一次）');
 });
 
-hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两通道不可接收 → failed 且题回滚可再投', async () => {
+hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两通道不可接收 → failed 且题回滚可再投；调用抛错、收件箱可读且为空 → unconfirmed 且不回滚', async () => {
   const agent = fakeAgent();
   const { registry, timer } = makeRegistry({ agentLang: 'en' });
   const pending = registry.take(makeRequest(agent, [Q('q1'), Q('q2')]), agent);
@@ -853,6 +853,33 @@ hostTest('J12：迟到忽略 → 通知形正文 = ask.lateIgnore 模板；两�
   assert.ok(
     registry.stateItems().items.some((item) => item.questionId === 'q4'),
     'failed 后 q4 仍 open（两通道同一回滚口径）'
+  );
+
+  // 调用已发生、随后抛错，而收件箱可读且为空：rc.5 的领取可把已入箱条目移走，
+  // 「按身份缺席」不能证明拒收（设计 §4.4 证据边界）——必须按 unconfirmed
+  // 保持已决、不回滚重试；此路径此前只有可证未交给宿主（通道 null）的 failed 用例。
+  const emptyInbox = fakeAgent('s-throw-empty');
+  const pending4 = registry.take(makeRequest(emptyInbox, [Q('q5')]), emptyInbox);
+  const q5Item = registry.stateItems().items.find((item) => item.questionId === 'q5');
+  timer.fire(3);
+  await pending4;
+  let injectAttempts = 0;
+  emptyInbox.inject = () => {
+    injectAttempts += 1;
+    throw new Error('wakeDriver failed after the call was attempted');
+  };
+  assert.equal(
+    registry.submitLate({ batchId: q5Item.batchId, questionId: 'q5', kind: 'answer', selected: [0] }),
+    'unconfirmed', '调用抛错、收件箱可读且为空＝无法确认（不按拒收回滚）'
+  );
+  assert.equal(injectAttempts, 1, '前置：投递调用确实发生过');
+  assert.equal(
+    registry.stateItems().items.some((item) => item.questionId === 'q5'), false,
+    'unconfirmed 后 q5 保持已决，不出现在可重试的 open 列表'
+  );
+  assert.equal(
+    registry.submitLate({ batchId: q5Item.batchId, questionId: 'q5', kind: 'answer', selected: [0] }),
+    'gone', '同一题不再接受第二次投递（已决）'
   );
 });
 
@@ -7718,6 +7745,87 @@ hostTest('J25d-LOST-ACTION（ASK-ACTION-FEEDBACK-01）：lost 名单保留动作
     assert.notEqual(lost[0].unknown, true, `${action}：可证未送达不冒充无法确认`);
     assert.equal(lost[0].action, action === 'ignore' ? 'ignore' : 'answer',
       `${action}：lost 条目保留动作（界面据此选「回答／「不答」未送达」）`);
+  }
+});
+
+hostTest('J25e-CLIENT-UNCONFIRMED-TERMINAL（ASK-LATE-DELIVERY-RECEIPT-01）：服务端 outcome:unconfirmed 落终局——从在途表结清、只留可关闭的未确认结果行，7 秒不派生核对行也不再重查', async () => {
+  for (const action of ['answer', 'ignore']) {
+    const rig = await mountFeedbackRig();
+    try {
+      rig.replies[action] = (p) => ({ ok: true, value: receiptIdentity(action, p, { outcome: 'unconfirmed' }) });
+      const receiptsBefore = rig.calls.receipts;
+      assert.deepEqual(await rig.act(action), [false], `${action}：回调恰一次且为 false`);
+      const opId = rig.sent[action].at(-1).operationId;
+      const snap = rig.snap();
+      assert.equal(snap.unconfirmedOps.some((record) => record.opId === opId), false,
+        `${action}：服务端终局后从在途表结清（不占容量、不再重查）`);
+      assert.equal(snap.suppressedKeys.size, 0, `${action}：防重投抑制解除（题已在服务端落定）`);
+      const feedback = snap.accessFailures.find((entry) => entry.opId === opId);
+      assert.ok(feedback !== undefined && feedback.unconfirmed === true && feedback.terminal === true,
+        `${action}：落一条终局未确认反馈`);
+      const expected = action === 'ignore' ? AF_ZH.skipUnconfirmed : AF_ZH.submitUnconfirmed;
+      let view = rig.view();
+      assert.deepEqual(view.notes.filter((note) => note.op === opId).map((note) => [note.kind, note.text, note.dismiss]),
+        [['stopped', expected, true]], `${action}：只显示可关闭的未确认句`);
+      assert.equal(view.notes.filter((note) => note.kind === 'checking').length, 0,
+        `${action}：立即不出「正在核对结果」行`);
+      const card = view.cards.get('b-shape/q1');
+      assert.equal(card.submit.props['data-pending'], undefined, `${action}：按钮不再绑定在途操作`);
+      // 7 秒后仍只有那一条可关闭行——服务端已终局，不能重新派生 locked 核对行。
+      rig.advance(7000);
+      view = rig.view();
+      assert.deepEqual(view.notes.filter((note) => note.op === opId).map((note) => [note.kind, note.text, note.dismiss]),
+        [['stopped', expected, true]], `${action}：7 秒后不派生核对行`);
+      assert.equal(rig.calls.receipts, receiptsBefore, `${action}：不再发回执重查`);
+      await rig.poll();
+      assert.equal(rig.calls.receipts, receiptsBefore, `${action}：下一轮轮询也不重查已终局操作`);
+      // 「知道了」只隐藏结果行，不恢复核对行。
+      rig.model.actions.dismissAccessFailure(opId);
+      await rig.settle();
+      assert.equal(rig.view().notes.some((note) => note.op === opId), false,
+        `${action}：结果行可关闭，收起后不回来`);
+    } finally {
+      rig.dispose();
+    }
+  }
+});
+
+hostTest('J25f-CLIENT-RECEIPT-UNCONFIRMED（ASK-LATE-DELIVERY-RECEIPT-01）：直回执丢失后重查读到服务端 unconfirmed——同样落终局、结清并只留可关闭结果行，不再重查', async () => {
+  for (const action of ['answer', 'ignore']) {
+    const rig = await mountFeedbackRig();
+    try {
+      rig.replies[action] = () => new Promise(() => {}); // 直回执悬挂：记录留在在途账本
+      await rig.act(action);
+      const opId = rig.sent[action].at(-1).operationId;
+      assert.ok(rig.snap().unconfirmedOps.some((record) => record.opId === opId), `${action}：前置在途`);
+      const expected = action === 'ignore' ? AF_ZH.skipUnconfirmed : AF_ZH.submitUnconfirmed;
+      const receiptsBefore = rig.calls.receipts;
+      const sent = rig.sent[action].at(-1);
+      rig.remote.receipts = (_session, p) => {
+        rig.calls.receipts += 1;
+        return Promise.resolve({
+          ok: true,
+          value: {
+            action: 'receipts', sessionId: 's1', generation: 7,
+            receipts: { [opId]: { state: 'unconfirmed', receipt: receiptIdentity(action, sent, { outcome: 'unconfirmed' }) } }
+          }
+        });
+      };
+      await rig.poll();
+      assert.equal(rig.calls.receipts, receiptsBefore + 1, `${action}：重查一次读到终局`);
+      assert.equal(rig.snap().unconfirmedOps.some((record) => record.opId === opId), false,
+        `${action}：回执终局同样从在途表结清`);
+      const feedback = rig.snap().accessFailures.find((entry) => entry.opId === opId);
+      assert.ok(feedback !== undefined && feedback.terminal === true, `${action}：落可关闭的终局未确认行`);
+      const view = rig.view();
+      assert.deepEqual(view.notes.filter((note) => note.op === opId).map((note) => [note.kind, note.text, note.dismiss]),
+        [['stopped', expected, true]], `${action}：只显示可关闭的未确认句`);
+      assert.equal(view.notes.filter((note) => note.kind === 'checking').length, 0, `${action}：不派生核对行`);
+      await rig.poll();
+      assert.equal(rig.calls.receipts, receiptsBefore + 1, `${action}：终局后不再重查`);
+    } finally {
+      rig.dispose();
+    }
   }
 });
 

@@ -4860,6 +4860,34 @@ function createAskModel(ctx, remote) {
     syncUnconfirmedOps();
   }
 
+  /**
+   * 服务端已落 `outcome:'unconfirmed'` 终局（调用发生但无法证明宿主是否已接受）：
+   * 与传输层未知不同，服务端已不再保留可继续核对的事实，客户端不能继续按在途
+   * 记录轮询／显示「正在核对结果」。把记录落终局后从在途账本移出，改用一条可
+   * 「知道了」的未确认结果行——行只说无法确认是否送达，不冒充未送达、不提供
+   * 重试。防重投抑制同步解除：题在服务端保持已决，不会因客户端重试再投一次。
+   */
+  function finalizeUnconfirmed(record, payload) {
+    if (record === undefined || terminalOf(record) !== undefined) return false;
+    var feedback = {
+      action: record.action, unconfirmed: true, terminal: true,
+      ...(typeof record.sessionId === "string" ? { sessionId: record.sessionId } : {}),
+      ...(typeof record.question === "string" ? { question: record.question } : {}),
+      ...(record.scope !== null && typeof record.scope === "object"
+        ? { batchId: record.scope.batchId, questionId: record.scope.questionId } : {})
+    };
+    if (!settleOutcome(record, 'unconfirmed', feedback)) return false;
+    record.state = 'unconfirmed';
+    record.receipt = payload;
+    releaseResendSuppression(record.opId);
+    // 终局后不再重查、不再占容量池。结果行由上面的 accessFeedback 承担，题身份
+    // 随反馈一起保存（记录移出后 opTargets 不再为它提供目标）。
+    unconfirmedOpMap.delete(record.opId);
+    absentExtendOps.delete(record.opId);
+    syncUnconfirmedOps();
+    return true;
+  }
+
   /** 未确认显示派生：容量池记录＋absent 待证实池中仍未决
    * （unconfirmed/inflight）的全部记录（含题级记录与加时记录）合成——记录因
    * 「absent/open 待证实」移池或因账本逐出回永久
@@ -5101,6 +5129,24 @@ function createAskModel(ctx, remote) {
             absentExtendOps.delete(opId);
             recordGoneOp(opId, record);
           }
+          changed = true;
+        } else if (entry.state === 'unconfirmed') {
+          // 服务端保存的 unconfirmed 终局（调用发生但无法证明宿主是否接受）：
+          // 不是传输层未知，不能继续留在重查池。回执身份按 accepted 档同口径
+          // 核对后落终局，并像直回执一样从在途账本结清；最终只保留一条可关闭
+          // 的「无法确认……」结果行。无 receipt 的 unconfirmed 档（TTL/逐出/
+          // 世代失配）没有终局载荷，保持原重查口径，不冒充这条终局。
+          var unknownReceipt = entry.receipt;
+          if (unknownReceipt === null || typeof unknownReceipt !== "object") return;
+          if (unknownReceipt.action !== record.action) return;
+          if (unknownReceipt.operationId !== opId) return;
+          if (unknownReceipt.sessionId !== pick || unknownReceipt.generation !== generation) return;
+          if (record.scope !== null && typeof record.scope === "object") {
+            if (unknownReceipt.batchId !== record.scope.batchId) return;
+            if (unknownReceipt.questionId !== record.scope.questionId) return;
+          }
+          if (unknownReceipt.outcome !== 'unconfirmed') return;
+          if (!finalizeUnconfirmed(record, unknownReceipt)) return;
           changed = true;
         } else if (entry.state === 'rejected') {
           var rejection = entry.rejection;
@@ -5545,7 +5591,9 @@ function createAskModel(ctx, remote) {
   }
 
   function addAccessFeedback(record, feedback) {
-    if (feedback.unconfirmed && terminalOf(record) !== undefined) return;
+    // 在途未确认反馈只服务于“还会继续核对”的记录；服务端已落 unconfirmed 终局
+    // 的结果行带 terminal 标记，必须留下（它不再是核对中的提示行）。
+    if (feedback.unconfirmed && terminalOf(record) !== undefined && feedback.terminal !== true) return;
     // 加时反馈按会话组落位（需求 §4.3「在该会话组显示对应结果」）：结果行渲染在
     // 所属会话组内，反馈条目必须携带会话 id；记录自带 sessionId 时就地补上，
     // 作答／不答族不受影响（题身份由 opTargets 按操作编号取）。
@@ -5607,6 +5655,12 @@ function createAskModel(ctx, remote) {
       finalizeOp(record.opId, 'accepted', undefined, record, feedback);
       if (record.action === 'extend') poll();
       return true;
+    }
+    // 会话已不可见时收到的服务端 unconfirmed 终局：与可见路径同口径落终局、
+    // 结清在途记录，只留可关闭的未确认结果行（会话身份随反馈保存）。
+    if (sameOperation && value.outcome === 'unconfirmed') {
+      finalizeUnconfirmed(record, value);
+      return false;
     }
     if (sameOperation && value.outcome === 'gone' && value.undelivered === true) {
       finalizeOp(record.opId, 'undelivered', undefined, record, { action: record.action, missing: true });
@@ -5979,6 +6033,16 @@ function createAskModel(ctx, remote) {
             { batchId: item.batchId, questionId: item.questionId })) { unconfirmed(); return; }
           var value = result.value;
           var outcome = value.outcome;
+          // 服务端 unconfirmed 是**终局**：调用已发生但无法证明宿主是否接受，
+          // 服务端不会再产出可核对的新事实。客户端不能把它当传输层未知继续
+          // 轮询／显示「正在核对结果」；落一条可关闭的未确认结果行并结清在途
+          // 记录（与服务端告终局的分支同置 settled，后续回调抛错不改写）。
+          if (outcome === "unconfirmed") {
+            settled = true;
+            finalizeUnconfirmed(record, value);
+            finish(false);
+            return;
+          }
           // 成功载荷只认四种结果（§4.3「操作回执先验结构再判事实」）：
           // delivered／late 为成功，failed 与 gone 按各自事实落档；其余值（缺席、
           // 未知串、'inflight' 等服务端重放形态）＝无有效确认，走未确认出口。
@@ -6165,6 +6229,16 @@ function createAskModel(ctx, remote) {
             { batchId: item.batchId, questionId: item.questionId })) { unconfirmed(); return; }
           var value = result.value;
           var outcome = value.outcome;
+          // 服务端 unconfirmed 是**终局**：调用已发生但无法证明宿主是否接受，
+          // 服务端不会再产出可核对的新事实。客户端不能把它当传输层未知继续
+          // 轮询／显示「正在核对结果」；落一条可关闭的未确认结果行并结清在途
+          // 记录（与服务端告终局的分支同置 settled，后续回调抛错不改写）。
+          if (outcome === "unconfirmed") {
+            settled = true;
+            finalizeUnconfirmed(record, value);
+            finish(false);
+            return;
+          }
           // 成功载荷只认四种结果（§4.3「操作回执先验结构再判事实」）：
           // delivered／late 为成功，failed 与 gone 按各自事实落档；其余值（缺席、
           // 未知串、'inflight' 等服务端重放形态）＝无有效确认，走未确认出口。
