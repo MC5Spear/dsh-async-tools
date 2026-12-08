@@ -5151,7 +5151,11 @@ async function makeRecoveryRig(options = {}) {
     const children = Array.isArray(message.props.children) ? message.props.children : [message.props.children];
     const spans = children.filter((child) => child !== null && typeof child === 'object' && child.type === 'span');
     const spanText = (span) => (Array.isArray(span.props.children) ? span.props.children.join('') : String(span.props.children));
-    return { eff: spans[0] === undefined ? undefined : spanText(spans[0]), line: text(message) };
+    return {
+      eff: spans[0] === undefined ? undefined : spanText(spans[0]),
+      input: spans[1] === undefined ? undefined : spanText(spans[1]),
+      line: text(message)
+    };
   };
   return {
     product, zh, t, text, preorder, byId, controlById, isValueControl, saveBlockOf, saveButtonOf,
@@ -5217,6 +5221,100 @@ test('T22-R1（CFG-STARTUP-RECOVERY-022 §8.1 T18s·设计 §5.2）：issue 标�
       zh['readout.effective'].replace('{值}', product.formatSeconds(500, rig.t)), '读数随回执更新为修复后的生效值');
   } finally {
     rig.unmount();
+  }
+});
+
+test('T22-R9（CFG-STARTUP-RECOVERY-022／UI-SETTINGS-READOUT-01·需求 5.7.4）：九个毫秒字段未编辑时各有生效读数、无待保存段，只在一个字段键入 600 毫秒草稿时只有该字段并列待保存值；启动降级页改正、保存、重读后恢复普通读数，生效值核实不到时标未知', async () => {
+  const rig = await makeRecoveryRig();
+  const { product, zh } = rig;
+  const F = product.FIELD_DEFAULTS;
+  const msFields = product.FIELDS.filter((field) => field.ms === true);
+  assert.equal(msFields.length, 9, '前置：九个毫秒字段');
+  const effectiveOf = (value) => zh['readout.effective'].replace('{值}', product.formatSeconds(value, rig.t));
+  // ① 正常页：未编辑时九个字段各一枚生效读数；草稿只让键入的字段并列待保存值。
+  {
+    const { runtime } = rig.runtimeWith({ settings: { ...F }, degraded: 'none', issues: [] });
+    await drainMicrotasks();
+    const ctl = rig.makeController({ value: { settings: { ...F } }, base: {}, user: { settings: {} } });
+    const render = rig.mountCard(runtime, ctl.controller);
+    try {
+      let tree = rig.openAll(render);
+      for (const field of msFields) {
+        const ro = rig.readoutOf(tree, field.key);
+        assert.equal(ro.eff, effectiveOf(F[field.key]), `${field.key}：未编辑只有生效读数`);
+        assert.equal(ro.input, undefined, `${field.key}：未编辑无待保存段`);
+      }
+      rig.controlById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '600' } });
+      tree = render();
+      const changed = rig.readoutOf(tree, 'pollIntervalMs');
+      assert.equal(changed.eff, effectiveOf(F.pollIntervalMs), '键入草稿不改变生效读数');
+      assert.equal(changed.input, zh['readout.input'].replace('{值}', product.formatSeconds(600, rig.t)),
+        '只有键入的字段并列待保存值（600 毫秒）');
+      for (const field of msFields.filter((one) => one.key !== 'pollIntervalMs')) {
+        assert.equal(rig.readoutOf(tree, field.key).input, undefined, `${field.key}：其他字段不跟着并列待保存段`);
+      }
+    } finally {
+      rig.unmount();
+    }
+  }
+  // ② 启动降级：坏原值与生效值分开；从页面改正、保存一次并重读后恢复普通读数。
+  {
+    const { runtime, reply } = rig.runtimeWith({
+      settings: { ...F }, degraded: 'startup',
+      issues: [{ key: 'pollIntervalMs', kind: 'range', raw: -5, rawReadable: true, message: 'pollIntervalMs=-5' }],
+      fixLocations: { profilePatch: 'D:\\profiles\\cordis.patch.yml' }
+    });
+    await drainMicrotasks();
+    const ctl = rig.makeController({
+      value: { settings: { ...F, pollIntervalMs: -5 } }, base: {}, user: { settings: { pollIntervalMs: -5 } }
+    });
+    const render = rig.mountCard(runtime, ctl.controller);
+    try {
+      let tree = rig.openAll(render);
+      const factRow = () => rig.byId(tree, 'plugin-config-pollIntervalMs-fact');
+      assert.equal(rig.text(factRow()), zh.needsFixValue.replace('{原值}', '-5'), '坏原值 -5 单独成行');
+      assert.equal(rig.readoutOf(tree, 'pollIntervalMs').eff, effectiveOf(F.pollIntervalMs),
+        '生效读数＝运行时出厂值（不把 -5 当生效值）');
+      assert.equal(rig.saveButtonOf(tree).props.disabled, true, '坏值未改：保存不可用');
+      rig.controlById(tree, 'plugin-config-pollIntervalMs').props.onChange({ target: { value: '600' } });
+      tree = render();
+      assert.equal(rig.controlById(tree, 'plugin-config-pollIntervalMs').props['aria-invalid'], undefined, '改合法后标记退场');
+      assert.equal(rig.saveButtonOf(tree).props.disabled, false, '改合法后保存可用');
+      rig.saveButtonOf(tree).props.onClick();
+      await drainMicrotasks();
+      assert.equal(ctl.calls.length, 1, '保存恰一次');
+      assert.equal(ctl.calls[0].ops.length, 1, '一次 set 提交');
+      assert.deepEqual(ctl.calls[0].ops[0].path, ['settings', 'pollIntervalMs'], '提交路径指向被改的字段');
+      assert.equal(ctl.calls[0].ops[0].value, 600, '提交值 600');
+      // 保存被接受后的重读：降级消失、原值行退场、九项读数回到普通形态。
+      reply.value = { settings: { ...F, pollIntervalMs: 600 }, degraded: 'none', issues: [] };
+      await runtime.load();
+      await drainMicrotasks();
+      tree = render();
+      assert.equal(factRow(), undefined, '重读后原值行退场');
+      assert.deepEqual(rig.preorder(tree).filter((node) => node.type === 'p'
+        && ['factoryDefaults', 'factoryDefaultsUnknown', 'degradedReadOnly', 'runtimeRejected']
+          .some((key) => rig.text(node) === zh[key])), [], '重读后不再显示降级行');
+      assert.equal(rig.readoutOf(tree, 'pollIntervalMs').eff, effectiveOf(600), '恢复后的普通生效读数');
+      assert.equal(rig.saveButtonOf(tree).props.disabled, true, '无草稿：保存回到不可用');
+    } finally {
+      rig.unmount();
+    }
+  }
+  // ③ 冷启动读取不到运行时生效值（state 404 一类）：有坏原值也标未知，不冒称正在用出厂值。
+  {
+    const idleRuntime = product.createSettingsRuntime();
+    const ctl = rig.makeController({ value: { settings: { ...F, pollIntervalMs: -5 } }, base: {}, user: { settings: {} } });
+    const render = rig.mountCard(idleRuntime, ctl.controller);
+    try {
+      const tree = rig.openAll(render);
+      assert.equal(rig.readoutOf(tree, 'pollIntervalMs').eff,
+        zh['readout.effective'].replace('{值}', zh['readout.unknown']), '运行时未就绪：生效值标未知');
+      assert.equal(rig.text(rig.byId(tree, 'plugin-config-pollIntervalMs-fact')),
+        zh.needsFixValue.replace('{原值}', '-5'), '未知生效值不妨碍显示坏原值');
+    } finally {
+      rig.unmount();
+    }
   }
 });
 
