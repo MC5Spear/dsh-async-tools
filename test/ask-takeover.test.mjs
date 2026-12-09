@@ -6114,6 +6114,10 @@ test('RPC-SHAPE-READFAIL（R-02）：读取失败与动作故障分行——未�
 // 其余来源逐项排空：题目离场（确证零题）、账本记录已落终局、旗标停在动作故障
 // （读取失败不改写它，也不另置 'state'），徽标显形只由读取失败档维持。
 test('RPC-SHAPE-READFAIL-NOITEMS（R-02）：动作故障在册、题目离场且零题时读取失败——徽标仍显形且无计数泡', async () => {
+  // 本用例不依赖前序用例的残留名单：题离场后 items 为空，装置只能按会话
+  // 名册产出 scopes（真实服务端 state() 同口径），否则会被当作会话退役而清旗标。
+  fixtureScopes.clear();
+  fixtureScopes.add('s1');
   const intervals = [];
   const react = makeMiniReact();
   const product = await loadClientProduct(react, {
