@@ -7,6 +7,11 @@
  * 钉住段的形状——检查清单、逐项执行、每项查 `$LASTEXITCODE`、任一项非零后整段失败
  * ——缺一条即红。
  *
+ * 显式 dsh 包名单是包清单之外的手工副本，写在安装、清单未改写断言、版本全等断言
+ * 三处。少写一个 peer 时安装照样成功：该 peer 经别的宿主包的非可选 peer 被 npm
+ * 间接带入，版本恰好正确就全程不红——`dsh-scope` 曾这样漏在跑套件之前的核对之外。
+ * 本用例把三处名单与包清单 dsh peer 全集逐名比对，并钉住两处前置断言的失败路径。
+ *
  * 边界：这是**源码层**判据，段在真实 pwsh 下的行为仍要靠实跑核验（用坏锚跑一段，
  * 看整段是否非零）；文本判据不代替那次实跑。
  */
@@ -48,6 +53,62 @@ function npmCommandCount(block) {
   const lines = (block.match(/^[ \t]*npm\s+run\b/gm) ?? []).length;
   if (!/foreach\s*\(\s*\$name\s+in\s+\$checks\s*\)/.test(block)) return lines;
   return (block.match(/^[ \t]*'[^']+',?[ \t]*$/gm) ?? []).length;
+}
+
+/**
+ * 抽出显式 dsh 包名单：`$names = @('dsh', …)` 数组与 `foreach ($name in @('dsh', …))`
+ * 的内联名单，按出现顺序各成一项（名字已去掉 `@deepseek-ai/` 与引号）。
+ * @param {string} text - 工作流全文。
+ * @returns {string[][]} 每处名单。
+ */
+function explicitNameLists(text) {
+  return [...text.matchAll(/(?:\$names\s*=\s*|foreach\s*\(\s*\$name\s+in\s*)@(\([^()]*\))/g)]
+    .map((match) => [...match[1].matchAll(/'([^']+)'/g)].map((item) => item[1]));
+}
+
+/** 包清单声明的 dsh peer（与 `tools/check-host-compat.mjs` 的 `dshPeerName` 同口径），去掉 scope。 */
+const dshPeersOf = (manifest) => Object.keys(manifest.peerDependencies ?? {})
+  .filter((name) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-'))
+  .map((name) => name.replace('@deepseek-ai/', ''));
+
+/** 名单相对权威全集的差：漏写（全集有、名单无）与多写（名单有、全集无）。 */
+const nameDrift = (list, peers) => ({
+  missing: peers.filter((name) => !list.includes(name)),
+  extra: list.filter((name) => !peers.includes(name))
+});
+
+/**
+ * 两处前置断言的失败路径：各恰一段，名单在场、逐项比对后让整段失败。
+ * 少任何一条，前置核对就退化成「打印而不拦」。
+ */
+const EARLY_CHECKS = [
+  {
+    label: '版本全等断言',
+    mark: "$anchor = 'node_modules/@deepseek-ai/dsh-tools/package.json'",
+    legs: ['$names = @(', 'foreach ($name in $names)', 'if ($version -ne $dsh)', 'throw "宿主树混代']
+  },
+  {
+    label: '清单未改写断言',
+    mark: "$declared = $manifest.peerDependencies.'@deepseek-ai/dsh'",
+    legs: ['foreach ($name in @(', 'if ($range -ne $declared)', 'throw "作业改写了包清单或矩阵越界']
+  }
+];
+
+/** 返回前置断言被削弱之处；空数组表示两段的失败路径都在场。 */
+function earlyCheckProblems(text) {
+  const problems = [];
+  const blocks = runBlocks(text);
+  for (const { label, mark, legs } of EARLY_CHECKS) {
+    const hits = blocks.filter((block) => block.includes(mark));
+    if (hits.length !== 1) {
+      problems.push(`${label}应恰一段，实际 ${String(hits.length)} 段`);
+      continue;
+    }
+    for (const leg of legs) {
+      if (!hits[0].includes(leg)) problems.push(`${label}缺「${leg}」`);
+    }
+  }
+  return problems;
 }
 
 const BLOCKS = runBlocks(CI);
@@ -126,5 +187,70 @@ test('CI：with-host 矩阵 dsh 档恰为 0.2.2 五成员，断言步骤按 OR �
   const declaredMembers = declared.split('||').map((item) => item.trim());
   for (const member of members) {
     assert.ok(declaredMembers.includes(member), `矩阵成员 ${member} 必须在 peer OR 原文 ${declared} 内`);
+  }
+});
+
+test('CI：显式 dsh 包名单三处同列，每处逐名等于包清单 dsh peer 全集', () => {
+  const lists = explicitNameLists(CI);
+  assert.equal(
+    lists.length,
+    3,
+    `显式名单应恰三处（安装、清单未改写断言、版本全等断言），实际 ${String(lists.length)} 处——提取规则或 ci.yml 形态变了，先确认没漏扫`
+  );
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  const peers = dshPeersOf(pkg);
+  assert.ok(peers.includes('dsh-scope'), '包清单应有 dsh-scope——本线运行期直接导入的 peer，全集少一项，名单核对就跟着漏');
+  // 安装段消费显式名单并写成精确版本安装；两处前置断言各自消费一份名单后再比对。
+  const installBlock = BLOCKS.find((block) => block.includes('npm install --no-save --ignore-scripts @packages'));
+  assert.ok(installBlock !== undefined, '安装段必须带 --no-save 显式安装名单（否则 npm 会把作业版本写回包清单）');
+  assert.ok(installBlock.includes('$names = @('), '安装段必须用显式名单');
+  assert.ok(
+    installBlock.includes('$packages = $names | ForEach-Object { "@deepseek-ai/$_@$dsh" }'),
+    '安装段必须把名单逐个写成 @deepseek-ai/<名字>@<矩阵版本>'
+  );
+  assert.deepEqual(earlyCheckProblems(CI), []);
+  const labels = ['安装', '清单未改写断言', '版本全等断言'];
+  lists.forEach((list, at) => {
+    assert.equal(new Set(list).size, list.length, `${labels[at]}名单有重复名字`);
+    const drift = nameDrift(list, peers);
+    assert.deepEqual(
+      drift,
+      { missing: [], extra: [] },
+      `${labels[at]}名单与包清单 dsh peer 全集不一致（漏写＝该 peer 不被精确安装或核对；多写＝安装包清单未声明的包）：${JSON.stringify(drift)}`
+    );
+  });
+});
+
+test('CI：名单漏写、清单增 peer 或前置断言被削弱时，上述核对必须报出（反例）', () => {
+  const peers = dshPeersOf(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')));
+  // 三处名单各漏一次 dsh-scope（本次修正前的形态）：核对指出漏写的是哪一处，另两处不受牵连。
+  ['安装', '清单未改写断言', '版本全等断言'].forEach((label, index) => {
+    let seen = -1;
+    const mutated = CI.replace(/'dsh-scope',/g, (token) => {
+      seen += 1;
+      return seen === index ? '' : token;
+    });
+    assert.notEqual(mutated, CI, `${label}名单的 dsh-scope 未被实际改动`);
+    explicitNameLists(mutated).forEach((list, at) => {
+      const drift = nameDrift(list, peers);
+      assert.deepEqual(drift.missing, at === index ? ['dsh-scope'] : [], `${label}名单漏写时应只在该处报漏`);
+      assert.deepEqual(drift.extra, []);
+    });
+  });
+  // 包清单新增 dsh peer 而名单未同步；或名单多写一个包清单没有的包。
+  assert.deepEqual(nameDrift(explicitNameLists(CI)[0], [...peers, 'dsh-new']).missing, ['dsh-new']);
+  assert.deepEqual(nameDrift([...explicitNameLists(CI)[0], 'dsh-ghost'], peers).extra, ['dsh-ghost']);
+  // 前置断言被削弱：抛错改成只打印、比对恒假、只核对一个包——失败路径判据必须逐项报出。
+  for (const [from, to] of [
+    ['throw "宿主树混代：', 'Write-Host "宿主树混代：'],
+    ['if ($version -ne $dsh)', 'if ($false)'],
+    ['foreach ($name in $names)', "foreach ($name in @('dsh'))"],
+    ['throw "作业改写了包清单或矩阵越界：', 'Write-Host "作业改写了包清单或矩阵越界：'],
+    ['if ($range -ne $declared)', 'if ($false)']
+  ]) {
+    const mutated = CI.replace(from, to);
+    assert.notEqual(mutated, CI, `反例未实际改动 ci.yml：${from}`);
+    const problems = earlyCheckProblems(mutated);
+    assert.ok(problems.length > 0, `把「${from}」换成「${to}」后前置核对不再让作业失败，判据必须报出`);
   }
 });
