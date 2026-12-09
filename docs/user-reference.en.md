@@ -45,33 +45,18 @@ If a notice has no result body, check the original job ID with `job_list`, then 
 
 ### Install, pin a source, and check the version
 
-The package is not distributed through npm. Use the GUI steps below; dependency conditions are covered under [prerequisites for reusing host dependencies](<#prerequisites-for-reusing-host-dependencies>) above.
+This candidate is not on the public alpha branch or npm. The public branch has the same version number but different code. Ask the maintainer for the `.tgz` that matches the candidate commit and its SHA-256 checksum. Keep the package, checksum, and commit ID for reinstalls and problem reports.
 
-1. Open **Plugins** in DSH's left sidebar and select **Add plugin**. **Install a third-party plugin** in the adjacent dropdown opens the same flow.
-2. Paste the following into the package name/address field, then select **Install**:
+1. In the terminal for the isolated instance, run the following command with the full path to the package. Replace `web` if the instance uses another profile.
 
-   ```text
-   github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.1-alpha
+   ```powershell
+   dsh plugin --profile web add "<absolute-path-to-candidate.tgz>"
    ```
 
-3. Select **Enable now** after installation succeeds. If already enabled, confirm its enabled status instead. If installation requests permission to run scripts, follow [script-approval troubleshooting](<#installation-script-approval-troubleshooting>) first.
-4. If the host requests a reload/restart, deal with active tasks and save needed results before following that prompt. A restart can terminate active processes.
-5. Open the package's detail page in the plugin list and confirm that the settings form is visible.
-6. Create a session and find `dsh-async` and `dsh-async-create` in the preset selector. Choose either and confirm that the Agent has all five tools: `async_run`, `async_wait`, `async_agent`, `async_workflow`, and `async_list_subagent_models`. Both presets are supplied with the package; no separate preset directory is needed.
+2. Open **Plugins** and confirm the package is enabled. If DSH asks to reload or restart, deal with active tasks and save the results you need first. If you are asked to allow install scripts, see [script-approval troubleshooting](<#installation-script-approval-troubleshooting>).
+3. In the plugin details, check the source, full version, and **Async tool settings**. In a new session, select `dsh-async` or `dsh-async-create` and check that the agent has `async_run`, `async_wait`, `async_agent`, `async_workflow`, and `async_list_subagent_models`.
 
-Alternatively, install from a terminal:
-
-```powershell
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.1-alpha
-```
-
-`web` is the target profile's name; substitute the appropriate name for another profile. After installation, likewise confirm it is enabled and complete the loading checks above.
-
-The address follows a moving maintenance branch. For repeatable installation:
-
-1. Select a commit available from the repository. In an existing checkout of the intended source, run `git rev-parse HEAD` to obtain its full commit ID. A local commit not yet uploaded cannot serve as a remote installation source.
-2. Replace the branch after `#` with that full commit ID and install. Keep the complete installation address for reinstalls and problem reports.
-3. Open the package's detail page after installation. Check the version beside its title or the **Current version** row under **Source** at the bottom. The same area shows the installation source. The version should match the selected source, but several commits may share a version number, so retain the pinned installation address too.
+For a published build, enter the pinned source from its release instructions under **Plugins** → **Add plugin**, or use it with the same command. For GitHub sources, keep the full commit ID after `#`; neither a moving branch nor the displayed version alone lets you reproduce an installation.
 
 ### Installation troubleshooting
 
@@ -137,15 +122,15 @@ Do independent work while the task runs, and wait when its result is needed. Eve
 ### Edit and save settings
 
 1. Open this plugin in **Plugins** and find **Async tool settings**. Scroll past the plugin description if needed.
-2. Select a group heading to expand or collapse it. A collapsed group still shows its description and any **Unsaved changes** or **Settings need attention** tags. You can open the group’s **?** help without expanding it.
-3. Select **Save** at the bottom. If saving is blocked, use **Go to first error** to open the group and focus the field. A failed save keeps your edits on this page; note anything you need to keep before leaving or reloading.
-4. After **Settings saved**, check the current values and **Customized** indicators. Ordinary settings apply to later actions without a restart.
+2. Select a group heading to expand or collapse it. The heading still flags unsaved changes or settings that need attention when collapsed. Use **?** for help; the **Commands and wait** help opens by default even though its settings are collapsed.
+3. Select **Save** at the bottom. If something needs fixing, use **Go to first error** to find the relevant control.
+4. After **Settings saved**, check the effective values. Ordinary settings apply to later actions without a restart. If the connection drops or the save result is unclear, note your edits and check the effective values before saving again.
 
 Writes are allowed only through the host’s local loopback address. If the page is read-only or uses another address, follow its guidance to a writable entry. A launch patch can fix a setting at a higher priority than the settings page. If a valid edit still will not save, ask the instance maintainer to check the launch patch and correct or remove that setting there first.
 
 Settings can come from three places, in descending priority: **user overrides** saved through the form, preset values in DSH composition files, and plugin factory defaults. A field present in the user layer is an override even if it equals the default.
 
-**Clear custom value** stages removal of that field's user override and still needs Save; other fields remain unchanged. The field then takes the composition value, using the factory default only when no composition value exists. For example, a composition value of `45000` overridden with `90000` returns to `45000`, not the factory `20000`.
+**Clear custom value** stages a return to the inherited value. Select **Save** to apply it. For example, a composition value of `45000` overridden with `90000` should return to `45000`, not the factory `20000`. Check the effective value and the **Customized** indicator afterward. If other custom settings remain in the same configuration entry, DSH may store the restored value in the user layer, where it may not follow later changes to the composition.
 
 When restoring a wait minimum or maximum, also check the related default duration against the field relationships below. Related fields can be edited and saved together. A failed save retains the draft; correct the fields as prompted, then check the effective values after a successful save.
 
@@ -253,7 +238,7 @@ Continue according to the return:
 
 - `status=running`: keep `job_id`. `elapsed_ms` is elapsed time and `note` explains why the initial wait ended. Wait on that job when its result is needed; do not rerun the command. Jobs are registered from startup and can be found with `job_list`.
 - `status=completed`: read `output` and inspect `exit_code`, `signal`, and the explanation. Completion does not imply exit zero; `signal` identifies process termination by signal.
-- `status=killed`: retain `detail` and any `output`, then decide how to handle unfinished work.
+- `status=killed`: check `detail` and any `output`. If neither an exit code nor a signal was reported, check the expected effects before deciding whether the command ever started.
 
 `truncated` marks shortened display content; see section 4 for continued reading.
 
@@ -285,7 +270,7 @@ Section 4 explains `status`. `waited_ms` is actual checking and waiting time. `t
 
 The body location depends on the return branch. A `completed`, `failed`, or `killed` return triggered by a terminal job places that job's body in `output`; other jobs in the batch use `outputs[*].text`. Untargeted returns and zero-wait increments from running jobs provide bodies only through `outputs[*].text`, without necessarily having a top-level `output`. `delivered` contains batch metadata, not a replacement for the body.
 
-Queries, retries, and waiting share one budget. A zero-wait call does not wait for future messages; its status-check window is 1000 ms, with unfinished queries marked `unconfirmed`. Positive waits allow 300 ms of scheduling tolerance. A slow read while retrieving an earlier job result can make the call return later; see [known issues (Chinese)](<issues.md>). Do not use this tool as a precision timer.
+`wait_ms` sets one budget for queries, retries, and waiting. Zero wait checks current status and available results only. The status-check window is 1000 ms; a status that cannot be confirmed in time is marked `unconfirmed`. In this candidate, a slow job read can make the call return after its budget. Keep the original job ID so you can read more when needed. See [known issues (Chinese)](<issues.md>).
 
 ### 3.3 async_agent
 
@@ -526,11 +511,11 @@ For custom presets that supply child-model defaults, see [child defaults and sel
 
 In the plugin settings, open **Choose presets** under **Presets** and select the preset your session uses. Turn on **Handle questions in the pending panel** and save. When the main agent asks an ordinary question, select the count at the bottom of the sidebar. To answer in the bottom-right panel instead, change **Where questions appear**. Approvals and plan reviews still use DSH’s own controls in the original session.
 
-Choose an answer or enter a custom answer, then select **Submit**. To leave the question unanswered, select **Skip**. Single-choice questions accept one answer; multiple-choice questions can combine options and a custom answer. For more time, select **Extend wait** in the group for the session that asked the question.
+Choose an answer or enter a custom answer, then select **Submit**. To leave the question unanswered, select **Skip**. Single-choice questions accept one answer; multiple-choice questions can combine options and a custom answer. For more time, select **Extend wait** in the group for the session that asked. Set the extension in whole milliseconds: this candidate uses the 60-second default if you save a fractional value.
 
-After **Submit** or **Skip**, a quick result appears right away. If it takes longer, the button shows a waiting icon. A successful extension updates the countdown. When the panel says it is checking the result, it checks the same action without sending it again. If the question leaves the list while the check is in progress, look in its session group for the result.
+A successful extension updates the countdown. After **Submit** or **Skip**, the button may first show a waiting icon. When the panel says it is checking the result, it looks up the action without sending it again. If the question has left the list, look for the result in its session group.
 
-An unconfirmed result does not mean delivery failed. Refreshing or dismissing the notice does not settle it. Retry only if you know the original action did not take effect and the question is still available. A connection error on a late answer can produce an incorrect failure notice. If you need to reply right away and can still open the original session, send a message there and say that the earlier delivery is uncertain. You can answer after the deadline while the question remains in the panel. The tool returns only the answers the user submitted. A timeout or skip does not grant permission. Questions still unanswered more than 24 hours after their actual deadline, including extensions, are cleared when the plugin takes over another batch.
+You can answer after the deadline while the question is still in the panel. If the panel confirms that an action was not delivered and the question is still available, you can retry it. If delivery is unconfirmed, check the original session first. To reply urgently, send a message there and say that the earlier answer may already have been sent. The tool returns only the answers the user submitted. Neither a timeout nor a skip grants approval, and the read-only question card may not distinguish them. If approval is needed, check in the original session. Questions still unanswered more than 24 hours after their actual deadline are cleared when the plugin takes over another batch.
 
 Refreshing the page can discard local drafts and unconfirmed notices; it does not resubmit an answer. Restarting DSH clears the questions the plugin kept in memory. If possible, handle pending questions before switching off takeover or restarting.
 

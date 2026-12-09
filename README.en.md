@@ -15,27 +15,20 @@ Run long commands and start subagents in the background so the DSH agent can mov
 
 This alpha is for use in an isolated DSH instance, not a stable release. The host is the DSH instance that loads the plugin. Only the four listed versions can load this package; final `0.2.1` is not one of them. Node.js 24 is recommended. This round’s main real-host checks were on `0.2.1-rc.5`; those results do not cover all other versions. See [known issues (Chinese)](<docs/issues.md>) and [runtime prerequisites](<docs/user-reference.en.md#1-installation-identity-and-prerequisites>) for what has been tested and limits on Linux and other environments.
 
-- **The pending panel is off by default.** Select the session’s preset under **Presets** and turn on **Handle questions in the pending panel**. Ordinary questions from the main agent then appear in the sidebar or bottom-right panel. Approvals and plan reviews still use DSH’s own controls. See [Find and answer questions](<docs/user-reference.en.md#find-and-answer-questions>).
+- **Want to answer agent questions in the panel?** The panel is off by default. Open **Choose presets** under **Presets** and select the session’s preset. Turn on **Handle questions in the pending panel** and save. When a question arrives, select the count at the bottom of the sidebar, or set questions to appear in the bottom-right panel. Approvals and plan reviews still use DSH’s own controls. See [Find and answer questions](<docs/user-reference.en.md#find-and-answer-questions>).
 - **Let the agent resume paused goals.** This is off by default. When enabled, eligible agents can also resume goals you paused yourself. To resume goals only by hand, leave it off and use DSH’s goal bar. See [Resume a stopped goal](<docs/user-reference.en.md#resume-a-stopped-goal>).
 
 ## Install and confirm loading
 
-1. In DSH, open **Plugins** in the left sidebar and select **Add plugin** (or **Install a third-party plugin** in the adjacent menu). Paste this address into the package name/address field and select **Install**.
+**This candidate is not on the public alpha branch.** The public branch has the same version number but different code. To try this candidate, get the matching package from the maintainer and keep its commit ID and checksum.
 
-   ```text
-   github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.1-alpha
-   ```
-
-2. Select **Enable now** after installation. If DSH asks you to reload or restart, deal with running tasks and save the results you need first.
-3. Open the plugin details. Check that the version matches the table and that **Async tool settings** is visible. In a new session, look for **Async mode** (`dsh-async`) or **Async create mode** (`dsh-async-create`); in a Chinese or single-language preset selector, look for **异步模式** or **异步创造模式**. The second preset also keeps the plugin and preset authoring tools.
-
-You can also install from a terminal. Replace `web` with the name of your DSH profile if it differs. Then verify that the plugin is enabled and check its version as above.
+Use the DSH installation for your isolated instance. Replace `web` if your profile uses another name, and use the full path to the package:
 
 ```powershell
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.1-alpha
+dsh plugin --profile web add "<absolute-path-to-candidate.tgz>"
 ```
 
-The package is not published on npm. You do not need to install another copy of DSH or turn off `autoInstallPeers`. This package has no installation scripts of its own; if prompted to approve scripts, [check where they come from](<docs/user-reference.en.md#installation-script-approval-troubleshooting>) first. The branch can change. To reinstall the same build, [keep the full commit ID or a matching package](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>).
+In the plugin details, confirm the package is enabled, the source is the package you installed, and **Async tool settings** is visible. A new session should offer **Async mode** (`dsh-async`) and **Async create mode** (`dsh-async-create`), shown as **异步模式** and **异步创造模式** in Chinese. The second preset keeps the plugin and preset authoring tools. If DSH asks to restart, save results from active tasks first. See [Install and check the source](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>).
 
 ## Try a background task
 
