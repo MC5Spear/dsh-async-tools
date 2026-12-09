@@ -1,6 +1,6 @@
 /**
  * Token 优化纪律注入与设置面判据（需求 §3.6/§5.4/§5.5/§5.7.13，设计
- * §3.8.1/§3.8.2 本轮边界/§5.4.2/§8.2）。
+ * §3.8.1/§3.8.2/§5.4.2/§8.2）。
  *
  * ## 这条需求修的是什么
  *
@@ -1548,7 +1548,7 @@ test('G7b：停用状态存储保留 RPC 顶层 hostVersion——缺口明细补
   assert.equal(versionedSnapshot.status, 'ready', '真实回执应用后快照 ready');
   assert.deepEqual(versionedSnapshot.presets, rpcPresets, '预设目录随快照保留');
   assert.equal(versionedSnapshot.hostVersion, '0.2.2-rc.5',
-    'RPC 顶层 hostVersion 必须进入快照（修前只取 value.presets，版本恒丢）');
+    'RPC 顶层 hostVersion 必须进入快照');
 
   const region = findNode(openStopRegion(versioned),
     (n) => n.props.id === 'plugin-config-tokenPresetChoices-stop');
@@ -1777,7 +1777,7 @@ test('G7c：本包自有预设被标 foreign ⇒ 按目录读取失败原文呈�
     { 'dsh-async': { disabledTools: [product.TOKEN_STOP_REFS['schedule_view']] } },
     '撤销插件引用写整对象（保留另一栏引用）');
 
-  // ③ 目录读取失败（就绪回执里没有该预设）：两栏同样各有一行原文（修前工具栏是空列表）。
+  // ③ 目录读取失败（就绪回执里没有该预设）：两栏同样各有一行原文（工具栏不留无文字的空列表）。
   const gone = await realStop({});
   cols = columns(gone, 'dsh-async', '{}', zh);
   assert.deepEqual([rowTexts(cols.plugin), rowTexts(cols.tool)],

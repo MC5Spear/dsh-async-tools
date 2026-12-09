@@ -1957,7 +1957,7 @@ if (!hostAbsent) {
       await new Promise((resolve) => { setTimeout(resolve, 80); });
       const record = readApplications()['dsh-async'];
       assert.equal(record.savedRevision, 1,
-        '提交生效事件本身触发重求值：后到快照按已存选择计初始修订 1（修前：窗口外的提交生效被丢弃，要等下一次设置变更才求值）');
+        '提交生效事件本身触发重求值：后到快照按已存选择计初始修订 1');
       assert.equal(record.status, 'unconfirmed', '随后按分阶段协议求值（缺凭证＝未确认缺口）');
       assert.match(String(record.diagnostic), /trial-evidence-missing|试装/);
       assert.equal(fullEvaluationsForTests(), 1,
@@ -2006,7 +2006,7 @@ if (!hostAbsent) {
     // 逐条——合法项单独挂上，只有真正失败的条目入账。
     const restrictCalls = [];
     const effects = [];
-    //假 effect 改**真 Cordis 语义**——注册即执行
+    //假 effect 按**真 Cordis 语义**——注册即执行
     // execute、收集其返回的 disposer；detach 只能触发 disposer。替身若把 fn
     // 当清理延迟执行，会掩盖「清理当 execute ⇒ 注册即自撤」这类根错。
     const realEffect = (fn) => {
@@ -2068,7 +2068,7 @@ if (!hostAbsent) {
     await new Promise((resolve) => { setTimeout(resolve, 5); });
     const aggregated = (readRestrictFailures()['dsh-async'] ?? []).find((r) => r.attempt === 'a9');
     assert.deepEqual(aggregated.tools, ['bogus_tool', 'schedule_view'],
-      '两存活部分失败 Agent 的登记聚合并集（不整条覆盖——修前单键只剩最后写入者的工具）');
+      '两存活部分失败 Agent 的登记聚合并集（不整条覆盖）');
     const fullSuccessAgent = {
       id: 'session-9b',
       ctx: {
@@ -2116,7 +2116,7 @@ if (!hostAbsent) {
     scope.ctx.emit('agent/created', { agent: liveAgent });
     await new Promise((resolve) => { setTimeout(resolve, 5); });
     assert.equal(restrictLedger.get(liveAgent)?.failed, true,
-      '真 ctx.effect 注册不触发清理：failed 登记在册（修前红＝注册即自撤，restrict 登记表查无）');
+      '真 ctx.effect 注册不触发清理：failed 登记在册');
     assert.equal((readRestrictFailures()['dsh-async'] ?? []).some((r) => r.attempt === 'a9'), true,
       '真 ctx.effect 注册不触发清理：预设级失败登记在册');
     await liveScope.dispose();
@@ -2160,7 +2160,7 @@ if (!hostAbsent) {
       presetId: 'dsh-async', attempt: 'e8:1', dispose: () => {}, applied: ['schedule_view'],
       sessionId: 'agent-applied'
     });
-    // 受控装置无 cordis Service 基座：以原型构造（G11 成例），真实注册面由
+    // 受控装置无 cordis Service 基座：以原型构造，真实注册面由
     // 宿主行接线与实机验证覆盖。
     const service = Object.create(TokenStopStateService.prototype);
     service.ctx = fakeHostCtx(registry);
@@ -2282,8 +2282,8 @@ if (!hostAbsent) {
     // e8:1→e8:2（新代文档已注册、确认读回未返回；应用记录仍是 e8:1 的
     // confirmed）时，最终回执必须按最后一次同步切片：实际文档重读在版本
     // await 之后（见 e8:2），确认记录的 generationAttempt e8:1 ≠ 当前在册
-    // e8:2 ⇒ 应用头部与目录**共同降级**（修前：文档在版本 await 之前读 ⇒
-    // RPC 仍回 confirmed/savedRevision=1/e8:1）。
+    // e8:2 ⇒ 应用头部与目录**共同降级**。反例：文档若在版本 await 之前读取，
+    // RPC 仍回 confirmed/savedRevision=1/e8:1。
     registry.definitions.set('dsh-async', applied.definition); // 复位 e8:1
     recordApplication('dsh-async', { status: 'confirmed', savedRevision: 1, appliedRevision: 1, attempt: 'e8:1',
       generationAttempt: 'e8:1' });
@@ -2314,10 +2314,10 @@ if (!hostAbsent) {
 
     //**清单/健康绑定最终切片**屏障腿
     // 版本 await 内换清单（A 整组关 tool-schedule 父插件 → B 恢复父、仅 deny
-    // schedule_view）时，目录不得用旧代清单给新代条目判 parent-disabled（修前：
-    // 清单在版本 await 之前读 ⇒ schedule_view=parent-disabled）。新码清单在版本
-    // 之后读 ⇒ B 的清单（父行 enabled）⇒ deny 行 scheduled；应用记录是换代前
-    // 旧代 ⇒ 头部降级。
+    // schedule_view）时，目录不得用旧代清单给新代条目判 parent-disabled。反例：
+    // 清单若在版本 await 之前读取 ⇒ schedule_view=parent-disabled。清单在版本
+    // await 之后读取 ⇒ B 的清单（父行 enabled）⇒ deny 行 scheduled；应用记录
+    // 是换代前旧代 ⇒ 头部降级。
     const legRegisteredBefore = readRegistered('dsh-async');
     const defA = synthesizeDefinition(miniBaseline(),
       { disabledPlugins: [REF.toolSchedule], disabledTools: [] },
@@ -2335,7 +2335,7 @@ if (!hostAbsent) {
     invService.readSnapshot = () => undefined;
     invService.readHostVersion = () => inventoryGate;
     const invState = invService.state();
-    await new Promise((resolve) => { setTimeout(resolve, 10); }); // 进入版本 await（旧码在此前已读完旧代清单）
+    await new Promise((resolve) => { setTimeout(resolve, 10); }); // 进入版本 await（换代落在该窗口内）
     registry.definitions.set('dsh-async', defB); // 版本窗口内换代：恢复父插件、仅 deny schedule_view
     recordRegistered('dsh-async', { rows: flattenRows(defB.plugins), denyTools: ['schedule_view'], attempt: 'e8:4' });
     releaseInventoryVersion('0.2.2-rc.5');
@@ -2343,7 +2343,7 @@ if (!hostAbsent) {
     const invEntry = invValue.presets['dsh-async'];
     const invById = Object.fromEntries(invEntry.items.map((item) => [item.id, item]));
     assert.notEqual(invById['schedule_view'].state, 'parent-disabled',
-      '版本窗口内换清单 ⇒ 不得用旧代清单给新代条目判 parent-disabled（修前红）');
+      '版本窗口内换清单 ⇒ 不得用旧代清单给新代条目判 parent-disabled');
     assert.equal(invById['schedule_view'].state, 'scheduled',
       '新代清单（父行 enabled）＋deny 登记 ⇒ deny 行 scheduled（未知不放行 stopped）');
     assert.equal(invEntry.application.status, 'unconfirmed', '应用记录是换代前旧代 ⇒ 头部共同降级');
@@ -2353,10 +2353,10 @@ if (!hostAbsent) {
 
     //**跨第二预设复核屏障**——第一预设
     // （dsh-async）两遍文档读都是 A（换代落在第二预设 readDocument 的 await 内、
-    // 且在第一预设复核之后）⇒ 复核遍检不出；修前竞态回执 generation=B/
-    // application=unconfirmed 但 schedule_view=parent-disabled。修后：读窗口的
-    // **注册变更戳**前后比对——窗口内 recordRegistered（换代注册）即递增 ⇒ 该
-    // 预设文档弃用＋清单整体弃用 ⇒ 目录 unknown（不冒 parent-disabled）。
+    // 且在第一预设复核之后）⇒ 复核遍检不出，检出靠读窗口的**注册变更戳**前后
+    // 比对：窗口内 recordRegistered（换代注册）即递增 ⇒ 该预设文档弃用＋清单
+    // 整体弃用 ⇒ 目录 unknown（不冒 parent-disabled）。反例：只比两遍文档读数
+    // ⇒ 回执 generation=B/application=unconfirmed 但 schedule_view=parent-disabled。
     const leg2RegisteredBefore = readRegistered('dsh-async');
     const defA2 = synthesizeDefinition(miniBaseline(),
       { disabledPlugins: [REF.toolSchedule], disabledTools: [REF.scheduleView] },
@@ -2397,7 +2397,7 @@ if (!hostAbsent) {
     const crossEntry = crossValue.presets['dsh-async'];
     const crossById = Object.fromEntries(crossEntry.items.map((item) => [item.id, item]));
     assert.notEqual(crossById['schedule_view'].state, 'parent-disabled',
-      '跨第二预设 await 内换代 ⇒ 复核两遍同读旧代也检不出——变更戳按写入时序降级（修前红＝parent-disabled）');
+      '跨第二预设 await 内换代 ⇒ 复核两遍同读旧代也检不出——变更戳按写入时序降级');
     assert.equal(crossById['schedule_view'].state, 'unknown',
       '读窗口内注册 ⇒ 该预设文档/清单证据链不可信 ⇒ 目录 unknown（不冒停用结论）');
     assert.equal(crossEntry.inventoryAvailable, false, '清单整体弃用（无代身份可绑定）');
@@ -2405,8 +2405,8 @@ if (!hostAbsent) {
     forgetBaseline('dsh-async-create');
 
     //**复核超时按证据缺失**——第二遍 readDocument 悬置过 3s 上限
-    // ⇒ 先读值不被复核确认 ⇒ 弃用（修前：保留先读 ⇒ 沿用旧代文档/清单，
-    // schedule_view=parent-disabled）。修后 ⇒ 目录 unknown。
+    // ⇒ 先读值不被复核确认 ⇒ 弃用 ⇒ 目录 unknown。反例：保留先读 ⇒ 沿用
+    // 旧代文档/清单，schedule_view=parent-disabled。
     registry.definitions.set('dsh-async', defA2);
     recordRegistered('dsh-async', { rows: flattenRows(defA2.plugins), denyTools: ['schedule_view'], attempt: 'e8:5' });
     let verifyReads = 0;
@@ -2422,7 +2422,7 @@ if (!hostAbsent) {
     const timeoutEntry = timeoutValue.presets['dsh-async'];
     const timeoutById = Object.fromEntries(timeoutEntry.items.map((item) => [item.id, item]));
     assert.notEqual(timeoutById['schedule_view'].state, 'parent-disabled',
-      '复核超时 ⇒ 先读值无完整证据链 ⇒ 不冒停用结论（修前红＝保留先读判 parent-disabled）');
+      '复核超时 ⇒ 先读值无完整证据链 ⇒ 不冒停用结论');
     assert.equal(timeoutById['schedule_view'].state, 'unknown', '复核超时按证据缺失 ⇒ 目录 unknown');
     assert.equal(timeoutEntry.inventoryAvailable, false, '复核失败同样弃用清单');
     registry.readDocument = origReadDocument; // 还原
@@ -2432,9 +2432,9 @@ if (!hostAbsent) {
 
     //**撤销屏障腿**——第一预设 A 双遍读毕
     // 后仅**撤销**（clearRegistered＋移除 registry 定义，不注册 B、保留原应用
-    // confirmed 记录）。修前：删除镜像不递增变更戳 ⇒ 窗口内撤销不被检出 ⇒
-    // 已无在册代仍报 confirmed＋parent-disabled。修后：撤销与注册对读窗口同权
-    // （戳递增）⇒ 文档/清单弃用＋在册缺席 ⇒ 应用 unconfirmed、目录 unknown。
+    // confirmed 记录）。撤销与注册对读窗口同权（戳递增）⇒ 文档/清单弃用＋
+    // 在册缺席 ⇒ 应用 unconfirmed、目录 unknown。反例：删除镜像不递增变更戳
+    // ⇒ 窗口内撤销不被检出 ⇒ 已无在册代仍报 confirmed＋parent-disabled。
     const leg3RegisteredBefore = readRegistered('dsh-async');
     registry.definitions.set('dsh-async', defA2);
     recordRegistered('dsh-async', { rows: flattenRows(defA2.plugins), denyTools: ['schedule_view'], attempt: 'e8:5' });
@@ -2460,16 +2460,16 @@ if (!hostAbsent) {
     const withdrawState = withdrawService.state();
     await new Promise((resolve) => { setTimeout(resolve, 20); }); // 进入第二预设复核 await
     assert.notEqual(releaseCreateVerify3, undefined, '屏障就位（第二预设复核读取悬置）');
-    clearRegistered('dsh-async', 'e8:5'); // 撤销镜像（生产同款 API——现递增变更戳）
+    clearRegistered('dsh-async', 'e8:5'); // 撤销镜像（生产同款 API——递增变更戳）
     registry.definitions.delete('dsh-async'); // 宿主定义一并移除；不注册 B
     releaseCreateVerify3();
     const withdrawValue = await withdrawState;
     const withdrawEntry = withdrawValue.presets['dsh-async'];
     const withdrawById = Object.fromEntries(withdrawEntry.items.map((item) => [item.id, item]));
     assert.notEqual(withdrawEntry.application.status, 'confirmed',
-      '在册代已撤销（镜像删除＋宿主定义移除）⇒ 应用投影不按已删代报 confirmed（修前红＝confirmed e8:5）');
+      '在册代已撤销（镜像删除＋宿主定义移除）⇒ 应用投影不按已删代报 confirmed');
     assert.notEqual(withdrawById['schedule_view'].state, 'parent-disabled',
-      '撤销落在读窗口内 ⇒ 变更戳检出 ⇒ 目录不冒 parent-disabled（修前红）');
+      '撤销落在读窗口内 ⇒ 变更戳检出 ⇒ 目录不冒 parent-disabled');
     assert.equal(withdrawById['schedule_view'].state, 'unknown', '撤销在途 ⇒ 证据链不可信 ⇒ 目录 unknown');
     assert.equal(withdrawEntry.inventoryAvailable, false, '清单整体弃用');
     registry.readDocument = origReadDocument; // 还原
@@ -2482,9 +2482,9 @@ if (!hostAbsent) {
     // （bump＋markWithdrawing 均在 RPC 开始**之前**——变更戳窗口比对检不出）、
     // 宿主已同步删定义（rc.5 registry:497-505 同步 definitions.delete 后 await
     // ready/collect——窗口真实存在）、release Promise 悬置、clear 未调用 ⇒ 在册
-    // 镜像残旧（ledger 仍在 e8:5）＋文档 not-found。修前：currentAttempt 回退
-    // 旧 ledger.attempt、整组检查只要求 ledger 存在 ⇒ 报 confirmed e8:5。修后：
-    // **撤销中**持久标识在场 ⇒ 文档/清单按证据缺失＋整组检查不放行。
+    // 镜像残旧（ledger 仍在 e8:5）＋文档 not-found。**撤销中**持久标识在场 ⇒
+    // 文档/清单按证据缺失＋整组检查不放行。反例：currentAttempt 回退旧
+    // ledger.attempt、整组检查只要求 ledger 存在 ⇒ 报 confirmed e8:5。
     registry.definitions.delete('dsh-async'); // 宿主注销已同步发生
     recordRegistered('dsh-async', { rows: flattenRows(defA2.plugins), denyTools: ['schedule_view'], attempt: 'e8:5' });
     recordApplication('dsh-async', { status: 'confirmed', savedRevision: 5, appliedRevision: 5, attempt: 'e8:5',
@@ -2502,7 +2502,7 @@ if (!hostAbsent) {
     const midEntry = midValue.presets['dsh-async'];
     const midById = Object.fromEntries(midEntry.items.map((item) => [item.id, item]));
     assert.notEqual(midEntry.application.status, 'confirmed',
-      '撤销中（drain 已发起、宿主已删定义、release 未返回）⇒ 不按残旧镜像报 confirmed（修前红＝confirmed e8:5）');
+      '撤销中（drain 已发起、宿主已删定义、release 未返回）⇒ 不按残旧镜像报 confirmed');
     assert.equal(midById['schedule_view'].state, 'unknown', '撤销中 ⇒ 文档/清单证据缺失 ⇒ 目录 unknown');
     assert.equal(midEntry.inventoryAvailable, false, '撤销中同样弃用清单');
     recordApplication('dsh-async', { status: 'unconfirmed', savedRevision: 1 });
@@ -2611,9 +2611,9 @@ if (!hostAbsent) {
   // 锚必须与真实补丁声明行逐字命中——async_agent 是**顶层**行（dsh-async.patch.yml
   // :104 与 dsh-async-create.patch.yml:102，与 async-run/async-wait 并列，不在
   // delegation 组）；async_workflow 才在 delegation 组内。同时核清单 entryId 的
-  // 两种宿主形态（挂载形 `组:子` 全路径／声明形裸子 id——见 rowMatchesRef 头注）
-  // ——修前红＝锚指 delegation 组 ⇒ retained async_agent supplied:false
-  // ＋声明形组行（workflow-ptc 等）一律 unknown。
+  // 两种宿主形态（挂载形 `组:子` 全路径／声明形裸子 id——见 rowMatchesRef 头注）。
+  // 反例：锚若指向 delegation 组 ⇒ retained async_agent supplied:false＋声明形
+  // 组行（workflow-ptc 等）一律 unknown。
   hostTest(HOST_TEST_TITLES[9], async () => {
     resetTokenStopState();
     const { readFileSync } = await import('node:fs');
@@ -2649,11 +2649,11 @@ if (!hostAbsent) {
         });
         const byId = Object.fromEntries(catalog.items.map((item) => [item.id, item]));
         assert.equal(byId['workflow-ptc'].state, 'enabled',
-          `${file}·${form} 形：workflow-ptc 组内行读得到（修前红＝${form === 'declared' ? '声明形 unknown' : '锚形态失配'}）`);
+          `${file}·${form} 形：workflow-ptc 组内行读得到`);
         assert.deepEqual(byId['workflow-ptc'].affects, [{ id: 'async_workflow', supplied: true }],
           `${file}·${form} 形：async_workflow delegation 锚 supplied:true`);
         assert.deepEqual(byId['workflow-ptc'].retained, [{ id: 'async_agent', supplied: true }],
-          `${file}·${form} 形：async_agent 顶层锚 supplied:true（修前红＝锚指 delegation 组 ⇒ supplied:false）`);
+          `${file}·${form} 形：async_agent 顶层锚 supplied:true`);
         // 行级（基线声明面）供应判定：顶层锚在真实基线里命中。
         assert.equal(byId['schedule_view'].state, 'enabled', `${file}·${form} 形：无停用选择且行清单在场 ⇒ enabled（非 unknown）`);
       }
@@ -2679,7 +2679,7 @@ if (!hostAbsent) {
       { entryId: 'workflow-ptc', moduleName: '@deepseek-ai/dsh-workflow-ptc', enabled: false },
       { entryId: 'delegation:workflow-ptc', moduleName: '@deepseek-ai/dsh-workflow-ptc', enabled: true }
     ], { path: ['delegation', 'workflow-ptc'], module: '@deepseek-ai/dsh-workflow-ptc' })?.enabled, true,
-      '全路径命中优先（裸行在前不抢——修前红＝.find 首命中误认）');
+      '全路径命中优先（裸行在前不抢）');
     assert.equal(matchInventoryRow([
       { entryId: 'workflow-ptc', moduleName: '@deepseek-ai/dsh-workflow-ptc', enabled: false }
     ], { path: ['delegation', 'workflow-ptc'], module: '@deepseek-ai/dsh-workflow-ptc' },
@@ -2709,7 +2709,7 @@ if (!hostAbsent) {
     // 目录端到端回归腿：
     const baselineRows2 = flattenRows(miniBaseline().plugins);
     // ①同模块裸行 disabled 在前＋真实全路径 enabled 在后 ⇒ 目录
-    // enabled/stoppable——修前红＝.find 首命中按裸行误报 stopped。
+    // enabled/stoppable。反例：.find 首命中按裸行误报 stopped。
     const priorityInventory = [
       { entryId: 'workflow-ptc', moduleName: '@deepseek-ai/dsh-workflow-ptc', enabled: false },
       { entryId: 'delegation:workflow-ptc', moduleName: '@deepseek-ai/dsh-workflow-ptc', enabled: true },
@@ -2726,12 +2726,12 @@ if (!hostAbsent) {
     });
     const priorityById = Object.fromEntries(priorityCatalog.items.map((item) => [item.id, item]));
     assert.equal(priorityById['workflow-ptc'].state, 'enabled',
-      '目录全路径优先：裸 disabled 行在前不误报 stopped（修前红）');
+      '目录全路径优先：裸 disabled 行在前不误报 stopped');
     assert.equal(priorityById['workflow-ptc'].stoppable, true, '全路径优先 ⇒ 可停用照常');
     assert.deepEqual(priorityById['workflow-ptc'].retained, [{ id: 'async_agent', supplied: true }],
       'retained 供应同走 matchInventoryRow（顶层行唯一命中）');
-    // ②跨组声明形同 id 同模块两条 ⇒ 目录 unknown（不冒称）——修前红＝
-    // .find 首命中（disabled 条）误报 stopped。
+    // ②跨组声明形同 id 同模块两条 ⇒ 目录 unknown（不冒称）。反例：.find
+    // 首命中（disabled 条）误报 stopped。
     const conflictInventory = [
       { entryId: 'workflow-ptc', moduleName: '@deepseek-ai/dsh-workflow-ptc', enabled: false },
       { entryId: 'workflow-ptc', moduleName: '@deepseek-ai/dsh-workflow-ptc', enabled: true },
@@ -2747,7 +2747,7 @@ if (!hostAbsent) {
     });
     const conflictById = Object.fromEntries(conflictCatalog.items.map((item) => [item.id, item]));
     assert.equal(conflictById['workflow-ptc'].state, 'unknown',
-      '清单冲突（同末段同模块两行）⇒ 目录 unknown（修前红＝首命中误报 stopped）');
+      '清单冲突（同末段同模块两行）⇒ 目录 unknown');
     assert.equal(conflictById['workflow-ptc'].stoppable, false, 'unknown ⇒ 不可停用（不操作）');
     // ③确认/级联严格全路径：声明形清单（裸 id）下 rowMatchesRef 不命中
     //（preset-assembly inventoryProblem 沿用 ⇒ 按缺口不确认不操作）。
@@ -2760,7 +2760,7 @@ if (!hostAbsent) {
     }), false, '级联行同样严格全路径（真同名裸 async-workflow 不触发级联判定）');
     // ④目标缺席＋仅另一条裸行 ⇒ unknown/不可停用
     //（两顺序）——实际基线含顶层及两组 workflow-ptc（同末段同模块三行），
-    // 声明形裸行身份不唯一 ⇒ 不冒认（修前红＝目录误报 stopped/stoppable:true）。
+    // 声明形裸行身份不唯一 ⇒ 不冒认。反例：目录误报 stopped/stoppable:true。
     const dupBaseline = flattenRows([
       { id: 'workflow-ptc', name: '@deepseek-ai/dsh-workflow-ptc' },
       {
@@ -2788,7 +2788,7 @@ if (!hostAbsent) {
       });
       const absentById = Object.fromEntries(absent.items.map((item) => [item.id, item]));
       assert.equal(absentById['workflow-ptc'].state, 'unknown',
-        `目标缺席＋仅另一条裸行（${order}序）⇒ unknown（修前红＝stopped/stoppable:true）`);
+        `目标缺席＋仅另一条裸行（${order}序）⇒ unknown`);
       assert.equal(absentById['workflow-ptc'].stoppable, false, `unknown ⇒ 不可停用（${order}序）`);
     }
     // ⑤挂载清单含全路径行：禁用裸行与组前缀行都不能
@@ -2804,7 +2804,7 @@ if (!hostAbsent) {
     });
     const mountedAbsentById = Object.fromEntries(mountedAbsent.items.map((item) => [item.id, item]));
     assert.equal(mountedAbsentById['workflow-ptc'].state, 'unknown',
-      '挂载清单（含全路径行）目标缺席 ⇒ 裸行不进入末段回退 ⇒ unknown（修前红＝stopped, stoppable:true）');
+      '挂载清单（含全路径行）目标缺席 ⇒ 裸行不进入末段回退 ⇒ unknown');
     assert.equal(mountedAbsentById['workflow-ptc'].stoppable, false, 'unknown ⇒ 不可停用');
     // ⑥同根反例：声明形裸 async-agent 表面精确，但基线同时
     // 有顶层与组内同名同模块行 ⇒ 不被误认顶层 ⇒ retained 不冒 supplied:true。
@@ -2828,14 +2828,14 @@ if (!hostAbsent) {
     });
     const agentById = Object.fromEntries(agentCatalog.items.map((item) => [item.id, item]));
     assert.deepEqual(agentById['workflow-ptc'].retained, [{ id: 'async_agent', supplied: false }],
-      '声明形组内同名 async-agent ⇒ 顶层表面串歧义 ⇒ retained 保守不冒 supplied:true（修前红＝true）');
+      '声明形组内同名 async-agent ⇒ 顶层表面串歧义 ⇒ retained 保守不冒 supplied:true');
     assert.equal(agentById['workflow-ptc'].state, 'enabled',
       '组内行（基线身份唯一）照常经声明形末段回退读出');
     // ⑦真机 pluginInventory/list 导出形态＝声明形裸行＋本包 owner 前缀行
-    // `async-tools:token-stop`（清单中唯一含 `:` 的 entryId）。修前红＝「任意
-    // `:` 即挂载形」被 owner 前缀行误触发 ⇒ 裸 workflow-ptc 不能回退命中 ⇒
-    // unknown/stoppable:false。现行按**组前缀**逐行判定（首段∈基线组 id 集才计
-    // 签名）⇒ owner 前缀行不计 ⇒ 声明形规则照常。
+    // `async-tools:token-stop`（清单中唯一含 `:` 的 entryId）。按**组前缀**逐行
+    // 判定（首段∈基线组 id 集才计签名）⇒ owner 前缀行不计 ⇒ 声明形规则照常。
+    // 反例：「任意 `:` 即挂载形」被 owner 前缀行误触发 ⇒ 裸 workflow-ptc 不能
+    // 回退命中 ⇒ unknown/stoppable:false。
     const realExportInventory = [
       { entryId: 'workflow-ptc', moduleName: '@deepseek-ai/dsh-workflow-ptc', enabled: true, fiberPhase: 'active' },
       { entryId: 'tool-workflow', moduleName: '@deepseek-ai/dsh-tool-workflow', enabled: false, fiberPhase: null },
@@ -2849,10 +2849,10 @@ if (!hostAbsent) {
     });
     const realExportById = Object.fromEntries(realExportCatalog.items.map((item) => [item.id, item]));
     assert.equal(realExportById['workflow-ptc'].state, 'enabled',
-      '真机导出形态：owner 前缀行不误触挂载签名 ⇒ 裸 workflow-ptc 经声明形末段回退读出（修前红＝unknown）');
-    assert.equal(realExportById['workflow-ptc'].stoppable, true, '可停用照常（修前红＝false）');
+      '真机导出形态：owner 前缀行不误触挂载签名 ⇒ 裸 workflow-ptc 经声明形末段回退读出');
+    assert.equal(realExportById['workflow-ptc'].stoppable, true, '可停用照常');
     assert.deepEqual(realExportById['workflow-ptc'].retained, [{ id: 'async_agent', supplied: true }],
-      'retained async_agent supplied:true（修前红＝保守 false）');
+      'retained async_agent supplied:true');
     assert.deepEqual(realExportById['workflow-ptc'].affects, [{ id: 'async_workflow', supplied: true }],
       'affects async_workflow supplied:true（裸 async-workflow 基线身份唯一）');
     assert.equal(matchInventoryRow(realExportInventory,
@@ -2870,10 +2870,10 @@ if (!hostAbsent) {
       { path: ['delegation', 'workflow-ptc'], module: '@deepseek-ai/dsh-workflow-ptc' }, baselineRows2)?.enabled, true,
       '真实组前缀行（首段∈基线组 id 集）照常触发挂载形并按全路径命中');
     // ⑧基线含名为 `async-tools` 的**合法组**时，标记行 `async-tools:token-stop`
-    // 首段撞组 id 集——修前红＝被当组前缀行 ⇒ 误计挂载签名 ⇒ 声明形裸行不能
-    // 回退命中 ⇒ 两预设 unknown/stoppable:false。处理＝标记行按具名身份（entryId
-    // ＋MARKER_MODULE）排除：不计签名、不参与任何命中（含 ref.path 恰为
-    // ['async-tools','token-stop'] 的防御腿）。
+    // 首段撞组 id 集——标记行按具名身份（entryId＋MARKER_MODULE）排除：不计签名、
+    // 不参与任何命中（含 ref.path 恰为 ['async-tools','token-stop'] 的防御腿）。
+    // 反例：标记行被当组前缀行 ⇒ 误计挂载签名 ⇒ 声明形裸行不能回退命中 ⇒
+    // 两预设 unknown/stoppable:false。
     const markerTrapBaseline = flattenRows([
       { id: 'async-agent', name: 'dsh-async-tools', config: { toolName: 'async_agent' } },
       {
@@ -2900,14 +2900,14 @@ if (!hostAbsent) {
     });
     const markerTrapById = Object.fromEntries(markerTrapCatalog.items.map((item) => [item.id, item]));
     assert.equal(markerTrapById['workflow-ptc'].state, 'enabled',
-      '基线含 `async-tools` 合法组＋标记行在场：具名排除优先 ⇒ 声明形照常走末段回退（修前红＝unknown）');
-    assert.equal(markerTrapById['workflow-ptc'].stoppable, true, '可停用照常（修前红＝false）');
+      '基线含 `async-tools` 合法组＋标记行在场：具名排除优先 ⇒ 声明形照常走末段回退');
+    assert.equal(markerTrapById['workflow-ptc'].stoppable, true, '可停用照常');
     assert.deepEqual(markerTrapById['workflow-ptc'].retained, [{ id: 'async_agent', supplied: true }],
       'retained supplied:true 照常（标记行不阻断声明形判读）');
     assert.deepEqual(markerTrapById['workflow-ptc'].affects, [{ id: 'async_workflow', supplied: true }],
       'affects supplied:true 照常');
     // 防御腿：标记行对任何 ref 不命中（含恰为 ['async-tools','token-stop'] 的
-    // ref——修前当组内精确命中；裸形 `token-stop` 同排除）。
+    // ref——不当组内精确命中；裸形 `token-stop` 同排除）。
     const markerRows = [
       { entryId: 'async-tools:token-stop', moduleName: 'dsh-async-tools/lib/token-marker', enabled: true },
       { entryId: 'token-stop', moduleName: 'dsh-async-tools/lib/token-marker', enabled: true }
