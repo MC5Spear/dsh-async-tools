@@ -2,7 +2,7 @@
 
 [中文](<README.md>) · [User reference](<docs/user-reference.en.md>)
 
-[![CI](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml)
+[![CI](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml/badge.svg?branch=adapt%2Fdsh-0.2.1-alpha)](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml?query=branch%3Aadapt%2Fdsh-0.2.1-alpha)
 
 Run long commands and start subagents in the background so the DSH agent can move on to other work. A short command can return its result right away. For a longer command, the job ID comes first and the result follows in the conversation. A timeout or an incoming user message that interrupts the wait does not stop the job.
 
@@ -10,7 +10,7 @@ Run long commands and start subagents in the background so the DSH agent can mov
 
 | Component | Version declared by the package |
 | --- | --- |
-| Plugin version | `0.2.9-alpha.9+dsh.0.2.1-rc` |
+| Plugin version | `0.2.9-alpha.10+dsh.0.2.1-rc` |
 | Supported dsh host versions | `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.1-rc.4`, `0.2.1-rc.5` |
 
 This alpha is for use in an isolated DSH instance, not a stable release. The host is the DSH instance that loads the plugin. Only the four listed versions can load this package; final `0.2.1` is not one of them. Node.js 24 is recommended. This round’s main real-host checks were on `0.2.1-rc.5`; those results do not cover all other versions. See [known issues (Chinese)](<docs/issues.md>) and [runtime prerequisites](<docs/user-reference.en.md#1-installation-identity-and-prerequisites>) for what has been tested and limits on Linux and other environments.
@@ -20,15 +20,13 @@ This alpha is for use in an isolated DSH instance, not a stable release. The hos
 
 ## Install and confirm loading
 
-**This candidate is not on the public alpha branch.** The public branch has the same version number but different code. To try this candidate, get the matching package from the maintainer and keep its commit ID and checksum.
-
-Use the DSH installation for your isolated instance. Replace `web` if your profile uses another name, and use the full path to the package:
+In your isolated instance, open **Plugins** → **Add plugin** and enter `github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.1-alpha`. Use the command below only from a terminal that points to the isolated instance’s DSH installation and `DSH_HOME`. Replace `web` if it uses a different profile. If you are unsure which instance the terminal points to, use the isolated instance’s plugin page.
 
 ```powershell
-dsh plugin --profile web add "<absolute-path-to-candidate.tgz>"
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.1-alpha
 ```
 
-In the plugin details, confirm the package is enabled, the source is the package you installed, and **Async tool settings** is visible. A new session should offer **Async mode** (`dsh-async`) and **Async create mode** (`dsh-async-create`), shown as **异步模式** and **异步创造模式** in Chinese. The second preset keeps the plugin and preset authoring tools. If DSH asks to restart, save results from active tasks first. See [Install and check the source](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>).
+In the plugin details, check the full version against the table, confirm that the plugin is enabled, and look for **Async tool settings**. A new session should offer **Async mode** (`dsh-async`) and **Async create mode** (`dsh-async-create`), shown as **异步模式** and **异步创造模式** in Chinese. The second preset keeps the plugin and preset authoring tools. To reinstall the same build, [pin the commit](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>) rather than keeping only the branch name.
 
 ## Try a background task
 
