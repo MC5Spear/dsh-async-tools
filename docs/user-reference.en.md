@@ -16,7 +16,7 @@ This is an alpha for isolated instances. The table lists which DSH versions can 
 
 | Component | Current applicable version |
 | --- | --- |
-| Plugin version | `0.2.12-alpha.3+dsh.0.2.2` |
+| Plugin version | `0.2.12-alpha.4+dsh.0.2.2` |
 | Supported dsh host versions | `0.2.2-rc.1`, `0.2.2-rc.2`, `0.2.2-rc.3`, `0.2.2-rc.4`, `0.2.2-rc.5` |
 
 The host is the DSH instance that loads the plugin. One artifact can load on the five listed versions. It does not load on final `0.2.2`, unlisted prereleases, or the `0.2.1` and `0.2.0` lines.
@@ -45,18 +45,17 @@ An outcome without output does not mean the job produced nothing. Keep the `job_
 
 ### Install, pin a source, and check the version
 
-This candidate is not on the public alpha branch or npm. The public branch has the same version number but different code. Ask the maintainer for the `.tgz` that matches the candidate commit and its SHA-256 checksum. Keep the package, checksum, and commit ID for reinstalls and problem reports.
+This package is available from the GitHub alpha branch, not npm. In an isolated instance, open **Plugins** → **Add plugin** and enter `github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.2-alpha`. If the terminal points to the isolated instance’s DSH installation and `DSH_HOME`, you can also use the following command. If you are unsure which instance it points to, use the isolated instance’s plugin page.
 
-1. In the terminal for the isolated instance, run the following command with the full path to the package. Replace `web` if the instance uses another profile.
+```powershell
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.2-alpha
+```
 
-   ```powershell
-   dsh plugin --profile web add "<absolute-path-to-candidate.tgz>"
-   ```
+Replace `web` if the instance uses a different profile. After installation, open **Plugins** and confirm that the package is enabled. If DSH asks to reload or restart, deal with active tasks and save the results you need first. If prompted to allow install scripts, see [script-approval troubleshooting](<#installation-script-approval-troubleshooting>).
 
-2. Open **Plugins** and confirm the package is enabled. If DSH asks to reload or restart, deal with active tasks and save the results you need first. If you are asked to allow install scripts, see [script-approval troubleshooting](<#installation-script-approval-troubleshooting>).
-3. In the plugin details, check the source, full version, and **Async tool settings**. In a new session, select `dsh-async` or `dsh-async-create` and check that the agent has `async_run`, `async_wait`, `async_agent`, `async_workflow`, and `async_list_subagent_models`.
+Check the source, full version, and **Async tool settings** in the plugin details. In a new session, select `dsh-async` or `dsh-async-create` and check that the agent has `async_run`, `async_wait`, `async_agent`, `async_workflow`, and `async_list_subagent_models`.
 
-For a published build, enter the pinned source from its release instructions under **Plugins** → **Add plugin**, or use it with the same command. For GitHub sources, keep the full commit ID after `#`; neither a moving branch nor the displayed version alone lets you reproduce an installation.
+The branch can change. To pin this build, replace the branch name after `#` with the full commit ID given for the alpha. If you have a matching `.tgz`, use its absolute path instead of the GitHub address in the terminal command. Keep the pinned address, or keep the archive, commit ID, and SHA-256 checksum for reinstalls and problem reports.
 
 ### Installation troubleshooting
 

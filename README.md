@@ -2,7 +2,7 @@
 
 [English](<README.en.md>) · [用户参考](<docs/user-reference.md>)
 
-[![CI](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml)
+[![CI](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml/badge.svg?branch=adapt%2Fdsh-0.2.2-alpha)](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml?query=branch%3Aadapt%2Fdsh-0.2.2-alpha)
 
 让 DSH 的 Agent 在后台运行长命令、启动子代理，不必等一项做完才开始下一项。短命令可以直接返回结果；长命令会先返回作业编号，结果随后送到会话。等待到期或用户插话都不会停止后台任务。
 
@@ -10,7 +10,7 @@
 
 | 项目 | 包声明的版本范围 |
 | --- | --- |
-| 插件版本 | `0.2.12-alpha.3+dsh.0.2.2` |
+| 插件版本 | `0.2.12-alpha.4+dsh.0.2.2` |
 | 支持的宿主版本 | `0.2.2-rc.1`、`0.2.2-rc.2`、`0.2.2-rc.3`、`0.2.2-rc.4`、`0.2.2-rc.5` |
 
 这是供隔离实例试用的 alpha 版，未达到稳定发布条件。需要 Node.js 24.9 或更高版本。只有表中的五个 DSH 版本可以加载本包，正式 `0.2.2` 不在其中。旧版 `0.2.11-alpha.1` 不支持 `rc.4` 或 `rc.5`，安装后请核对完整版本。本轮实机主要抽查 `0.2.2-rc.5`；不能据此认为其他版本的功能也已验证。检查范围和 Linux 等环境的限制见[已知问题](<docs/issues.md>)和[运行条件](<docs/user-reference.md#1-安装身份与前提>)。
@@ -21,15 +21,13 @@
 
 ## 安装并确认已加载
 
-**本候选尚未推送到公开 alpha 分支。** 公开分支上的包版本号与上表相同，但内容不同。要试用本候选，请使用维护者提供的匹配安装包，并保留提交号和安装包摘要。
-
-在隔离实例所用的 DSH 中执行下列命令，将示例路径换成实际安装包的路径。`web` 是 DSH 的运行配置名。
+在隔离实例的「插件」→「添加插件」中填入 `github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.2-alpha`。只有终端已指向隔离实例的 DSH 安装和 `DSH_HOME` 时，才用下列命令；`web` 是运行配置名。不能确认终端指向时，请使用隔离实例的插件页。
 
 ```powershell
-dsh plugin --profile web add "<候选安装包的绝对路径.tgz>"
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.2-alpha
 ```
 
-安装后在插件详情确认已启用、来源为刚安装的包，并看到「异步工具设置」。新建会话时，应有「异步模式」(`dsh-async`) 和「异步创造模式」(`dsh-async-create`)。后者还保留插件与预设创作工具。如 DSH 要求重启，先保存活动任务的结果。更多说明见[安装和核对来源](<docs/user-reference.md#安装固定来源与版本核对>)。
+安装后在插件详情核对上表的完整版本，确认插件已启用并显示「异步工具设置」。新建会话时应有「异步模式」(`dsh-async`) 和「异步创造模式」(`dsh-async-create`)。后者还保留插件与预设创作工具。要重装同一份构建，请[固定到提交](<docs/user-reference.md#安装固定来源与版本核对>)，而不是只记分支名。
 
 ## 第一次后台任务
 
