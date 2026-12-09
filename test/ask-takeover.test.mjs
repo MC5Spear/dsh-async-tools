@@ -6250,6 +6250,9 @@ test('RPC-SHAPE-SOURCE（R-02）：动作来源选键——作答与不答各有
   // ④ 加时不是作答或不答：加时每次写旗标都把来源置空；加时结果不在面板顶
   //    出现——未确认在宽限内不出行，明确拒绝在所属会话组显示（需求 §4.3）。
   await leg('④ 加时旗标来源置空', async (rig) => {
+    // 本腿经 extendSession 对 s9 断言服务端可证 stale 拒绝；名册自带 s9，
+    // 不依赖前序用例在 fixtureScopes 里的残留。
+    fixtureScopes.add('s9');
     /** 面板级全部结果行文案（会话组内的结果行与顶部行都算；题卡内的行不计）。 */
       const failureTexts = (aRig) => {
         const out = [];
