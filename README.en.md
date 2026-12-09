@@ -15,28 +15,21 @@ Run long commands and start subagents in the background so the DSH agent can mov
 
 This alpha is for use in an isolated DSH instance, not a stable release. It requires Node.js 24.9 or newer. Only the five listed DSH versions can load this package; final `0.2.2` is not one of them. The older `0.2.11-alpha.1` does not support `rc.4` or `rc.5`, so check the full version after installing. This round’s main real-host checks were on `0.2.2-rc.5`; those results do not cover all other versions. See [known issues (Chinese)](<docs/issues.md>) and [runtime prerequisites](<docs/user-reference.en.md#1-installation-identity-and-prerequisites>) for what has been tested and limits on Linux and other environments.
 
-- **Async questions are off by default.** When enabled, answer eligible ordinary questions in the panel above the message box of the session that asked them. Approvals and plan reviews still use DSH’s own controls. See [Enable the panel and find questions](<docs/user-reference.en.md#enable-the-panel-and-find-questions>).
+- **Want to answer agent questions in the session?** Async questions are off by default. Under **Presets**, select the session’s preset, turn on **Enable async questions**, and save. When an ordinary question arrives, open the session that asked it and answer in the plugin panel above the message box. Approvals and plan reviews still use DSH’s own controls. See [Enable the panel and find questions](<docs/user-reference.en.md#enable-the-panel-and-find-questions>).
 - **Let the agent resume paused goals.** This is off by default. When enabled, eligible agents can also resume goals you paused yourself. To resume goals only by hand, leave it off and use DSH’s goal bar. See [Resume a stopped goal](<docs/user-reference.en.md#resume-a-stopped-goal>).
-- **Token optimization is off by default.** It can add short instructions for the agent. You can also save choices to turn off tools or plugins, but saving does not turn them off; applying those choices requires a trusted isolated trial. Do not use this setting for access control. See [Token optimization](<docs/user-reference.en.md#token-optimization>).
+- **Token optimization is off by default.** It lets you add short instructions for the agent by preset. You can save choices to turn off tools or plugins; applying those choices requires a trusted isolated trial. To see which configuration new sessions will use, check [the application status](<docs/user-reference.en.md#token-optimization>). To restrict access, use DSH’s permission settings.
 
 ## Install and confirm loading
 
-1. In DSH, open **Plugins** in the left sidebar and select **Add plugin** (or **Install a third-party plugin** in the adjacent menu). Paste this address into the package name/address field and select **Install**.
+**This candidate is not on the public alpha branch.** The public branch has the same version number but different code. To try this candidate, get the matching package from the maintainer and keep its commit ID and checksum.
 
-   ```text
-   github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.2-alpha
-   ```
-
-2. Select **Enable now** after installation. If DSH asks you to reload or restart, deal with running tasks and save the results you need first.
-3. Open the plugin details. Check that the version matches the table and that **Async tool settings** is visible. In a new session, look for **Async mode** (`dsh-async`) or **Async create mode** (`dsh-async-create`); in a Chinese or single-language preset selector, look for **异步模式** or **异步创造模式**. The second preset also keeps the plugin and preset authoring tools.
-
-You can also install from a terminal. Replace `web` with the name of your DSH profile if it differs. Then verify that the plugin is enabled and check its version as above.
+Use the DSH installation for your isolated instance. Replace `web` if your profile uses another name, and use the full path to the package:
 
 ```powershell
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.2.2-alpha
+dsh plugin --profile web add "<absolute-path-to-candidate.tgz>"
 ```
 
-The package is not published on npm. You do not need to install another copy of DSH or turn off `autoInstallPeers`. This package has no installation scripts of its own; if prompted to approve scripts, [check where they come from](<docs/user-reference.en.md#installation-script-approval-troubleshooting>) first. The branch can change. To reinstall the same build, [keep the full commit ID or a matching package](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>).
+In the plugin details, confirm the package is enabled, the source is the package you installed, and **Async tool settings** is visible. A new session should offer **Async mode** (`dsh-async`) and **Async create mode** (`dsh-async-create`), shown as **异步模式** and **异步创造模式** in Chinese. The second preset keeps the plugin and preset authoring tools. If DSH asks to restart, save results from active tasks first. See [Install and check the source](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>).
 
 ## Try a background task
 
