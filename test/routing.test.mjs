@@ -47,6 +47,23 @@ async function setup(agentOptions, agentLang = 'en') {
   return { task: args => tool.execute({ ...task, ...args }, exec), query, render, backend, policy, llm, requests, tool, ctx, exec };
 }
 
+test('a provider-scoped query reads only that provider directory', async () => {
+  const f = await setup();
+  const calls = [];
+  f.llm.listModels = id => { calls.push(id); return [{ id: `${id}-model` }]; };
+  await f.query({ provider: 'b' });
+  assert.deepEqual(calls, ['b']);
+  calls.length = 0;
+  await f.query({ provider: 'b', model: 'b-model' });
+  assert.deepEqual(calls, ['b']);
+  calls.length = 0;
+  await f.query({ provider: 'ghost' });
+  assert.deepEqual(calls, []);
+  calls.length = 0;
+  await f.query({});
+  assert.deepEqual(calls.sort(), ['a', 'b']);
+});
+
 test('live preset scope controls declarations and step-specific recovery hints', async () => {
   const { Context } = await import('@deepseek-ai/cordis');
   const { createScope, bindScopeParent } = await import('@deepseek-ai/dsh-scope');
