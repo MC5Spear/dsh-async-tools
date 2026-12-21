@@ -9136,48 +9136,60 @@ function apply(ctx) {
   }
   ctx.effect(() => askDropAllDrafts, 'async-tools: clear tab data on unload');
   ctx.effect(function () {
-    return ctx.configForms.whileServed([ENTRY], function () {
-      let fiber, cancelled = false;
-      Promise.resolve(askMount).then(function () {
+    let fiber, cancelled = false;
+    Promise.resolve(askMount).then(function () {
+      if (cancelled) return;
+      fiber = ctx.inject(["remote." + ASK_NAMESPACE], scope => {
+        // 由当前注入周期持有面板。依赖撤回和插件卸载都由 Cordis 释放一次。
         if (cancelled) return;
-        fiber = ctx.inject(["remote." + ASK_NAMESPACE], scope => {
-          // 由当前注入周期持有面板。依赖撤回和插件卸载都由 Cordis 释放一次。
-          if (cancelled) return;
-          return wireAskPanel(ctx, scope.remote[ASK_NAMESPACE]);
-        });
-        if (fiber && typeof fiber.catch === "function") {
-          fiber.catch(function (error) {
-            (window.console && window.console.error) && window.console.error("[dsh-async-tools] ask panel inject failed", error);
-          });
-        }
-      }).catch(function (error) {
-        // 外层（$mount 失败 / inject 抛错）不得静默——待答界面消失必须有人在控制台看见。
-        (window.console && window.console.error) && window.console.error("[dsh-async-tools] ask panel wiring failed", error);
+        return wireAskPanel(ctx, scope.remote[ASK_NAMESPACE]);
       });
-      return function () {
-        cancelled = true;
-        if (fiber && typeof fiber.dispose === "function") fiber.dispose();
-        fiber = null;
-      };
+      if (fiber && typeof fiber.catch === "function") {
+        fiber.catch(function (error) {
+          (window.console && window.console.error) && window.console.error("[dsh-async-tools] ask panel inject failed", error);
+        });
+      }
+    }).catch(function (error) {
+      // 外层（$mount 失败 / inject 抛错）不得静默——待答界面消失必须有人在控制台看见。
+      (window.console && window.console.error) && window.console.error("[dsh-async-tools] ask panel wiring failed", error);
     });
+    return function () {
+      cancelled = true;
+      if (fiber && typeof fiber.dispose === "function") fiber.dispose();
+      fiber = null;
+    };
   }, "async-tools: ask takeover panel");
 
   // 保存成功时采用设置服务的回执；保存未确认时由卡片主动重读。
+  // 运行期设置不依赖设置卡服务：对话里的提问面板、语言和默认值在离开设置页后
+  // 仍要保持同一份状态。服务缺席时注入挂起，面板仍按自身默认值工作。
   ctx.effect(function () {
-    return ctx.configForms.whileServed([ENTRY], function () {
-      var fiber = ctx.inject(["remote." + SETTINGS_NAMESPACE], function (scope) {
-        settingsRemoteHolder.current = scope.remote[SETTINGS_NAMESPACE];
-        settingsRuntime.attach(scope.remote[SETTINGS_NAMESPACE]);
+    var fiber, cancelled = false;
+    Promise.resolve(askMount).then(function () {
+      if (cancelled) return;
+      fiber = ctx.inject(["remote." + SETTINGS_NAMESPACE], function (scope) {
+        if (cancelled) return;
+        var settings = scope.remote[SETTINGS_NAMESPACE];
+        settingsRemoteHolder.current = settings;
+        settingsRuntime.attach(settings);
         return function () {
           settingsRuntime.detach();
-          settingsRemoteHolder.current = null;
+          if (settingsRemoteHolder.current === settings) settingsRemoteHolder.current = null;
         };
       });
-      return function () {
-        if (fiber !== null && typeof fiber.dispose === "function") fiber.dispose();
-        fiber = null;
-      };
+      if (fiber && typeof fiber.catch === "function") {
+        fiber.catch(function (error) {
+          (window.console && window.console.error) && window.console.error("[dsh-async-tools] settings runtime inject failed", error);
+        });
+      }
+    }).catch(function (error) {
+      (window.console && window.console.error) && window.console.error("[dsh-async-tools] settings runtime wiring failed", error);
     });
+    return function () {
+      cancelled = true;
+      if (fiber && typeof fiber.dispose === "function") fiber.dispose();
+      fiber = null;
+    };
   }, "async-tools: settings runtime state service");
   ctx.effect(function () {
     var disposers = [
