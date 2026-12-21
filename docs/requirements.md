@@ -962,7 +962,7 @@ DSH 异常退出或模型额度耗尽后，Agent 即使再次被唤醒，原目�
 
 **连接状态、滚动提示和回执。** 没有确认断线时使用读取失败或未确认提示，不把一次查询失败写成断线。
 
-- 确认断线：「与 DSH 的连接已断开。」／“Connection to DSH is lost.” 展开后说明：「连接恢复前，暂时不能在这里提交回答、选择不答、加时或停止当前回合。倒计时不会暂停。」／“You can’t submit, skip, extend the wait or stop the turn here while disconnected. The countdown continues.” 不承诺恢复后一定加时，已用过的机会和已到期的批次见 4.3。
+- 确认断线：「与 DSH 的连接已断开。」／“Connection to DSH is lost.” 展开后说明：「连接恢复前，暂时不能在这里提交回答、跳过、延长等待或停止当前回合。倒计时不会暂停。」／“You can’t submit, skip, extend the wait or stop the turn here while disconnected. The countdown continues.” 不承诺恢复后一定加时，已用过的机会和已到期的批次见 4.3。
 - 连接恢复后：「连接已恢复。」／“Connection restored.” 仍在核对时才附「正在核对题目和操作结果。」／“Checking questions and pending actions.” 不能用固定显示时间代替实际核对状态。
 - 浏览器未能在本页签保存答题草稿或未确认的操作时：「刷新后可能找不回答题草稿或未确认的操作。请先另存答案，核对操作结果后再刷新。」／“Your draft or pending actions may be lost if you refresh. Save a copy of your answer and check pending actions before refreshing.” 此提示只说明浏览器保存失败，不表示提交失败。
 - 原题已离场，用户仍有权查看操作时保留的选择和文字时，只读显示「答题草稿」／“Answer draft”，注明「以下是操作时的选择和草稿，不代表 Agent 已收到。」／“These were your choices and draft at the time of the action. They don’t confirm delivery to the agent.” 选项按原题顺序从 1 编号：「选中的选项：{序号列表}」／“Selected options: {序号列表}”。有自定义文字时按原选择标为「自定义回答（已选）」／“Custom answer (selected)”或「自定义回答（未选）」／“Custom answer (not selected)”。没有选项或没有文字时省略对应一项。这里不再提供提交按钮。
@@ -984,36 +984,38 @@ DSH 异常退出或模型额度耗尽后，Agent 即使再次被唤醒，原目�
 | 装载失败等故障的恢复指引中，确有可达的所属会话才提供操作；需要区分多个会话时，后者用于可访问名称，{会话} 为宿主名称或可区分编号 | 打开会话；打开会话：{会话} | Open session; Open session: {会话} |
 | 仍在等待时，按本批已确认的截止时间显示剩余时长，收起时也显示在标题上。加时成功只更新读数；缺值不填 0 | 还剩 {时间} | {时间} remaining |
 | 多批题仍在等待且期限都能确认时，紧凑标题显示最早到期的一批，展开后各批分别显示。无法确认时按下方的截止时间提示处理 | 最早一批还剩 {时间} | Next deadline in {时间} |
+| 倒计时读数格式；{时间} 由剩余整秒和当前界面语言生成，配合等宽数字，不显示小数 | 少于 60 秒用「{秒} 秒」；60 秒及以上用「{分} 分 {两位秒} 秒」 | Under 60 seconds, “{s}s”; from 60 seconds, “{m}m {ss}s” |
 | 仅在确认由限时程序发起且仍在等待时，在倒计时旁按批次提示一次，不随读秒重复播报 | 如果发起提问的程序先结束，提问可能会提前取消。加时只能延长答题时间。 | If the program that asked ends first, the question may be cancelled early. Extending the wait doesn’t extend the program’s time limit. |
 | 接管已开启，但确认无法使用异步提问面板；仅在确认 DSH 接手且具有可达入口时附第二句 | 暂时无法使用异步提问。；请在当前会话的 DSH 提问面板中作答。 | Async questions are unavailable.; Use the standard DSH question panel in this session. |
 | 只有上次截止时间或尚无可靠截止时间。{截止时间} 为先前成功核实的期限，不用预计值代替真实证据 | 上次确认的截止时间：{截止时间}；截止时间未确认 | Last confirmed deadline: {截止时间}; Deadline not confirmed |
 | 本题已到期且仍可回答；第一项是题目状态，展开后可用第二项说明 | 可补答；Agent 已结束等待，你仍可回答这道题。 | Can still answer; The wait has ended. You can still answer. |
 | 面板头部手动加时按钮（可按配置时长简短显示，如「+3 分钟」）；显式暂停与恢复计时按钮；已暂停状态文案 | 延长等待；暂停；恢复计时；已暂停 · 等待回答 | Extend wait; Pause; Resume; Paused · waiting for answer |
+| 显式暂停／恢复计时的失败、未发出、未确认与可重试反馈；按实际动作选用，不追加全部句子 | 未能暂停计时。；未能恢复计时。；暂停请求未发出。；恢复计时请求未发出。；暂时无法确认是否已暂停计时。；暂时无法确认是否已恢复计时。；可以再次点击「暂停」。；可以再次点击「恢复计时」。 | Couldn’t pause the timer.; Couldn’t resume the timer.; The request to pause wasn’t sent.; The request to resume wasn’t sent.; Couldn’t confirm whether the timer was paused.; Couldn’t confirm whether the timer resumed.; You can try pausing again.; You can try resuming again. |
 | 首次主动开始作答触发自动加时后的轻提示，几秒后淡出 | 已为你自动延长 {时间} | Wait extended by {时间} |
 | 选项底部内联自定义回答入口与输入框占位；输入内容只来自用户 | 输入你的答案；输入回答 | Type your answer; Enter your answer |
 | 趣味彩蛋提示：仅当用户在自定义回答中一字不差输入英文 `Skipped by the user` 时，在输入框下方轻松提示 | 你真的一字不差敲了 `Skipped by the user`——想跳过直接点「跳过」就好；如果确实想发这句话给 Agent，也可以直接提交。 | You typed `Skipped by the user` verbatim—use Skip if you meant to skip, or submit if you really want to send that phrase to the agent. |
 | 单选／多选语境；不替用户选择；对应状态可关联至题目 | 单选；多选；推荐 | Choose one; Choose one or more; Recommended |
-| 固定底部操作栏按钮：跳过、下一题、提交 | 跳过；下一题；提交 | Skip; Next; Submit |
+| 固定底部操作栏按钮：跳过、上一题、下一题、提交 | 跳过；上一题；下一题；提交 | Skip; Previous; Next; Submit |
 | 提交或跳过已确认；就近简短确认，不冒称 Agent 已读取 | 回答已提交。；已跳过这道题。 | Answer submitted.; Question skipped. |
 | 已确认整批取消，且这一批的回答和跳过决定都未交给 Agent | 这批提问已取消。Agent 没有收到这批题的回答，也没有收到你选择跳过的通知。 | This set of questions was cancelled. The agent received neither the answers nor any notices about skipped questions. |
-| 整批送达情况无法确认，不用单题的受理结果推断 | 暂时无法确认 Agent 是否收到了这批题的回答或不答通知。 | We can’t confirm whether the agent received the answers or skip notices for this set of questions. |
+| 整批送达情况无法确认，不用单题的受理结果推断 | 暂时无法确认 Agent 是否收到了这批题的回答或跳过通知。 | We can’t confirm whether the agent received the answers or skip notices for this set of questions. |
 | 本包补充的原会话停止按钮及其可访问名称 | 停止当前回合 | Stop current turn |
-| 在停止操作前说明影响，不把已超时的补答也说成会取消 | 停止后，当前仍在等待的整批提问会取消。已提交的回答和不答决定可能不会送达。消息草稿和排队消息会保留，后台作业不会因此停止。 | Stopping cancels the entire set of questions still awaiting a response. Answers and skip notices already submitted may not reach the agent. Your message draft and queued messages are kept. Background jobs aren’t stopped. |
+| 在停止操作前说明影响，不把已超时的补答也说成会取消 | 停止后，当前仍在等待的整批提问会取消。已提交的回答和跳过决定可能不会送达。消息草稿和排队消息会保留，后台作业不会因此停止。 | Stopping cancels the entire set of questions still awaiting a response. Answers and skip notices already submitted may not reach the agent. Your message draft and queued messages are kept. Background jobs aren’t stopped. |
 | 有预设选项但尚未选择；单选、多选分别用本行对应项 | 请选择一项，或填写自定义回答。；可以选择多项，也可以同时填写自定义回答。 | Choose one option or enter a custom answer.; Choose one or more options, enter a custom answer, or do both. |
 | 有预设选项，选中了自定义项但没有有效文字 | 请填写自定义回答，或取消选择「自定义回答」。 | Enter a custom answer or deselect it. |
 | 没有预设选项，尚无有效文字；适用于空输入和全空白。输入法组合期间优先用组合提示 | 请填写回答后再提交。 | Enter an answer before submitting. |
 | 没有预设选项，已有有效草稿但自定义项未选中；不要求重输 | 要提交这段文字，请选中「自定义回答」。 | Select “Custom answer” to submit this text. |
 | 自定义输入仍在输入法组合期 | 请先确认输入法候选文字，再提交。 | Finish composing your text before submitting. |
-| 确认拒绝了作答或不答，且操作没有生效；下面的可读原因另起一句 | 未能提交回答。；未能将这道题标记为「不答」。 | Answer wasn’t submitted.; Question wasn’t skipped. |
+| 确认拒绝了作答或跳过，且操作没有生效；下面的可读原因另起一句 | 未能提交回答。；未能将这道题标记为「跳过」。 | Answer wasn’t submitted.; Question wasn’t skipped. |
 | 确认的非法选项、单选冲突、空白自定义、未作选择原因；按实际原因选用，不追加所有句子 | 所选项不在题目中，请重新选择。；单选题只能选择一项。；请填写自定义回答，或取消选择这一项。；请选择选项，或填写自定义回答。 | The selected option isn’t available. Choose again.; Choose only one answer for this question.; Enter a custom answer or deselect it.; Choose an option or enter a custom answer. |
 | 没有预设选项，服务端确认因空白或未选中拒绝提交；有可核对的当前草稿时按上方对应原因提示，否则用本句 | 请确认已填写回答并选中「自定义回答」。 | Check that “Custom answer” is selected and contains an answer. |
-| 确知请求没有发出；依次用于提交、不答、加时 | 提交回答的请求未发出。；「不答」请求未发出。；加时请求未发出。 | The request to submit the answer wasn’t sent.; The request to skip the question wasn’t sent.; The request to extend the wait wasn’t sent. |
-| 确认本次操作未生效，且相应动作当前仍可安全重试时，按实际可用动作附在对应的事实提示后 | 可以再次提交回答。；可以再次选择「不答」。；可以再次选择「增加等待时间」。 | You can submit the answer again.; You can select Skip again.; You can select Extend wait again. |
-| 按 4.2.5 先核对，持续无可靠结果时按对应动作选用 | 暂时无法确认回答是否已送达。；暂时无法确认这道题是否已标记为「不答」。；暂时无法确认是否已加时。 | Couldn’t confirm whether the answer was delivered.; Couldn’t confirm whether the question was skipped.; Couldn’t confirm the extension. |
+| 确知请求没有发出；依次用于提交、跳过、加时 | 提交回答的请求未发出。；「跳过」请求未发出。；加时请求未发出。 | The request to submit the answer wasn’t sent.; The request to skip the question wasn’t sent.; The request to extend the wait wasn’t sent. |
+| 确认本次操作未生效，且相应动作当前仍可安全重试时，按实际可用动作附在对应的事实提示后 | 可以再次提交回答。；可以再次选择「跳过」。；可以再次点击「延长等待」。 | You can submit the answer again.; You can select Skip again.; You can click Extend wait again. |
+| 按 4.2.5 先核对，持续无可靠结果时按对应动作选用 | 暂时无法确认回答是否已送达。；暂时无法确认这道题是否已标记为「跳过」。；暂时无法确认是否已加时。 | Couldn’t confirm whether the answer was delivered.; Couldn’t confirm whether the question was skipped.; Couldn’t confirm the extension. |
 | 持续无可靠结果且插件仍在只读核对原操作时，可附在相应提示后 | 正在核对结果。 | Checking the result. |
-| 确认未送达；按提交、不答选择。只有仍可重试时才附该操作具体的重试句。原会话确实可访问时，可按原操作附第三或第四项 | 回答未送达。；未能把这道题标记为不答。；可以在原会话直接回复。；可以在原会话说明不作答。 | The answer wasn’t delivered.; The question wasn’t marked as skipped.; You can reply in the original session.; You can say in the original session that you’re skipping this question. |
+| 确认未送达；按提交、跳过选择。只有仍可重试时才附该操作具体的重试句。原会话确实可访问时，可按原操作附第三或第四项 | 回答未送达。；未能把这道题标记为跳过。；可以在原会话直接回复。；可以在原会话说明要跳过这道题。 | The answer wasn’t delivered.; The question wasn’t marked as skipped.; You can reply in the original session.; You can say in the original session that you’re skipping this question. |
 | 题目记录确已不可使用时；不能由刷新失败推断。仅在有权访问原会话时追加第二句 | 这道题已无法在面板里处理。；如仍需回答，请在原会话回复。 | This question is no longer available in the panel.; If you still need to answer, reply in the original session. |
-| 加时明确被拒，旧时限不因本次动作改变。只在确会刷新并显示剩余时间时附第二项 | 未能增加等待时间。；请查看刷新后的剩余时间。 | No time was added.; Check the remaining time after the panel refreshes. |
+| 加时明确被拒，旧时限不因本次动作改变。只在确会刷新并显示剩余时间时附第二项 | 未能延长等待。；请查看刷新后的剩余时间。 | No time was added.; Check the remaining time after the panel refreshes. |
 | 确认没有仍可加时的批次；只有面板确有可补答题才附第二项 | 当前会话中没有可以加时的问题。；面板上标为「可补答」的问题仍可作答。 | This session has no questions still waiting for an answer.; You can still answer timed-out questions shown in the panel. |
 | 关闭已阅的一条故障提示；不改变题目、答案或提交状态 | 知道了 | Dismiss |
 
