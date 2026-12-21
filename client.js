@@ -1,31 +1,31 @@
 window.__ModuleLoader__.load({ id: "dsh-async-tools", factory: (require) => {
 var module = { exports: {} }; var exports = module.exports;
 "use strict";
-// 异步工具的设置卡片与待答面板（浏览器半边，设计 §5.1/§5.3/§4.3；表单本体用
-// 官方共享控件）。
+// 异步工具的设置卡片与待答面板（浏览器半边，设计 §13.1／§5.1/§5.3；表单本体用
+// 官方共享控件与自绘外壳）。
 //
-// ## 形态要点（设计 §5.1/§5.3，需求 §5.4）
+// ## 形态要点（设计 §13.1，需求 §5.4）
 //
 // - 注册进插件管理页的 **`plugins.bundle.config`** keyed 槽，槽键 = **包名**
 //   = `dsh-async-tools`；宿主把它渲染在插件页的描述与组件行之间。
 //   `view:"page"` 渲染表单本体；卡片壳（标题/图标/面包屑/折叠）由宿主画。
-// - 表单**由官方控件组装**：`SettingsForm` 出框架（只读/不可用通告、
-//   页脚唯一的保存按钮及其启用条件、卸载丢弃草稿），暂存/差集/保存全部由
-//   `SettingsFormModel` 承担——本包不自绘草稿、差集与写后回读。primitives 在
-//   冻结平台模块表里，直接 `require` 即可，`dsh.client.external` 一条都不用加。
+// - 暂存/差集/保存由官方 `SettingsFormModel` 承担；表单外壳改为本包
+//   `SettingsShell`（吸附底部的保存条、只读/不可用通告、卸载丢弃草稿）——
+//   宿主 `SettingsForm` 的页脚不吸底、不提供「放弃」。primitives 在冻结平台
+//   模块表里，直接 `require` 即可，`dsh.client.external` 一条都不用加。
 // - 字段壳统一自绘（设计 §5.5）：普通字段共用 `FieldShell`，按八个渐进
 //   披露组装配（`FIELD_GROUPS`——适用预设/待答问题/命令与等待/发送给 Agent
-//   的内容/工作指引与工具/目标继续/高级设置/语言；四「—」共用组说明字段无
+//   的内容/轻量模型 Token 消耗优化/目标继续/高级设置/语言；四「—」共用组说明字段无
 //   字段级 hint/help，共用说明由命令与等待组的组级帮助承载，设计 §5.5/§5.6）。
 //   官方 `SettingsValueField` 有每字段 `help` prop（自定义可访问名＋任意 JSX
 //   展开正文，官方子代理设置页在用），但帮助图标硬编码
 //   `IconInfoOutlineRegular`（带圈 i、size 12），无图标／样式配置，改不成需求
-//   5.6 的带圈问号；枚举／布尔字段官方没有字段壳，毫秒双段读数也放不进官方
+//   5.6 的带圈问号；枚举／布尔字段官方没有字段壳，秒输入与读数也放不进官方
 //   单段纯文本 `hint`——值字段一并转入统一壳；块状字段不用壳——`boundPresets`
 //   （预设功能绑定，需求 9.4）是 `PresetBindingBlock`，`guidanceAndTools`
-//   （工作指引与工具，需求 5.7.13）是 `GuidanceToolsBlock`，各挂本组整块
+//   （轻量模型 Token 消耗优化，需求 5.7.13）是 `TokenGuidanceBlock`，各挂本组整块
 //   渲染——两者走同一模型与保存链。
-//   官方件继续在场：`SettingsForm`／`SettingsFormModel`／
+//   官方件继续在场：`SettingsFormModel`／
 //   `settingsNumberField`／`settingsTextField`（模型 spec）、
 //   `P.Tag`／`P.IconQuestionOutlineRegular`（徽标与图标）。布尔开关自绘
 //   （UI-SETTINGS-AX：官方 `P.Switch` 只收 checked/onChange/label/disabled/
@@ -48,18 +48,17 @@ var module = { exports: {} }; var exports = module.exports;
 //   `IconQuestionOutlineRegular`），点击在字段下方展开 `help.<键>` 正文、再点收起；
 //   开合只存 `FieldShell` 局部 state，不碰草稿/保存/mutate；缺键回退＝按钮/说明行
 //   退场（`resolveCopy`）。共用说明由组标题旁的帮助按钮展开。
-// - 毫秒字段的秒数读数（需求 §5.4）长在说明行里，
-//   **与字段说明换行**（行首不带点——设置页读数行统一形态）：说明行 =
-//   字段说明 + 换行 + 「生效：T」+「 · 」+「待保存：T」。值**只写本地化秒文本**
-//   （`20 s` / `0.5 s` / 亚 10 ms 的「小于 0.01 秒」/ 输入段的 `—`；整数秒无
-//   小数、非整数最多两位）——毫秒原值输入框里本来就有；生效段恒显示（不可
+// - 八个时长字段以**秒**输入（存储仍是毫秒；`format`/`parse` 走十进制字符串），
+//   `pollIntervalMs` 保留毫秒输入并移到「高级设置」。说明行里带本地化秒读数
+//   （`20 s` / `0.5 s` / 亚 10 ms 的「小于 0.01 秒」/ 输入段的 `—`），秒输入字段
+//   的输入框与读数共用同一份格式结果（`formatSeconds`）；生效段恒显示（不可
 //   核实时显示「未知」，不以 `—` 冒充），输入段未保存就随键入刷新，非数字/
 //   非正数时输入段标非法类、由字段外壳另加非法原因行（`composeHint` 单点承
 //   担读数与非法判定；常驻说明与两段读数保留——四「—」字段说明缺席时读数
 //   行独立在场）。
-// - 保存语义：一个「保存」按钮，`!dirty || invalid || saving` 时禁用，
-//   保存带上编辑起点的宿主修订号与分层版本。失败或未确认时保留草稿；
-//   只有确认成功或离开页面时才丢弃已暂存的操作。
+// - 保存语义：吸底保存条只在有修改或校验错误时出现，`!dirty || invalid || saving`
+//   时禁用「保存」；保存带上编辑起点的宿主修订号与分层版本。失败或未确认时
+//   保留草稿；只有确认成功或离开页面时才丢弃已暂存的操作。
 //
 // ## 形态约束
 //
@@ -81,24 +80,23 @@ var PACKAGE_NAME = "dsh-async-tools";
 /** 词典命名空间（本插件自有）。 */
 var NS = "settings.async-tools";
 
-// 字段表：key 与宿主 Config 的 settings 子树字段一一对应（设计 §5.1：22 个
-// 可编辑字段全在子树里——22 个字段（含新增的 askAutoExtendMs 与
-// guidanceAndTools），由 createCardModel 将分层读取的字段
-// 适配成官方模型的平铺寻址）；ms 字段的说明行带秒读数；四「—」共用组说明字段
-// 的 hint/help 缺席由命令与等待组的组级帮助承载（见 FIELD_GROUPS）。
-// 顺序 = `lib/config.js` 组的拼接（适用预设、待答问题、命令与等待、发送给
-// Agent 的内容、工作指引与工具、目标继续、高级设置、语言；与 `lib/config.js`
-// 的键组对账）。
+// 字段表：key 与宿主 Config 的 settings 子树字段一一对应（设计 §13.1：21 个
+// 可编辑字段全在子树里，由 createCardModel 将分层读取的字段适配成官方模型的
+// 平铺寻址）。`seconds: true` 的八个时长字段以秒输入（设计 §13.1 秒输入：输入框
+// 文本＝秒，存储仍是毫秒，换算走十进制字符串）；`ms: true` 的 `pollIntervalMs`
+// 保留毫秒输入，说明行带秒读数；四「—」共用组说明字段的 hint/help 缺席由命令
+// 与等待组的组级帮助承载（见 FIELD_GROUPS）。`defaultWaitMs` 不再有编辑位置
+// （设计 §13.1：留在服务端 DEFAULTS/LIMITS 与宿主 schema 作旧配置兼容，旧配置里
+// 非法的它作为启动损坏项在修复区列出）。顺序 = `lib/config.js` 组的拼接。
 // `toolName` 不在表里（它在根的非 volatile 固定路径，不可用户写——写会被宿主拒绝
 // `Config field "toolName" is not volatile`，`dsh-settings/lib/index.js:507`），
 // 这正是「volatile 子树才可编辑」语义的正确表达。
 var FIELDS = [
-  { key: "defaultYieldMs", label: "defaultYieldMs", ms: true },
-  { key: "minYieldMs", label: "minYieldMs", ms: true },
-  { key: "maxYieldMs", label: "maxYieldMs", ms: true },
-  { key: "defaultWaitMs", label: "defaultWaitMs", ms: true },
-  { key: "minWaitMs", label: "minWaitMs", ms: true },
-  { key: "maxWaitMs", label: "maxWaitMs", ms: true },
+  { key: "defaultYieldMs", label: "defaultYieldMs", seconds: true },
+  { key: "minYieldMs", label: "minYieldMs", seconds: true },
+  { key: "maxYieldMs", label: "maxYieldMs", seconds: true },
+  { key: "minWaitMs", label: "minWaitMs", seconds: true },
+  { key: "maxWaitMs", label: "maxWaitMs", seconds: true },
   { key: "pollIntervalMs", label: "pollIntervalMs", ms: true },
   { key: "maxResultChars", label: "maxResultChars", ms: false },
   { key: "workflowProgressLog", label: "workflowProgressLog", ms: false, flag: true },
@@ -110,44 +108,55 @@ var FIELDS = [
   { key: "boundPresets", label: "boundPresets", ms: false, binding: true },
   { key: "silentFailureGuard", label: "silentFailureGuard", ms: false, flag: true },
   { key: "askTakeover", label: "askTakeover", ms: false, flag: true },
-  { key: "askTimeoutMs", label: "askTimeoutMs", ms: true },
-  { key: "askExtendMs", label: "askExtendMs", ms: true },
-  { key: "askAutoExtendMs", label: "askAutoExtendMs", ms: true },
+  { key: "askTimeoutMs", label: "askTimeoutMs", seconds: true },
+  { key: "askExtendMs", label: "askExtendMs", seconds: true },
+  { key: "askAutoExtendMs", label: "askAutoExtendMs", seconds: true },
   { key: "agentManageGoal", label: "agentManageGoal", ms: false, flag: true },
-  { key: "guidanceAndTools", label: "guidance.enabled", ms: false, guidance: true }
+  { key: "guidanceAndTools", label: "group.guidanceAndTools", ms: false, guidance: true }
 ];
+/** 旧配置兼容字段：没有编辑位置，只在修复区作为启动损坏项列出（设计 §13.1）。 */
+var LEGACY_REPAIR_FIELDS = {
+  defaultWaitMs: { key: "defaultWaitMs", label: "defaultWaitMsLegacy", ms: false, legacy: true }
+};
 var FIELD_KEYS = FIELDS.map(function (field) { return field.key; });
 
 /**
- * 设置页八组渐进披露（设计 §5.5，本轮）：展示分组——不与 `lib/config.js` 的
- * 键组（BUDGET／LANG／FLAG／DISPLAY／ASK／PRESET／TOKEN）一一对应，只按需求
- * 5.5 的顺序装配界面。`open` = 默认展开；`fields` = 组内单值字段（顺序即呈现
- * 序）；`binding: true` = 该组内容是 PresetBindingBlock 整块（`boundPresets`）；
- * `key === "guidanceAndTools"` = 组内挂 GuidanceToolsBlock 整块；
- * `sub` = 组内可折叠子组（待答组的「等待与加时」）；
+ * 设置页八组渐进披露（设计 §13.1 分组与首屏）：展示分组——不与 `lib/config.js` 的
+ * 键组一一对应，只按需求 5.5 的顺序装配界面。`open` = 默认展开；`fields` = 组内
+ * 单值字段（顺序即呈现序）；`binding: true` = 该组内容是 PresetBindingBlock 整块
+ * （`boundPresets`）；`key === "guidanceAndTools"` = 组内挂 TokenGuidanceBlock 整块；
+ * `sub` = 组内可折叠子组（待答组的「等待与加时」，默认收起）；
  * `groupHelp` 是标题旁问号的帮助键；`helpOpen` 表示帮助默认展开，与组的开合相互独立。
+ * 默认展开：适用预设、待答问题、Token 消耗优化、目标继续；默认收起：命令与等待
+ * （含组说明，`helpOpen: false`）、发送给 Agent 的内容、高级设置、语言。
+ * `pollIntervalMs` 从命令与等待移到高级设置（设计 §13.1）。
  */
 var FIELD_GROUPS = [
   { key: "presets", open: true, binding: true, groupHelp: "help.boundPresets" },
   { key: "ask", open: true, fields: ["askTakeover"],
     sub: { key: "askTimed", open: false, fields: ["askTimeoutMs", "askExtendMs", "askAutoExtendMs"] } },
   { key: "commands", open: false,
-    fields: ["defaultYieldMs", "minYieldMs", "maxYieldMs", "defaultWaitMs", "minWaitMs", "maxWaitMs", "pollIntervalMs"],
-    groupHelp: "help.commands", helpOpen: true },
+    fields: ["defaultYieldMs", "minYieldMs", "maxYieldMs", "minWaitMs", "maxWaitMs"],
+    groupHelp: "help.commands", helpOpen: false },
   { key: "agentContent", open: false,
     fields: ["maxResultChars", "workflowProgressLog", "fullCommandEcho"], groupHelp: "help.agentContent" },
   { key: "guidanceAndTools", open: true, fields: [] },
   { key: "goalManagement", open: true, goal: true, fields: ["agentManageGoal"] },
-  { key: "advanced", open: false, fields: ["subagentProvider", "jobKind", "silentFailureGuard"] },
-  { key: "language", open: true, fields: ["uiLang", "agentLang"] }
+  { key: "advanced", open: false, fields: ["pollIntervalMs", "subagentProvider", "jobKind", "silentFailureGuard"] },
+  { key: "language", open: false, fields: ["uiLang", "agentLang"] }
 ];
 
 /** 语言开关的键：`uiLang` 管本卡片文案，`agentLang` 管面向模型的文案（需求 §5.3）。 */
 var LANG_KEYS = ["uiLang", "agentLang"];
 
-/** 数字字段 = `MS_FIELD_KEYS` 的毫秒字段 + `maxResultChars`（`numeric` 只提示键盘，合法性由 spec 定）。 */
+/** 数字字段 = 八个秒输入时长字段 + `pollIntervalMs`（毫秒）+ `maxResultChars`（`numeric` 只提示键盘，合法性由 spec 定）。 */
 function isNumericField(field) {
-  return field.ms === true || field.key === "maxResultChars";
+  return field.ms === true || field.seconds === true || field.key === "maxResultChars";
+}
+
+/** 时长字段（秒输入八字段 + 毫秒 `pollIntervalMs`）：说明行带秒读数、留空可暂存清除。 */
+function isDurationField(field) {
+  return field.ms === true || field.seconds === true;
 }
 
 /**
@@ -165,7 +174,6 @@ var FIELD_MAX = {
   defaultYieldMs: MS_FIELD_LIMIT,
   minYieldMs: MS_FIELD_LIMIT,
   maxYieldMs: MS_FIELD_LIMIT,
-  defaultWaitMs: MS_FIELD_LIMIT,
   minWaitMs: MS_FIELD_LIMIT,
   maxWaitMs: MS_FIELD_LIMIT,
   pollIntervalMs: MS_FIELD_LIMIT,
@@ -178,7 +186,6 @@ var FIELD_MIN = {
   defaultYieldMs: 1,
   minYieldMs: 1,
   maxYieldMs: 1,
-  defaultWaitMs: 1,
   minWaitMs: 1,
   maxWaitMs: 1,
   pollIntervalMs: 1,
@@ -212,11 +219,95 @@ function boundedNumberSpec(key) {
   };
 }
 
-/** 草稿数字（两字段都在场才判配对；空/非法草稿返回 null，不参与比较）。 */
+/**
+ * 秒输入的毫秒→秒文本（设计 §13.1 秒输入）：输入框与读数行共用同一数字格式；
+ * 读数行对低于 0.01 秒的正值另用 5.7.4 的备用项（见 `formatSeconds`）。
+ * 只对 1..MS_FIELD_LIMIT 的有限毫秒值换算；其余返回空串（输入段显示「—」并带
+ * 非法标记，原因行给上限）。秒文本按十进制字符串运算产生，不经浮点乘除：
+ * - ≥ 10 ms：保留最多两位小数（四舍五入到 10 ms），整数秒不带小数点；
+ * - 1..9 ms：秒的小数需要三位以上才能往返，给出精确到微秒的十进制（去尾零），
+ *   读数行对这一档改用 5.7.4 的「小于 0.01 秒」备用项（见 `formatSeconds`），
+ *   输入框本身仍显示可解析回同一毫秒的数字。
+ * 不输出指数记法。
+ * @param {unknown} ms - 毫秒值。
+ * @returns {string} 秒文本；不可换算时空串。
+ */
+function secondsTextOf(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0 || ms > MS_FIELD_LIMIT) return "";
+  // 微秒整数：毫秒值可能带小数（旧配置），统一到微秒精度后再做十进制运算。
+  var micro = Math.round(ms * 1000);
+  if (micro <= 0) return "";
+  var digits = String(micro);
+  if (digits.length <= 6) {
+    // 低于 0.01 秒：按微秒十进制去尾零（1500 → "0.0015"，5000 → "0.005"）。
+    var fraction = digits.padStart(6, "0").replace(/0+$/, "");
+    return "0." + fraction;
+  }
+  // 两位小数 = 百分之一秒 = 10000 微秒；整数运算四舍五入（half up）。
+  var hundredths = Math.floor((micro + 5000) / 10000);
+  var seconds = Math.floor(hundredths / 100);
+  var cents = hundredths - seconds * 100;
+  if (cents === 0) return String(seconds);
+  var fraction = (cents < 10 ? "0" : "") + String(cents);
+  fraction = fraction.replace(/0$/, "");
+  return String(seconds) + "." + fraction;
+}
+
+/**
+ * 秒输入的秒文本→整数毫秒（设计 §13.1）：只接受普通十进制数字（可带小数点，
+ * 不接受指数记法、正负号或其它字符）；用十进制字符串移动小数点三位得到毫秒，
+ * 第四位小数起四舍五入（half up）到整数毫秒。不合法时返回 undefined。
+ * @param {string} text - 输入框文本。
+ * @returns {number|undefined} 整数毫秒；不合法时 undefined。
+ */
+function parseSecondsToMs(text) {
+  var string = typeof text === "string" ? text.trim() : "";
+  var match = /^(\d*)(?:\.(\d*))?$/.exec(string);
+  if (match === null) return undefined;
+  var whole = match[1] || "";
+  var frac = match[2];
+  if (whole === "" && (frac === undefined || frac === "")) return undefined;
+  if (frac === undefined) frac = "";
+  // 秒整数 ×1000 ＋ 小数前三位（不足补零）：先去掉整数部分的前导零再拼接。
+  var msDigits = whole.replace(/^0+(?=\d)/, "") + frac.slice(0, 3).padEnd(3, "0");
+  var ms = Number(msDigits);
+  if (!Number.isFinite(ms)) return undefined;
+  var rest = frac.slice(3);
+  if (rest.length > 0 && rest.charCodeAt(0) >= 53 /* '5' */) ms += 1;
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+/** 秒输入字段的转换 spec（八个时长字段）：形状同官方 `SettingsFieldSpec`，存储仍为毫秒；
+ *  空草稿判清除，解析后的毫秒值再按原有最小值、最大值判定，越界判非法。 */
+function secondsFieldSpec(key) {
+  var max = FIELD_MAX[key];
+  var min = FIELD_MIN[key];
+  return {
+    field: key,
+    format: function (ms) { return secondsTextOf(ms); },
+    parse: function (text) {
+      var trimmed = text.trim();
+      if (trimmed === "") return { kind: "clear" };
+      var ms = parseSecondsToMs(trimmed);
+      if (ms === undefined || ms <= 0) return undefined;
+      if (max !== undefined && ms > max) return undefined;
+      if (min !== undefined && ms < min) return undefined;
+      return { kind: "set", value: ms };
+    }
+  };
+}
+
+/** 草稿数字（两字段都在场才判配对；空/非法草稿返回 null，不参与比较）。秒输入
+ *  字段返回换算后的整数毫秒，`CHAIN_PAIRS` 的不等式在毫秒空间比较。 */
 function draftNumber(state, key) {
   var entry = state.fields === undefined ? undefined : state.fields[key];
   var text = entry !== undefined && typeof entry.text === "string" ? entry.text.trim() : "";
   if (text === "") return null;
+  var field = FIELD_BY_KEY[key];
+  if (field !== undefined && field.seconds === true) {
+    var ms = parseSecondsToMs(text);
+    return ms === undefined ? null : ms;
+  }
   var parsed = Number(text);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -228,7 +319,6 @@ var SCHEMA_DEFAULTS = {
   defaultYieldMs: 20000,
   minYieldMs: 20000,
   maxYieldMs: 600000,
-  defaultWaitMs: 30000,
   minWaitMs: 20000,
   maxWaitMs: 600000,
   pollIntervalMs: 500,
@@ -238,7 +328,7 @@ var SCHEMA_DEFAULTS = {
   askAutoExtendMs: 180000
 };
 /**
- * 全部 22 个设置字段的出厂默认值（CFG-STARTUP-RECOVERY-022，设计 §5.6）：
+ * 全部 21 个设置字段的出厂默认值（CFG-STARTUP-RECOVERY-022，设计 §5.6）：
  * `nextValue`／`clientIssues` 在「无草稿」档按 `Object.hasOwn` 取下一位，缺键
  * 时用它；整体损坏时它是完整基座。与 `lib/config.js` 的默认值逐键相等。
  * 对象/数组值每次取用都重新
@@ -248,7 +338,6 @@ var FIELD_DEFAULTS = {
   defaultYieldMs: 20000,
   minYieldMs: 20000,
   maxYieldMs: 600000,
-  defaultWaitMs: 30000,
   minWaitMs: 20000,
   maxWaitMs: 600000,
   pollIntervalMs: 500,
@@ -266,7 +355,7 @@ var FIELD_DEFAULTS = {
   askExtendMs: 180000,
   askAutoExtendMs: 180000,
   agentManageGoal: false,
-  guidanceAndTools: { enabled: false, presets: {} }
+  guidanceAndTools: { mode: "off", presets: {} }
 };
 function fieldDefaultOf(key) {
   var value = FIELD_DEFAULTS[key];
@@ -276,15 +365,15 @@ function fieldDefaultOf(key) {
 }
 
 /**
- * 跨字段链式不等式（设计 §5.4）：与 `lib/budget-limits.js` 的 `CHAIN_INEQUALITIES`
+ * 跨字段链式不等式（设计 §13.1）：与 `lib/budget-limits.js` 的 `CHAIN_INEQUALITIES`
  * 同组常量——客户端模块图只投递平名包（见文件头形态约束），引不到 lib/ 下的
- * 文件，只能内联同值。每对 `[leftKey, rightKey]` 要求 `left <= right`。
+ * 文件，只能内联同值。每对 `[leftKey, rightKey]` 要求 `left <= right`（毫秒空间）。
+ * `defaultWaitMs` 链已删除（字段无编辑位置）。
  */
 var CHAIN_PAIRS = [
   ["minYieldMs", "defaultYieldMs"],
   ["defaultYieldMs", "maxYieldMs"],
-  ["minWaitMs", "defaultWaitMs"],
-  ["defaultWaitMs", "maxWaitMs"],
+  ["minWaitMs", "maxWaitMs"],
   ["pollIntervalMs", "maxWaitMs"]
 ];
 
@@ -438,60 +527,74 @@ function decodeBoundDraft(text) {
  */
 var GUIDANCE_IDS = ["reassessEffort","checkKeyFact","deliverableFirst","verifyBeforeDelivery","reuseVerification","inspectFiles","groupIndependent","focusLongResults","groupPtc","reuseMaterial","recordEvidence","targetedEdits","replyLanguage","stayInScope","delegateClearly","tryDifferentApproach"];
 
-function canonicalGuidanceIds(ids) {
-  if (!Array.isArray(ids)) return [];
-  var seen = {};
-  var out = [];
-  for (var i = 0; i < ids.length; i += 1) {
-    var id = ids[i];
-    if (typeof id !== "string" || GUIDANCE_IDS.indexOf(id) === -1 || seen[id] === true) continue;
-    seen[id] = true;
-    out.push(id);
-  }
-  out.sort(function (a, b) { return GUIDANCE_IDS.indexOf(a) - GUIDANCE_IDS.indexOf(b); });
-  return out;
-}
-
 function stableJson(value) {
   try { return JSON.stringify(value); } catch (error) { return undefined; }
 }
 
-var GUIDANCE_TOOL_KEYS = ["schedule", "asyncWorkflow", "workflow", "pluginManager", "pluginMarket", "cordisInspect"];
-var GUIDANCE_BOOL_TOOL_KEYS = ["asyncWorkflow", "workflow", "pluginManager", "pluginMarket", "cordisInspect"];
-var GUIDANCE_SCHEDULE_VALUES = ["none", "queries", "all"];
+/** 轻量模型 Token 消耗优化的三档（需求 5.7.13、设计 §2.1）：顶部模式与每预设模式。 */
+var TOKEN_MODES = ["off", "all", "perPreset"];
+var PRESET_MODES = ["off", "all", "custom"];
 
-function guidanceIdsFrom(value) {
-  if (Array.isArray(value)) return canonicalGuidanceIds(value);
-  if (value !== null && typeof value === "object") {
-    return GUIDANCE_IDS.filter(function (id) { return value[id] === true; });
+/** 稀疏写法 `{ [短句ID]: boolean }`：按 GUIDANCE_IDS 顺序只保留出现的合法 ID，值为布尔。 */
+function guidanceMapOf(value) {
+  var out = {};
+  if (Array.isArray(value)) {
+    // 旧数组读取时展开为 16 个显式布尔值（设计 §2.1）；空数组同样全部 false。
+    for (var i = 0; i < GUIDANCE_IDS.length; i += 1) out[GUIDANCE_IDS[i]] = value.indexOf(GUIDANCE_IDS[i]) !== -1;
+    return out;
   }
-  return [];
+  if (value !== null && typeof value === "object") {
+    for (var j = 0; j < GUIDANCE_IDS.length; j += 1) {
+      var id = GUIDANCE_IDS[j];
+      if (Object.prototype.hasOwnProperty.call(value, id)) out[id] = value[id] === true;
+    }
+  }
+  return out;
 }
 
-function normalizeGuidanceTools(value) {
-  var out = { enabled: false, presets: Object.create(null) };
+function tokenModeOf(value, modes) {
+  return typeof value === "string" && modes.indexOf(value) !== -1 ? value : null;
+}
+
+/**
+ * 规范化为运行形态（设计 §2.1）：`{ mode, presets: { [id]: { mode, guidance: { [短句ID]: boolean } } } }`。
+ * 旧 `enabled` 只在是布尔值时参与换算（`false` → `off`，`true` → `perPreset`，有选择的
+ * 预设为 `custom`、其余为 `off`）；同一层同时有合法 `mode` 与 `enabled` 只读 `mode`。
+ * 旧 `tools` 子对象不读取、不校验。预设记录各层都没有 `mode` 时按 `guidance` 选择非空
+ * → `custom`，否则 → `off`。
+ * @param {unknown} value - 原始值（可为损坏形态）。
+ * @returns {{mode: string, presets: Object<string, {mode: string, guidance: Object<string, boolean}>}}}
+ */
+function normalizeTokenGuidance(value) {
+  var out = { mode: "off", presets: Object.create(null) };
   if (value === null || typeof value !== "object" || Array.isArray(value)) return out;
-  out.enabled = value.enabled === true;
+  var mode = tokenModeOf(value.mode, TOKEN_MODES);
+  if (mode === null && typeof value.enabled === "boolean") mode = value.enabled ? "perPreset" : "off";
+  out.mode = mode ?? "off";
   var presets = value.presets;
   if (presets === null || typeof presets !== "object" || Array.isArray(presets)) return out;
   for (var id in presets) {
     if (!Object.prototype.hasOwnProperty.call(presets, id)) continue;
     var entry = presets[id];
     if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
-    var tools = entry.tools !== null && typeof entry.tools === "object" && !Array.isArray(entry.tools) ? entry.tools : {};
-    var nextTools = {
-      schedule: GUIDANCE_SCHEDULE_VALUES.indexOf(tools.schedule) !== -1 ? tools.schedule : "none"
-    };
-    for (var i = 0; i < GUIDANCE_BOOL_TOOL_KEYS.length; i += 1) {
-      var tk = GUIDANCE_BOOL_TOOL_KEYS[i];
-      nextTools[tk] = tools[tk] === true;
-    }
-    out.presets[id] = { guidance: guidanceIdsFrom(entry.guidance), tools: nextTools };
+    var guidance = guidanceMapOf(entry.guidance);
+    var selected = GUIDANCE_IDS.some(function (gid) { return guidance[gid] === true; });
+    var entryMode = tokenModeOf(entry.mode, PRESET_MODES);
+    out.presets[id] = { mode: entryMode ?? (selected ? "custom" : "off"), guidance: guidance };
   }
   return out;
 }
 
-function guidanceToolsProblem(value, t) {
+/** 旧名兼容别名（其他测试夹具仍以旧名调用；同一函数）。 */
+var normalizeGuidanceTools = normalizeTokenGuidance;
+
+/**
+ * 页面侧形状校验（设计 §2.2、15.5 `validateGuidanceAndTools`）：校验两处 `mode` 枚举、
+ * `guidance` 短句 ID 与布尔值；旧 `enabled` 只在是布尔值时参与换算，不是布尔值时
+ * 当作缺席、不产生诊断；`tools` 不校验。返回 `null` 表示合法，否则返回可显示的
+ * 问题串（`guidanceAndTools` + 路径 + 原因）。
+ */
+function tokenGuidanceProblem(value, t) {
   function problem(path, key, options) {
     if (!t) return "shape";
     var reason = options ? enumReason(t, options) : t(key);
@@ -501,8 +604,8 @@ function guidanceToolsProblem(value, t) {
     return candidate !== null && typeof candidate === "object" && !Array.isArray(candidate);
   }
   if (!object(value)) return problem("", "invalidObject");
-  if (Object.prototype.hasOwnProperty.call(value, "enabled") && typeof value.enabled !== "boolean") {
-    return problem(".enabled", "invalidBoolean");
+  if (Object.prototype.hasOwnProperty.call(value, "mode") && tokenModeOf(value.mode, TOKEN_MODES) === null) {
+    return problem(".mode", "invalidEnum", TOKEN_MODES);
   }
   if (!Object.prototype.hasOwnProperty.call(value, "presets")) return null;
   var presets = value.presets;
@@ -513,6 +616,9 @@ function guidanceToolsProblem(value, t) {
     if (!id) return problem(path, "invalidListEmptyId");
     var entry = presets[id];
     if (!object(entry)) return problem(path, "invalidObject");
+    if (Object.prototype.hasOwnProperty.call(entry, "mode") && tokenModeOf(entry.mode, PRESET_MODES) === null) {
+      return problem(path + ".mode", "invalidEnum", PRESET_MODES);
+    }
     if (Object.prototype.hasOwnProperty.call(entry, "guidance")) {
       var guidance = entry.guidance;
       if (Array.isArray(guidance)) {
@@ -535,49 +641,36 @@ function guidanceToolsProblem(value, t) {
           }
         }
       } else {
-        return problem(path + ".guidance", "group.invalid");
-      }
-    }
-    if (Object.prototype.hasOwnProperty.call(entry, "tools")) {
-      var tools = entry.tools;
-      if (!object(tools)) return problem(path + ".tools", "invalidObject");
-      if (Object.prototype.hasOwnProperty.call(tools, "schedule")
-        && GUIDANCE_SCHEDULE_VALUES.indexOf(tools.schedule) === -1) {
-        return problem(path + ".tools.schedule", "invalidEnum", GUIDANCE_SCHEDULE_VALUES);
-      }
-      for (var ti = 0; ti < GUIDANCE_BOOL_TOOL_KEYS.length; ti += 1) {
-        var toolKey = GUIDANCE_BOOL_TOOL_KEYS[ti];
-        if (Object.prototype.hasOwnProperty.call(tools, toolKey) && typeof tools[toolKey] !== "boolean") {
-          return problem(path + ".tools." + toolKey, "invalidBoolean");
-        }
+        return problem(path + ".guidance", "invalidGuidanceShape");
       }
     }
   }
   return null;
 }
+/** 旧名兼容别名（其他测试夹具仍以旧名调用；同一函数）。 */
+var guidanceToolsProblem = tokenGuidanceProblem;
 
 function guidanceToolsFieldSpec(key) {
   return {
     field: key,
-    format: function (value) { return JSON.stringify(normalizeGuidanceTools(value)); },
+    format: function (value) { return JSON.stringify(normalizeTokenGuidance(value)); },
     parse: function (text) {
       var trimmed = text.trim();
       if (trimmed === "") return { kind: "clear" };
       var parsed;
       try { parsed = JSON.parse(trimmed); } catch (error) { return undefined; }
-      if (guidanceToolsProblem(parsed) !== null) return undefined;
-      return { kind: "set", value: normalizeGuidanceTools(parsed) };
+      if (tokenGuidanceProblem(parsed) !== null) return undefined;
+      return { kind: "set", value: normalizeTokenGuidance(parsed) };
     }
   };
 }
 
 function decodeGuidanceDraft(text) {
   if (typeof text === "string" && text.trim() !== "") {
-    try { return normalizeGuidanceTools(JSON.parse(text)); } catch (error) { /* fall through */ }
+    try { return normalizeTokenGuidance(JSON.parse(text)); } catch (error) { /* fall through */ }
   }
-  return { enabled: false, presets: {} };
+  return { mode: "off", presets: {} };
 }
-
 function makeSpecs() {
   var specs = [];
   for (var i = 0; i < FIELDS.length; i += 1) {
@@ -586,23 +679,30 @@ function makeSpecs() {
     else if (field.guidance === true) specs.push(guidanceToolsFieldSpec(field.key));
     else if (field.flag === true) specs.push(flagFieldSpec(field.key));
     else if (field.options !== undefined) specs.push(enumFieldSpec(field.key, field.options));
+    else if (field.seconds === true) specs.push(secondsFieldSpec(field.key));
     else if (isNumericField(field)) specs.push(boundedNumberSpec(field.key));
     else specs.push(P.settingsTextField(field.key));
   }
   return specs;
 }
 
+/**
+ * 时长字段的读数文本（需求 5.7.4「{数值} 秒」）：秒输入字段与毫秒字段共用。
+ * 非有限/非正值/超过毫秒上限 → 空串（调用方显示「未知」或「—」）；正值但低于
+ * 0.01 秒 → 备用项「小于 0.01 秒」（5.7.4），不以精确小数让该项永不出现；其余
+ * 按 `secondsTextOf` 的两位小数格式（与输入框共用同一数字换算）。
+ * @param {number} ms - 毫秒值。
+ * @param {Function} [t] - 文案函数；缺省用英文模板（测试直调）。
+ * @returns {string} 读数文本。
+ */
 function formatSeconds(ms, t) {
   if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return "";
   // 超过毫秒字段上限的值不会再被读作合法读数（原因是上限原文）；不输出指数记法。
-  // 按上限判定而不按整数判定，合法的小数毫秒照常换算。
   if (ms > MS_FIELD_LIMIT) return "";
   var subSecond = t === undefined ? "Less than 0.01 s" : t("readout.subSecond");
   if (ms < 10) return subSecond;
-  var s = ms / 1000;
-  var trimmed = Number.isInteger(s) ? s : Number(s.toFixed(2));
   var template = t === undefined ? "{数值} s" : t("readout.seconds");
-  return template.replace("{数值}", String(trimmed));
+  return template.replace("{数值}", secondsTextOf(ms));
 }
 
 /** 读数占位（空草稿/不可换算的**输入段**）：读数行统一用 `—`（需求 5.7.4）；
@@ -611,16 +711,25 @@ var READOUT_PLACEHOLDER = "—";
 
 /**
  * 输入段读数（三姿态）：正数 → 秒文本；空文本 → `—` 占位；
- * 非数字/非正数（`0`、负数）→ `—` 占位 + 非法标记。非法标记供字段外壳消费
+ * 非数字/非正数/超过上限 → `—` 占位 + 非法标记。非法标记供字段外壳消费
  * （输入段标红、另加非法原因行），常驻说明行与两段读数保留。
+ * 秒输入字段的暂存文本是秒：先 `parseSecondsToMs` 再按读数格式换算，读数与
+ * 输入框共用同一 `format` 文本（设计 §13.1）；毫秒字段（`pollIntervalMs`）的
+ * 暂存文本是毫秒，按原规则换算。
  * @param {Function} t - 文案函数。
  * @param {string} stagedText - 模型暂存文本。
+ * @param {object} [field] - FIELDS 表项（秒输入字段据此换算）。
  * @returns {{fill: string, invalid: boolean}} 输入段的值与非法标记。
  */
-function draftReadout(t, stagedText) {
+function draftReadout(t, stagedText, field) {
   var text = stagedText === undefined || stagedText === null ? "" : String(stagedText).trim();
   if (text === "") return { fill: READOUT_PLACEHOLDER, invalid: false };
-  var seconds = formatSeconds(Number(text), t);
+  var ms = Number(text);
+  if (field !== undefined && field !== null && field.seconds === true) {
+    ms = parseSecondsToMs(text);
+    if (ms === undefined) return { fill: READOUT_PLACEHOLDER, invalid: true };
+  }
+  var seconds = formatSeconds(ms, t);
   if (seconds === "") return { fill: READOUT_PLACEHOLDER, invalid: true };
   return { fill: seconds, invalid: false };
 }
@@ -651,7 +760,7 @@ function resolveCopy(t, key) {
  *   键回基线的文本不产生条目），取**模型当前的暂存文本**（未保存就随键入刷新），
  *   三姿态见 `draftReadout`；`maxResultChars` 的输入段按原样数字文本显示，
  *   开关／枚举／文本的输入段按生效段同一规则显示；
- * - 名单与工作指引与工具对象字段无读数（各自的块另有摘要行）；
+ * - 名单与 Token 优化对象字段无读数（各自的块另有摘要行）；
  * - 只读态同样渲染（控件禁用，读数仍在）；
  * - **读数行与说明文字解耦（设计 §5.4/§5.5）**：`hint.<键>` 缺席/裸键名时
  *   说明**文字**退场，毫秒读数行仍按 5.4 格式独立在场——四「—」共用组说明字段
@@ -679,15 +788,15 @@ function composeHint(t, field, effectiveValue, stagedText, hasDraft, showEffecti
     var limit = resolveCopy(t, "hint.agentManageGoal.limit");
     if (limit !== undefined) hint = hint === undefined ? limit : String(hint) + "\n\n" + limit;
   }
-  var hasReadout = field.ms === true || field.key === "maxResultChars" || showEffective === true
+  var hasReadout = isDurationField(field) || field.key === "maxResultChars" || showEffective === true
     || (hasDraft === true && isPlainValueField(field));
   if (hasReadout !== true) return hint;
   // 生效段只取运行时快照（READOUT-01／需求 5.4 行 632）：快照未 ready、缺席或
   // 值不可核实 → 「未知」文字（5.7.4），不以 `—` 冒充确证缺值，也不回退
-  // describe 持久值。毫秒字段写本地化秒数；其余字段按形态写原值／枚举显示名／
-  // 开关的生效值和草稿共用本地化读数。
+  // describe 持久值。时长字段写本地化秒数（秒输入字段与输入框同一 format 文本）；
+  // 其余字段按形态写原值／枚举显示名／开关的生效值和草稿共用本地化读数。
   var effectiveFill;
-  if (field.ms === true) {
+  if (isDurationField(field)) {
     effectiveFill = formatSeconds(effectiveValue, t);
   } else {
     effectiveFill = compactEffectiveText(t, field, effectiveValue);
@@ -702,8 +811,8 @@ function composeHint(t, field, effectiveValue, stagedText, hasDraft, showEffecti
   if (hasDraft === true) {
     var draftFill;
     var draftInvalid = false;
-    if (field.ms === true) {
-      var draft = draftReadout(t, stagedText);
+    if (isDurationField(field)) {
+      var draft = draftReadout(t, stagedText, field);
       draftFill = draft.fill;
       draftInvalid = draft.invalid;
     } else if (field.key === "maxResultChars") {
@@ -738,12 +847,12 @@ function composeHint(t, field, effectiveValue, stagedText, hasDraft, showEffecti
 
 /**
  * FieldShell 里的单值非毫秒字段（开关、枚举、文本输入；`maxResultChars` 也在
- * 其中，读数逻辑另分支）。名单与工作指引与工具对象由各自的块承载，不在此列。
+ * 其中，读数逻辑另分支）。名单与 Token 优化对象由各自的块承载，不在此列。
  * @param {object} field - 字段表项。
  * @returns {boolean} 是否单值字段。
  */
 function isPlainValueField(field) {
-  return field.ms !== true && field.binding !== true && field.guidance !== true;
+  return !isDurationField(field) && field.binding !== true && field.guidance !== true;
 }
 
 /**
@@ -1012,8 +1121,9 @@ var ENUM_CSS = ""
   + ".ats-group-card .ats-subgroup+.ats-subgroup,"
   + ".ats-group-body .ats-enum-field+.ats-subgroup{"
   + "border-top:.5px solid var(--dsw-alias-border-l2)}"
-  // 工作指引与工具块的两个小标题（设计 6.2）改用与分组、待答子组同款的
-  // .ats-subgroup-head，自带 10px 上内边距，箭头样式随 [aria-expanded] 规则生效。
+  // Token 优化块的「查看全部指引原文」与每条「原文 ▾」（设计 §13.1）共用与分组、
+  // 待答子组同款的 .ats-subgroup-head，自带 10px 上内边距，箭头样式随
+  // [aria-expanded] 规则生效。
   + ".ats-subgroup-head{display:flex;align-items:center;gap:6px;width:100%;"
   + "padding:10px 0 0;border:0;background:transparent;color:var(--dsw-alias-label-primary);"
   + "font:inherit;text-align:left;cursor:pointer}"
@@ -1040,18 +1150,81 @@ var ENUM_CSS = ""
   + "text-decoration:underline}"
   + "body[data-ds-dark-theme] .ats-save-block button{"
   + "color:var(--dsw-alias-state-business-primary)}"
-  // 设置卡外壳（设计 §5.5）：区标题（需求 5.7.4「异步工具设置」）与官方
-  // SettingsForm 上下排布，间距照宿主插件详情页各分区的 12px；标题度量照宿主
-  // 分区标题 `.sectionTitle`（14px／20px／500）。
-  + ".ats-settings-form{display:flex;flex-direction:column;gap:12px}"
+  // 设置卡外壳（设计 §13.1）：区标题与自绘 `SettingsShell` 上下排布，间距照宿主
+  // 插件详情页各分区的 12px；标题度量照宿主分区标题 `.sectionTitle`（14px／20px／500）。
+  // 插件详情页各分区的 12px；底部留出与吸底保存条等高的内边距，滚到底时条停在
+  // 自己的位置，不覆盖最后一个字段。旧页脚结构选择器随外壳替换一起删除。
+  + ".ats-settings-form{display:flex;flex-direction:column;gap:12px;padding-bottom:64px}"
   + ".ats-settings-title{margin:0;font-size:14px;line-height:20px;font-weight:500;"
   + "color:var(--dsw-alias-label-primary)}"
-  // 保存按钮位置固定（需求 5.4：保存区不随状态跳动）。官方 SettingsForm 的
-  // 页脚是「失败说明（flex:1）＋保存按钮」一行：没有失败说明时按钮靠左，保存
-  // 失败时被说明挤到最右。官方组件不收 className，这里按结构定位页脚——外壳里
-  // 最后一个 div 是表单根，表单根的最后一个 div 是页脚（0.2.2-rc.1 至 rc.5
-  // 同形）；宿主结构变化时这条规则自然失效，只是回到官方默认排布。
-  + ".ats-settings-form > div:last-child > div:last-child{justify-content:flex-end;padding-top:8px}"
+  + ".ats-settings-unavailable,.ats-settings-readonly{margin:0;font-size:13px;line-height:1.5;"
+  + "color:var(--dsw-alias-label-secondary)}"
+  // 吸底保存条（需求 5.4、5.7.4；设计 §13.1）：干净时不存在；背景取宿主 layer-1，
+  // 上边框取分隔线变量。状态句独占 `role=status`，清单/离开提示/按钮按 DOM 顺序。
+  + ".ats-save-bar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;"
+  + "align-items:center;gap:8px 12px;margin-top:12px;padding:10px 12px;"
+  + "border-top:.5px solid var(--dsw-alias-border-l2);"
+  + "background:var(--dsw-alias-bg-layer-1)}"
+  + ".ats-save-bar-status{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;"
+  + "margin:0;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary)}"
+  + ".ats-save-bar-go,.ats-save-bar-discard,.ats-save-bar-save{border:none;font:inherit;"
+  + "font-size:12px;line-height:1.5;cursor:pointer;border-radius:6px;padding:4px 10px;"
+  + "min-height:28px;box-sizing:border-box}"
+  + ".ats-save-bar-go{border:none;background:none;padding:0;text-decoration:underline;"
+  + "color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 80%,black)}"
+  + "body[data-ds-dark-theme] .ats-save-bar-go{color:var(--dsw-alias-state-business-primary)}"
+  + ".ats-save-bar-discard{background:var(--dsw-alias-interactive-bg-hover);"
+  + "color:var(--dsw-alias-label-primary)}"
+  + ".ats-save-bar-save{background:var(--dsw-alias-state-business-primary);"
+  + "color:var(--dsw-alias-label-primary-foreground)}"
+  + ".ats-save-bar-discard:disabled,.ats-save-bar-save:disabled{opacity:.55;cursor:default}"
+  + ".ats-save-bar .ats-save-block{flex:1 0 100%;margin:0}"
+  + ".ats-save-bar-leave{margin:0;font-size:12px;line-height:1.5;"
+  + "color:var(--dsw-alias-label-secondary)}"
+  + ".ats-save-bar-actions{display:flex;align-items:center;gap:8px;margin-left:auto}"
+  + "@media (max-width:640px){.ats-save-bar-status,.ats-save-bar-leave{flex:1 0 100%}"
+  + ".ats-save-bar-actions{margin-left:auto}}"
+  // 轻量模型 Token 消耗优化（需求 5.7.13；设计 §13.1）：自绘三档分段、每预设
+  // 三档分组、自选条目两列网格与「原文 ▾」展开区。选中用宿主 alias 变量画底纹
+  // 和边框，不用原生 select 或旧式外框。
+  + ".ats-token-modes{display:inline-flex;flex-wrap:wrap;gap:0;margin:8px 0 4px;"
+  + "padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-3)}"
+  + ".ats-token-mode{appearance:none;border:.5px solid transparent;border-radius:6px;"
+  + "background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;"
+  + "font-size:13px;line-height:1.5;padding:4px 10px;cursor:pointer;min-height:28px}"
+  + ".ats-token-mode[aria-checked='true']{background:var(--dsw-alias-bg-layer-1);"
+  + "border-color:var(--dsw-alias-border-l3);color:var(--dsw-alias-label-primary)}"
+  + ".ats-token-mode:disabled{opacity:.55;cursor:default}"
+  + ".ats-token-mode:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid "
+  + "var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}"
+  + ".ats-token-badges{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 0}"
+  + ".ats-token-preset{margin:10px 0 0;padding:8px 0 0;"
+  + "border-top:.5px solid var(--dsw-alias-border-l2)}"
+  + ".ats-token-preset-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}"
+  + ".ats-token-preset-name{font-size:13px;font-weight:500;line-height:1.5;"
+  + "color:var(--dsw-alias-label-primary);min-width:0;overflow-wrap:anywhere}"
+  + ".ats-guidance-entry-list{display:flex;flex-direction:column;gap:2px;margin-top:6px}"
+  + ".ats-guidance-entry{display:flex;flex-direction:column;gap:2px;min-width:0}"
+  + ".ats-guidance-check-row{display:grid;grid-template-columns:1fr max-content;"
+  + "column-gap:8px;align-items:center}"
+  + ".ats-guidance-check{display:grid;grid-template-columns:var(--ats-check-col) 1fr;"
+  + "column-gap:8px;align-items:center;font-size:13px;font-weight:400;line-height:1.5;"
+  + "color:var(--dsw-alias-label-primary);cursor:pointer}"
+  + ".ats-guidance-check input[type='checkbox']{margin:0}"
+  + ".ats-guidance-text-toggle{width:auto;flex:none;padding:0;gap:2px;"
+  + "font-size:12px;color:var(--dsw-alias-label-secondary)}"
+  + ".ats-guidance-text-toggle .ats-subgroup-title{font-size:12px;font-weight:400}"
+  + ".ats-guidance-text-region{margin:4px 0 0;padding:6px 8px;border-radius:6px;"
+  + "background:var(--dsw-alias-bg-layer-3);font-size:12px;line-height:1.5;"
+  + "color:var(--dsw-alias-label-secondary)}"
+  + ".ats-guidance-text-region p{margin:0 0 4px}"
+  + ".ats-guidance-text-region p:last-child{margin-bottom:0}"
+  + ".ats-guidance-text-list{display:flex;flex-direction:column;gap:8px;margin:8px 0 0;"
+  + "padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-3);"
+  + "font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}"
+  + ".ats-guidance-text-item strong{display:block;color:var(--dsw-alias-label-primary);"
+  + "font-weight:500}"
+  + ".ats-guidance-text-item p{margin:2px 0 0}"
   // 保存成功提示（设计 6.4）：右对齐、13px 主要文字色，紧贴「保存」按钮上方；
   // 「仍有自定义值」的说明行（.ats-group-note）保持左对齐与现有样式。
   + ".ats-saved-note{text-align:right;margin:0 0 4px;font-size:13px;line-height:1.5;"
@@ -1439,8 +1612,12 @@ function projectCardState(model, runtime, plan, preview, specs, editable) {
   for (var item of plan) {
     state.fieldDirty[item.field] = true;
     if (item.nested) {
-      state.fieldDirty.guidanceAndTools = true;
-      state.planEntries.guidanceAndTools = item.op.op === "clearPresets" ? "unset" : "set";
+      // 嵌套操作只来自 guidanceAndTools 与旧配置兼容字段；按实际字段登记，
+      // 不把旧 `defaultWaitMs` 的清除标成 Token 优化草稿。
+      var nestedField = item.path[1];
+      state.fieldDirty[nestedField] = true;
+      state.planEntries[nestedField] = item.op.op === "clearPresets" ? "unset"
+        : item.op.op === "unset" ? "unset" : "set";
       continue;
     }
     state.planEntries[item.field] = item.op?.op || "invalid";
@@ -1714,7 +1891,7 @@ function corruptFieldMark(state, key) {
       || !Object.prototype.hasOwnProperty.call(state.planEntries, key));
 }
 
-var ENABLED_PATH = ["settings", "guidanceAndTools", "enabled"];
+var MODE_PATH = ["settings", "guidanceAndTools", "mode"];
 var PRESETS_PATH = ["settings", "guidanceAndTools", "presets"];
 function pathKey(path) { return JSON.stringify(path); }
 function pathId(path) { return "ats-setting-" + encodeURIComponent(pathKey(path)); }
@@ -1763,10 +1940,18 @@ function collectNestedIssues(runtime) {
   for (var entry of nested) add(entry);
   return out;
 }
+/**
+ * 可独立暂存与清除的叶子（设计 §13.1：顶部模式、每预设模式、每短句选择各是一项字段）。
+ * 旧 `enabled`／`tools` 路径不再是叶子；旧配置只经预览语言读取，不提供编辑位置。
+ */
 function isLeaf(path) {
-  return pathKey(path) === pathKey(ENABLED_PATH) || (path.length === 6 && path[0] === "settings"
-    && path[1] === "guidanceAndTools" && path[2] === "presets" && typeof path[3] === "string" && path[3] !== ""
-    && (path[4] === "guidance" ? GUIDANCE_IDS.includes(path[5]) : path[4] === "tools" && GUIDANCE_TOOL_KEYS.includes(path[5])));
+  if (path.length === 2 && LEGACY_REPAIR_FIELDS[path[1]] !== undefined) return true;
+  if (pathKey(path) === pathKey(MODE_PATH)) return true;
+  if (path.length === 5 && path[0] === "settings" && path[1] === "guidanceAndTools"
+    && path[2] === "presets" && typeof path[3] === "string" && path[3] !== "" && path[4] === "mode") return true;
+  return path.length === 6 && path[0] === "settings" && path[1] === "guidanceAndTools"
+    && path[2] === "presets" && typeof path[3] === "string" && path[3] !== ""
+    && path[4] === "guidance" && GUIDANCE_IDS.includes(path[5]);
 }
 function readLeaf(settings, path) {
   var value = settings;
@@ -1779,16 +1964,19 @@ function readLeaf(settings, path) {
 }
 function applyLeaf(draft, path, value) {
   if (!isLeaf(path)) return;
-  if (path.length === 3) { draft.enabled = value; return; }
-  var entry = guidanceToolEntryOf(draft, path[3]);
-  if (path[4] === "tools") entry.tools[path[5]] = value;
-  else entry.guidance = GUIDANCE_IDS.filter(function (id) { return id === path[5] ? value : entry.guidance.includes(id); });
-  draft.presets[path[3]] = entry;
+  if (pathKey(path) === pathKey(MODE_PATH)) { draft.mode = value; return; }
+  var presetId = path[3];
+  var entry = draft.presets[presetId];
+  if (entry === undefined || entry === null || typeof entry !== "object") entry = { mode: "off", guidance: {} };
+  if (entry.guidance === undefined || entry.guidance === null || typeof entry.guidance !== "object") entry.guidance = {};
+  if (path[4] === "mode") entry.mode = value;
+  else entry.guidance[path[5]] = value;
+  draft.presets[presetId] = entry;
 }
 function leafDefaultOf(path) {
-  if (pathKey(path) === pathKey(ENABLED_PATH)) return false;
-  if (path[4] === "tools" && path[5] === "schedule") return "none";
-  return false;
+  if (pathKey(path) === pathKey(MODE_PATH)) return "off";
+  if (path.length === 6) return false;
+  return "off";
 }
 function needsPreview(item) { return item.nested || item.op?.op === "unset"; }
 function fieldAccess(view, path) {
@@ -1806,8 +1994,16 @@ function policyOf(state, path, issue) {
     writeLayer: runtime.writeLayer, ...access };
   var id = pathKey(path);
   var damage = issue || state.nestedIssues?.find(function (i) { return pathKey(i.path) === id; });
-  if (damage) Object.assign(result, { source: damage.source, canUnset: damage.canUnset,
-    custom: ["profile", "home"].includes(damage.source), unsetReason: damage.unsetReason });
+  if (damage) {
+    // 损坏条目未必带来源或清除权限（例如旧配置兼容项）；缺项时保留字段访问结果，
+    // 不能把缺失的来源当成「无自定义值」而藏掉清除入口。
+    if (damage.source !== undefined) {
+      result.source = damage.source;
+      result.custom = ["profile", "home"].includes(damage.source);
+    }
+    if (damage.canUnset !== undefined) result.canUnset = damage.canUnset;
+    if (damage.unsetReason !== undefined) result.unsetReason = damage.unsetReason;
+  }
   // 整份 `settings` 的可清除性只看根层能否整体取消；损坏条目未必带 source，
   // 不能因此把「清除自定义值：整份设置」藏掉（设计 3 E）。
   if (path.length === 1) {
@@ -1834,14 +2030,21 @@ function policyOf(state, path, issue) {
 function isRestricted(state, path) {
   return !!state.restricted?.some(function (item) { return pathKey(item.path) === pathKey(path); });
 }
+/**
+ * 配置项的人读名称（设计 §13.1 修复区与重置范围）：组名按 5.7.13；预设记录用真实
+ * ID 定位，`includeId` 时附在名称后。预设显示名由调用处按目录换入（修复区标题）。
+ */
 function pathLabel(path, t, includeId) {
   if (path.length === 1) return t("settingsWhole");
-  if (path[1] !== "guidanceAndTools") return t(FIELD_BY_KEY[path[1]].label);
-  if (path[2] === "enabled") return t("guidance.enabled");
+  if (path[1] !== "guidanceAndTools") {
+    var definition = FIELD_BY_KEY[path[1]] || LEGACY_REPAIR_FIELDS[path[1]];
+    return definition === undefined ? String(path[1]) : t(definition.label);
+  }
+  if (pathKey(path) === pathKey(MODE_PATH)) return t("group.guidanceAndTools");
   var label = t("group.guidanceAndTools");
-  if (path[4] === "guidance") label = GUIDANCE_IDS.includes(path[5]) ? t("guidance." + path[5] + ".label") : t("guidance.sub.guidance");
-  if (path[4] === "tools") label = !GUIDANCE_TOOL_KEYS.includes(path[5]) ? t("guidance.sub.tools")
-    : t(path[5] === "schedule" ? "guidance.tool.schedule.title" : "guidance.tool." + path[5]);
+  if (path.length === 6 && path[4] === "guidance" && GUIDANCE_IDS.includes(path[5])) {
+    label = t("guidance." + path[5] + ".label");
+  }
   return includeId && path.length > 3 && typeof path[3] === "string" && path[3] !== ""
     ? label + " (" + path[3] + ")" : label;
 }
@@ -1927,7 +2130,7 @@ function helpRequest(language, path, policy) {
   var lines = [t("split.intro").replace("{名称}", label), "", limitLine];
   var details = [];
   if (path.length === 1 || (path.length === 2 && FIELD_KEYS.includes(path[1]))
-    || pathKey(path) === pathKey(ENABLED_PATH) || pathKey(path) === pathKey(PRESETS_PATH)) {
+    || pathKey(path) === pathKey(MODE_PATH) || pathKey(path) === pathKey(PRESETS_PATH)) {
     details.push(t("split.key").replace("{配置项}", path.join(".")));
   }
   details.push(...locationLines(t, policy, true));
@@ -2059,12 +2262,15 @@ function itemControls(state, t, actions, path, label, issue, suppressShared, sup
   var limit = restrictionKey(policy);
   var shared = !suppressShared && policy.writeLayer === "home" && (policy.canSet || policy.canUnset);
   var whole = path.length === 1 && path[0] === "settings";
+  // 旧配置兼容字段没有编辑位置，只在修复区清除（设计 §13.1）：按嵌套清除动作处理，
+  // 别名 `defaultWaitMs` 走 `unset ['settings','defaultWaitMs']`。
+  var legacy = path.length === 2 && LEGACY_REPAIR_FIELDS[path[1]] !== undefined;
   // 整份 `settings` 损坏的条目没有 path（设计 3 E）：它只能整份清除，不能走按路径
   // 清理的 `clearInvalid`——`stageLeaf` 会拿 `issue.path` 调 `fieldAccess` 并因此崩。
-  var nested = path.length > 2 || (issue !== undefined && Array.isArray(issue.path));
+  var nested = path.length > 2 || legacy || (issue !== undefined && Array.isArray(issue.path));
   var unbound = !!path[3] && !decodeBoundDraft(state.fields.boundPresets.text).includes(path[3]);
   var undoChange = item?.op?.op === "set" && (restricted || unbound || state.saveFeedback?.errorIssues?.some(function (error) {
-    return error.toolStatus && pathKey(error.path) === key;
+    return Array.isArray(error.path) && pathKey(error.path) === key;
   }));
   var batchPending = path[2] === "presets" && state.itemsByPath?.get(pathKey(PRESETS_PATH))?.op?.op === "clearPresets";
   var canClear = policy.custom && policy.canUnset !== false && (!unbound || !!issue) && !batchPending;
@@ -2072,16 +2278,16 @@ function itemControls(state, t, actions, path, label, issue, suppressShared, sup
   var note = limit === "noClear" && shared ? "sharedClear" : limit || (shared ? "shared" : null);
   function toggle() {
     if (pending) actions.undoField(item.nested ? key : path[1] || "settings");
+    else if (legacy) actions.unsetLeaf(path);
     else if (issue !== undefined && nested) actions.clearInvalid(issue);
     else if (nested) actions.unsetLeaf(path);
     else actions.resetField(path[1] || "settings");
   }
   var undo = !!pending;
   var scopedLabel = path[3] && isLeaf(path) ? pathLabel(path, t, true) : label;
-  var mainSwitch = key === pathKey(ENABLED_PATH);
-  var buttonText = t(undo ? "split.undo" : mainSwitch ? "reset.mainSwitch" : "reset");
+  var buttonText = t(undo ? "split.undo" : "reset");
   var buttonName = undo ? t("split.undoName").replace("{名称}", function () { return scopedLabel; })
-    : mainSwitch ? buttonText : buttonText + t("saveArea.labelSep") + label;
+    : buttonText + t("saveArea.labelSep") + label;
   var lines = inline || whole ? repairLines(state, issue, path, label, t, actions, { id: id }) : null;
   return React.createElement("div", { key: key, id: suppressId ? undefined : id, tabIndex: -1, className: "ats-policy" },
     lines ? React.createElement("div", { className: "ats-repair-lines" }, lines) : null,
@@ -2105,38 +2311,47 @@ function itemControls(state, t, actions, path, label, issue, suppressShared, sup
 }
 function leafText(settings, path, t) {
   var value = readLeaf(settings, path);
-  if (value === undefined && settings?.guidanceAndTools && path[2] === "presets" && path.length > 3) {
-    value = readLeaf({ guidanceAndTools: { presets: { [path[3]]: guidanceToolEntryOf({ presets: {} }, path[3]) } } }, path);
-  }
   if (typeof value === "boolean") return t(value ? "readout.on" : "readout.off");
-  if (path[5] === "schedule" && GUIDANCE_SCHEDULE_VALUES.includes(value)) return t("guidance.tool.schedule." + value);
+  if (pathKey(path) === pathKey(MODE_PATH) && TOKEN_MODES.includes(value)) {
+    return t("guidance.mode." + value);
+  }
+  if (path.length === 5 && path[4] === "mode" && PRESET_MODES.includes(value)) {
+    return t("guidance.presetMode." + value);
+  }
   return value === undefined ? t("readout.unknown") : rawDisplayText(value);
 }
-// 损坏原因按路径形状取词典键（设计 3 A）；已核实的容器形状按对象类型原文，
-// 其余形状不编造原因：返回 null，由调用处直接显示真实原始诊断（设计 13.1）。
+// 损坏原因按路径形状取词典键（设计 3 A）；`mode` 叶子按路径位置选取合法值集合
+// （设计 13.1），容器形状按对象类型原文，其余形状不编造原因：返回 null，由调用处
+// 直接显示真实原始诊断。
 function nestedReasonKey(issue) {
   if (!issue || !Array.isArray(issue.path)) return null;
   var path = issue.path;
   if (issue.invalidIndices?.length && Array.isArray(issue.raw)
     && issue.raw.every(function (id) { return GUIDANCE_IDS.includes(id); })
     && new Set(issue.raw).size < issue.raw.length) return "invalidGuidanceDuplicate";
-  if (issue.invalidIndices?.length || path[4] === "guidance" && path.length === 6 && !isLeaf(path)) return "invalidEnum";
-  if (isLeaf(path)) return path[5] === "schedule" ? "invalidEnum" : "invalidBoolean";
+  if (issue.invalidIndices?.length) return "invalidEnum";
+  if (pathKey(path) === pathKey(MODE_PATH)) return "invalidEnum";
+  if (isLeaf(path)) return path.length === 6 ? "invalidBoolean" : "invalidEnum";
+  if (path[4] === "guidance" && path.length === 6) return "invalidEnum";
   if (path[2] === "presets" && path.length === 4 && path[3] === "") return "invalidPresetId";
   if (path[4] === "guidance" && path.length === 5) return "invalidGuidanceShape";
-  // 服务端会报的容器形状（lib/config.js 的 guidanceLayers）：guidanceAndTools 根、
-  // presets 容器、预设条目对象、tools 容器。其余形状留给原始诊断。
+  // 服务端会报的容器形状：guidanceAndTools 根、presets 容器、预设条目对象。其余形状
+  // 留给原始诊断。
   if (path[0] === "settings" && path[1] === "guidanceAndTools"
     && (path.length === 2
       || path.length === 3 && path[2] === "presets"
-      || path.length === 4 && path[2] === "presets" && typeof path[3] === "string" && path[3] !== ""
-      || path.length === 5 && path[2] === "presets" && path[4] === "tools")) return "invalidObject";
+      || path.length === 4 && path[2] === "presets" && typeof path[3] === "string" && path[3] !== "")) {
+    return "invalidObject";
+  }
   return null;
 }
 function reasonForKey(key, issue, t) {
   if (key === "invalidEnum") {
-    var guidance = issue?.invalidIndices?.length || issue?.path?.[4] === "guidance";
-    return enumReason(t, guidance ? GUIDANCE_IDS : GUIDANCE_SCHEDULE_VALUES);
+    var path = Array.isArray(issue?.path) ? issue.path : [];
+    var options = GUIDANCE_IDS;
+    if (pathKey(path) === pathKey(MODE_PATH)) options = TOKEN_MODES;
+    else if (path.length === 5 && path[4] === "mode") options = PRESET_MODES;
+    return enumReason(t, options);
   }
   return t(key);
 }
@@ -2147,10 +2362,15 @@ function nestedReason(issue, t) {
 }
 function inlineIssue(state, issue) {
   var path = issue.path;
+  if (pathKey(path) === pathKey(MODE_PATH)) return true;
   if (!isLeaf(path)) return false;
-  if (path.length === 3) return true;
   if (!decodeBoundDraft(state.fields.boundPresets.text).includes(path[3])) return false;
-  return path[4] !== "tools" || ["provided", "partial"].includes(guidanceToolStatusOf(state, path[3], path[5]));
+  if (path.length === 5) return true;
+  // 短句叶子只在当前显示时会出现在原控件里：顶部 perPreset，且该预设为 custom。
+  var next = normalizeTokenGuidance(state.nextValue?.guidanceAndTools);
+  if (next.mode !== "perPreset") return false;
+  var entry = next.presets[path[3]];
+  return entry !== undefined && entry.mode === "custom";
 }
 function repairHeading(issue, t, catalog) {
   var path = issue.path;
@@ -2158,19 +2378,10 @@ function repairHeading(issue, t, catalog) {
   if (path[2] === "presets" && typeof path[3] === "string" && path[3] !== "") {
     var id = path[3];
     var preset = catalog?.items?.find(function (row) { return row.id === id; });
-    if (preset && typeof preset.name === "string" && preset.name !== "") {
-      parts.push(t("preset.nameWithId").replace("{名称}", preset.name).replace("{ID}", function () { return id; }));
-    } else {
-      parts.push(id);
-    }
-    if (path[4] === "guidance") {
-      parts.push(t("guidance.sub.guidance"));
-      if (path.length === 6 && GUIDANCE_IDS.includes(path[5])) parts.push(t("guidance." + path[5] + ".label"));
-    } else if (path[4] === "tools") {
-      parts.push(t("guidance.sub.tools"));
-      if (path.length === 6 && GUIDANCE_TOOL_KEYS.includes(path[5])) {
-        parts.push(t(path[5] === "schedule" ? "guidance.tool.schedule.title" : "guidance.tool." + path[5]));
-      }
+    var name = presetDisplayName(id, preset?.name, t);
+    parts.push(name === id ? id : t("preset.nameWithId").replace("{名称}", name).replace("{ID}", function () { return id; }));
+    if (path[4] === "guidance" && path.length === 6 && GUIDANCE_IDS.includes(path[5])) {
+      parts.push(t("guidance." + path[5] + ".label"));
     }
   }
   return parts.join(" · ");
@@ -2188,6 +2399,35 @@ function repairNodes(state, t, actions, catalog) {
       // 控件容器不再带同一个 id（同一修复区内的 id 必须唯一）。
       itemControls(state, t, actions, path, name, issue, undefined, true));
   });
+}
+/**
+ * 旧配置兼容字段的修复卡（设计 §13.1）：`defaultWaitMs` 已无编辑位置，旧配置里
+ * 非法时只在修复区列出「defaultWaitMs（仅内部兼容）」、原值和清除动作；不在
+ * `FIELDS` 阻止清单里，因而不会阻塞无关保存。
+ */
+function legacyRepairNodes(state, t, actions) {
+  var nodes = [];
+  for (var key in LEGACY_REPAIR_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(LEGACY_REPAIR_FIELDS, key)) continue;
+    var field = LEGACY_REPAIR_FIELDS[key];
+    var issue = state.issueByKey?.[key];
+    if (issue === undefined) continue;
+    var path = ["settings", key];
+    var name = t(field.label);
+    var id = pathId(path);
+    var children = [];
+    if (issue.kind === "range" || issue.kind === "type") {
+      children.push(React.createElement("p", { key: "reason" }, t("invalidNumber")));
+    }
+    children.push(...repairLines(state, issue, path, name, t, actions, { id: id }));
+    nodes.push(React.createElement("section", {
+      className: "ats-repair", key: "legacy-" + key, id: id, tabIndex: -1, "aria-label": name
+    },
+      React.createElement("strong", null, name),
+      React.createElement("div", { className: "ats-repair-lines" }, children),
+      itemControls(state, t, actions, path, name, issue, undefined, true)));
+  }
+  return nodes;
 }
 // 损坏项逐行显示（设计 3 B/D）：每个事实一个 <p>；能说清的原因用中文原文，
 // 原始诊断进「查看原因」，没有合适原文时直接显示真实原始诊断。
@@ -2291,7 +2531,7 @@ function createCardModel(ctx, settingsRuntime, saveRemoteOf, refreshHostSettings
     if (draft.has("settings")) items.push({ field: "settings", op: { op: "unset", path: ["settings"] } });
     for (var [key, edit] of draft) {
       if (key === "settings") continue;
-      if (edit.nested) { items.push({ ...edit, field: "guidanceAndTools" }); continue; }
+      if (edit.nested) { items.push({ ...edit, field: edit.path[1] }); continue; }
       var write = edit.reset ? { kind: "clear" } : byKey[key].parse(edit.text);
       var op;
       if (!write) { items.push({ field: key }); continue; }
@@ -3129,10 +3369,9 @@ function PresetBindingBlock(props) {
   for (i = 0; i < rows.length; i += 1) {
     rowNames[rows[i].id] = presetDisplayName(rows[i].id, rows[i].name, t);
   }
-  var savedGuidance = normalizeGuidanceTools(state.effective.guidanceAndTools);
+  var savedGuidance = normalizeTokenGuidance(state.effective.guidanceAndTools);
   var guidanceField = state.fields.guidanceAndTools;
   var draftGuidance = guidanceField !== undefined ? decodeGuidanceDraft(guidanceField.text) : savedGuidance;
-  var guidanceEnabled = savedGuidance.enabled === true;
   for (i = 0; i < draft.length; i += 1) draftIndex[draft[i]] = true;
   // 摘要行（需求 5.7.6）：已保存范围摘要常驻（当前适用／当前不应用）；草稿
   // 名单与已保存名单不一致时另起「保存后适用」行（空草稿名单用空名单档）——
@@ -3170,37 +3409,37 @@ function PresetBindingBlock(props) {
   var describedBy = summaryIds
     + (needsFix === undefined ? "" : " " + factId)
     + (reason === undefined ? "" : " " + reasonId);
+  // 已生效的 Token 优化按生效值判断，不看草稿（设计 §13.1、需求 5.7.6）：顶部 all
+  // 覆盖名单内全部预设；perPreset 时该预设为 all，或 custom 且至少选中一条短句。
+  function tokenActiveOf(presetId) {
+    if (savedGuidance.mode === "all") return true;
+    if (savedGuidance.mode !== "perPreset") return false;
+    var entry = savedGuidance.presets[presetId];
+    if (entry === undefined) return false;
+    if (entry.mode === "all") return true;
+    return entry.mode === "custom" && GUIDANCE_IDS.some(function (id) { return entry.guidance[id] === true; });
+  }
+  function entryCustom(entry) {
+    if (entry === undefined || entry === null || typeof entry !== "object") return false;
+    if (entry.mode !== "off") return true;
+    return entry.guidance !== null && typeof entry.guidance === "object"
+      && GUIDANCE_IDS.some(function (id) { return entry.guidance[id] === true; });
+  }
   function rowNotices(rowId) {
     var checked = draftIndex[rowId] === true;
     var wasChecked = effective.indexOf(rowId) !== -1;
     var notices = [];
-    var savedEntry = savedGuidance.presets !== undefined ? savedGuidance.presets[rowId] : undefined;
-    var savedChoice = guidanceToolEntryOf(savedGuidance, rowId);
-    var draftChoice = guidanceToolEntryOf(draftGuidance, rowId);
-    var edited = JSON.stringify(savedChoice) !== JSON.stringify(draftChoice);
-    var retained = draftChoice.guidance.length > 0 || draftChoice.tools.schedule !== "none"
-      || GUIDANCE_BOOL_TOOL_KEYS.some(function (key) { return draftChoice.tools[key]; });
+    if (state.planEntries?.guidanceAndTools === "unset") return notices;
+    var savedEntry = savedGuidance.presets[rowId];
+    var draftEntry = draftGuidance.presets[rowId];
+    var edited = stableJson(savedEntry) !== stableJson(draftEntry);
     if (!checked) {
-      if (wasChecked && savedEntry !== undefined && guidanceEnabled) {
-        var hasGuidance = Array.isArray(savedEntry.guidance) && savedEntry.guidance.length > 0;
-        var hasTools = savedEntry.tools !== undefined && (
-          savedEntry.tools.schedule !== "none" || savedEntry.tools.asyncWorkflow === true
-          || savedEntry.tools.workflow === true || savedEntry.tools.pluginManager === true
-          || savedEntry.tools.pluginMarket === true || savedEntry.tools.cordisInspect === true);
-        if (hasGuidance && hasTools) notices.push(t("preset.impact.both"));
-        else if (hasGuidance) notices.push(t("preset.impact.guidance"));
-        else if (hasTools) notices.push(t("preset.impact.tools"));
-      }
-      if (state.planEntries?.guidanceAndTools !== "unset") {
-        if (edited) notices.push(t("preset.retainEdits"));
-        else if (wasChecked && retained) notices.push(t("preset.retain"));
-      }
-    } else if (!wasChecked && retained && !edited && draftGuidance.enabled) {
+      if (wasChecked && tokenActiveOf(rowId)) notices.push(t("preset.tokenStop"));
+      if (edited) notices.push(t("preset.retainEdits"));
+      else if (entryCustom(savedEntry) || entryCustom(draftEntry)) notices.push(t("preset.retain"));
+    } else if (!wasChecked && !edited && savedGuidance.mode === "perPreset" && entryCustom(savedEntry)) {
       notices.push(t("preset.reapply"), t("preset.reapplyHint"));
     }
-    GUIDANCE_TOOL_STATUS_KEYS.forEach(function (key) {
-      notices.push(...operationNotices(state, rowId, key, t));
-    });
     return notices;
   }
   return React.createElement("div", {
@@ -3317,148 +3556,155 @@ function PresetBindingBlock(props) {
 }
 
 /**
- * 工作指引与工具块（需求 5.4.1/5.4.2/5.7.13）：
- * 总开关、按已勾选预设选择的编辑对象、两个默认收起的子组（工作指引开关与
- * 原文预览、关闭不常用的工具）。全部修改写入 guidanceAndTools 草稿，保存沿用
- * 卡片统一保存出口。
+ * 轻量模型 Token 消耗优化块（需求 5.4.2、5.7.13；设计 §13.1）：
+ * 顶部三选一模式、`all` 的默认收起原文、`perPreset` 的逐预设三档与自选条目。
+ * 每个控件只登记它自己的一项操作（顶部 `mode`、预设 `mode` 或某条短句），
+ * 保存沿用卡片统一出口。界面文案全部取核准原文，不自行补写。
  */
-var GUIDANCE_TOOL_SPECS = [
-  { key: "asyncWorkflow", label: "guidance.tool.asyncWorkflow", note: "guidance.tool.workflowNote" },
-  { key: "workflow", label: "guidance.tool.workflow", note: "guidance.tool.workflowNote" },
-  { key: "pluginManager", label: "guidance.tool.pluginManager", note: "guidance.tool.pluginManagerNote" },
-  { key: "pluginMarket", label: "guidance.tool.pluginMarket", note: "guidance.tool.pluginMarketNote" },
-  { key: "cordisInspect", label: "guidance.tool.cordisInspect", note: "guidance.tool.cordisInspectNote" }
-];
-var GUIDANCE_TOOL_STATUS_KEYS = ["schedule", "asyncWorkflow", "workflow", "pluginManager", "pluginMarket", "cordisInspect"];
+var TOKEN_MODE_LABELS = { off: "guidance.mode.off", all: "guidance.mode.all", perPreset: "guidance.mode.perPreset" };
+var PRESET_MODE_LABELS = { off: "guidance.presetMode.off", all: "guidance.presetMode.all", custom: "guidance.presetMode.custom" };
+var FLASH_PRESETS_URL = "https://github.com/LarryE135/dsh-flash-presets";
 
-function guidanceToolEntryOf(guidance, presetId) {
-  var presets = guidance !== null && typeof guidance === "object" && guidance.presets !== undefined ? guidance.presets : {};
-  var entry = Object.hasOwn(presets, presetId) ? presets[presetId] : undefined;
-  var empty = {
-    guidance: [],
-    tools: { schedule: "none", asyncWorkflow: false, workflow: false, pluginManager: false,
-      pluginMarket: false, cordisInspect: false }
-  };
-  if (entry === undefined || entry === null || typeof entry !== "object") return empty;
-  var tools = entry.tools !== null && typeof entry.tools === "object" && !Array.isArray(entry.tools) ? entry.tools : {};
-  return {
-    guidance: guidanceIdsFrom(entry.guidance),
-    tools: Object.assign({ ...empty.tools }, tools)
-  };
+/** 5.7.13 的来源说明把项目名做成链接（同一段内可能出现两次）。 */
+function flashPresetsText(t, key) {
+  var parts = String(t(key)).split("dsh-flash-presets");
+  var nodes = [];
+  for (var i = 0; i < parts.length; i += 1) {
+    if (i > 0) {
+      nodes.push(React.createElement("a", {
+        key: "flash-link-" + i, href: FLASH_PRESETS_URL, target: "_blank", rel: "noreferrer"
+      }, "dsh-flash-presets"));
+    }
+    if (parts[i] !== "") nodes.push(parts[i]);
+  }
+  return nodes;
 }
 
-function operationNotices(state, presetId, key, t) {
-  var result = state.toolStatus?.[presetId]?.operations?.[key];
-  if (!result) return [];
-  var label = t(key === "schedule" ? "guidance.tool.schedule.title" : "guidance.tool." + key);
-  var entries = result.entries || { "": result };
-  var lines = [];
-  ["disable", "release"].forEach(function (direction) {
-    ["failed", "unknown"].forEach(function (outcome) {
-      var names = Object.keys(entries).filter(function (name) { return entries[name][direction] === outcome; });
-      if (!names.length) return;
-      var prefix = outcome === "failed" ? "guidance.tool.saveFailed" : "guidance.tool.saveUnknown";
-      var affected = names[0] && key === "schedule"
-        ? t("guidance.tool.affected").replace("{工具列表}", names.join(t("list.sep"))) : names[0];
-      lines.push([label, affected, t(prefix + (direction === "disable" ? "Off" : "On"))].filter(Boolean).join(" · "));
-    });
-  });
-  return lines;
+/**
+ * 自绘三档分段控件（设计 §13.1）：`role="radiogroup"` + 三个 `role="radio"`，
+ * 方向键循环切换、空格选择当前项并拦截默认点击，避免一次操作写两次。
+ */
+function TokenModeControl(props) {
+  var t = props.t;
+  var modes = props.modes;
+  var value = props.value;
+  var disabled = props.disabled === true;
+  var labels = props.labels;
+  function select(mode) {
+    if (!disabled) props.onSelect(mode);
+  }
+  return React.createElement("div", {
+    className: "ats-token-modes", role: "radiogroup", "aria-label": props.label
+  }, modes.map(function (mode) {
+    var checked = value === mode;
+    return React.createElement("button", {
+      key: mode, type: "button", role: "radio",
+      id: props.idPrefix + "-" + mode,
+      className: "ats-token-mode" + (checked ? " ats-token-mode-on" : ""),
+      "aria-checked": checked,
+      disabled: disabled,
+      onClick: function () { if (!checked) select(mode); },
+      onKeyDown: function (event) {
+        var delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
+          : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+        if (delta !== 0) {
+          if (typeof event.preventDefault === "function") event.preventDefault();
+          var current = modes.indexOf(value);
+          select(modes[(current + delta + modes.length) % modes.length]);
+        } else if (event.key === " " || event.key === "Enter") {
+          if (typeof event.preventDefault === "function") event.preventDefault();
+          select(mode);
+        }
+      }
+    }, t(labels[mode]));
+  }));
 }
 
-function guidanceToolStatusOf(state, presetId, key) {
-  var issue = state?.saveFeedback?.errorIssues?.find(function (i) {
-    return i.toolStatus && pathKey(i.path) === pathKey(PRESETS_PATH.concat([presetId, "tools", key]));
-  });
-  if (issue) return issue.toolStatus;
-  var all = state !== null && state !== undefined && state.toolStatus !== null
-    && typeof state.toolStatus === "object" ? state.toolStatus : {};
-  var preset = all[presetId];
-  if (preset === null || typeof preset !== "object") return "unknown";
-  var value = preset[key];
-  return value === "provided" || value === "missing" || value === "conditional" || (key === "schedule" && value === "partial")
-    || value === "failed" ? value : "unknown";
+/**
+ * 一条自选短句：复选框｜标签两列，右侧「原文 ▾」与分组、待答子组同款的箭头标题，
+ * 展开后显示草稿提示语言标注和预览语言原文（需求 5.7.13；设计 §13.1）。
+ */
+function TokenGuidanceEntryRow(props) {
+  var t = props.t;
+  var state = props.state;
+  var actions = props.actions;
+  var presetId = props.presetId;
+  var guidanceId = props.guidanceId;
+  var entry = props.entry;
+  var shared = props.shared;
+  var openState = React.useState(false);
+  var open = openState[0];
+  var setOpen = openState[1];
+  var path = PRESETS_PATH.concat([presetId, "guidance", guidanceId]);
+  var control = controlId(path);
+  var regionId = "ats-token-" + encodeURIComponent(presetId + "-" + guidanceId) + "-text";
+  var label = t("guidance." + guidanceId + ".label");
+  var name = props.presetName + " · " + label;
+  var disabled = props.disabled === true || policyOf(state, path).canSet === false;
+  return React.createElement("div", { className: "ats-guidance-entry" },
+    React.createElement("div", { className: "ats-guidance-check-row" },
+      React.createElement("label", { className: "ats-guidance-check", htmlFor: control },
+        React.createElement("input", {
+          type: "checkbox", id: control,
+          checked: entry.guidance[guidanceId] === true,
+          disabled: disabled,
+          "aria-describedby": pathId(path),
+          onChange: function (event) { actions.setLeaf(path, event.target.checked); }
+        }),
+        React.createElement("span", null, label)),
+      React.createElement("button", {
+        type: "button", className: "ats-subgroup-head ats-guidance-text-toggle",
+        "aria-expanded": open, "aria-controls": regionId,
+        onClick: function () { setOpen(!open); }
+      }, groupChevron(), React.createElement("span", { className: "ats-subgroup-title" }, t("guidance.text")))),
+    itemControls(state, t, actions, path, name, undefined, shared, true),
+    open ? React.createElement("div", {
+      id: regionId, className: "ats-guidance-text-region"
+    },
+      props.previewUnsavedLanguage === true
+        ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.preview.unsavedLanguage")) : null,
+      React.createElement("p", null, DICTIONARIES[props.previewLang]["guidance." + guidanceId + ".text"])) : null);
 }
 
-function displayTextOfToolStatus(t, status) {
-  if (status === "failed") return t("guidance.tool.failed");
-  if (status === "missing") return t("guidance.tool.missing");
-  if (status === "conditional") return t("guidance.tool.conditional");
-  if (status === "unknown") return t("guidance.tool.unknown");
-  return null;
+/** 当前预览语言：草稿 agentLang（空草稿取生效值）。 */
+function previewLanguageOf(state) {
+  var agentLangField = state.fields.agentLang;
+  if (agentLangField !== undefined && typeof agentLangField.text === "string") {
+    var langText = agentLangField.text.trim();
+    if (langText === "zh" || langText === "en") return langText;
+  }
+  return state.effective.agentLang === "zh" ? "zh" : "en";
+}
+/** 预览语言是否来自尚未保存的草稿（需求 5.7.13 的标注）。 */
+function previewLanguageUnsavedOf(state) {
+  var agentLangField = state.fields.agentLang;
+  if (agentLangField !== undefined && typeof agentLangField.text === "string"
+    && agentLangField.text.trim() !== "" && state.fieldDirty?.agentLang === true) return true;
+  return (state.effective.agentLang !== "zh") !== (previewLanguageOf(state) !== "zh");
 }
 
-function GuidanceToolsBlock(props) {
+function TokenGuidanceBlock(props) {
   var state = props.state;
   var model = props.model;
   var t = props.t;
-  var catalog = props.catalog;
   var catalogState = React.useSyncExternalStore(
-    catalog.store.subscribe, catalog.store.getSnapshot);
+    props.catalog.store.subscribe, props.catalog.store.getSnapshot);
   var fieldState = state.fields.guidanceAndTools;
   var draft = decodeGuidanceDraft(fieldState !== undefined ? fieldState.text : "");
   var rawSaved = state.effective.guidanceAndTools;
-  var saved = normalizeGuidanceTools(rawSaved);
+  var saved = normalizeTokenGuidance(rawSaved);
   var dirty = state.fieldDirty !== undefined && state.fieldDirty.guidanceAndTools === true;
   var actions = model.actions();
   var disabled = !state.shell.writable;
-  var boundDraft = decodeBoundDraft(state.fields.boundPresets.text);
+  var shared = state.runtime?.writeLayer === "home" && state.shell.writable === true;
+  var boundDraft = decodeBoundDraft(state.fields.boundPresets !== undefined ? state.fields.boundPresets.text : "");
   var boundIds = boundDraft.slice();
-  var selectionState = React.useState(boundIds.length > 0 ? boundIds[0] : null);
-  var selected = selectionState[0];
-  var setSelected = selectionState[1];
-  var effectiveSelected = selected !== null && boundIds.indexOf(selected) !== -1
-    ? selected : (boundIds.length > 0 ? boundIds[0] : null);
-  var guidanceOpenState = React.useState(false);
-  var guidanceOpen = guidanceOpenState[0];
-  var setGuidanceOpen = guidanceOpenState[1];
-  var toolsOpenState = React.useState(false);
-  var toolsOpen = toolsOpenState[0];
-  var setToolsOpen = toolsOpenState[1];
-  React.useEffect?.(function () {
-    var path = props.jump?.path;
-    if (!path?.[3] || !boundIds.includes(path[3])) return;
-    setSelected(path[3]);
-    if (path[4] === "tools") setToolsOpen(true);
-    if (path[4] === "guidance") setGuidanceOpen(true);
-  }, [props.jump]);
-  var entry = effectiveSelected === null ? guidanceToolEntryOf(draft, "")
-    : guidanceToolEntryOf(draft, effectiveSelected);
-  var savedEntry = effectiveSelected === null ? guidanceToolEntryOf(saved, "")
-    : guidanceToolEntryOf(saved, effectiveSelected);
-  function leafPath(kind, key) { return PRESETS_PATH.concat([effectiveSelected, kind, key]); }
-  function leafPending(kind, key) { return state.itemsByPath?.has(pathKey(leafPath(kind, key))); }
-  function leafDisabled(kind, key) {
-    return disabled || pendingClear || policyOf(state, leafPath(kind, key)).canSet === false;
-  }
-  var guidanceShared = state.runtime?.writeLayer === "home" && state.shell.writable === true;
-  function leafControls(kind, key) {
-    var path = leafPath(kind, key);
-    return itemControls(state, t, actions, path, pathLabel(path, t, false), undefined, guidanceShared);
-  }
-  function toggleMaster(checked) { actions.setLeaf(ENABLED_PATH, checked); }
-  function toggleGuidance(key, checked) { actions.setLeaf(leafPath("guidance", key), checked); }
-  function setToolBoolean(key, checked) { actions.setLeaf(leafPath("tools", key), checked); }
-  function setSchedule(value) { actions.setLeaf(leafPath("tools", "schedule"), value); }
+  var previewLang = previewLanguageOf(state);
+  var previewUnsavedLanguage = previewLanguageUnsavedOf(state);
   var id = "plugin-config-guidanceAndTools";
-  var titleId = id + "-title";
+  var title = t("group.guidanceAndTools");
   var messageId = id + "-message";
-  var helpId = id + "-help";
-  var help = resolveCopy(t, "help.guidanceTools");
-  var helpA11y = help === undefined ? undefined
-    : t("help.a11yName").replace("{名称}", t("group.guidanceAndTools"));
-  var helpOpenState = React.useState(false);
-  var helpOpen = helpOpenState[0];
-  var setHelpOpen = helpOpenState[1];
-  var presetId = "plugin-config-guidance-preset";
-  var presetNames = Object.create(null);
-  for (var n = 0; n < boundIds.length; n += 1) {
-    presetNames[boundIds[n]] = presetSummaryNames(catalogState, [boundIds[n]], t)[0];
-  }
-  var hasSavedChoices = Object.keys(saved.presets).length > 0;
-  // 仅在已保存的总开关本就关闭时提示「暂不生效」；草稿刚关闭而尚未保存时，
-  // 当前设置仍然生效，由 turnOffWarning 说明保存后的影响。
-  var pendingClear = !!state.itemsByPath?.get(pathKey(PRESETS_PATH));
+  var pendingClear = state.itemsByPath?.get(pathKey(PRESETS_PATH))?.op?.op === "clearPresets";
   var presetsRestricted = pendingClear && isRestricted(state, PRESETS_PATH);
   var presetsPolicy = pendingClear ? policyOf(state, PRESETS_PATH) : undefined;
   var presetsLimit = presetsPolicy ? restrictionKey(presetsPolicy) : null;
@@ -3466,147 +3712,109 @@ function GuidanceToolsBlock(props) {
     return item.nested && item.path[2] === "presets" && item.op.op !== "clearPresets";
   });
   var clearPrompt = React.useState(null);
-  var confirming = clearPrompt[0] !== null && clearPrompt[0] === fieldState.text;
-  var savedOffNote = !pendingClear && draft.enabled !== true && saved.enabled !== true && hasSavedChoices;
-  var turnOffWarning = !pendingClear && !confirming && saved.enabled === true && draft.enabled !== true;
-  var timingNote = draft.enabled === true && (saved.enabled !== true || dirty);
-  var toolFailure = Array.isArray(state.saveFeedback?.errorIssues)
-    && state.saveFeedback.errorIssues.some(function (item) {
-      return item && item.toolStatus && Array.isArray(item.path);
-    });
-  var guidanceInvalid = fieldState.invalid === true || persistentBlockedOf(state, "guidanceAndTools") || toolFailure;
-  var agentLangField = state.fields.agentLang;
-  var previewLang = "en";
-  if (agentLangField !== undefined && typeof agentLangField.text === "string") {
-    var langText = agentLangField.text.trim();
-    if (langText === "zh" || langText === "en") previewLang = langText;
-    else if (langText === "") previewLang = state.effective.agentLang === "zh" ? "zh" : "en";
-  } else {
-    previewLang = state.effective.agentLang === "zh" ? "zh" : "en";
-  }
-  var previewUnsavedLanguage = (agentLangField !== undefined
-    && typeof agentLangField.text === "string" && agentLangField.text.trim() !== ""
-    && state.fieldDirty !== undefined && state.fieldDirty.agentLang === true)
-    || (state.effective.agentLang !== "zh" && previewLang === "zh")
-    || (state.effective.agentLang === "zh" && previewLang !== "zh");
-  var hasCheckboxTools = false;
-  var shownTools = effectiveSelected !== null;
-  var toolRows = [];
-  if (shownTools) {
-    function addOperationNotices(key) {
-      operationNotices(state, effectiveSelected, key, t).forEach(function (line, index) {
-        toolRows.push(React.createElement("p", { key: key + "-outcome-" + index, role: "status", className: "ats-enum-message" }, line));
-      });
-    }
-    var scheduleStatus = guidanceToolStatusOf(state, effectiveSelected, "schedule");
-    var scheduleUndo = entry.tools.schedule !== "none";
-    var scheduleProvided = scheduleStatus === "provided";
-    var scheduleNote = displayTextOfToolStatus(t, scheduleStatus);
-    var partial = scheduleStatus === "partial";
-    var choices = scheduleProvided ? GUIDANCE_SCHEDULE_VALUES : partial
-      ? GUIDANCE_SCHEDULE_VALUES.filter(function (value) { return value !== "queries" || entry.tools.schedule === value; })
-      : scheduleUndo ? ["none", entry.tools.schedule] : ["none"];
-    if (scheduleProvided || partial || scheduleUndo || leafPending("tools", "schedule")) toolRows.push(React.createElement("fieldset", { key: "schedule", className: "ats-guidance-tool-group" },
-      React.createElement("legend", null, t("guidance.tool.schedule.title")),
-      choices.map(function (value) {
-        return React.createElement("label", { key: value, className: "ats-guidance-radio" },
-          React.createElement("input", {
-            type: "radio", name: id + "-schedule", value: value,
-            checked: (entry.tools.schedule || "none") === value,
-            "aria-describedby": pathId(leafPath("tools", "schedule")), disabled: leafDisabled("tools", "schedule") || (!scheduleProvided && value !== "none" && !(partial && value === "all")),
-            onChange: function () { setSchedule(value); }
-          }),
-          React.createElement("span", null, t("guidance.tool.schedule." + value)));
-      }),
-      leafControls("tools", "schedule"),
-      scheduleProvided && scheduleUndo ? React.createElement("p", { className: "ats-enum-message" },
-        t("guidance.tool.schedule." + entry.tools.schedule + "Note")) : null,
-      scheduleNote === null ? null : React.createElement("p", { className: "ats-enum-message" },
-        scheduleNote,
-        scheduleUndo && !leafDisabled("tools", "schedule") ? " " + t("guidance.tool.undo.radio") : "")));
-    addOperationNotices("schedule");
-    var visibleTools = GUIDANCE_TOOL_SPECS.filter(function (spec) {
-      return leafPending("tools", spec.key) || entry.tools[spec.key] || guidanceToolStatusOf(state, effectiveSelected, spec.key) === "provided";
-    });
-    hasCheckboxTools = visibleTools.length > 0;
-    visibleTools.forEach(function (spec, index) {
-      var status = guidanceToolStatusOf(state, effectiveSelected, spec.key);
-      var next = visibleTools[index + 1];
-      toolRows.push(React.createElement("div", { key: spec.key, className: "ats-guidance-tool-item" },
-        React.createElement("label", { className: "ats-guidance-check" },
-          React.createElement("input", {
-            type: "checkbox", id: controlId(leafPath("tools", spec.key)),
-            checked: entry.tools[spec.key], disabled: leafDisabled("tools", spec.key),
-            "aria-describedby": pathId(leafPath("tools", spec.key)),
-            onChange: function (event) { setToolBoolean(spec.key, event.target.checked); }
-          }),
-          React.createElement("span", null, t(spec.label))),
-        leafControls("tools", spec.key),
-        status !== "provided" ? React.createElement("p", { className: "ats-enum-message" },
-          displayTextOfToolStatus(t, status), leafDisabled("tools", spec.key) ? "" : " " + t("guidance.tool.undo.checkbox")) : null,
-        next && next.note === spec.note ? null
-          : React.createElement("p", { className: "ats-enum-message" }, t(spec.note))));
-      addOperationNotices(spec.key);
-    });
-    GUIDANCE_TOOL_SPECS.filter(function (spec) { return !visibleTools.includes(spec); })
-      .forEach(function (spec) { addOperationNotices(spec.key); });
-    if (!toolRows.length) {
-      var statuses = GUIDANCE_TOOL_STATUS_KEYS.map(function (key) {
-        return guidanceToolStatusOf(state, effectiveSelected, key);
-      });
-      var emptyMessage = statuses.includes("failed") ? "guidance.tool.failed"
-        : statuses.every(function (status) { return status === "missing"; })
-          ? "guidance.tools.none" : statuses.includes("unknown") ? "guidance.tool.unknown" : "guidance.tool.conditional";
-      toolRows.push(React.createElement("p", { key: "empty", className: "ats-enum-message" }, t(emptyMessage)));
-    }
-  }
-  // 顶层 guidanceAndTools 损坏（只有不带 path 的 issue 才进 issueByKey）：走与修复区
-  // 同一套 repairLines（原因、原值折叠、生效值、查看原因），不再把技术路径、整段
-  // 未折叠 JSON 和英文原始诊断拼进正文（设计 3 B/C）。
+  var confirming = clearPrompt[0] !== null && clearPrompt[0] === (fieldState !== undefined ? fieldState.text : undefined);
   var issue = state.issueByKey?.guidanceAndTools;
   var factId = id + "-fact";
+  var guidanceInvalid = fieldState?.invalid === true || persistentBlockedOf(state, "guidanceAndTools") || issue !== undefined;
+  var allOpenState = React.useState(false);
+  var allOpen = allOpenState[0];
+  var setAllOpen = allOpenState[1];
+  var modePolicy = policyOf(state, MODE_PATH);
+  var modeDisabled = disabled || modePolicy.canSet === false;
+  function presetNameOf(presetId) {
+    return presetSummaryNames(catalogState, [presetId], t)[0];
+  }
+  function presetEntryOf(presetId) {
+    var entry = draft.presets[presetId];
+    if (entry !== undefined && entry !== null && typeof entry === "object") return entry;
+    return { mode: "off", guidance: {} };
+  }
+  var modeRows = [];
+  if (draft.mode === "all") {
+    modeRows.push(React.createElement("p", { key: "all-summary", className: "ats-enum-message" }, t("guidance.allSummary")));
+    modeRows.push(React.createElement("div", { key: "all-toggle", className: "ats-guidance-sub" },
+      React.createElement("button", {
+        type: "button", className: "ats-subgroup-head",
+        "aria-expanded": allOpen, "aria-controls": id + "-all",
+        onClick: function () { setAllOpen(!allOpen); }
+      }, groupChevron(), React.createElement("span", { className: "ats-subgroup-title" },
+        t("guidance.viewAll").replace("{数量}", String(GUIDANCE_IDS.length))))));
+    if (allOpen) {
+      modeRows.push(React.createElement("div", { key: "all-list", id: id + "-all", className: "ats-guidance-text-list" },
+        previewUnsavedLanguage ? React.createElement("p", { className: "ats-enum-message" },
+          t("guidance.preview.unsavedLanguage")) : null,
+        GUIDANCE_IDS.map(function (guidanceId) {
+          return React.createElement("div", { key: guidanceId, className: "ats-guidance-text-item" },
+            React.createElement("strong", null, t("guidance." + guidanceId + ".label")),
+            React.createElement("p", null, DICTIONARIES[previewLang]["guidance." + guidanceId + ".text"]));
+        })));
+    }
+  } else if (draft.mode === "perPreset") {
+    if (boundIds.length === 0) {
+      modeRows.push(React.createElement("p", { key: "need-preset", className: "ats-enum-message" },
+        t("guidance.needPreset")));
+    } else {
+      for (var p = 0; p < boundIds.length; p += 1) {
+        (function (presetId) {
+          var entry = presetEntryOf(presetId);
+          var name = presetNameOf(presetId);
+          var modePath = PRESETS_PATH.concat([presetId, "mode"]);
+          var rowDisabled = disabled || policyOf(state, modePath).canSet === false;
+          modeRows.push(React.createElement("section", {
+            key: "preset-" + presetId, className: "ats-token-preset"
+          },
+            React.createElement("div", { className: "ats-token-preset-head" },
+              React.createElement("span", { className: "ats-token-preset-name" }, name),
+              itemControls(state, t, actions, modePath, name + " · " + title, undefined, shared, true)),
+            React.createElement(TokenModeControl, {
+              t: t, modes: PRESET_MODES, labels: PRESET_MODE_LABELS,
+              value: entry.mode, label: name, idPrefix: "ats-token-preset-" + presetId,
+              disabled: rowDisabled,
+              onSelect: function (mode) { actions.setLeaf(modePath, mode); }
+            }),
+            entry.mode === "custom" ? React.createElement("div", { className: "ats-guidance-entry-list" },
+              GUIDANCE_IDS.map(function (guidanceId) {
+                return React.createElement(TokenGuidanceEntryRow, {
+                  key: guidanceId, t: t, state: state, actions: actions,
+                  presetId: presetId, presetName: name, guidanceId: guidanceId,
+                  entry: entry, shared: shared, disabled: rowDisabled,
+                  previewLang: previewLang, previewUnsavedLanguage: previewUnsavedLanguage
+                });
+              })) : null));
+        })(boundIds[p]);
+      }
+    }
+  }
   return React.createElement("div", {
-    className: "ats-enum-field ats-guidance-block",
-    key: "guidanceAndTools", id: id, tabIndex: -1, role: "group",
-    "aria-labelledby": titleId,
+    className: "ats-enum-field ats-token-block",
+    key: "guidanceAndTools", id: id, tabIndex: -1, role: "group", "aria-label": title,
     "aria-describedby": messageId + (issue ? " " + factId : ""),
     "aria-invalid": guidanceInvalid ? true : undefined
   },
-    guidanceShared ? React.createElement("p", { className: "ats-group-note" }, t("split.sharedGroup")) : null,
-    issue ? itemControls(state, t, actions, ["settings", "guidanceAndTools"], t("group.guidanceAndTools"), undefined, guidanceShared) : null,
-    React.createElement("div", { className: "ats-enum-head" },
-      React.createElement("label", { className: "ats-guidance-master" },
-        React.createElement("input", {
-          type: "checkbox", id: controlId(ENABLED_PATH), checked: draft.enabled === true,
-          disabled: disabled || policyOf(state, ENABLED_PATH).canSet === false,
-          "aria-describedby": pathId(ENABLED_PATH),
-          onChange: function (event) { toggleMaster(event.target.checked); }
-        }),
-        React.createElement("span", { className: "ats-enum-label", id: titleId }, t("guidance.enabled"))),
-      itemControls(state, t, actions, ENABLED_PATH, t("guidance.enabled"), undefined, guidanceShared),
-      React.createElement("span", { className: "ats-enum-labelGroup" },
-        help === undefined ? null : (function () {
-          var toggle = helpToggle(helpOpen, setHelpOpen);
-          return React.createElement("button", {
-            type: "button", className: "ats-help-button",
-            "aria-label": helpA11y, "aria-expanded": helpOpen, "aria-controls": helpId,
-            onClick: toggle.onClick, onKeyDown: toggle.onKeyDown
-          }, React.createElement(P.IconQuestionOutlineRegular, { size: 14 }));
-        })()),
-      React.createElement("span", { className: "ats-enum-badges" },
-        pendingClear && !isRestricted(state, PRESETS_PATH) ? React.createElement("span", { className: "ats-group-mark" }, t("pendingRemoval")) : null,
-        guidanceOverridden || pendingClear ? React.createElement("button", {
-          type: "button", className: "ats-enum-reset", disabled: pendingClear ? state.shell.saving : disabled,
-          "aria-pressed": pendingClear,
-          "aria-expanded": pendingClear ? undefined : confirming,
-          "aria-controls": pendingClear ? undefined : id + "-clear",
-          id: pathId(PRESETS_PATH),
-          "aria-label": t(pendingClear ? "reset.undoAllPresets" : "reset.allPresets"),
-          onClick: function () {
-            if (pendingClear) actions.undoField(pathKey(PRESETS_PATH));
-            else clearPrompt[1](confirming ? null : fieldState.text);
-          }
-        }, t(pendingClear ? "split.undo" : "reset.allPresets")) : null)),
+    shared ? React.createElement("p", { className: "ats-group-note" }, t("split.sharedGroup")) : null,
+    issue ? itemControls(state, t, actions, ["settings", "guidanceAndTools"], title, undefined, shared) : null,
+    React.createElement(TokenModeControl, {
+      t: t, modes: TOKEN_MODES, labels: TOKEN_MODE_LABELS,
+      value: draft.mode, label: title, idPrefix: id + "-mode", disabled: modeDisabled,
+      onSelect: function (mode) { actions.setLeaf(MODE_PATH, mode); }
+    }),
+    itemControls(state, t, actions, MODE_PATH, title, undefined, shared, true),
+    React.createElement("p", { id: messageId, className: "ats-enum-message" }, t("guidance.note")),
+    React.createElement("p", { className: "ats-enum-message" }, flashPresetsText(t, "guidance.source")),
+    guidanceOverridden || pendingClear ? React.createElement("div", { className: "ats-enum-badges ats-token-badges" },
+      pendingClear && !presetsRestricted ? React.createElement("span", { className: "ats-group-mark" }, t("pendingRemoval")) : null,
+      React.createElement("button", {
+        type: "button", className: "ats-enum-reset", disabled: pendingClear ? state.shell.saving : disabled,
+        "aria-pressed": pendingClear,
+        "aria-expanded": pendingClear ? undefined : confirming,
+        "aria-controls": pendingClear ? undefined : id + "-clear",
+        id: pathId(PRESETS_PATH),
+        "aria-label": t(pendingClear ? "reset.undoToken" : "reset.token"),
+        onClick: function () {
+          if (pendingClear) actions.undoField(pathKey(PRESETS_PATH));
+          else clearPrompt[1](confirming ? null : (fieldState !== undefined ? fieldState.text : ""));
+        }
+      }, t(pendingClear ? "split.undo" : "reset.token"))) : null,
     guidanceOverridden && !pendingClear ? React.createElement("div", {
       id: id + "-clear", hidden: !confirming
     }, confirming ? React.createElement(React.Fragment, null,
@@ -3614,93 +3822,30 @@ function GuidanceToolsBlock(props) {
       React.createElement("button", {
         type: "button", className: "ats-enum-reset", disabled: disabled,
         "aria-describedby": id + "-scope",
-        "aria-label": t("reset.allPresetsConfirm"),
+        "aria-label": t("reset.tokenConfirm"),
         onClick: function () {
           clearPrompt[1](null);
           actions.clearPresets();
         }
-      }, t("reset.allPresetsConfirm"))) : null) : null,
-    issue ? React.createElement("div", {
-      id: factId, className: "ats-repair-lines ats-field-fact"
-    }, repairLines(state, Object.assign({}, issue, { path: ["settings", "guidanceAndTools"] }),
-      ["settings", "guidanceAndTools"], t("group.guidanceAndTools"), t, actions, { id: factId })) : null,
-    React.createElement("p", { id: messageId, className: "ats-enum-message" }, t("hint.guidanceAndTools")),
-    savedOffNote ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.savedOff")) : null,
-    turnOffWarning ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.turnOffWarning")) : null,
+      }, t("reset.tokenConfirm"))) : null) : null,
     pendingClear && !presetsRestricted ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.clearAllWarning")) : null,
     presetsRestricted ? React.createElement("div", { className: "ats-policy" },
       React.createElement("span", null, t("split.blocked").replace("{名称}", pathLabel(PRESETS_PATH, t, false))),
       presetsLimit ? React.createElement(PolicyDetails, { policy: presetsPolicy, label: pathLabel(PRESETS_PATH, t, false), t: t, state: state }) : null) : null,
+    issue ? React.createElement("div", {
+      id: factId, className: "ats-repair-lines ats-field-fact"
+    }, repairLines(state, Object.assign({}, issue, { path: ["settings", "guidanceAndTools"] }),
+      ["settings", "guidanceAndTools"], title, t, actions, { id: factId })) : null,
+    modeRows,
     state.plan?.map(function (item) {
       var path = item.path;
       if (!item.nested || !path?.[3] || boundIds.includes(path[3])
-        || state.nestedIssues?.some(function (issue) { return pathKey(issue.path) === pathKey(path); })) return null;
+        || state.nestedIssues?.some(function (nested) { return pathKey(nested.path) === pathKey(path); })) return null;
       var name = pathLabel(path, t, true);
       return React.createElement("div", { key: pathKey(path) }, name,
-        itemControls(state, t, actions, path, name, undefined, guidanceShared));
+        itemControls(state, t, actions, path, name, undefined, shared));
     }),
-    boundIds.length === 0
-      ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.needPreset"))
-      : React.createElement(React.Fragment, null,
-        React.createElement("p", { className: "ats-enum-message" }, t("guidance.selectorHint")),
-        React.createElement("label", { className: "ats-guidance-selector", htmlFor: presetId },
-          React.createElement("span", { className: "ats-enum-label" }, t("preset.chooseOne")),
-          React.createElement("select", {
-            id: presetId,
-            value: effectiveSelected === null ? "" : effectiveSelected,
-            onChange: function (event) { setSelected(event.target.value); }
-          }, boundIds.map(function (bid) {
-            var name = presetNames[bid] || bid;
-            return React.createElement("option", { key: bid, value: bid },
-              name === bid || name.endsWith("(" + bid + ")") || name.endsWith("（" + bid + "）")
-                ? name : t("preset.nameWithId").replace("{名称}", name).replace("{ID}", bid));
-          }))),
-        !disabled && state.planEntries?.boundPresets === "set" && Array.isArray(state.effective.boundPresets)
-          && !state.effective.boundPresets.includes(effectiveSelected)
-          ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.newPresetNote")) : null,
-        React.createElement("div", { className: "ats-guidance-sub" },
-          React.createElement("button", {
-            type: "button", className: "ats-subgroup-head",
-            "aria-expanded": guidanceOpen,
-            onClick: function () { setGuidanceOpen(!guidanceOpen); }
-          }, groupChevron(), React.createElement("span", { className: "ats-subgroup-title" }, t("guidance.sub.guidance"))),
-          guidanceOpen ? React.createElement("div", { className: "ats-guidance-guidance" },
-            GUIDANCE_IDS.map(function (guidanceId) {
-              return React.createElement("div", { key: guidanceId },
-                React.createElement("label", { className: "ats-guidance-check" },
-                React.createElement("input", {
-                  type: "checkbox", id: controlId(leafPath("guidance", guidanceId)),
-                  checked: entry.guidance.indexOf(guidanceId) !== -1,
-                  disabled: leafDisabled("guidance", guidanceId), "aria-describedby": pathId(leafPath("guidance", guidanceId)),
-                  onChange: function (event) { toggleGuidance(guidanceId, event.target.checked); }
-                }),
-                React.createElement("span", null, t("guidance." + guidanceId + ".label"))),
-                leafControls("guidance", guidanceId),
-                React.createElement("details", { className: "ats-guidance-preview" },
-                  React.createElement("summary", null, t("guidance.preview.open")),
-                  previewUnsavedLanguage ? React.createElement("p", { className: "ats-enum-message" },
-                    t("guidance.preview.unsavedLanguage")) : null,
-                  React.createElement("p", null, DICTIONARIES[previewLang]["guidance." + guidanceId + ".text"])));
-            }),
-            React.createElement("p", { className: "ats-enum-message" }, t("guidance.preview.note"))
-          ) : null),
-        React.createElement("div", { className: "ats-guidance-sub" },
-          React.createElement("button", {
-            type: "button", className: "ats-subgroup-head",
-            "aria-expanded": toolsOpen,
-            onClick: function () { setToolsOpen(!toolsOpen); }
-          }, groupChevron(), React.createElement("span", { className: "ats-subgroup-title" }, t("guidance.sub.tools"))),
-          toolsOpen ? React.createElement("div", { className: "ats-guidance-tools" },
-            !disabled && draft.enabled === true && hasCheckboxTools
-              ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.tools.checkNote")) : null,
-            toolRows
-          ) : null)),
-    timingNote ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.timing")) : null,
-    helpOpen && help !== undefined ? React.createElement("div", {
-      id: helpId, role: "region", "aria-label": helpA11y, className: "ats-help-region"
-    }, String(help).split("\n\n").map(function (paragraph, index) {
-      return React.createElement("p", { key: index }, paragraph);
-    })) : null);
+    dirty ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.timing")) : null);
 }
 
 function BrokenDetails(props) {
@@ -3747,7 +3892,7 @@ function fieldNodeOf(state, model, t, field, suppressShared) {
     && runtime.degraded !== undefined && runtime.degraded !== "none");
   var inherited = state.planEntries[field.key] === "unset" || (state.clearRoot && !state.planEntries[field.key]);
   var hasDraft = inherited ? !state.previewPending : !!state.planEntries[field.key];
-  var effectiveValue = field.ms === true || field.key === "maxResultChars" || showEffective
+  var effectiveValue = isDurationField(field) || field.key === "maxResultChars" || showEffective
     || (hasDraft && isPlainValueField(field)) ? runtimeValue : undefined;
   // 覆盖徽标只认用户层字段是否存在（需求 5.4 第 634 行「覆盖依据是用户层是否保存了
   // 该字段，不按值是否恰好等于默认判断」）：官方 `field().overridden` 在草稿阶段就会
@@ -3756,12 +3901,15 @@ function fieldNodeOf(state, model, t, field, suppressShared) {
   var overridden = state.userHas[field.key] === true;
   var displayText = fieldState.text;
   var readout = inherited && hasDraft ? String(state.nextValue[field.key] ?? "") : displayText;
+  // 暂存清除后按下一值显示读数：时长字段的下一值是毫秒，先换回输入框所用的秒文本
+  // （`pollIntervalMs` 仍为毫秒文本），再交给 composeHint 的草稿分支。
+  if (inherited && hasDraft && field.seconds === true) readout = secondsTextOf(state.nextValue[field.key]);
   var hint = composeHint(t, field, effectiveValue, readout, hasDraft, showEffective);
   // 留空说明（设计 6.7）：文本与数值框留空、没有暂存任何修改时，在说明行之后加
   // 「此项没有自定义值，留空不会保存修改。」——交给 FieldShell 的 extraHint 单独成段，
   // 不并入读数段；有暂存清除（planEntries 含该键）时不加。开关、枚举没有留空状态。
   var blankable = field.options === undefined && !field.flag
-    && (field.ms === true || field.key === "maxResultChars" || isPlainValueField(field));
+    && (isDurationField(field) || field.key === "maxResultChars" || isPlainValueField(field));
   var extraHint = blankable && fieldState.emptyInput === true
     && (state.planEntries === undefined || state.planEntries[field.key] === undefined)
     ? t("blankNoChange") : null;
@@ -3817,14 +3965,16 @@ function fieldNodeOf(state, model, t, field, suppressShared) {
 }
 
 /**
- * 边界值的单位文本（需求 5.7.4 行 750：范围原因必须带输入所用单位）：毫秒字段
- * 附「毫秒」／`ms`，`maxResultChars` 不加量词。
+ * 边界值的单位文本（需求 5.7.4：范围原因必须带输入所用单位）：秒输入字段附
+ * 秒文本（「600 秒」／“600 s”，与输入框同一 format 结果），毫秒字段
+ * （`pollIntervalMs`）附「毫秒」／`ms`，`maxResultChars` 不加量词。
  * @param {Function} t - 文案函数。
  * @param {object} field - FIELDS 表项。
- * @param {number} value - 边界值。
- * @returns {string} 形如 `10000 毫秒` 的文本。
+ * @param {number} value - 边界值（毫秒或字符数）。
+ * @returns {string} 形如 `600 秒` 的文本。
  */
 function boundTextOf(t, field, value) {
+  if (field.seconds === true) return t("readout.seconds").replace("{数值}", secondsTextOf(value));
   if (field.ms === true) return String(value) + " " + t("readout.msUnit");
   return String(value);
 }
@@ -4104,8 +4254,8 @@ function SubgroupShell(props) {
 
 /**
  * 按八组装配表单主体（设计 §5.5：makeFieldNodes 平铺列表改为按组装配）。
- * 绑定组的内容是 `PresetBindingBlock` 整块；工作指引与工具组是
- * `GuidanceToolsBlock` 整块；目标继续组是开关字段加授权未知提示行
+ * 绑定组的内容是 `PresetBindingBlock` 整块；轻量模型 Token 消耗优化组是
+ * `TokenGuidanceBlock` 整块；目标继续组是开关字段加授权未知提示行
  * （`goal.authUnknown`，按状态快照现值）；其余组为 `FieldShell` 字段序列，
  * 待答组尾部嵌「等待与加时」子组。
  *
@@ -4140,7 +4290,7 @@ function makeGroupNodes(state, model, t, ui) {
         children.push(fieldNodeOf(state, model, t, FIELD_BY_KEY[group.fields[gi]], groupShared.length > 0));
       }
       if (group.key === "guidanceAndTools") {
-        children.push(React.createElement(GuidanceToolsBlock, {
+        children.push(React.createElement(TokenGuidanceBlock, {
           key: "guidanceAndTools", state: state, model: model, t: t, catalog: ui.catalog, jump: ui.jump
         }));
       }
@@ -4306,29 +4456,92 @@ function uninstallRiskModeOf(catalogState) {
 }
 
 /**
- * 保存区定位块（设计 §5.5 保存区与定位）：`state.invalid` 时列出阻止保存的
- * 字段及原因（两个字段的链式违例经 `reasonOf` 写清两个当前语言字段名及应
- * 满足的关系，不只显示配置键）＋「转到第一个错误」按钮。常驻表单尾、不进
- * 可折叠组；`focus()` 只在该主动定位时发生（设计 §5.4 不随意抢焦点）。
+ * 保存条的阻止清单（设计 §13.1 吸底保存条）：列出阻止保存的字段及原因
+ * （两个字段的链式违例经 `reasonOf` 写清两个当前语言字段名及应满足的关系，
+ * 不只显示配置键）。清单并入保存条，不单独常驻。
  *
  * @param {Function} t - 文案函数。
  * @param {Array} blocking - `[{key, label, reason}]`（顺序 = FIELDS）。
- * @param {Function} onGoToFirst - 定位动作（展开目标组＋滚动＋聚焦）。
  * @returns {object|null} React 元素；无阻止项时 null。
  */
-function makeSaveBlock(t, blocking, onGoToFirst) {
+function makeSaveBlock(t, blocking) {
   if (blocking.length === 0) return null;
   return React.createElement("div", { className: "ats-save-block", key: "save-block" },
-    t("saveArea.fixFirst"),
     React.createElement("ul", null, blocking.map(function (entry) {
       // 无批准原因原文的类别只列字段名（不拼「字段：」空原因）；字段名与原因
       // 之间的分隔随界面语言（`saveArea.labelSep`，需求 5.7.4 的标点规则）。
       return React.createElement("li", { key: entry.target || entry.key },
         entry.reason === undefined ? entry.label
           : entry.label + t("saveArea.labelSep") + entry.reason);
-    })),
-    React.createElement("button", { type: "button", onClick: onGoToFirst },
-      t("saveArea.goToFirstError")));
+    })));
+}
+
+/**
+ * 吸底保存条（需求 5.4、5.7.4；设计 §13.1）：只在有未保存修改或校验错误时
+ * 出现，干净时不存在。`role="status"` 只播报状态句；错误清单、离开提示、
+ * 「放弃」「保存」按 DOM 顺序排在同一行（窄屏由样式换行）。
+ *
+ * @param {object} props - `{t, dirty, invalid, blocking, saving, onSave, onDiscard, onGoToFirst}`。
+ * @returns {object|null} React 元素；干净且无错误时 null。
+ */
+function makeSaveBar(props) {
+  var t = props.t;
+  var dirty = props.dirty === true;
+  var invalid = props.invalid === true;
+  var saving = props.saving === true;
+  var blocking = Array.isArray(props.blocking) ? props.blocking : [];
+  if (!dirty && !invalid && blocking.length === 0) return null;
+  var statusText = blocking.length > 0 || invalid ? t("saveArea.fixFirst") : t("group.unsaved");
+  var status = [];
+  status.push(React.createElement("span", { key: "status-text" }, statusText));
+  if (blocking.length > 0) {
+    status.push(React.createElement("button", {
+      key: "go-first", type: "button", className: "ats-save-bar-go", onClick: props.onGoToFirst
+    }, t("saveArea.goToFirstError")));
+  }
+  var list = makeSaveBlock(t, blocking);
+  var controls = [];
+  if (dirty) {
+    controls.push(React.createElement("button", {
+      key: "discard", type: "button", className: "ats-save-bar-discard",
+      disabled: saving, onClick: props.onDiscard
+    }, t("saveArea.discard")));
+  }
+  controls.push(React.createElement("button", {
+    key: "save", type: "button", className: "ats-save-bar-save",
+    disabled: !dirty || invalid || saving, onClick: props.onSave
+  }, t(saving ? "saving" : "save")));
+  return React.createElement("div", { className: "ats-save-bar", key: "save-bar" },
+    React.createElement("p", {
+      className: "ats-save-bar-status", role: "status", "aria-live": "polite"
+    }, status),
+    list,
+    dirty ? React.createElement("p", { className: "ats-save-bar-leave" }, t("saveArea.leaveDiscards")) : null,
+    React.createElement("div", { className: "ats-save-bar-actions" }, controls));
+}
+
+/**
+ * 设置表单外壳（设计 §13.1；替代宿主 `SettingsForm`）：保留三个行为——`available`
+ * 为假时只显示不可用行；只读时在控件上方显示只读通告；卸载时丢弃一次草稿。
+ * 宿主页脚不吸底、不提供「放弃」，所以不再把 `P.SettingsForm` 用作外壳。
+ * props 形状保留 `state/labels/onSave/onDiscard`，便于保存卡沿用宿主语义。
+ */
+function SettingsShell(props) {
+  var discard = React.useRef(props.onDiscard);
+  discard.current = props.onDiscard;
+  React.useEffect(function () {
+    return function () { discard.current(); };
+  }, []);
+  var labels = props.labels || {};
+  if (props.available !== true) {
+    return React.createElement("p", { className: "ats-settings-unavailable", role: "status" },
+      labels.unavailable);
+  }
+  return React.createElement("div", { className: "ats-settings-shell", "data-ats-settings": "true" },
+    props.writable === false
+      ? React.createElement("p", { className: "ats-settings-readonly", role: "status" }, labels.readOnly)
+      : null,
+    props.children);
 }
 
 /**
@@ -4373,11 +4586,6 @@ function makeSaveFailureNode(t, state) {
     for (var i = 0; i < feedback.errorIssues.length; i += 1) {
       var issue = feedback.errorIssues[i];
       if (issue === null || typeof issue !== "object" || typeof issue.key !== "string") continue;
-      if (issue.toolStatus && issue.path) {
-        notes.push(React.createElement("p", { key: "tool-" + i, className: "ats-group-note" },
-          pathLabel(issue.path, t, true), t("saveArea.labelSep"), displayTextOfToolStatus(t, issue.toolStatus) || t("split.noSet")));
-        continue;
-      }
       if (issue.path) continue;
       var field = FIELD_BY_KEY[issue.key];
       if (field === undefined) continue;
@@ -4553,20 +4761,6 @@ function makeBundleCard(ctx, catalog, settingsRuntime, saveRemoteOf, refreshHost
         path: blocked.path, target: pathId(blocked.path),
         reason: blockedReason || (blocked.op.op === "set" ? t("split.noSet") : t("split.blocked").replace("{名称}", function () { return name; })) });
     }
-    var seenToolBlock = new Set();
-    var feedbackIssues = Array.isArray(state.saveFeedback?.errorIssues) ? state.saveFeedback.errorIssues : [];
-    for (var fi = 0; fi < feedbackIssues.length; fi += 1) {
-      var feedbackIssue = feedbackIssues[fi];
-      if (!feedbackIssue || !feedbackIssue.toolStatus || !Array.isArray(feedbackIssue.path)) continue;
-      var toolBlockKey = pathKey(feedbackIssue.path);
-      if (seenToolBlock.has(toolBlockKey)) continue;
-      seenToolBlock.add(toolBlockKey);
-      blocking.push({
-        key: "guidanceAndTools", label: pathLabel(feedbackIssue.path, t, true),
-        path: feedbackIssue.path, target: pathId(feedbackIssue.path),
-        reason: displayTextOfToolStatus(t, feedbackIssue.toolStatus) || t("split.noSet")
-      });
-    }
     var blockingKeys = Array.isArray(state.blockingKeys) ? state.blockingKeys : [];
     for (var bi = 0; bi < blockingKeys.length; bi += 1) {
       var bKey = blockingKeys[bi];
@@ -4643,6 +4837,7 @@ function makeBundleCard(ctx, catalog, settingsRuntime, saveRemoteOf, refreshHost
       state.hostWritable === true && (!state.corrupt || state.canClearRoot), state.shell.available === true, state.issues);
     if (degradedNode !== null) children.push(degradedNode);
     children.push(...repairNodes(state, t, actions, catalogState));
+    children.push(...legacyRepairNodes(state, t, actions));
 
     // 整体损坏的卡级原值行（设计 §5.3）：全局提示之后、第一个分组之前；原值
     // 为整份 settings 原文（批准原文「需修复的原值：{原值}」）。
@@ -4671,11 +4866,6 @@ function makeBundleCard(ctx, catalog, settingsRuntime, saveRemoteOf, refreshHost
       isOpen: isOpen, onToggle: onToggle, catalog: catalog, refresh: refresh
     });
     for (var gi = 0; gi < groups.length; gi += 1) children.push(groups[gi]);
-    // 表单尾（设计 §5.5 保存区）：离开丢弃提示（有未保存修改时）＋定位块。
-    if (anyDirty) {
-      children.push(React.createElement(
-        "p", { key: "leave-discards", className: "ats-group-note" }, t("saveArea.leaveDiscards")));
-    }
     if (state.newLocation) {
       children.push(React.createElement("div", { key: "new-location", className: "ats-repair", role: "status" },
         React.createElement("p", null, t("location.changed").replace("{位置}", t("split." + state.newLocation))),
@@ -4687,8 +4877,6 @@ function makeBundleCard(ctx, catalog, settingsRuntime, saveRemoteOf, refreshHost
           onClick: function () { return actions.reviewLocation(state.newLocation, state.runtime.layerVersion); }
         }, t("location.review"))));
     }
-    var saveBlock = makeSaveBlock(t, blocking, goToFirstError);
-    if (saveBlock !== null) children.push(saveBlock);
     var saveFailure = makeSaveFailureNode(t, state);
     if (saveFailure !== null) children.push(saveFailure);
     // 保存成功确认行（SETTINGS-FEEDBACK-01，需求 5.7.4）：结局＝saved 且当前
@@ -4700,29 +4888,33 @@ function makeBundleCard(ctx, catalog, settingsRuntime, saveRemoteOf, refreshHost
       for (var key of state.saveFeedback.stillCustom || []) {
         children.push(React.createElement("p", {
           key: "still-custom-" + key, role: "status", className: "ats-group-note"
-        }, t("stillCustom").replace("{名称}", function () { return Array.isArray(key) ? pathLabel(key, t, true) : t(FIELD_BY_KEY[key].label); })));
+        }, t("stillCustom").replace("{名称}", function () {
+          if (Array.isArray(key)) return pathLabel(key, t, true);
+          var definition = FIELD_BY_KEY[key] || LEGACY_REPAIR_FIELDS[key];
+          return definition === undefined ? String(key) : t(definition.label);
+        })));
       }
     }
+    // 吸底保存条（设计 §13.1）：只在有修改或校验错误时渲染；干净时不存在。
+    var invalid = state.shell.invalid === true || pairViolated(state) || blocking.length > 0;
+    var saveBar = makeSaveBar({
+      t: t, dirty: anyDirty, invalid: invalid, blocking: blocking,
+      saving: state.shell.saving === true,
+      onSave: actions.save, onDiscard: actions.discard, onGoToFirst: goToFirstError
+    });
     // 区标题（需求 5.7.4「异步工具设置」）：宿主把配置槽渲染在不带标题的分区里
     //（`section[data-plugin-config]`），标题由本包给出，与宿主各分区标题同级（h4）。
     return React.createElement("div", { className: "ats-settings-form" },
-      React.createElement("h4", { className: "ats-settings-title" }, t("title")),
-      React.createElement(P.SettingsForm, {
-        labels: {
-          unavailable: t("unavailable"),
-          readOnly: t(state.readOnly ? "readOnly" : "unavailable"),
-          // 设计 2 A：页脚的失败标签留空，避免与红框里的同一句说明上下重复；
-          // 红框（role="status"）承担说明与播报。失败文案改由 makeSaveFailureNode 供给。
-          saveFailed: "",
-          save: t("save"),
-          saving: t("saving")
-        },
-        // 宿主页脚只按 dirty、invalid 和 saving 判断能否保存。
-        state: { ...state.shell, writable: state.hostWritable,
-          invalid: state.shell.invalid === true || pairViolated(state) || blocking.length > 0 },
+      state.shell.available === true
+        ? React.createElement("h4", { className: "ats-settings-title" }, t("title")) : null,
+      React.createElement(SettingsShell, {
+        available: state.shell.available === true,
+        writable: state.hostWritable === true,
+        labels: { unavailable: t("unavailable"), readOnly: t("readOnly") },
+        state: { ...state.shell, writable: state.hostWritable, invalid: invalid },
         onSave: actions.save,
         onDiscard: actions.discard
-      }, children));
+      }, children, saveBar));
   };
 }
 
@@ -4805,10 +4997,9 @@ var DICTIONARIES = {
     "reset": "清除自定义值",
     "undo.change": "撤销修改",
     "undo.changeName": "撤销对『{名称}』的修改",
-    "reset.mainSwitch": "清除总开关的自定义值",
-    "reset.allPresets": "清除所有预设的指引和工具设置",
-    "reset.allPresetsConfirm": "确认清除所有预设的指引和工具设置",
-    "reset.undoAllPresets": "撤销清除所有预设的指引和工具设置",
+    "reset.token": "清除 Token 优化的自定义设置",
+    "reset.tokenConfirm": "确认清除全部自定义设置",
+    "reset.undoToken": "撤销清除 Token 优化的自定义设置",
     "invalidGuidanceShape": "工作指引应按项填写 true 或 false，也可以填写指引 ID 列表。",
     "invalidGuidanceDuplicate": "同一条工作指引只能选一次。",
     "invalidPresetId": "预设 ID 不能为空。",
@@ -4818,7 +5009,6 @@ var DICTIONARIES = {
     "restriction.combined": "一起清除这些值还会删除其他设置。请先撤销其中一项，再核对其余修改。",
     "restriction.restoreRejected": "清除后，较早保存的其他设置也会生效。为避免意外更改，本次未保存。请撤销这项清除操作。",
     "restriction.position": "DSH 会把修改写到另一条配置中，原来的设置仍会保留。请先核对标出的配置。",
-    "guidance.tool.conditional": "这个预设只在满足特定条件时提供此工具。",
     "restriction.restorePending": "清除后，较早保存的其他设置也会生效。请撤销这项清除操作。",
     "restriction.restore": "清除后，较早保存的其他设置也会生效。",
     "pendingRemoval": "保存后将移除自定义值",
@@ -4842,18 +5032,17 @@ var DICTIONARIES = {
     "invalidPair.minYieldMs": "「{较小字段}」不能大于「{较大字段}」。",
     "invalidPair.defaultYieldMs": "「{较小字段}」不能大于「{较大字段}」。",
     "invalidPair.minWaitMs": "「{较小字段}」不能大于「{较大字段}」。",
-    "invalidPair.defaultWaitMs": "「{较小字段}」不能大于「{较大字段}」。",
     "invalidPair.pollIntervalMs": "「{较小字段}」不能大于「{较大字段}」。",
     "invalidJobKindEmpty": "命令作业的类型标识不能为空。",
     "uninstallRisk": "停用或卸载前，请先在 DSH 设置里更换默认预设，否则可能无法新建会话。",
     "uninstallRiskUnconfirmed": "如果 DSH 默认预设来自此插件，请先在 DSH 设置里更换默认预设，再停用或卸载。",
     "goal.authUnknown": "暂时无法确认是否允许 Agent 继续已暂停的目标。在确认前，Agent 不能通过本插件发起新的目标继续请求。DSH 原有的权限不变。",
-    "defaultYieldMs": "默认首次等待（毫秒）",
-    "minYieldMs": "首次等待下限（毫秒）",
-    "maxYieldMs": "首次等待上限（毫秒）",
-    "defaultWaitMs": "等待示例中的时长（毫秒）",
-    "minWaitMs": "单次等待下限（毫秒）",
-    "maxWaitMs": "单次等待上限（毫秒）",
+    "defaultYieldMs": "默认首次等待（秒）",
+    "minYieldMs": "首次等待下限（秒）",
+    "maxYieldMs": "首次等待上限（秒）",
+    "defaultWaitMsLegacy": "defaultWaitMs（仅内部兼容）",
+    "minWaitMs": "单次等待下限（秒）",
+    "maxWaitMs": "单次等待上限（秒）",
     "pollIntervalMs": "子代理状态检查间隔（毫秒）",
     "maxResultChars": "结果字符上限",
     "jobKind": "命令作业类型标识",
@@ -4864,11 +5053,10 @@ var DICTIONARIES = {
     "workflowProgressLog": "向 Agent 发送工作流进度",
     "fullCommandEcho": "向 Agent 附上命令和脚本原文",
     "askTakeover": "启用异步提问",
-    "askTimeoutMs": "初始等待时间（毫秒）",
-    "askExtendMs": "每次手动加时（毫秒）",
+    "askTimeoutMs": "初始等待时间（秒）",
+    "askExtendMs": "每次手动加时（秒）",
     "agentManageGoal": "允许 Agent 继续已暂停的目标",
-    "hint.defaultYieldMs": "这项设置决定 Agent 启动命令或工作流后先等多久。如果任务还没完成，Agent 会先收到作业编号，任务继续在后台运行。",
-    "hint.defaultWaitMs": "这项设置只影响示例。Agent 每次调用 `async_wait` 时仍须填写 `wait_ms`。",
+    "hint.defaultYieldMs": "Agent 启动命令或工作流后先等多久。超过这段时间还没完成，Agent 会先拿到作业编号，任务继续在后台运行。",
     "hint.pollIntervalMs": "如果没有收到子代理的状态更新，插件会按这个间隔重新检查。",
     "hint.maxResultChars": "一次发给 Agent 的所有结果共用这个字符上限。超出时，插件会标明省略了哪些内容。",
     "hint.jobKind": "用于在作业列表和日志中识别命令作业。",
@@ -4878,14 +5066,13 @@ var DICTIONARIES = {
     "hint.silentFailureGuard": "如果命令没有输出，又有迹象表明命令可能没有执行，插件会提醒 Agent 先检查。此功能只对「适用预设」中勾选的预设生效。",
     "hint.workflowProgressLog": "开启后，插件可以把后台工作流的阶段进度随结果发给 Agent。工作流在首次等待结束前完成时，结果不附进度。界面上仍可查看原始记录。",
     "hint.fullCommandEcho": "开启后，插件可以把命令或脚本原文和后台结果一起发给 Agent。原文和结果共用字符上限。",
-    "hint.askTakeover": "您写消息时，新问题只在输入框上方提醒。您可以继续编辑、排队发送，再展开提问面板作答。此设置不改变审批方式。看不到审批详情时，请勿批准。",
-    "hint.askTimeoutMs": "同一批问题共用一个截止时间。时间一到，Agent 就可以继续工作。您仍可回答标有「可补答」的问题。修改时长只影响新问题。",
-    "hint.askExtendMs": "每次点击「增加等待时间」，插件都会给本会话中所有还没到期的问题加时。",
-    "hint.agentManageGoal": "默认关闭。开启后，Agent 可以在原会话中继续已暂停的目标，无需再次确认。开启此功能不会自动启动任务，也不会重置已用轮次。DSH 标为「受阻」的目标不能通过此功能继续。",
-    "hint.agentManageGoal.limit": "请注意：即使是您手动暂停的目标，Agent 也能继续。",
+    "hint.askTakeover": "开启后，Agent 提问不会无限阻塞任务：你在输入框写消息时，新问题只在上方轻量提醒，可继续输入并排队发送；超过等待时间后 Agent 会继续工作，你之后仍可补答。",
+    "hint.askTimeoutMs": "同一批问题共用一个截止时间。时间一到，Agent 就可以继续工作，你仍可补答未结束的问题。修改时长只影响新问题。",
+    "hint.askExtendMs": "每次点击加时按钮，都会给本会话中仍在等待的问题延长这段时间。",
+    "hint.agentManageGoal": "默认关闭。开启后，原会话再次运行时，Agent 可自动继续处于「已暂停」的目标（保留已用轮次，不适用于「受阻」目标）。",
+    "hint.agentManageGoal.limit": "注意：你手动暂停的目标，Agent 同样可以继续。",
     "help.a11yName": "{名称}的说明",
-    "help.defaultYieldMs": "例如，首次等待时间为 20 秒。如果命令运行了 20 秒还没结束，Agent 会先收到作业编号，稍后再收到结果。即使您中途插话或取消等待，任务也会继续运行。",
-    "help.defaultWaitMs": "示例中的时间必须在「单次等待下限」和「单次等待上限」之间。要修改下限或上限，请先确认这个示例值仍在范围内。",
+    "help.defaultYieldMs": "例如，首次等待时间为 20 秒。如果命令运行了 20 秒还没结束，Agent 会先收到作业编号，稍后再收到结果。即使你中途插话或取消等待，任务也会继续运行。",
     "help.pollIntervalMs": "此间隔不能超过「单次等待上限」。有状态更新时，不必等到下次检查。",
     "help.maxResultChars": "例如，两份结果一起发送时共用这个上限。若提示还有内容可读，可以在原会话请 Agent 继续读取。调高上限不能找回已经丢失的内容。请输入正整数。",
     "help.jobKind": "如果留空并保存成功，会清除自定义值。这个设置不改变命令怎样运行。",
@@ -4896,11 +5083,11 @@ var DICTIONARIES = {
     "help.silentFailureGuard": "提示出现时，先查退出信息和预期变化。仍不能确定命令是否运行时，再用一条无副作用的命令检查，不要直接重跑。",
     "help.workflowProgressLog": "阶段进度也占用结果字符数。想让 Agent 少读一些，但仍能查看界面里的进度，可保持关闭。",
     "help.fullCommandEcho": "插件会优先发送结果。如果还有剩余的字符额度，插件才会附上命令或脚本。要查看完整原文，请打开界面上的调用记录。",
-    "help.askTakeover": "在原会话中点「提问」查看问题。收起后仍会计时，新题不会自动展开。超时后仍可回答的问题会标为「可补答」。排队消息留到下一轮，不会提交答案。没看到提交确认时，请先核对原会话。\n\nDSH 显示审批时可能暂时隐藏输入框。输入框恢复后，可在上方查看仍能回答的问题。",
+    "help.askTakeover": "在原会话中点「提问」查看问题。收起后仍会计时，新题不会自动展开；想暂停倒计时，可点面板头部的「暂停」。超时后仍可回答的问题会标为「可补答」。排队消息留到下一轮，不会提交答案。\n\nDSH 显示审批时可能暂时隐藏输入框。输入框恢复后，可在上方查看仍能回答的问题。",
     "help.agentManageGoal": "关闭前已获许可的那次请求仍可继续目标。DSH 在同一步重试时，Agent 可能仍会看到旧的工具说明，但不能沿用原请求的许可。",
     "help.askTimeoutMs": "只要问题还标着「可补答」，就可以稍后回答。Agent 不会一直等待。重启后或问题消失后，可直接在原会话补充答案。",
     "help.askExtendMs": "问题到期后，手动加时也不会让 Agent 重新等待。如果还不确定是否已加时，请不要重复点击。",
-    "help.commands": "命令或工作流启动后，Agent 会先等一段时间。任务在这段时间内完成，Agent 就会直接收到结果。否则，Agent 会先收到作业编号，任务继续在后台运行。\n\n任务启动后，Agent 每次查询都可以指定最长等待时间。填 0 表示只查当前状态和已有结果，不等待。\n\n两种等待各有上下限。首次等待请求超出范围时，插件按相应的下限或上限等待；任务启动后的查询只对大于 0 的等待时间应用上下限。默认首次等待和等待示例都须在各自的范围内，子代理状态检查间隔不能超过单次等待上限。",
+    "help.commands": "命令或工作流启动后，Agent 会先等一段时间。任务在这段时间内完成，Agent 就会直接收到结果。否则，Agent 会先收到作业编号，任务继续在后台运行。\n\n任务启动后，Agent 每次查询都可以指定最长等待时间。填 0 表示只查当前状态和已有结果，不等待。\n\n两种等待各有上下限。首次等待请求超出范围时，插件按相应的下限或上限等待；任务启动后的查询只对大于 0 的等待时间应用上下限。默认首次等待须在首次等待的上下限之间。",
     "help.agentContent": "结果太长时，Agent 可能只收到开头和结尾，也可能分几次收到。能否查看其余内容，请看结果中的提示。作业状态和必要的诊断信息另计。这里按字符计数，不是按 Token 计数。\n\n附加文字也占用结果字符上限。关闭工作流进度或原文，不会隐藏命令输出、最终结果或必要诊断。",
     "ask.firstDeadline": "最早一批还剩 {时间}",
     "ask.timedProgram": "如果发起提问的程序先结束，提问可能会提前取消。加时只能延长答题时间。",
@@ -5006,8 +5193,8 @@ var DICTIONARIES = {
     "opt.agentLang.en": "English（默认）",
     "opt.agentLang.zh": "中文",
     "boundPresets": "适用预设",
-    "hint.boundPresets": "勾选并保存后，Agent 会收到异步工具的使用指引。「工作指引与工具」只列出这里勾选的预设。异步提问和命令诊断需要分别开启。",
-    "help.boundPresets": "默认勾选本插件的两个预设。勾选不会安装工具。即使暂时找不到某个预设，也可以取消勾选。「刷新」只更新列表，不会保存修改。\n\n取消全部勾选并保存后，插件不再接管新提问或提醒 Agent 检查命令。从下一步起，插件不再添加指引，也会解除这里的工具限制。后台作业会继续运行，面板里的问题仍可回答。",
+    "hint.boundPresets": "勾选并保存后，Agent 会收到异步工具的使用指引。「轻量模型 Token 消耗优化」只对这里勾选的预设生效。异步提问和命令诊断需要分别开启。",
+    "help.boundPresets": "默认勾选本插件的两个预设。勾选不会安装工具。即使暂时找不到某个预设，也可以取消勾选。「刷新」只更新列表，不会保存修改。\n\n取消全部勾选并保存后，插件不再接管新提问或提醒 Agent 检查命令，从下一步起也不再注入可选工作指引。后台作业会继续运行，面板里的问题仍可回答。",
     "preset.refresh": "刷新",
     "preset.retry": "重试",
     "preset.chooseEntry": "选择预设",
@@ -5046,6 +5233,7 @@ var DICTIONARIES = {
     "saveArea.fixFirst": "请先修正这些设置。",
     "saveArea.goToFirstError": "转到第一个错误",
     "saveArea.leaveDiscards": "离开此页会丢弃未保存的修改。",
+    "saveArea.discard": "放弃",
     "saveArea.labelSep": "：",
     "list.sep": "、",
     "overriddenByConfig": "另一份配置决定了这项设置的值。在此重复保存也不会生效，请先核对设置来源。",
@@ -5054,65 +5242,31 @@ var DICTIONARIES = {
     "stillCustom": "「{名称}」仍使用自定义值。即使其他配置中的值发生变化，这里也不会跟着变。",
     "readout.on": "开",
     "readout.off": "关",
-    "group.guidanceAndTools": "工作指引与工具",
-    "askAutoExtendMs": "作答时自动加时（毫秒）",
-    "hint.askAutoExtendMs": "首次把焦点移入作答区或开始编辑答案时，插件会自动延长这批问题的等待时间。用键盘进入、点选选项、打开或输入自定义回答都算。每批只自动加时一次，之后不再触发。",
-    "help.askAutoExtendMs": "自动加时后，倒计时会继续。同一批问题中，换题或再次进入作答区都不会重复加时。需要更多时间时，仍可手动加时。",
+    "group.guidanceAndTools": "轻量模型 Token 消耗优化",
+    "askAutoExtendMs": "作答时自动加时（秒）",
+    "hint.askAutoExtendMs": "首次进入作答区、点选选项或开始输入时自动延长一次；若已手动加时或已暂停则不再追加。",
+    "help.askAutoExtendMs": "自动加时后，倒计时会继续，并在面板里给一句轻提示。同一批问题中已手动加时、已暂停或换题时不会重复加时。需要更多时间时，随时可手动加时或点「暂停」。",
     "preset.malformed": "预设列表格式有误，无法显示。请重试。已有选择和未保存的修改都会保留。",
-    "preset.impact.guidance": "保存后，插件将不再为该预设添加工作指引。",
-    "preset.impact.tools": "保存后，插件将解除对该预设的工具限制。",
-    "preset.impact.both": "保存后，插件将不再为该预设添加工作指引，也会解除相应的工具限制。",
-    "preset.retain": "插件会保留这个预设的设置。",
+    "preset.tokenStop": "保存后，插件将不再为该预设注入轻量模型优化指引。",
+    "preset.retain": "插件会保留这个预设的自定义设置。",
     "preset.retainEdits": "插件会一并保存对这个预设的修改，但这些修改暂不生效。",
-    "preset.reapply": "保存后，插件会重新应用这个预设上次保存的工作指引和工具设置。",
-    "preset.reapplyHint": "您可以先在「工作指引与工具」中查看或修改。",
-    "guidance.enabled": "应用所选设置",
-    "hint.guidanceAndTools": "开启后，插件会按预设添加您选择的工作指引，并关闭您勾选的工具。",
-    "guidance.savedOff": "已保存选择。总开关已关闭，这些设置暂不生效。",
-    "guidance.turnOffWarning": "关闭后，插件会保留您的选择，但不再为任何预设应用这些设置。保存后从 Agent 的下一步起生效。",
-    "guidance.selectorHint": "这里只列出您在「适用预设」中勾选的预设。切换时不会自动保存修改。",
+    "preset.reapply": "保存后，插件会重新应用这个预设上次保存的优化设置。",
+    "preset.reapplyHint": "你可以先在「轻量模型 Token 消耗优化」中查看或修改。",
+    "guidance.mode.off": "关闭",
+    "guidance.mode.all": "全部开启",
+    "guidance.mode.perPreset": "按预设自定义",
+    "guidance.presetMode.off": "关闭",
+    "guidance.presetMode.all": "全部开启",
+    "guidance.presetMode.custom": "自选条目",
+    "guidance.note": "面向轻量或能力较弱的模型，通过注入精简工作指引减少冗余步骤，降低长任务 Token 消耗。对强模型可能起反作用，默认关闭。",
+    "guidance.source": "指引文案参考开源项目 dsh-flash-presets。如需更完整的省流效果（如提前上下文压缩），建议直接安装 dsh-flash-presets 插件。",
+    "guidance.allSummary": "将对「适用预设」中已勾选的全部预设启用以下 16 条适用指引。",
+    "guidance.viewAll": "查看全部指引原文（{数量} 条）",
     "guidance.needPreset": "请先在「适用预设」中勾选一个或多个预设。",
-    "guidance.newPresetNote": "您可以先选好指引和工具，再一起保存。",
-    "guidance.clearAllWarning": "保存后，插件会清除所有预设的自定义指引和工具设置，包括目前未勾选的预设。",
-    "guidance.sub.guidance": "工作指引",
-    "guidance.sub.tools": "关闭不常用的工具",
-    "guidance.preview.open": "查看发给 Agent 的原文",
-    "guidance.preview.note": "这里显示的是所选语言的指引原文。插件只发送已勾选且适用于本次请求的指引。",
+    "guidance.text": "原文",
     "guidance.preview.unsavedLanguage": "预览使用的是尚未保存的提示语言。",
-    "guidance.tools.checkNote": "勾选并保存后，Agent 将无法调用所选工具。取消勾选并保存即可解除限制。",
-    "guidance.timing": "保存后，Agent 会在原会话的下一步使用新设置。本步的工具调用仍按原设置执行。",
-    "help.guidanceTools": "这里可以关闭预设原本提供的工具。解除限制后，Agent 可以按预设原有的设置使用这些工具。关闭工具不会中断已经开始的任务，也不会停用插件或改变权限。\n\n每一步开始时，DSH 都会确定 Agent 这一步能用哪些工具。即使本步的调用还没开始或需要重试，也沿用原设置。\n\n关闭不常用的工具可以减少工具说明占用的 Token。DSH 可能会保留历史消息中的工具说明，实际用量取决于模型和缓存。",
-    "guidance.tools.none": "这个预设没有可在这里关闭的工具。",
-    "guidance.tool.missing": "当前预设不提供这个工具。",
-    "guidance.tool.unknown": "暂时无法确认当前预设是否提供这个工具。",
-    "guidance.tool.failed": "无法读取此预设的工具清单。",
-    "guidance.tool.undo.checkbox": "要撤销之前的选择，请取消勾选并保存。",
-    "guidance.tool.undo.radio": "要撤销之前的选择，请选「不关闭」并保存。",
-    "guidance.tool.saveUnknownOff": "设置已保存，但暂时无法确认工具是否已关闭。",
-    "guidance.tool.saveUnknownOn": "设置已保存，但暂时无法确认插件是否已解除限制。",
-    "guidance.tool.saveFailedOff": "设置已保存，但插件未能关闭这个工具。",
-    "guidance.tool.saveFailedOn": "设置已保存，但插件未能解除对这个工具的限制。",
-    "guidance.tool.lifted": "已取消对这个工具的限制。",
-    "guidance.tool.affected": "涉及的工具：{工具列表}",
-    "guidance.tool.schedule.title": "定时任务工具",
-    "guidance.tool.schedule.none": "不关闭",
-    "guidance.tool.schedule.queries": "关闭创建和管理，仅保留查询",
-    "guidance.tool.schedule.queriesNote": "Agent 不能创建、修改、暂停、恢复或删除定时任务。",
-    "guidance.tool.schedule.all": "全部关闭",
-    "guidance.tool.schedule.allNote": "Agent 不能查询或管理定时任务。已有任务会照常运行，您仍可在 DSH 中管理这些任务。",
-    "guidance.tool.asyncWorkflow": "关闭异步工作流",
-    "guidance.tool.workflow": "关闭原生工作流",
-    "guidance.tool.workflowNote": "关闭后，Agent 不能再用这个工具启动工作流。已启动的工作流会继续运行。",
-    "guidance.tool.pluginManager": "关闭插件管理工具",
-    "guidance.tool.pluginManagerNote": "Agent 不能再用这个工具查看、安装、启用、停用或卸载插件，也不能管理版本豁免。您仍可在 DSH 中管理插件。",
-    "guidance.tool.pluginMarket": "关闭插件市场查询工具",
-    "guidance.tool.pluginMarketNote": "Agent 不能再用这个工具查询插件市场的来源、插件或版本。",
-    "guidance.tool.cordisInspect": "关闭 Cordis 接口查询工具",
-    "guidance.tool.cordisInspectNote": "Agent 不能再用这个工具查看 DSH 当前提供的服务和客户端接口。",
-    "guidance.tool.pluginDisabled": "「{插件名称}」已停用。请在 DSH 的插件管理页面启用该插件。",
-    "guidance.tool.settingOn": "要使用这个工具，请在「{位置}」中开启「{设置名称}」。",
-    "guidance.tool.settingOnReadonly": "使用这个工具需要开启「{位置}」中的「{设置名称}」。",
-    "guidance.tool.pluginDisabledReadonly": "「{插件名称}」已停用。使用这个工具需要先启用该插件。",
+    "guidance.timing": "保存后，从原会话 Agent 的下一步起生效。",
+    "guidance.clearAllWarning": "保存后，将恢复「轻量模型 Token 消耗优化」为默认关闭，并清除各预设的自定义条目。",
     "guidance.reassessEffort.label": "重新安排投入",
     "guidance.reassessEffort.text": "优先完成决定交付结果的步骤；投入明显超出预估时，根据已有结果重新安排下一步。",
     "guidance.checkKeyFact.label": "先查关键事实",
@@ -5270,10 +5424,9 @@ var DICTIONARIES = {
     "reset": "Clear custom value",
     "undo.change": "Undo change",
     "undo.changeName": "Undo the change to “{名称}”",
-    "reset.mainSwitch": "Clear the main switch’s custom value",
-    "reset.allPresets": "Clear guidance and tool settings for all presets",
-    "reset.allPresetsConfirm": "Confirm clearing guidance and tool settings for all presets",
-    "reset.undoAllPresets": "Undo clearing guidance and tool settings for all presets",
+    "reset.token": "Clear custom token optimization settings",
+    "reset.tokenConfirm": "Confirm clearing all custom settings",
+    "reset.undoToken": "Undo clearing custom token optimization settings",
     "invalidGuidanceShape": "Set each guidance item to true or false, or supply a list of guidance IDs.",
     "invalidGuidanceDuplicate": "Select each guidance item only once.",
     "invalidPresetId": "A preset ID can’t be empty.",
@@ -5283,7 +5436,6 @@ var DICTIONARIES = {
     "restriction.combined": "Clearing these values together would also delete other settings. Undo one of the changes and review the rest.",
     "restriction.restoreRejected": "Clearing this value would also restore other settings from an earlier entry. Nothing was saved. Undo this change to keep those settings intact.",
     "restriction.position": "DSH would write to a different entry and leave the original setting in place. Check the marked entries first.",
-    "guidance.tool.conditional": "This preset provides this tool only under certain conditions.",
     "restriction.restorePending": "Clearing this value would also restore other settings from an earlier entry. Undo this change to keep those settings intact.",
     "restriction.restore": "Clearing this value would also restore other settings from an earlier entry.",
     "pendingRemoval": "Saving will remove the custom value",
@@ -5307,18 +5459,17 @@ var DICTIONARIES = {
     "invalidPair.minYieldMs": "“{较小字段}” can’t be greater than “{较大字段}”.",
     "invalidPair.defaultYieldMs": "“{较小字段}” can’t be greater than “{较大字段}”.",
     "invalidPair.minWaitMs": "“{较小字段}” can’t be greater than “{较大字段}”.",
-    "invalidPair.defaultWaitMs": "“{较小字段}” can’t be greater than “{较大字段}”.",
     "invalidPair.pollIntervalMs": "“{较小字段}” can’t be greater than “{较大字段}”.",
     "invalidJobKindEmpty": "A saved command job type can’t be empty.",
     "uninstallRisk": "Before disabling or uninstalling this plugin, change the default preset in DSH settings. Otherwise, new sessions may not open.",
     "uninstallRiskUnconfirmed": "If your DSH default preset comes from this plugin, change it in DSH settings before disabling or uninstalling.",
     "goal.authUnknown": "The goal continuation setting couldn’t be verified. Model requests prepared now can’t use this plugin to resume a goal. Existing DSH permissions are unchanged.",
-    "defaultYieldMs": "Default first wait (ms)",
-    "minYieldMs": "Minimum first wait (ms)",
-    "maxYieldMs": "Maximum first wait (ms)",
-    "defaultWaitMs": "Duration shown in wait examples (ms)",
-    "minWaitMs": "Minimum wait per call (ms)",
-    "maxWaitMs": "Maximum wait per call (ms)",
+    "defaultYieldMs": "Default first wait (s)",
+    "minYieldMs": "Minimum first wait (s)",
+    "maxYieldMs": "Maximum first wait (s)",
+    "defaultWaitMsLegacy": "defaultWaitMs (internal compatibility only)",
+    "minWaitMs": "Minimum wait per call (s)",
+    "maxWaitMs": "Maximum wait per call (s)",
     "pollIntervalMs": "Subagent status check interval (ms)",
     "maxResultChars": "Result character limit",
     "jobKind": "Command job type",
@@ -5329,11 +5480,10 @@ var DICTIONARIES = {
     "workflowProgressLog": "Send workflow progress to the agent",
     "fullCommandEcho": "Attach the original command or script for the agent",
     "askTakeover": "Enable async questions",
-    "askTimeoutMs": "Initial wait for answers (ms)",
-    "askExtendMs": "Time added per manual extension (ms)",
+    "askTimeoutMs": "Initial wait for answers (s)",
+    "askExtendMs": "Time added per manual extension (s)",
     "agentManageGoal": "Let the agent resume a paused goal",
-    "hint.defaultYieldMs": "How long to wait when a command or workflow first starts. If it hasn’t finished when time is up, it keeps running in the background and the agent gets a job ID.",
-    "hint.defaultWaitMs": "Changes the examples only. Each `async_wait` call still needs a `wait_ms` value.",
+    "hint.defaultYieldMs": "How long to wait when a command or workflow starts. If it hasn’t finished when time is up, it keeps running in the background and the agent gets a job ID.",
     "hint.pollIntervalMs": "If no status update arrives from a subagent, check again at this interval.",
     "hint.maxResultChars": "Limits how much result text is sent to the agent at once. Results delivered together share the limit, and shortened results show what was omitted.",
     "hint.jobKind": "Identifies command jobs in job lists and logs.",
@@ -5343,14 +5493,13 @@ var DICTIONARIES = {
     "hint.silentFailureGuard": "For selected presets, tell the agent to check when a command has no output and may not have run.",
     "hint.workflowProgressLog": "When on, background workflows can send progress along with their results. A workflow that finishes within the initial wait doesn’t attach progress. You can still see the original records in the interface.",
     "hint.fullCommandEcho": "Include the original command or script with background results. It shares the same character limit as the result text.",
-    "hint.askTakeover": "While you’re typing, new questions appear as a notice above the message box. You can keep typing and queue your message before opening the panel to answer. This setting doesn’t change how approvals work. Don’t approve a request if you can’t see its details.",
-    "hint.askTimeoutMs": "Questions asked together share a deadline. When time is up, the agent can continue, and questions still in the panel can be answered later. Changes apply to new questions.",
-    "hint.askExtendMs": "Each time you select “Extend wait”, this much time is added to every batch still waiting in this session.",
-    "hint.agentManageGoal": "This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked.",
-    "hint.agentManageGoal.limit": "Important: The agent can resume a goal even if you paused it yourself.",
+    "hint.askTakeover": "Agent questions won’t block long tasks indefinitely. While you type, new questions appear lightly above the message box so you can keep typing and queue messages. If time runs out, the agent continues and you can still answer later.",
+    "hint.askTimeoutMs": "Questions asked together share a deadline. When time is up, the agent can continue, and you can still answer questions that haven’t ended. Changes apply to new questions.",
+    "hint.askExtendMs": "Each time you extend the wait, this much time is added to questions still waiting in this session.",
+    "hint.agentManageGoal": "Off by default. When enabled, the agent can automatically resume a paused goal in the original session (preserving used rounds; does not apply to blocked goals).",
+    "hint.agentManageGoal.limit": "Note: The agent can also resume a goal you paused yourself.",
     "help.a11yName": "Help for {名称}",
     "help.defaultYieldMs": "For example, if the first wait is 20 seconds and the command takes longer, the agent gets a job ID first and the result later. Interrupting the conversation or cancelling the wait doesn’t stop the job.",
-    "help.defaultWaitMs": "The example must be between Minimum wait per call and Maximum wait per call. If you change either limit, check that the example still fits.",
     "help.pollIntervalMs": "This interval can’t exceed Maximum wait per call. An incoming state update doesn’t have to wait for the next check.",
     "help.maxResultChars": "For example, two results sent together share this limit. If more is available, ask the agent in the original session to read it. Raising the limit can’t recover lost content. Enter a positive whole number.",
     "help.jobKind": "Leaving the field blank clears the custom value once the change is saved. This setting doesn’t change how the command runs.",
@@ -5361,7 +5510,7 @@ var DICTIONARIES = {
     "help.silentFailureGuard": "If this warning appears, first check the exit information and expected changes. If it’s still unclear whether the command ran, use a separate harmless check instead of immediately rerunning it.",
     "help.workflowProgressLog": "Progress updates count toward the result character limit. Leave this off to send less text to the agent while keeping progress visible in the interface.",
     "help.fullCommandEcho": "The result uses the allowance first. The command or script is attached only if there’s room. For missing or shortened original text, open the tool call record in the interface.",
-    "help.askTakeover": "Select Questions in the original session. Collapsing the panel keeps the timer running and stops new questions from opening it. Look for “Can still answer” after time runs out. Queued messages go to the next turn and don’t submit an answer. If submission isn’t confirmed, check the original session first.\n\nDSH may temporarily hide the message box during approval. When it returns, check above it for questions you can still answer.",
+    "help.askTakeover": "Select Questions in the original session. Collapsing the panel keeps the timer running and stops new questions from opening it; use Pause in the header when you want to freeze the timer. Look for “Can still answer” after time runs out. Queued messages go to the next turn and don’t submit an answer.\n\nDSH may temporarily hide the message box during approval. When it returns, check above it for questions you can still answer.",
     "help.agentManageGoal": "A request authorized before you turned this off can still resume the goal. If DSH retries the same step, the agent may still see the old tool instructions, but the retry can’t reuse that permission.",
     "help.askTimeoutMs": "You can answer later while a question above the message box is marked “Can still answer”. The agent won’t keep waiting. After a restart, or if the question disappears, reply in the original session to add an answer.",
     "help.askExtendMs": "A manual extension moves the current deadline back. It won’t reopen expired questions. Don’t click again while the extension is unconfirmed.",
@@ -5471,8 +5620,8 @@ var DICTIONARIES = {
     "opt.agentLang.en": "English (default)",
     "opt.agentLang.zh": "中文",
     "boundPresets": "Presets",
-    "hint.boundPresets": "The agent gets instructions for using async tools with the presets you select. Only selected presets are available under Guidance and tools. Async questions and command diagnostics have separate switches.",
-    "help.boundPresets": "The two bundled presets are selected by default. Selecting a preset doesn’t install tools. You can uncheck a preset even if it’s missing. Refresh reloads the list without saving changes.\n\nIf you clear all presets and save, the plugin stops handling new questions and flagging commands for review. Starting with the next step, it stops adding guidance and lifts the tool restrictions set here. Background jobs keep running and you can still answer questions in the panel.",
+    "hint.boundPresets": "The agent gets instructions for using async tools with the presets you select. Token optimization for lightweight models applies only to selected presets. Async questions and command diagnostics have separate switches.",
+    "help.boundPresets": "The two bundled presets are selected by default. Selecting a preset doesn’t install tools. You can uncheck a preset even if it’s missing. Refresh reloads the list without saving changes.\n\nIf you clear all presets and save, the plugin stops handling new questions and flagging commands for review, and stops adding optional guidance starting with the next step. Background jobs keep running and you can still answer questions in the panel.",
     "preset.refresh": "Refresh",
     "preset.retry": "Retry",
     "preset.chooseEntry": "Choose presets",
@@ -5511,6 +5660,7 @@ var DICTIONARIES = {
     "saveArea.fixFirst": "Fix these settings before saving.",
     "saveArea.goToFirstError": "Go to first error",
     "saveArea.leaveDiscards": "Leaving this page discards unsaved changes.",
+    "saveArea.discard": "Discard",
     "saveArea.labelSep": ": ",
     "list.sep": ", ",
     "overriddenByConfig": "Another configuration controls this setting. Saving here again won’t change it. Check where the value comes from first.",
@@ -5519,65 +5669,31 @@ var DICTIONARIES = {
     "stillCustom": "“{名称}” still has a custom value and won’t follow changes to the underlying configuration.",
     "readout.on": "On",
     "readout.off": "Off",
-    "group.guidanceAndTools": "Guidance and tools",
-    "askAutoExtendMs": "Time added when you start answering (ms)",
-    "hint.askAutoExtendMs": "When you first focus an answer field or start editing, the plugin extends the wait for this batch once. Moving in by keyboard, choosing an option, opening or typing in the custom answer all count. Each batch gets one extension.",
-    "help.askAutoExtendMs": "The countdown keeps running. Switching questions in the same batch or returning to an answer field won’t add time again. You can still extend the wait manually.",
+    "group.guidanceAndTools": "Token optimization for lightweight models",
+    "askAutoExtendMs": "Time added when you start answering (s)",
+    "hint.askAutoExtendMs": "Added once when you first start answering a batch. Skipped if you already extended manually or paused the timer.",
+    "help.askAutoExtendMs": "The countdown keeps running and shows a brief notice. It won’t repeat if you already extended manually, paused, or switched questions. You can still extend manually or pause anytime.",
     "preset.malformed": "The preset list can’t be displayed because its format is invalid. Try again. Your selections and unsaved changes are kept.",
-    "preset.impact.guidance": "Saving will stop the plugin from adding guidance for this preset.",
-    "preset.impact.tools": "Saving will lift the tool restrictions set here for this preset.",
-    "preset.impact.both": "Saving will stop the plugin from adding guidance for this preset and lift the tool restrictions set here.",
-    "preset.retain": "The plugin will keep this preset’s settings.",
+    "preset.tokenStop": "Saving will stop adding lightweight-model optimization guidance for this preset.",
+    "preset.retain": "The plugin will keep this preset’s custom settings.",
     "preset.retainEdits": "Your edits will be saved with the other changes but won’t take effect yet.",
-    "preset.reapply": "Saving will reapply this preset’s previous settings.",
-    "preset.reapplyHint": "Review or change them under Guidance and tools.",
-    "guidance.enabled": "Apply selected settings",
-    "hint.guidanceAndTools": "When on, the plugin adds the guidance and disables the tools you select for each preset.",
-    "guidance.savedOff": "Your choices are saved but won’t apply while this setting is off.",
-    "guidance.turnOffWarning": "After you save, these settings will stop applying to all selected presets on each agent’s next step. Your choices will be kept.",
-    "guidance.selectorHint": "Only presets checked under Presets appear here. Switching presets doesn’t save changes.",
+    "preset.reapply": "Saving will reapply this preset’s previous optimization settings.",
+    "preset.reapplyHint": "Review or change them under Token optimization for lightweight models.",
+    "guidance.mode.off": "Off",
+    "guidance.mode.all": "On for all",
+    "guidance.mode.perPreset": "Per preset",
+    "guidance.presetMode.off": "Off",
+    "guidance.presetMode.all": "All on",
+    "guidance.presetMode.custom": "Custom",
+    "guidance.note": "Adds concise working guidance for lightweight or weaker models to cut redundant steps and save tokens on long tasks. Off by default; may hinder stronger models.",
+    "guidance.source": "Guidance is adapted from the open-source dsh-flash-presets project. For full token-saving features such as earlier compaction, install dsh-flash-presets directly.",
+    "guidance.allSummary": "Applies all 16 applicable guidelines to every preset checked under Presets.",
+    "guidance.viewAll": "View all {数量} guidelines",
     "guidance.needPreset": "First select one or more presets under Presets.",
-    "guidance.newPresetNote": "You can configure this preset now and save all changes together.",
-    "guidance.clearAllWarning": "Saving clears custom guidance and tool settings for all presets, including those not currently selected.",
-    "guidance.sub.guidance": "Agent guidance",
-    "guidance.sub.tools": "Disable rarely used tools",
-    "guidance.preview.open": "View text sent to the agent",
-    "guidance.preview.note": "This is the text for the selected instruction language. Only enabled entries that apply to the current request are sent.",
+    "guidance.text": "Text",
     "guidance.preview.unsavedLanguage": "Preview: unsaved instruction language",
-    "guidance.tools.checkNote": "Check the tools you want to disable and save. The agent won’t be able to call them. To lift a restriction, uncheck the tool and save.",
-    "guidance.timing": "Changes take effect on the agent’s next step in this session. All tool calls for the current step still use the previous settings.",
-    "help.guidanceTools": "You can disable tools that the preset provides. Lifting a restriction returns the tool to the preset’s usual settings. Disabling a tool doesn’t interrupt work in progress, disable plugins, or change permissions.\n\nDSH determines which tools the agent can use at the start of each step. Calls that haven’t started yet and retries within that step still use its original settings.\n\nDisabling rarely used tools can reduce the tokens spent on tool definitions. DSH may keep earlier definitions in the conversation history. Usage depends on the model and caching.",
-    "guidance.tools.none": "This preset has no tools you can disable here.",
-    "guidance.tool.missing": "This preset doesn’t currently provide this tool.",
-    "guidance.tool.unknown": "Couldn’t confirm whether this preset provides this tool.",
-    "guidance.tool.failed": "Couldn’t load the tool list for this preset.",
-    "guidance.tool.undo.checkbox": "To undo your previous choice, uncheck the tool and save.",
-    "guidance.tool.undo.radio": "To undo your previous choice, select “Don’t disable any” and save.",
-    "guidance.tool.saveUnknownOff": "Settings saved. We couldn’t confirm whether the tool was disabled.",
-    "guidance.tool.saveUnknownOn": "Settings saved. We couldn’t confirm whether the plugin lifted the restriction.",
-    "guidance.tool.saveFailedOff": "Settings saved, but the plugin couldn’t disable this tool.",
-    "guidance.tool.saveFailedOn": "Settings saved, but the plugin couldn’t lift the restriction on this tool.",
-    "guidance.tool.lifted": "The restriction on this tool has been lifted.",
-    "guidance.tool.affected": "Affected tools: {工具列表}",
-    "guidance.tool.schedule.title": "Scheduling tools",
-    "guidance.tool.schedule.none": "Don’t disable any",
-    "guidance.tool.schedule.queries": "Disable creation and management, keep queries only",
-    "guidance.tool.schedule.queriesNote": "The agent can’t create, edit, pause, resume, or delete scheduled tasks.",
-    "guidance.tool.schedule.all": "Disable all scheduling tools",
-    "guidance.tool.schedule.allNote": "The agent can’t view or manage scheduled tasks. Existing tasks still run and can be managed in DSH.",
-    "guidance.tool.asyncWorkflow": "Disable async workflows",
-    "guidance.tool.workflow": "Disable built-in workflows",
-    "guidance.tool.workflowNote": "Disabling a tool prevents new workflows from starting through it. Existing workflows are unaffected.",
-    "guidance.tool.pluginManager": "Disable the plugin management tool",
-    "guidance.tool.pluginManagerNote": "The agent can’t use this tool to list, install, enable, disable, or remove plugins or manage version exemptions. You can still manage plugins in DSH.",
-    "guidance.tool.pluginMarket": "Disable the plugin market search tool",
-    "guidance.tool.pluginMarketNote": "The agent can’t use this tool to look up market indexes, plugins, or versions.",
-    "guidance.tool.cordisInspect": "Disable the Cordis API inspection tool",
-    "guidance.tool.cordisInspectNote": "The agent can’t use this tool to inspect live DSH services or client APIs.",
-    "guidance.tool.pluginDisabled": "“{插件名称}” is disabled. Enable it on the Plugins page in DSH.",
-    "guidance.tool.settingOn": "To use this tool, turn on “{设置名称}” under “{位置}”.",
-    "guidance.tool.settingOnReadonly": "This tool requires “{设置名称}” to be on under “{位置}”.",
-    "guidance.tool.pluginDisabledReadonly": "This tool requires the “{插件名称}” plugin, which is currently disabled.",
+    "guidance.timing": "Changes take effect on the agent’s next step in this session.",
+    "guidance.clearAllWarning": "Saving resets token optimization to Off and clears custom selections for all presets.",
     "guidance.reassessEffort.label": "Reassess effort",
     "guidance.reassessEffort.text": "Prioritize the steps that determine the outcome. When the work takes substantially more effort than expected, use what you’ve learned to decide what to do next.",
     "guidance.checkKeyFact.label": "Check the key fact first",
@@ -8930,10 +9046,22 @@ module.exports = {
   flagFieldSpec: flagFieldSpec,
   presetBindingFieldSpec: presetBindingFieldSpec,
   decodeBoundDraft: decodeBoundDraft,
+  normalizeTokenGuidance: normalizeTokenGuidance,
   normalizeGuidanceTools: normalizeGuidanceTools,
   decodeGuidanceDraft: decodeGuidanceDraft,
+  tokenGuidanceProblem: tokenGuidanceProblem,
   guidanceToolsProblem: guidanceToolsProblem,
-  GuidanceToolsBlock: GuidanceToolsBlock,
+  TokenGuidanceBlock: TokenGuidanceBlock,
+  TokenModeControl: TokenModeControl,
+  legacyRepairNodes: legacyRepairNodes,
+  SettingsShell: SettingsShell,
+  makeSaveBar: makeSaveBar,
+  secondsTextOf: secondsTextOf,
+  parseSecondsToMs: parseSecondsToMs,
+  MODE_PATH: MODE_PATH,
+  PRESETS_PATH: PRESETS_PATH,
+  TOKEN_MODES: TOKEN_MODES,
+  PRESET_MODES: PRESET_MODES,
   asyncChatNoteOf: asyncChatNoteOf,
   asyncContentTextOf: asyncContentTextOf,
   asyncToolsMessageDefinition: asyncToolsMessageDefinition,
@@ -8974,7 +9102,7 @@ module.exports = {
   FIELDS: FIELDS,
   /** 设置组顺序、默认开合与字段归属。 */
   FIELD_GROUPS: FIELD_GROUPS,
-  /** 工作指引与工具的 16 条纪律 ID（注入序；与需求 5.7.13 表行一致）。 */
+  /** 轻量模型优化指引的 16 条纪律 ID（注入序；与需求 5.7.13 表行一致）。 */
   GUIDANCE_IDS: GUIDANCE_IDS,
   /** 运行时设置状态模型工厂（READOUT-01；重读不清值、在途合并补读）。 */
   createSettingsRuntime: createSettingsRuntime,

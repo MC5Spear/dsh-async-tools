@@ -1164,10 +1164,10 @@ test('a session mounted while disconnected starts offline', async t => {
   read.resolve({ ok: true, value: h.state }); await flush();
 });
 
-test('auto-extend help names keyboard, option and custom entry and one extension per batch', async t => {
+test('auto-extend help covers starting an answer once and skipping manual extensions or pauses', async t => {
   const h = setup(t);
-  assert.match(h.ui.DICTIONARIES.zh['hint.askAutoExtendMs'], /键盘进入.*点选选项.*每批只自动加时一次/);
-  assert.match(h.ui.DICTIONARIES.en['hint.askAutoExtendMs'], /keyboard.*option.*Each batch gets one extension/);
+  assert.match(h.ui.DICTIONARIES.zh['hint.askAutoExtendMs'], /首次进入作答区.*点选选项.*已手动加时或已暂停/);
+  assert.match(h.ui.DICTIONARIES.en['hint.askAutoExtendMs'], /first start answering.*already extended manually or paused/);
 });
 
 test('the question list scrolls independently of the title and below-list hint', async t => {

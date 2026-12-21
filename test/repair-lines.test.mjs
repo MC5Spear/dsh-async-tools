@@ -59,21 +59,25 @@ function findAll(node, predicate) {
 
 const longGuidance = [...GUIDANCE_IDS, 'bogus', GUIDANCE_IDS[0]];
 const guidancePath = ['settings', 'guidanceAndTools', 'presets', 'A', 'guidance'];
+const issueAt = (path, original, reason = 'shape') => ({
+  path: ['settings', ...path], message: reason, raw: original, rawReadable: true, kind: 'shape'
+});
 
 test('nestedReasonKey maps each damaged shape to the approved reason key', () => {
   const cases = [
-    [{ presets: { A: { guidance: 'x' } } }, 'invalidGuidanceShape'],
-    [{ presets: [] }, 'invalidObject'],
-    [{ presets: { A: null } }, 'invalidObject'],
-    [{ presets: { '': { guidance: {} } } }, 'invalidPresetId'],
-    [{ presets: { A: { guidance: longGuidance } } }, 'invalidEnum'],
-    [{ presets: { A: { guidance: [GUIDANCE_IDS[0], GUIDANCE_IDS[0]] } } }, 'invalidGuidanceDuplicate'],
-    [{ presets: { A: { guidance: { bogus: true } } } }, 'invalidEnum'],
+    [issueAt(['guidanceAndTools', 'mode'], 'other'), 'invalidEnum'],
+    [issueAt(['guidanceAndTools', 'presets', 'A', 'mode'], 'other'), 'invalidEnum'],
+    [clientIssue(problemOf({ presets: { A: { guidance: 'x' } } })), 'invalidGuidanceShape'],
+    [clientIssue(problemOf({ presets: [] })), 'invalidObject'],
+    [clientIssue(problemOf({ presets: { A: null } })), 'invalidObject'],
+    [clientIssue(problemOf({ presets: { '': { guidance: {} } } })), 'invalidPresetId'],
+    [clientIssue(problemOf({ presets: { A: { guidance: longGuidance } } })), 'invalidEnum'],
+    [clientIssue(problemOf({ presets: { A: { guidance: [GUIDANCE_IDS[0], GUIDANCE_IDS[0]] } } })), 'invalidGuidanceDuplicate'],
+    [clientIssue(problemOf({ presets: { A: { guidance: { bogus: true } } } })), 'invalidEnum'],
   ];
   const { api } = newSetup();
-  for (const [input, expected] of cases) {
-    const issue = clientIssue(problemOf(input));
-    assert.equal(api.nestedReasonKey(issue), expected, JSON.stringify(input));
+  for (const [issue, expected] of cases) {
+    assert.equal(api.nestedReasonKey(issue), expected, JSON.stringify(issue.path));
   }
 });
 
@@ -86,10 +90,11 @@ test('nestedReasonKey keeps approved object reasons but returns null for unmatch
     ['settings', 'guidanceAndTools'],
     ['settings', 'guidanceAndTools', 'presets'],
     ['settings', 'guidanceAndTools', 'presets', 'A'],
-    ['settings', 'guidanceAndTools', 'presets', 'A', 'tools'],
   ]) {
     assert.equal(api.nestedReasonKey({ ...foreign, path }), 'invalidObject', path.join('.'));
   }
+  assert.equal(api.nestedReasonKey({ ...foreign,
+    path: ['settings', 'guidanceAndTools', 'presets', 'A', 'mode'] }), 'invalidEnum');
 });
 
 test('repairLines shows the real raw diagnostic when no approved reason fits the shape', () => {
@@ -187,7 +192,8 @@ test('repairLines keeps the raw diagnostic inside a collapsed controlled region'
 test('long raw and effective values fold at 60 characters and expand to the full text', () => {
   const { api, react, state, actions, t } = newSetup();
   const issue = clientIssue(problemOf({ presets: { A: { guidance: longGuidance } } }));
-  const effective = { guidanceAndTools: api.normalizeGuidanceTools({ enabled: true, presets: { A: { guidance: [...GUIDANCE_IDS] } } }) };
+  const effective = { guidanceAndTools: api.normalizeTokenGuidance({
+    mode: 'perPreset', presets: { A: { mode: 'custom', guidance: Object.fromEntries(GUIDANCE_IDS.map(id => [id, true])) } } }) };
   const lines = api.repairLines({ ...state(), effective }, issue, issue.path, 'Guidance', t, actions);
   const rawP = lines.find(line => line.props?.key === 'raw');
   const effectiveP = lines.find(line => line.props?.key === 'effective');

@@ -315,24 +315,24 @@ test('conflicting originals block unrelated writes and an explicit right-hand fa
   const calls = [];
   const { api, state, actions } = setup(req => { calls.push(req); return { ok: true }; }, undefined, ({ data }) => {
     data.degraded = 'startup';
-    data.settings.defaultWaitMs = 30000;
-    data.settings.minWaitMs = 10000;
-    data.issues = [['minWaitMs', 25000, 'defaultWaitMs'], ['defaultWaitMs', 24000, 'minWaitMs']]
+    data.settings.minWaitMs = 25000;
+    data.settings.maxWaitMs = 24000;
+    data.issues = [['minWaitMs', 25000, 'maxWaitMs'], ['maxWaitMs', 24000, 'minWaitMs']]
       .map(([key, raw, peer]) => ({ key, raw, peers: [peer], kind: 'conflict', rawReadable: true, message: 'conflict' }));
   });
   actions.edit('uiLang', 'zh');
   await actions.save();
   assert.equal(calls.length, 0);
-  assert.ok(state().blockingKeys.includes('defaultWaitMs'));
+  assert.ok(state().blockingKeys.includes('maxWaitMs'));
   for (const dict of Object.values(api.DICTIONARIES)) {
     const node = key => api.fieldNodeOf(state(), { actions: () => actions }, k => dict[k], api.FIELD_BY_KEY[key]).props;
-    assert.equal(node('defaultWaitMs').invalidLabel, node('minWaitMs').invalidLabel);
-    assert.ok(node('defaultWaitMs').needsFix.includes('24000'));
+    assert.equal(node('maxWaitMs').invalidLabel, node('minWaitMs').invalidLabel);
+    assert.ok(node('maxWaitMs').needsFix.includes('24000'));
   }
-  actions.edit('defaultWaitMs', '30000');
+  actions.edit('maxWaitMs', '30');
   assert.equal(state().shell.invalid, false);
   await actions.save();
-  assert.deepEqual(structuredClone(calls[0].ops[1]), { op: 'set', path: ['settings','defaultWaitMs'], value: 30000 });
+  assert.deepEqual(structuredClone(calls[0].ops[1]), { op: 'set', path: ['settings', 'maxWaitMs'], value: 30000 });
 });
 
 test('a damaged guidanceAndTools value blocks unrelated saves until its field clear is previewed', async () => {
@@ -478,23 +478,23 @@ test('read failures leave a draft without asserting a server-side goal state; ex
 
 test('numeric blanks stay editable; a refused cross-layer clear can be toggled off independently', async () => {
   const { actions, state, remote, data, sync } = setup();
-  actions.edit('defaultWaitMs', '');
-  assert.equal(state().fields.defaultWaitMs.text, '');
+  actions.edit('minWaitMs', '');
+  assert.equal(state().fields.minWaitMs.text, '');
   assert.equal(state().shell.dirty, false);
-  data.user.defaultWaitMs = data.settings.defaultWaitMs;
-  data.sources.defaultWaitMs = 'profile';
+  data.user.minWaitMs = data.settings.minWaitMs;
+  data.sources.minWaitMs = 'profile';
   data.writeLayer = 'home';
   sync();
   actions.discard();
   actions.edit('uiLang', 'zh');
   remote.preview = () => ({ ok: false, error: { code: 'async-tools/settings-cross-layer' } });
-  actions.edit('defaultWaitMs', '');
+  actions.edit('minWaitMs', '');
   await settle();
-  assert.equal(state().fields.defaultWaitMs.text, '');
-  assert.equal(state().planEntries.defaultWaitMs, 'unset');
+  assert.equal(state().fields.minWaitMs.text, '');
+  assert.equal(state().planEntries.minWaitMs, 'unset');
   assert.equal(state().shell.invalid, true);
-  actions.resetField('defaultWaitMs');
-  assert.equal(state().fields.defaultWaitMs.text, String(data.settings.defaultWaitMs));
+  actions.resetField('minWaitMs');
+  assert.equal(state().fields.minWaitMs.text, '20');
   assert.equal(state().plan.length, 1);
   assert.equal(state().fields.uiLang.text, 'zh');
   assert.equal(state().shell.invalid, false);
@@ -720,53 +720,56 @@ test('pending save blocks edits, resets and discard from previously rendered con
   assert.equal(state().shell.dirty, false);
 });
 
-test('retry merges changes to distinct presets, not conflicting edits to the same preset', async () => {
-  for (const other of ['A', 'B']) {
-    const calls = [];
-    const path = ['settings', 'guidanceAndTools', 'presets', 'B', 'tools', 'schedule'];
-    const { actions, state, snapshot, sync, data, remote } = setup(request => {
-      calls.push(request);
-      if (request.expectedRevision !== 2) return { ok: false, error: { code: 'async-tools/settings-conflict' } };
-      const value = remote.preview().value;
-      value.user.guidanceAndTools = { presets: { B: { tools: { schedule: 'queries' } } } };
-      value.fields = [{ path, source: 'profile', custom: true }];
-      return { ok: true, value };
-    });
-    data.newPreset = { canSet: true, writeLayer: 'profile' };
-    sync();
-    remote.preview = () => {
-      const value = remote.state().value;
-      value.settings.guidanceAndTools.presets.B.tools.schedule = 'queries';
-      return { ok: true, value };
-    };
-    actions.setLeaf(path, 'queries');
-    await settle();
-    const latest = structuredClone(snapshot.value.settings.guidanceAndTools);
-    latest.presets[other].tools.schedule = 'all';
-    snapshot.value.settings.guidanceAndTools = latest;
-    snapshot.revision = 2;
-    sync();
-    await settle();
-    actions.save();
-    await settle();
-    assert.equal(state().shell.failed, true);
-    assert.equal(calls.length, 1);
-    const preview = JSON.parse(state().fields.guidanceAndTools.text);
-    assert.equal(preview.presets.A.tools.schedule, other === 'A' ? 'all' : 'none');
-    assert.equal(preview.presets.B.tools.schedule, 'queries');
-    assert.equal(state().effective.guidanceAndTools.presets[other].tools.schedule, 'all');
-    actions.save();
-    await settle();
-    if (other === 'A') {
-      assert.deepEqual(structuredClone(calls[1].ops), [{ path, op: 'set', value: 'queries' }]);
-      assert.equal(state().effective.guidanceAndTools.presets.A.tools.schedule, 'all');
-      assert.equal(state().effective.guidanceAndTools.presets.B.tools.schedule, 'queries');
-      assert.equal(state().shell.failed, false);
-    } else {
-      assert.equal(calls[1].expectedRevision, 1);
-      assert.equal(state().shell.dirty, true);
-    }
-  }
+test('a conflict keeps the nested preset draft and retry writes only that leaf', async () => {
+  const calls = [];
+  const path = ['settings', 'guidanceAndTools', 'presets', 'B', 'mode'];
+  const { actions, state, snapshot, sync, remote } = setup(request => {
+    calls.push(request);
+    if (calls.length === 1) return { ok: false, error: { code: 'async-tools/settings-conflict' } };
+    const value = remote.preview().value;
+    value.user.guidanceAndTools = { presets: { A: { mode: 'all' }, B: { mode: 'custom' } } };
+    value.fields = [
+      { path: ['settings', 'guidanceAndTools', 'presets', 'A', 'mode'], source: 'profile', custom: true },
+      { path, source: 'profile', custom: true }
+    ];
+    return { ok: true, value };
+  }, undefined, ({ data }) => {
+    data.settings.guidanceAndTools = { mode: 'perPreset',
+      presets: { A: { mode: 'off', guidance: {} }, B: { mode: 'off', guidance: {} } } };
+    data.sources.guidanceAndTools = 'default';
+    data.fields = [['A', 'mode'], ['B', 'mode']].map(([id, leaf]) => ({
+      path: ['settings', 'guidanceAndTools', 'presets', id, leaf],
+      source: 'default', custom: false, canSet: true, canUnset: false, writeLayer: 'profile'
+    }));
+  });
+  sync();
+  remote.preview = () => {
+    const value = remote.state().value;
+    value.settings.guidanceAndTools.presets.B.mode = 'custom';
+    return { ok: true, value };
+  };
+  actions.setLeaf(path, 'custom');
+  await settle();
+  const latest = structuredClone(snapshot.value.settings.guidanceAndTools);
+  latest.presets.A.mode = 'all';
+  snapshot.value.settings.guidanceAndTools = latest;
+  snapshot.revision = 2;
+  sync();
+  await settle();
+  actions.save();
+  await settle();
+  assert.equal(state().shell.failed, true);
+  assert.equal(calls.length, 1);
+  const draft = JSON.parse(state().fields.guidanceAndTools.text);
+  assert.equal(draft.presets.A.mode, 'all');
+  assert.equal(draft.presets.B.mode, 'custom');
+  assert.equal(state().effective.guidanceAndTools.presets.A.mode, 'all');
+  actions.save();
+  await settle();
+  assert.deepEqual(structuredClone(calls[1].ops), [{ path, op: 'set', value: 'custom' }]);
+  assert.equal(state().effective.guidanceAndTools.presets.A.mode, 'all');
+  assert.equal(state().effective.guidanceAndTools.presets.B.mode, 'custom');
+  assert.equal(state().shell.failed, false);
 });
 
 test('a binding retry adds and removes only the IDs changed on this page', async () => {
@@ -957,11 +960,29 @@ test('rejected saves keep the technical error out of the red box and explain the
   }
 });
 
-test('the footer save-failed label stays empty so the red box owns the message', () => {
-  const { api, primitives, renderCard } = setup();
-  const form = elementsOf(renderCard('en')).find(element => element.type === primitives.SettingsForm);
-  assert.equal(form.props.labels.saveFailed, '');
-  assert.equal(form.props.labels.save, api.DICTIONARIES.en.save);
+test('the save bar appears only for edits or errors and carries no duplicate failure label', () => {
+  const { api } = setup();
+  const t = key => api.DICTIONARIES.en[key] ?? key;
+  const clean = api.makeSaveBar({ t, dirty: false, invalid: false, blocking: [],
+    saving: false, onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  assert.equal(clean, null);
+  const dirty = api.makeSaveBar({ t, dirty: true, invalid: false, blocking: [],
+    saving: false, onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  const dirtyText = visibleTextOf(dirty);
+  assert.ok(dirtyText.includes(t('group.unsaved')));
+  assert.ok(dirtyText.includes(t('saveArea.leaveDiscards')));
+  assert.ok(elementsOf(dirty).some(node => node.type === 'button' && visibleTextOf(node) === t('saveArea.discard')));
+  assert.ok(elementsOf(dirty).some(node => node.type === 'button' && visibleTextOf(node) === t('save')));
+  assert.equal(dirtyText.includes(t('saveFailed')), false);
+  const invalid = api.makeSaveBar({ t, dirty: true, invalid: true,
+    blocking: [{ key: 'minWaitMs', label: t('minWaitMs'), reason: t('invalidNumber') }],
+    saving: false, onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  assert.ok(visibleTextOf(invalid).includes(t('saveArea.fixFirst')));
+  const save = elementsOf(invalid).find(node => node.type === 'button' && visibleTextOf(node) === t('save'));
+  assert.equal(save.props.disabled, true);
+  const saving = api.makeSaveBar({ t, dirty: true, invalid: false, blocking: [],
+    saving: true, onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  assert.ok(elementsOf(saving).some(node => node.type === 'button' && visibleTextOf(node) === t('saving')));
 });
 
 test('an unconfirmed save says whether the page is offline or the result is unknown', async () => {
@@ -1103,13 +1124,13 @@ test('preset catalog failures and broken presets hide raw diagnostics behind one
 });
 
 test('a pathless guidance issue keeps the technical string out of the block and folds the raw value', () => {
-  const raw = { enabled: true, presets: { example: { guidance: { focusLongResults: true }, tools: { schedule: 'none', asyncWorkflow: true } } }, unknown: new Array(12).fill(0) };
+  const raw = { mode: 'all', presets: { example: { mode: 'custom', guidance: { focusLongResults: true } } }, unknown: new Array(12).fill(0) };
   const { api, react, renderCard } = setup(undefined, undefined, ({ data }) => {
     data.issues = [{ key: 'guidanceAndTools', kind: 'shape', raw, rawReadable: true, message: 'must be an object' }];
   });
   const card = renderCard('zh');
   const blockElement = elementsOf(card).find(element => typeof element.type === 'function'
-    && element.type.name === 'GuidanceToolsBlock');
+    && element.type.name === 'TokenGuidanceBlock');
   assert.ok(blockElement);
   react.resetHooks();
   react.begin();
@@ -1139,29 +1160,28 @@ test('a pathless guidance issue keeps the technical string out of the block and 
 });
 
 test('preset notices are one sentence per line and the draft sentence is its own paragraph', () => {
+  const saved = { mode: 'perPreset',
+    presets: { A: { mode: 'custom', guidance: { focusLongResults: true } }, B: { mode: 'off', guidance: {} } } };
   const { api, state, actions, card } = setup(undefined, undefined, ({ data }) => {
     data.settings.boundPresets = ['A'];
     data.user.boundPresets = ['A'];
     data.sources.boundPresets = 'profile';
-    data.settings.guidanceAndTools = { enabled: true,
-      presets: { A: { guidance: ['focusLongResults'], tools: { workflow: true } }, B: {} } };
-    data.user.guidanceAndTools = { enabled: true,
-      presets: { A: { guidance: ['focusLongResults'], tools: { workflow: true } }, B: {} } };
+    data.settings.guidanceAndTools = saved;
+    data.user.guidanceAndTools = saved;
     data.sources.guidanceAndTools = 'profile';
   });
-  state().fields.guidanceAndTools.text = JSON.stringify({ enabled: true,
-    presets: { A: { guidance: [], tools: { workflow: true } }, B: {} } });
+  const guidanceDraft = { mode: 'perPreset',
+    presets: { A: { mode: 'custom', guidance: {} }, B: { mode: 'off', guidance: {} } } };
+  state().fields.guidanceAndTools.text = JSON.stringify(guidanceDraft);
   actions.edit('boundPresets', '[]');
   const base = state();
   const custom = { ...base,
     planEntries: { ...base.planEntries, guidanceAndTools: 'set' },
     fields: { ...base.fields,
-      guidanceAndTools: { ...base.fields.guidanceAndTools,
-        text: JSON.stringify({ enabled: true,
-          presets: { A: { guidance: [], tools: { workflow: true } }, B: {} } }) } } };
+      guidanceAndTools: { ...base.fields.guidanceAndTools, text: JSON.stringify(guidanceDraft) } } };
   const t = key => api.DICTIONARIES.en[key] ?? key;
-  const render = dictionary => {
-    const node = api.PresetBindingBlock({ state: custom, model: card.model,
+  const render = (stateInput, dictionary) => {
+    const node = api.PresetBindingBlock({ state: stateInput, model: card.model,
       catalog: { store: { getSnapshot: () => ({ status: 'ready', items: [{ id: 'A' }, { id: 'B' }] }) } },
       t: key => dictionary[key] ?? key });
     const flat = n => Array.isArray(n) ? n.flatMap(flat) : n?.children ? [n, ...flat(n.children)] : [n];
@@ -1169,17 +1189,28 @@ test('preset notices are one sentence per line and the draft sentence is its own
       : Array.isArray(n) ? n.map(text).join('') : n?.children ? n.children.map(text).join('') : '';
     return { nodes: flat(node), text };
   };
-  const view = render(api.DICTIONARIES.en);
+  const view = render(custom, api.DICTIONARIES.en);
   const notes = view.nodes.filter(node => node?.type === 'span' && node.props?.className === 'ats-preset-note');
   assert.ok(notes.length >= 2);
   const texts = notes.map(note => view.text(note));
-  assert.ok(texts.includes(t('preset.impact.both')));
+  assert.ok(texts.includes(t('preset.tokenStop')));
   assert.ok(texts.includes(t('preset.retainEdits')));
   for (const node of view.nodes.filter(item => typeof item === 'string'
     || item?.props?.className === 'ats-preset-note')) {
-    assert.equal(view.text(node).includes(t('preset.impact.both'))
+    assert.equal(view.text(node).includes(t('preset.tokenStop'))
       && view.text(node).includes(t('preset.retainEdits')), false, 'no node joins two notices');
   }
+  // 草稿改回已保存形态并重新勾选：生效值不变，显示「重新应用」与第二句。
+  const restored = { ...custom,
+    effective: { ...custom.effective, boundPresets: [] },
+    fields: { ...custom.fields,
+      boundPresets: { ...custom.fields.boundPresets, text: '["A"]' },
+      guidanceAndTools: { ...custom.fields.guidanceAndTools, text: JSON.stringify(saved) } } };
+  const again = render(restored, api.DICTIONARIES.en);
+  const againTexts = again.nodes.filter(node => node?.type === 'span' && node.props?.className === 'ats-preset-note')
+    .map(note => again.text(note));
+  assert.ok(againTexts.includes(t('preset.reapply')));
+  assert.ok(againTexts.includes(t('preset.reapplyHint')));
   const summary = view.nodes.find(node => node?.type === 'p'
     && String(node.props?.className).includes('ats-preset-summary'));
   const draft = view.nodes.find(node => node?.type === 'p'
@@ -1232,7 +1263,9 @@ test('preset layout uses the two-column grid and the defined checkbox column', (
   assert.match(api.ENUM_CSS, /\.ats-guidance-check\{display:grid[^}]*font-weight:400/);
   assert.match(api.ENUM_CSS, /\.ats-saved-note\{text-align:right/);
   assert.match(api.ENUM_CSS, /\[data-plugin-detail="dsh-async-tools"\] \[data-detail-document\] > \[role="region"\]\{max-height:min\(320px,40vh\)\}/);
-  assert.match(api.ENUM_CSS, /\.ats-settings-form > div:last-child > div:last-child\{[^}]*padding-top:8px\}/);
+  assert.match(api.ENUM_CSS, /\.ats-save-bar\{position:sticky;bottom:0/);
+  assert.match(api.ENUM_CSS, /\.ats-settings-form\{[^}]*padding-bottom:64px/);
+  assert.doesNotMatch(api.ENUM_CSS, /\.ats-settings-form > div:last-child > div:last-child/);
 });
 
 test('the saved note is right aligned while the still-custom lines remain ordinary notes', () => {
@@ -1258,11 +1291,10 @@ test('the saved note is right aligned while the still-custom lines remain ordina
 });
 
 test('one save-block row per conflict, keeping the left value field', () => {
-  const { api, state, renderCard } = setup(undefined, undefined, ({ data }) => {
+  const { api, renderCard } = setup(undefined, undefined, ({ data }) => {
     data.settings.minWaitMs = 25000;
-    data.settings.defaultWaitMs = 24000;
-    data.settings.maxWaitMs = 30000;
-    data.issues = [['minWaitMs', 25000, 'defaultWaitMs'], ['defaultWaitMs', 24000, 'minWaitMs']]
+    data.settings.maxWaitMs = 24000;
+    data.issues = [['minWaitMs', 25000, 'maxWaitMs'], ['maxWaitMs', 24000, 'minWaitMs']]
       .map(([key, raw, peer]) => ({ key, raw, peers: [peer], kind: 'conflict', rawReadable: true, message: 'conflict' }));
   });
   const flat = n => Array.isArray(n) ? n.flatMap(flat)
@@ -1276,17 +1308,17 @@ test('one save-block row per conflict, keeping the left value field', () => {
   let entries = rows(renderCard('en'));
   assert.equal(entries.length, 1);
   assert.ok(visibleTextOf(entries[0]).startsWith(api.DICTIONARIES.en['minWaitMs']));
-  assert.equal(visibleTextOf(entries[0]).includes(api.DICTIONARIES.en['defaultWaitMs']), true, 'the sentence names its peer');
+  assert.equal(visibleTextOf(entries[0]).includes(api.DICTIONARIES.en['maxWaitMs']), true, 'the sentence names its peer');
 
   const reverse = setup(undefined, undefined, ({ data }) => {
-    data.settings.defaultWaitMs = 35000;
+    data.settings.pollIntervalMs = 35000;
     data.settings.maxWaitMs = 30000;
-    data.issues = [['defaultWaitMs', 35000, 'maxWaitMs'], ['maxWaitMs', 30000, 'defaultWaitMs']]
+    data.issues = [['pollIntervalMs', 35000, 'maxWaitMs'], ['maxWaitMs', 30000, 'pollIntervalMs']]
       .map(([key, raw, peer]) => ({ key, raw, peers: [peer], kind: 'conflict', rawReadable: true, message: 'conflict' }));
   });
   entries = rows(reverse.renderCard('en'));
   assert.equal(entries.length, 1);
-  assert.ok(visibleTextOf(entries[0]).startsWith(reverse.api.DICTIONARIES.en['defaultWaitMs']));
+  assert.ok(visibleTextOf(entries[0]).startsWith(reverse.api.DICTIONARIES.en['pollIntervalMs']));
   assert.equal(visibleTextOf(entries[0]).includes(reverse.api.DICTIONARIES.en['maxWaitMs']), true, 'the sentence names its peer');
 });
 
@@ -1311,7 +1343,7 @@ test('a right-hand conflict keeps the right field’s own range row in the save 
   assert.equal(texts.length, 2);
   const rangeRow = texts.find(text => text.startsWith(api.DICTIONARIES.en.defaultYieldMs));
   assert.ok(rangeRow, 'the right field keeps a row of its own');
-  assert.match(rangeRow, /2147483647/);
+  assert.match(rangeRow, /2147483\.65/);
   assert.equal(rangeRow.includes(api.DICTIONARIES.en.minYieldMs), false,
     'the extra row carries the range reason, not a duplicate conflict sentence');
   const conflictRow = texts.find(text => text.startsWith(api.DICTIONARIES.en.minYieldMs));
@@ -1321,23 +1353,33 @@ test('a right-hand conflict keeps the right field’s own range row in the save 
     'a pure right-hand conflict stays deduplicated');
 });
 
-test('millisecond readouts reject values above the field limit but keep decimals', () => {
+test('seconds inputs round-trip milliseconds and the readout keeps the approved small-value fallback', () => {
   const { api } = setup();
   const t = key => api.DICTIONARIES.en[key] ?? key;
-  const filled = t('readout.seconds').replace('{数值}', '1.5');
+  const filled = value => t('readout.seconds').replace('{数值}', value);
   assert.equal(api.formatSeconds(1e300, t), '');
-  assert.equal(api.formatSeconds(2147483647, t), t('readout.seconds').replace('{数值}', '2147483.65'));
-  assert.equal(api.formatSeconds(1500.5, t), filled);
-  const decimal = api.draftReadout(t, '1500.5');
-  assert.equal(decimal.fill, filled);
+  assert.equal(api.formatSeconds(2147483647, t), filled('2147483.65'));
+  assert.equal(api.formatSeconds(1500, t), filled('1.5'));
+  assert.equal(api.formatSeconds(1.5, t), t('readout.subSecond'));
+  const spec = api.makeSpecs().find(item => item.field === 'defaultYieldMs');
+  assert.equal(spec.format(1500), '1.5');
+  assert.equal(spec.format(500), '0.5');
+  assert.equal(spec.parse('0.5').kind, 'set');
+  assert.equal(spec.parse('0.5').value, 500);
+  assert.equal(spec.parse('1.5').value, 1500);
+  assert.equal(spec.parse('0'), undefined);
+  assert.equal(spec.parse('1e3'), undefined);
+  assert.equal(spec.parse('0.0015').value, 2);
+  const decimal = api.draftReadout(t, '1.5', api.FIELD_BY_KEY.defaultYieldMs);
+  assert.equal(decimal.fill, filled('1.5'));
   assert.equal(decimal.invalid, false);
-  const tooLarge = api.draftReadout(t, '1e300');
+  const tooLarge = api.draftReadout(t, '1e300', api.FIELD_BY_KEY.defaultYieldMs);
   assert.equal(tooLarge.fill, '—');
   assert.equal(tooLarge.invalid, true);
-  const hint = api.composeHint(t, api.FIELD_BY_KEY.defaultWaitMs, 1500.5, undefined, false, true);
+  const hint = api.composeHint(t, api.FIELD_BY_KEY.defaultYieldMs, 1500, '1.5', true, true);
   const flat = n => Array.isArray(n) ? n.flatMap(flat) : n?.children?.length ? [n, ...flat(n.children)] : [n];
   const effective = flat(hint).find(node => node?.props?.className === 'ats-sec-effective');
-  assert.equal(visibleTextOf(effective), t('readout.effective').replace('{值}', filled));
+  assert.equal(visibleTextOf(effective), t('readout.effective').replace('{值}', filled('1.5')));
 });
 
 test('an empty text or number field explains that leaving it blank saves no change in its own paragraph', () => {
@@ -1373,6 +1415,107 @@ test('an empty text or number field explains that leaving it blank saves no chan
   assert.equal(visibleTextOf(render('jobKind', { jobKind: 'unset' })).includes(t('blankNoChange')), false);
 });
 
+test('the two dictionaries carry the approved token copy and drop the removed guidance and tool keys', () => {
+  const { api } = setup();
+  const approved = {
+    zh: {
+      group: '轻量模型 Token 消耗优化',
+      retain: '插件会保留这个预设的自定义设置。',
+      retainEdits: '插件会一并保存对这个预设的修改，但这些修改暂不生效。',
+      reapply: '保存后，插件会重新应用这个预设上次保存的优化设置。',
+      reapplyHint: '你可以先在「轻量模型 Token 消耗优化」中查看或修改。',
+      tokenStop: '保存后，插件将不再为该预设注入轻量模型优化指引。',
+      clear: '保存后，将恢复「轻量模型 Token 消耗优化」为默认关闭，并清除各预设的自定义条目。',
+      clearName: '清除 Token 优化的自定义设置',
+      clearConfirm: '确认清除全部自定义设置',
+      clearUndo: '撤销清除 Token 优化的自定义设置',
+      discard: '放弃'
+    },
+    en: {
+      group: 'Token optimization for lightweight models',
+      retain: 'The plugin will keep this preset’s custom settings.',
+      retainEdits: 'Your edits will be saved with the other changes but won’t take effect yet.',
+      reapply: 'Saving will reapply this preset’s previous optimization settings.',
+      reapplyHint: 'Review or change them under Token optimization for lightweight models.',
+      tokenStop: 'Saving will stop adding lightweight-model optimization guidance for this preset.',
+      clear: 'Saving resets token optimization to Off and clears custom selections for all presets.',
+      clearName: 'Clear custom token optimization settings',
+      clearConfirm: 'Confirm clearing all custom settings',
+      clearUndo: 'Undo clearing custom token optimization settings',
+      discard: 'Discard'
+    }
+  };
+  for (const [lang, copy] of Object.entries(approved)) {
+    const dict = api.DICTIONARIES[lang];
+    assert.equal(dict['group.guidanceAndTools'], copy.group);
+    assert.equal(dict['preset.retain'], copy.retain);
+    assert.equal(dict['preset.retainEdits'], copy.retainEdits);
+    assert.equal(dict['preset.reapply'], copy.reapply);
+    assert.equal(dict['preset.reapplyHint'], copy.reapplyHint);
+    assert.equal(dict['preset.tokenStop'], copy.tokenStop);
+    assert.equal(dict['guidance.clearAllWarning'], copy.clear);
+    assert.equal(dict['reset.token'], copy.clearName);
+    assert.equal(dict['reset.tokenConfirm'], copy.clearConfirm);
+    assert.equal(dict['reset.undoToken'], copy.clearUndo);
+    assert.equal(dict['saveArea.discard'], copy.discard);
+    for (const removed of ['preset.impact.guidance', 'preset.impact.tools', 'preset.impact.both',
+      'guidance.enabled', 'guidance.sub.guidance', 'guidance.sub.tools', 'guidance.tools',
+      'reset.mainSwitch', 'reset.allPresets', 'reset.allPresetsConfirm', 'reset.undoAllPresets',
+      'invalidPair.defaultWaitMs', 'hint.defaultWaitMs', 'help.defaultWaitMs']) {
+      assert.equal(dict[removed], undefined, `${lang} keeps removed key ${removed}`);
+    }
+    assert.doesNotMatch(JSON.stringify(dict), /工作指引和工具设置|guidance and tool settings/);
+    assert.match(dict['defaultYieldMs'], /（秒）|\(s\)/);
+    assert.match(dict['askTimeoutMs'], /（秒）|\(s\)/);
+  }
+});
+
+test('an invalid legacy defaultWaitMs is listed for repair and clears with its own key', async () => {
+  const calls = [];
+  const { api, actions, state, remote, renderCard } = setup(request => {
+    calls.push(request);
+    return { ok: true };
+  }, undefined, ({ data }) => {
+    data.degraded = 'startup';
+    data.settings.defaultWaitMs = 0;
+    data.user.defaultWaitMs = 0;
+    data.sources.defaultWaitMs = 'profile';
+    data.issues = [{ key: 'defaultWaitMs', kind: 'range', raw: 0, rawReadable: true,
+      message: 'must be a positive number' }];
+    data.fields = [{ path: ['settings', 'defaultWaitMs'], source: 'profile', custom: true,
+      writeLayer: 'profile', canSet: true, canUnset: true }];
+  });
+  const t = key => api.DICTIONARIES.en[key] ?? key;
+  assert.ok(state().issueByKey.defaultWaitMs, 'the legacy issue stays addressable');
+  const direct = api.legacyRepairNodes(state(), t, actions);
+  assert.equal(direct.length, 1);
+  const repair = elementsOf(renderCard('en')).find(node => node.type === 'section'
+    && node.props['aria-label'] === t('defaultWaitMsLegacy'));
+  assert.ok(repair);
+  const clear = elementsOf(direct).find(node => node.type === 'button'
+    && node.props['aria-label'] === t('reset') + t('saveArea.labelSep') + t('defaultWaitMsLegacy'));
+  assert.ok(clear);
+  assert.equal(state().shell.invalid, false, 'the hidden legacy field does not block unrelated saves');
+  remote.preview = request => {
+    const value = remote.state().value;
+    if (request.ops.some(op => op.op === 'unset' && op.path[1] === 'defaultWaitMs')) {
+      delete value.user.defaultWaitMs;
+      value.settings.defaultWaitMs = 30000;
+      value.sources.defaultWaitMs = 'default';
+      value.issues = [];
+      value.degraded = 'none';
+    }
+    return { ok: true, value };
+  };
+  clear.props.onClick();
+  await settle();
+  assert.equal(state().planEntries.defaultWaitMs, 'unset');
+  assert.deepEqual(structuredClone(state().plan.map(item => item.op)),
+    [{ op: 'unset', path: ['settings', 'defaultWaitMs'] }]);
+  await actions.save();
+  assert.deepEqual(structuredClone(calls[0].ops), [{ op: 'unset', path: ['settings', 'defaultWaitMs'] }]);
+});
+
 test('whole-settings damage renders the settingsWhole label, folded raw and matching accessible names', async () => {
   const raw = { enabled: true, boundPresets: ['A'], unknown: new Array(20).fill(0) };
   const { api, primitives, react, renderCard } = setup(undefined, undefined, ({ data }) => {
@@ -1390,7 +1533,7 @@ test('whole-settings damage renders the settingsWhole label, folded raw and matc
   };
   const render = () => { refPos = 0; react.begin(); return renderCard('en'); };
   const card = render();
-  const form = elementsOf(card).find(element => element.type === primitives.SettingsForm);
+  const form = elementsOf(card).find(element => element.type === api.SettingsShell);
   const children = form.children.flat(Infinity);
   assert.equal(api.pathLabel(['settings'], t), api.DICTIONARIES.en.settingsWhole);
 
@@ -1449,13 +1592,20 @@ test('settings errors name accepted values and locate nested errors without blam
     assert.equal(reason('jobKind', '', 'jobKindEmpty'), copy.invalidJobKindEmpty);
     const guidance = raw => reason('guidanceAndTools', raw, 'shape');
     assert.equal(guidance([]), 'guidanceAndTools' + copy['saveArea.labelSep'] + copy.invalidObject);
-    assert.equal(guidance({ enabled: 'true', presets: {} }), 'guidanceAndTools.enabled' + copy['saveArea.labelSep'] + copy.invalidBoolean);
-    const entry = { guidance: [], tools: null };
-    const config = { enabled: true, presets: { A: entry } };
-    const path = 'guidanceAndTools.presets["A"].tools';
-    assert.equal(guidance(config), path + copy['saveArea.labelSep'] + copy.invalidObject);
-    entry.tools = { schedule: 'invalid' };
-    assert.equal(guidance(config), path + '.schedule' + copy['saveArea.labelSep'] + copy.invalidEnum.replace('{可选值}', 'none, queries, all'));
+    assert.equal(guidance({ mode: 'other', presets: {} }),
+      'guidanceAndTools.mode' + copy['saveArea.labelSep'] + copy.invalidEnum.replace('{可选值}', 'off, all, perPreset'));
+    assert.equal(guidance({ presets: { A: { mode: 'other' } } }),
+      'guidanceAndTools.presets["A"].mode' + copy['saveArea.labelSep']
+      + copy.invalidEnum.replace('{可选值}', 'off, all, custom'));
+    assert.equal(guidance({ presets: { A: { mode: 'custom', guidance: { unknown: true } } } }),
+      'guidanceAndTools.presets["A"].guidance.unknown' + copy['saveArea.labelSep']
+      + copy.invalidEnum.replace('{可选值}', 'reassessEffort, checkKeyFact, deliverableFirst, verifyBeforeDelivery, reuseVerification, inspectFiles, groupIndependent, focusLongResults, groupPtc, reuseMaterial, recordEvidence, targetedEdits, replyLanguage, stayInScope, delegateClearly, tryDifferentApproach'));
+    assert.equal(guidance({ presets: { A: { mode: 'custom', guidance: { stayInScope: 'yes' } } } }),
+      'guidanceAndTools.presets["A"].guidance.stayInScope' + copy['saveArea.labelSep'] + copy.invalidBoolean);
+    // 旧工具子对象不是本包字段：不校验、不产生诊断。
+    assert.equal(api.tokenGuidanceProblem({ presets: { A: { guidance: [], tools: { schedule: 'invalid' } } } },
+      k => copy[k]), null);
+    assert.equal(api.tokenGuidanceProblem({ enabled: 'not-a-boolean', presets: {} }, k => copy[k]), null);
   }
 });
 
