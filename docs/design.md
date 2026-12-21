@@ -15,7 +15,7 @@
 
 宿主把插件配置组织成「行」。本包同一个入口按行配置是否有 `toolName` 分派角色（沿用）：
 
-- 无 `toolName`：宿主配置角色。持有生效配置快照、浏览器入口、提问接管、工作指引与工具限制、异步纪律提示段和结果交付账本；不注册任何基础工具。目标继续由此行的独立子功能按会话提供（第 10 章），不要求预设另挂工具行。
+- 无 `toolName`：宿主配置角色。持有生效配置快照、浏览器入口、提问接管、轻量模型 Token 消耗优化的指引注入、`job_output`/`wait_agent` 隐藏、异步纪律提示段和结果交付账本；不注册任何基础工具，也不关闭任何工具。目标继续由此行的独立子功能按会话提供（第 10 章），不要求预设另挂工具行。
 - 有 `toolName`：工具角色。每行只注册指定的那个工具；工具行只在挂载它的预设范围内可见（需求 3.2）。
 
 `cordis.patch.yml` 的宿主行 `id` 必须是 `async-tools-host`，`name` 是平名 `dsh-async-tools` 且不带 `toolName`：带 `toolName` 会把它变成工具行，宿主侧工具进入全局工具层，每个预设都会带上（已核实：`dsh-tools` 的注册按作用域分层，根层注册对所有作用域可见）。行 `id` 是设置与 RPC 的标识：`dsh-settings.describe()` 生成的配置节、本包的保存与只读 RPC、客户端设置页的 `configForms.get('async-tools-host')`（13.1）都按行 `id` 定位宿主行；`name` 只用于模块与入口解析，不作为设置标识。
@@ -35,7 +35,7 @@
 | 禁用 `tool-workflow` | 需求 3.1：编排入口唯一为 `async_workflow`。`workflow-ptc` 保留，设置 `maxConcurrentAgents: 8`（9.1），`async_workflow` 行放在同一隔离组内才能取得 `workflowEngine`（已核实：`isolate: workflowEngine` 使该服务只在组内可见）。 |
 | 新增四个顶层工具行：`async_run`、`async_wait`、`async_agent`、`async_list_subagent_models` | 需求 3.1、3.2。路由查询不依赖隔离组内的引擎，放顶层。 |
 | 在 delegation 隔离组内、`tool-workflow` 行之后新增 `async_workflow` 行 | 需求 2.4、3.2：编排工具需要组内的 `workflowEngine`。 |
-| 本包两预设保留 `tool-jobs`，仅将 `inlineOutputBytes` 设为 0（7.2），其余配置和启用条件不变。保留 `tool-schedule`、`tool-goal`、`tool-plugin-manager`、`tool-plugin-market`、`tool-cordis` 等基线行，逐字保留它们的配置与启用条件：standard 基线的 `tool-plugin-manager` 带 `disabled: !!js "!ctx.get('profileContext')"`、`tool-plugin-market` 带 `disabled: true`；cordis 基线的两者都带 `disabled: !!js "!ctx.get('profileContext')"` | 需求 3.1：保留非阻塞管理入口；3.6.2 的关闭由设置控制，不在预设里写死。这些条件决定设置页的供应状态：`plugin_market` 在 standard 下显示「当前预设不提供这个工具」，在 cordis 下须结合实际条件和注册结果判断（显示见 3.2 第 6 条）。 |
+| 本包两预设保留 `tool-jobs`，仅将 `inlineOutputBytes` 设为 0（7.2），其余配置和启用条件不变。保留 `tool-schedule`、`tool-goal`、`tool-plugin-manager`、`tool-plugin-market`、`tool-cordis` 等基线行，逐字保留它们的配置与启用条件：standard 基线的 `tool-plugin-manager` 带 `disabled: !!js "!ctx.get('profileContext')"`、`tool-plugin-market` 带 `disabled: true`；cordis 基线的两者都带 `disabled: !!js "!ctx.get('profileContext')"` | 需求 3.1：保留非阻塞管理入口；3.6 明确不再提供按预设动态关闭工具，本包既不改写这些行的启用条件，也不在运行时限制它们，设置页不扫描其供应状态。 |
 | `tool-subagent-control` 的配置改为 `{interrupt: true}`（基线为 `false`） | 需求 3.1、3.6 要求保留停止管理入口。基线把 `interrupt_agent` 关掉；本包两预设开启它，使 `list_agents`/`wait_agent`/`send_message`/`interrupt_agent` 中除被隐藏的 `wait_agent` 外都可见。这是本包与基线的一处有意差异，`validate-preset.mjs` 把它列入差异表。 |
 | **不写 `agents` 键** | 已核实：rc.1 的 `dsh-agent-loop` 对 `Config.agents` 用 `z.never()`，配置了即校验失败；rc.2 改为弃用并忽略。两预设都不写这个键，两版行为一致。 |
 | 不写 `disabled` 护栏表达式 | 已核实：loader 的 `refresh()` 在服务就绪前求值 `disabled`，`agentPresets` 缺席时静默跳过 init；`dsh-agent-preset` 自带 `inject = ['agentPresets']`，注册表缺席时行以 pending 等待。 |
@@ -44,21 +44,21 @@
 
 **目标继续不增加预设行。** 保留基线的原生 `tool-goal`，由宿主配置行按第 10 章独立提供 `async_goal`。不要求任何内置或自建预设添加该行；同一步重试的声明限制见 10.3。
 
-**隐藏 `job_output` 与 `wait_agent`：按实际组合是否采纳本包的等待与交付组合判定。** 需求 3.1 要求两预设不向模型提供这两个入口；需求 3.2 要求「自建预设只有在明确采用本包等待和交付组合时才应用对应可见性规则，单独挂载本包查询工具不改变既有工具或消息交付」。所以判定不按预设 ID，而按该 Agent 所在组合在本包 3.6 可选关闭前实际提供的入口（开发目标）：
+**隐藏 `job_output` 与 `wait_agent`：按实际组合是否采纳本包的等待与交付组合判定。** 需求 3.1 要求两预设不向模型提供这两个入口；需求 3.2 要求「自建预设只有在明确采用本包等待和交付组合时才应用对应可见性规则，单独挂载本包查询工具不改变既有工具或消息交付」。所以判定不按预设 ID，而按该 Agent 所在组合实际提供的入口（开发目标）：
 
 ```
 adopted(agent): boolean
   = 清单含 async_wait
     且清单含交付执行入口（async_run 或 async_workflow）
-  清单 = 当前组合已核实的本包注册及该 Agent 原可用的入口，不扣除本包 3.6 的选择
+  清单 = 该 Agent 当前可见的本包注册入口；本包不关闭任何工具，清单无需扣除本包的设置
 ```
 
 - 两预设的清单天然满足（1.2 差异表：四个顶层行 + `async_workflow` 行），所以两预设下 `deny` 生效。
-- **先确认组合，再计算用户限制。** `adoptionOf(agent, hiddenWorkflow)` 核对本包登记的定义，允许补回本包自身限制隐藏的工作流定义。否则只挂 `async_wait + async_workflow` 时，一旦关闭工作流，下次重算就会误判组合已解除。按实际根、Agent、预设代和本包工具行登记身份判断。无本包限制时用 Native 实际清单或 PTC 绑定查明提供者，记下确切定义。已有本包限制时，只补回经原提供层确认仍存在、被本包自身限制遮住的那一项，由 `solelyHiddenBy` 判定。**认清本包的 deny 对象：**施加 `async_workflow` 限制时，调用前后立刻复制 Agent 本层 `layers.peek(agent).restrictions.values()` 的过滤对象集合（前无层为空集），只在新出现恰好一个符合的单名 deny 对象时记下它、Agent、原 `layers` 与该层，随 disposer 释放；重入或有疑点不记。**重算时舍弃旧组合资格：**每次按当前父链重新取 F（同父 viewer 的 `registrations.get(name)`，须是 `shared.asyncDefinitions` 里的本包定义），A→B 两个自建预设都关闭工作流时沿用原 Agent 的同一过滤对象，只凭新 F 核可见性。**逐项核对：**记录的层仍是 Agent 当前层且属于同一服务；本层只有这一个 deny 阻止该名字，其他 deny、allow 都放行；本层按宿主 `candidate(name, agent)` 没有任何同名候选（登记、include 或冲突都算有）；按 `registered()` 的次序（最近祖先在前、全局层最后）第一个对实际 Agent 提供该名字的层必须恰好提供 F，没有任何层提供时不补回；同父 viewer 的 `registrations.get(name)` 也必须是 F。**再核根：**用 `selectBaseRoot(agent)` 取 Agent 实际选中的根，`selectRoot(agent)` 不是同一对象即视为外层执行器未知，不补回。Native 用实际根 `get(name, viewer)`；PTC 先确认实际程序入口，再用实际根 `bindings(viewer)`，不传 step；rc.3/4 的 `allow` 包装是普通对象，只在最近作用域、同一服务、官方 `native.apply` fiber 持有 `tools.setRoot()` 效果（LOADING 或 ACTIVE，`internal/status` 后再核一次）时按官方处理。三类之外不补回。整个过程只读，不改实际工具清单，不临时解除限制，不递归，不重放外部判断；原生 Agent 视图可见的定义优先于补回。未选择、撤行或同名异源时释放，不误伤其他工具。新 Agent 在施加本包限制前先核一次。
+- **先确认组合，再施加隐藏。** `adoptionOf(agent)` 核对本包登记的定义（`shared.asyncDefinitions`）与该 Agent 实际可见的入口：Native 用实际根 `get(name, viewer)`，PTC 先确认实际程序入口再取 `bindings(viewer)`（见下方「PTC 根的三种清单」）。本包不再施加任何工具关闭限制，没有「被本包自身限制遮住」的定义，不做补回判定。其他插件对 `async_workflow` 或 `async_wait` 的 `restrict`/`allow` 使入口对该 Agent 不可见时按未采用处理：两个入口恢复可见、通知走宿主原生路径、`async_wait` 仍可按 7.2 交付本包作业；限制撤销后下一次重算恢复采用（`test/delivery-host.test.mjs` 的四种限制对照）。
 - `adopted` 判定的是隐藏入口和接管其他生产者的条件，不决定本包是否交付自己创建的作业。单挂 `async_run` 或 `async_workflow` 时仍按 7.2 交付本工具的结果，不隐藏原生工具、不接管其他作业。
 - 只挂 `async_list_subagent_models`（或只挂某个不产生内容的工具）的自建预设：清单没有 `async_wait` 或没有交付入口 → 不隐藏，既有工具与消息交付不变。
 - 宿主原生预设 `standard`/`cordis`：不含本包工具 → 不隐藏。
-- 判定在每次重算时现读（第 3.2 节的快照），所以首轮前 `agentPresets.select` 切换预设、`tools/change` 重组合后都会重算：没有已捕获清单时立即施加，已捕获步骤的变化记为 `pending`、在该步 `step/end` 施加；不在旧步骤中撤下或新增。 仅切换 3.6 的选择不改变采纳状态。真正的预设切换、工具行或根被替换后重新核实；不借旧快照接管新组合。
+- 判定在每次重算时现读（第 3.2 节的快照），所以首轮前 `agentPresets.select` 切换预设、`tools/change` 重组合后都会重算：没有已捕获清单时立即施加，已捕获步骤的变化记为 `pending`、在该步 `step/end` 施加；不在旧步骤中撤下或新增。仅保存 Token 消耗优化的设置不改变采纳状态。真正的预设切换、工具行或根被替换后重新核实；不借旧快照接管新组合。
 
 施加方式：在 `agent.ctx` 上调用 `tools.restrict({ deny: ['job_output', 'wait_agent'] })`。已核实的约束：
 
@@ -71,21 +71,21 @@ adopted(agent): boolean
 
 - **组合与动作。** 以实际根、作用域及确认的本包定义判定 1.2 的组合，不以名字或仅挂查询工具判定。当前 PTC 组合无法由顶层清单确认；取得可靠绑定时按相同采纳条件核对。读不到绑定时不猜测、不改原通知；应支持却不能确认的组合仍需处理。PTC 下始终不提供 `async_goal`。
 - **根和步骤。** 两版没有公开的根对象查询。经版本及宿主实现核验后，在注册表查询之外只读 `ToolsService.selectBaseRoot(scope)`，核实实际根为当前宿主导出的 `PtcToolRegistry`，再用其公开 `declaredBy(toolStep)` 和 `bindings(agent, toolStep)`，不解析 SDK 文字。`declaredBy` 识别派生入口；`bindings` 首查会固定这一步的定义，须在本步已确定清单、限制已按 3.2 施加的正常组稿阶段读取，与宿主 `tools:sdk` 共用同一 `ToolStep`。不得为设置页预先固定运行步骤。
-- **供应与限制。** 设置页和步骤边界只读无 `toolStep` 的当前视图。官方预设还可在实际预设作用域按 `registrations.getAll(scope)` 核对候选；它不是程序内全部绑定，也不能证明某步已声明。`selectBaseRoot`、`registrations`、`layers`、`selectRoot` 均属 TypeScript 私有实现，只用于核对相应事实，不替换根或服务。无法确认根、工具身份或当前绑定时按相应项未知处理，保留已有选择和撤销，不因入口改名报缺失。
-- **rc.3/4 的按名过滤根。** `dsh-tool-registry-native` 新增 `allow`（已核实 rc.3、rc.4 `src/index.ts:14–44` 相同；rc.1、rc.2 没有此项）：省略时仍是 `NativeToolRegistry`，`[]` 全关；配置后 `setRoot` 收到普通对象，`register`、`include` 转给内部的 `NativeToolRegistry`，`get` 只放行名单内的名字，`getAll` 按名字过滤。随包只有 `chat` 配置了 `[web_search, web_fetch]`，standard、cordis、ptc 未配置。本包不按 `instanceof` 识别该对象，`toolView` 以实际视图为准：无步骤时读 `tools.getAll(scope)`，有步骤时取 `toolStep.declarations` 并用 `declares` 核对同一对象，两者都已经过该过滤。补回判定用 Agent 实际选中的这个对象在 viewer 作用域查询，并先按官方 fiber 核准它确实来自 `native.apply`（见上方「先确认组合」）。`registrations`、PTC `bindings` 的注册来源和 10.1 的临时比较根不经该过滤，只用于核对身份，不能证明可见，也不改变名单。
+- **只读视图。** 重算采纳状态和指引适用性时只读无 `toolStep` 的当前视图。`selectBaseRoot`、`registrations` 属 TypeScript 私有实现，只用于核对根与定义身份，不替换根或服务。无法确认根、工具身份或当前绑定时按未采用处理，不因入口改名报缺失，也不新增任何限制。
+- **rc.3/4 的按名过滤根。** `dsh-tool-registry-native` 新增 `allow`（已核实 rc.3、rc.4 `src/index.ts:14–44` 相同；rc.1、rc.2 没有此项）：省略时仍是 `NativeToolRegistry`，`[]` 全关；配置后 `setRoot` 收到普通对象，`register`、`include` 转给内部的 `NativeToolRegistry`，`get` 只放行名单内的名字，`getAll` 按名字过滤。随包只有 `chat` 配置了 `[web_search, web_fetch]`，standard、cordis、ptc 未配置。本包不按 `instanceof` 识别该对象，`toolView` 以实际视图为准：无步骤时读 `tools.getAll(scope)`，有步骤时取 `toolStep.declarations` 并用 `declares` 核对同一对象，两者都已经过该过滤。名单滤掉 `async_wait` 或交付入口的会话按未采用处理。`registrations`、PTC `bindings` 的注册来源和 10.1 的临时比较根不经该过滤，只用于核对身份，不能证明可见，也不改变名单。
 
 **以会话实际预设为准。** 用 `agentPresets.composedPreset(agent.ctx)` 读会话**实际**组合（已核实：`dsh-agent-preset-registry/src/index.ts:360`；`presetForSession(session)` 读的是日志记录，恢复会话时才有值）。未独立选择预设的子代理经 `composeFrom` 加入父预设的同一修订（`index.ts:340–354`），独立选择则由 `dsh-subagent/src/child-agent.ts:182–197` 调用 `mount`——这意味着绑定名单对子代理同样成立，提问接管要另外用 `session.header.origin !== 'subagent'` 排除（第 11 章）。
 
 ### 1.3 功能绑定（boundPresets）
 
-「适用预设」名单是 3.4 表中所有功能的共同条件（需求 3.4、3.6）：异步纪律提示段、静默失败防护、提问接管、工作指引与工具关闭。统一实现为一个**预设判定器**（开发目标）：
+「适用预设」名单是 3.4 表中所有功能的共同条件（需求 3.4、3.6）：异步纪律提示段、静默失败防护、提问接管、轻量模型 Token 消耗优化的指引注入。统一实现为一个**预设判定器**（开发目标）：
 
 ```
 bound(agent): boolean
   = boundPresets（当前生效设置）包含 agentPresets.composedPreset(agent.ctx)
 ```
 
-`bound(agent)` 在每次重算时现读，不跨步骤缓存：第 3 章的快照在步骤边界切换，所以设置保存后，空闲会话立即生效、运行中会话从下一步骤生效（需求 3.6.3）；静默失败防护与提问接管在每次调用时现读。空数组表示不绑定任何预设，不停止异步工具本身。
+`bound(agent)` 在每次重算时现读，不跨步骤缓存：第 3 章的快照在步骤边界切换，所以设置保存后，空闲会话立即生效、运行中会话从下一步骤生效（需求 3.6.2）；静默失败防护与提问接管在每次调用时现读。空数组表示不绑定任何预设，不停止异步工具本身。
 
 `composedPreset` 在 Agent 组合尚未绑定时返回 `undefined`（例如无预设的自由组合），判定为未绑定。
 
@@ -125,7 +125,8 @@ bound(agent): boolean
 - `async_goal` 单列：两随包预设、`standard`、`cordis` 和自建预设都不加该行。开启后仅合资格直调请求可用；PTC 模型清单、程序绑定、指引均无此工具。新步骤与同一步重试分开核对（10.2、10.5）。
 - 隐藏生效：在两预设的新会话里让模型调用 `job_output`、`wait_agent`，预期 `UNKNOWN_TOOL`；`interrupt_agent` 可见且能停止子代理（`interrupt: true`）；在宿主 `standard` 预设的会话里预期 `job_output` 可调用。自建预设三种对照（需求 3.2）：同时挂 `async_wait` + `async_run` 的自建预设 → 隐藏；只挂 `async_list_subagent_models` → 不隐藏、既有工具与消息交付不变；只挂 `async_wait` 不挂交付入口 → 不隐藏。同一组会话核对组稿：采用组合的 Agent 的 `tool:jobs` 段只含宿主前两句与本包收集句，不含 `job_output`；`standard` 会话的 `tool:jobs` 段是宿主原句。
 - 控制器：自建预设只挂 `async_run`、只挂 `async_workflow`（都没有 `tool-jobs` 行）各一例，作业能启动并在结算后交付一次（4.1）。
-- rc.3/4 过滤根：自建预设挂 `native-tool-registry` 并配置 `allow`，名单内外各取本包工具，核对 `tools.getAll` 与模型清单一致、名单外调用得 `UNKNOWN_TOOL`；随包 `chat` 会话不出现本包工具。- 补回判定（`test/delivery-host.test.mjs:89–162`，四版各跑一次）：只挂 `async_wait` + `async_workflow` 并关闭工作流后，依次核 (a) 只有本包限制：采用，`job_output`/`wait_agent` 隐藏，本包交付；(b) 另一插件在同一 Agent 上 `restrict({ deny: ['async_workflow'] })`：不采用，两个入口恢复、按宿主原生通知读取，`async_wait` 仍可用；(c) 撤销该限制：恢复采用；(d) 同一 Agent 上限制 `async_wait`：不采用也不能等待，撤销后恢复；(e) rc.3/4 在 `agent.ctx` 另选更近的 `allow` 根：名单不含 `async_workflow` 时不采用，含时采用。另在自建预设层分别改 `allow` 不含该名字、在父作用域加 `restrict`、切换到无该行的预设，核对不补回。
+- rc.3/4 过滤根：自建预设挂 `native-tool-registry` 并配置 `allow`，名单内外各取本包工具，核对 `tools.getAll` 与模型清单一致、名单外调用得 `UNKNOWN_TOOL`；随包 `chat` 会话不出现本包工具。
+- 采用判定（`test/delivery-host.test.mjs:89–162`，四版各跑一次）：只挂 `async_wait` + `async_workflow` 的自建预设，依次核 (a) 无其他限制：采用，`job_output`/`wait_agent` 隐藏，本包交付；(b) 另一插件在同一 Agent 上 `restrict({ deny: ['async_workflow'] })`：不采用，两个入口恢复、按宿主原生通知读取，`async_wait` 仍可用；(c) 撤销该限制：恢复采用；(d) 同一 Agent 上限制 `async_wait`：不采用也不能等待，撤销后恢复；(e) rc.3/4 在 `agent.ctx` 另选更近的 `allow` 根：名单不含 `async_workflow` 时不采用，含时采用。本包不施加工具关闭，没有需要补回的本包限制。
 - 生命周期：V-LIFE-1～4（第 16 章）。
 
 ## 2. 配置与设置界面
@@ -147,23 +148,25 @@ bound(agent): boolean
 **装载与运行值。**
 
 - `lib/host-schema.js` 只在 `settings` 上标一次 `.volatile()`，不在子字段重复标记。`loose(schema)` 用 `z.union([schema, z.any()])` 接收损坏原值供修复；不使用会丢失原值的异常回退或无法序列化的 `transform`。即使设置页为 `auto: false`，`describe()` 仍要序列化 schema（`schemastery/src/index.ts:488–552`、`dsh-settings/src/index.ts:304–343`）。
-- `lib/config.js` 定义默认值、合法范围、字段间约束和校验方法。描述、等待预算和提问计时按各自约定的时点读运行快照；工作指引和工具限制按第 3 章逐步切换，目标继续按第 10 章逐次请求判断。
+- `lib/config.js` 定义默认值、合法范围、字段间约束和校验方法。描述、等待预算和提问计时按各自约定的时点读运行快照；Token 消耗优化的指引段按第 3 章逐步切换，目标继续按第 10 章逐次请求判断。
 - `agentLang`、`uiLang` 两个语言字段各自生效（需求 5.3）。
 
-**「应用所选设置」与各预设选择。** 以下是合并并补齐默认值后的运行形态，不是一次保存的数据：
+**「轻量模型 Token 消耗优化」与各预设选择。** 以下是合并并补齐默认值后的运行形态，不是一次保存的数据：
 
 ```
 guidanceAndTools: {
-  enabled: boolean            // 「应用所选设置」，默认 false
-  presets: {                  // 键为预设 ID
-    [presetId]: { guidance: string[], tools: { schedule: 'none'|'queries'|'all', asyncWorkflow: boolean, workflow: boolean, pluginManager: boolean, pluginMarket: boolean, cordisInspect: boolean } }
+  mode: 'off' | 'all' | 'perPreset',   // 顶部三选一模式，默认 off
+  presets: {                           // 键为预设 ID；只在 mode 为 perPreset 时参与取值
+    [presetId]: { mode: 'off' | 'all' | 'custom', guidance: { [短句ID]: boolean } }
   }
 }
 ```
 
-- `enabled` 独立于 `presets`。以预设 ID 而非名称或列表序号区分每份选择。每个预设内，定时任务三档是一项，另外五个工具开关和各条指引分别是一项。原有 `guidance` 数组按完整选择读取：列出的短句 ID 为选中，未列出的为未选中，空数组明确全不选。不得把原来的明确取消读成缺省。为保留单条继承，新增稀疏写法 `guidance: { [短句ID]: boolean }`；按 `lib/config.js` 的 `GUIDANCE_IDS` 校验、按需求 5.7.13 原文顺序生成运行数组，不保存原文。修改已有数组时只在本层把原选择等价展开为这 16 项，再应用单项修改；不从其他层展开。只修改工具或总开关时，原数组不变。
-- 按各层原始键的并集取预设，逐项从高到低查找。`false`、`none` 和明确空选都是自身值，缺项才继承。逐层校验容器与已出现的键，合并后再校验完整形态。不能仅因片段缺 `enabled`、`presets`、`guidance` 或部分 `tools` 就视为损坏；类型错误、重复或非法 ID 仍按 2.2 处理。保留名单外或目录暂缺的记录，运行时按 3.1 筛选，不迁移同名记录。旧的完整配置无需重写即可使用，不能事后猜测哪些显式键曾由旧表单补齐。
-- 例如 A、B 两个方案的 `standard` 选择不同，HOME 只覆盖语言。A 仅打开总开关时，HOME 在原值上只增加 `guidanceAndTools: { enabled: true }`。B 也可能开启，但只能应用 B 自己已绑定的选择，不能收到 A 的指引或工具限制。A 再把 `standard` 的 `schedule` 改为 `none` 时，HOME 只新增这一路径；B 的同一项可能受影响，其他工具、指引和预设继续分别继承。共享影响在操作前提示（13.1）。
+- **存储键沿用 `guidanceAndTools`。** 需求 5.2 要求「读取旧版 `guidanceAndTools` 配置时平滑兼容，忽略已移除的关闭工具字段」：同一键才能让旧文件里的记录继续被读到；换键会让这些记录变成无人读取的未知键，还得写迁移。分层取值、`_asyncToolsOverride` 标记、按叶子编辑、整批清除和嵌套修复都按这个组名工作，形状改变只发生在组内。不迁移、不改写旧文件，兼容只是下文的读取规则。
+- 三个叶子。顶部 `mode` 是一项；`all` 对名单内全部预设备注全部适用指引，`perPreset` 按各预设自己的记录取值，未列出记录的预设按 `off`。预设记录的 `mode` 与 `guidance` 各是一项：`guidance` 只在 `custom` 时读取，稀疏写法 `{ [短句ID]: boolean }` 按 `lib/config.js` 的 `GUIDANCE_IDS` 校验、按需求 5.7.13 原文顺序生成运行数组，不保存原文；`custom` 下全部未选是合法状态，该预设不注入任何短句。以预设 ID 而非名称或列表序号区分每份记录。不得把原来的明确取消读成缺省。修改已有旧数组时只在本层把原选择等价展开为这 16 项，再应用单项修改；不从其他层展开。只改模式时，原选择不变。
+- **旧文件读取规则。** 顶部模式按层从高到低取第一个出现的 `mode`；某层 `mode` 缺席而 `enabled` 是布尔值时由它换算：`false` → `off`，`true` → `perPreset`（每个预设注入的内容与换算前一致：有选择的预设为 `custom`，其余为 `off`）；同一层同时有 `mode` 与 `enabled` 只读 `mode`，`enabled` 不是布尔值时当作缺席，不产生诊断。预设记录的模式同样按层取第一个出现的 `mode`；各层都没有时，按叶子规则合并后的 `guidance` 选择非空 → `custom`，否则 → `off`。旧版 `tools` 子对象不是本包字段：不校验、不产生诊断、不形成叶子、不施加任何限制；该层因其他编辑被改写时随原记录保留，整批清除或移除该预设记录时一并删除（需求 3.6.1、8.6 第 4 条）。
+- 按各层原始键的并集取预设，逐项从高到低查找：先看有没有记录，再按 `mode`、`guidance` 各自的叶子取值。`false`、`off` 和明确空选都是自身值，缺项才继承。逐层校验容器与已出现的键，合并后再校验完整形态。不能仅因片段缺 `mode`、`presets`、预设记录的 `mode` 或部分 `guidance` 就视为损坏；类型错误、重复或非法 ID 仍按 2.2 处理。保留名单外或目录暂缺的记录，运行时按 3.1 筛选，不迁移同名记录。旧的完整配置无需重写即可使用，不能事后猜测哪些显式键曾由旧表单补齐。
+- 例如 A、B 两个方案的 `standard` 选择不同，HOME 只覆盖语言。A 只选「全部开启」时，HOME 在原值上只增加 `guidanceAndTools: { mode: 'all' }`。B 也可能开启，但只能应用 B 自己已绑定的预设记录，不能收到 A 的指引。A 再把 `standard` 改为「自选条目」并勾选两条时，HOME 只新增 `presets.standard.mode` 与两个短句路径；B 的同一项可能受影响，其他预设继续分别继承。共享影响在操作前提示（13.1）。
 
 ### 2.2 校验策略：装载期放宽，保存期拒绝
 
@@ -171,23 +174,22 @@ guidanceAndTools: {
 
 **自检。** `createSettingsState` 对启动时非法的字段用合法默认值，对运行中失效的字段保留上一合法值并告警，合法字段照常更新。恢复关联字段后再检查约束。修复后撤下相应诊断，降级不改写文件。开关本身非法或设置段损坏时，即使回退值为真，也不能用它继续目标；其他字段的单项错误不影响合法开关（2.3）。
 
-**保存入口。** 设置页只暂存草稿，清空数值框暂存为 `unset`，而非空串或 `null`。`async-tools-settings/save` 经同一宿主 Gateway 调用，普通操作只含本包明确允许的 `['settings', 字段]`，工作指引与工具只接受下文列出的子项。清除与设置是不同操作。普通提交只接受变化的字段，不接受客户端指派其他行、任意嵌套路径、未知键或表达式。只有 `settings` 整段损坏、原值确属本次可编辑的用户覆盖，并且用户明确暂存整项清除时，才接受 `unset ['settings']`。服务端在锁内重查损坏类型、原值、来源和版本，先移除损坏项；如有同时明确设置的业务字段，以这些 `set` 重建稀疏对象。没有业务字段也可以单独清除，不要求修改无关字段。不得以此替换合法对象或清空仅个别字段损坏的对象，也不接受客户端传入任意整段配置。原有未知键和无关配置照旧保留。客户端入口和反馈见 13.1。
+**保存入口。** 设置页只暂存草稿，清空数值框暂存为 `unset`，而非空串或 `null`。`async-tools-settings/save` 经同一宿主 Gateway 调用，普通操作只含本包明确允许的 `['settings', 字段]`，Token 消耗优化只接受下文列出的子项。清除与设置是不同操作。普通提交只接受变化的字段，不接受客户端指派其他行、任意嵌套路径、未知键或表达式。只有 `settings` 整段损坏、原值确属本次可编辑的用户覆盖，并且用户明确暂存整项清除时，才接受 `unset ['settings']`。服务端在锁内重查损坏类型、原值、来源和版本，先移除损坏项；如有同时明确设置的业务字段，以这些 `set` 重建稀疏对象。没有业务字段也可以单独清除，不要求修改无关字段。不得以此替换合法对象或清空仅个别字段损坏的对象，也不接受客户端传入任意整段配置。原有未知键和无关配置照旧保留。客户端入口和反馈见 13.1。
 
-**指引与工具只提交明确操作。** 正常编辑 `settings.guidanceAndTools` 时只允许 `enabled`、`presets → 预设 ID → guidance → 短句 ID` 和 `presets → 预设 ID → tools → 固定工具键`。用分段数组传路径，预设 ID 是不拆分的非空字符串，按自身键存取；不能经点号解路径或沿原型链写入。禁止整组替换和重复、重叠操作。按 5.4.2 保留暂时取消绑定前已编辑的草稿，保存时同一份提交处理名单及各预设的变更。预览、限制、锁内重查、写后核实和冲突判断都用这些独立路径，不用规范化后的整组对象作差异。
+**指引只提交明确操作。** 正常编辑 `settings.guidanceAndTools` 时只允许 `mode`、`presets → 预设 ID → mode` 和 `presets → 预设 ID → guidance → 短句 ID`。用分段数组传路径，预设 ID 是不拆分的非空字符串，按自身键存取；不能经点号解路径或沿原型链写入。禁止整组替换和重复、重叠操作。按 5.4.2 保留暂时取消绑定前已编辑的草稿，保存时同一份提交处理名单及各预设的变更。预览、限制、锁内重查、写后核实和冲突判断都用这些独立路径，不用规范化后的整组对象作差异。保存不等待任何工具供应读取：`settings-state.js` 的 `state`、`preview`、`save` 都不再调用 `toolStatus`/`toolSupply`，回执里没有 `toolStatus` 与 `operations`。
 
-**新增关闭先核对供应。** 凡把工具项设为关闭值（布尔项 `true`，定时任务 `queries` 或 `all`）都是新增关闭；提交含新增关闭时，`preview` 和 `save` 各读一次当次供应状态（3.2 第 6 条）：只有 `provided` 才接受，定时任务为 `partial` 时只接受 `all`；同一值只有在写入层已经保存时才算已有选择，下层继承来的同值不放行。从开始读取到锁内重查之间供应发生变化（`tools/change`、相关 fiber 激活、`loader/volatile-update`、插件管理操作结算都会使供应版本递增），或读取结果本身不稳定时，该项按 `toolStatus: unknown` 以 `invalid` 拒绝，整次不写。撤销关闭（`false`、`none`）和清除不受此限。设置页按同一状态决定新关闭入口（13.1）。
+- `set` 只建立必要的本层容器和指定键，不补同组其他子项，也不改写同层的旧 `enabled` 或 `tools`。`unset` 只删该键，再从内到外移除已空的本层容器。清除同预设的一条指引，不能清除其余指引；清除模式也不能删除任何预设。用户取消选择是明确的 `false`，不是清除。
+- 保留 5.7.13 的全部预设清除，另行确认。客户端提交明确的批量清除意图而非通配路径；服务端在锁内从原始记录枚举所有相关子项，包括未勾选、目录缺席的预设及其旧 `tools` 子对象，不包含顶部模式。只有本次能完整移除全部相应自定义选择、不遗留下层自定义时才显示该入口和全部清除原文；否则保留各项确实可执行的操作。清除后所有预设恢复默认关闭（需求 5.4.2 的清除前说明）。不得用一次全组删除代替单项清除或删掉未确认的草稿。
 
-- `set` 只建立必要的本层容器和指定键，不补同组其他子项。`unset` 只删该键，再从内到外移除已空的本层容器。清除同预设的一条指引，不能清除其余指引或工具；清除总开关也不能删除任何预设。用户取消选择是明确的 `false` 或 `none`，不是清除。
-- 保留 5.7.13 的全部预设清除，另行确认。客户端提交明确的批量清除意图而非通配路径；服务端在锁内从原始记录枚举所有相关子项，包括未勾选、目录缺席的预设，不包含总开关。只有本次能完整移除全部相应自定义选择、不遗留下层自定义时才显示该入口和全部清除原文；否则保留各项确实可执行的操作。不得用一次全组删除代替单项清除或删掉未确认的草稿。
-
-**嵌套损坏只修复出错的部分。** 按当前原始层查明哪个键或旧数组元素不合法，再生成降级和修复记录，不能先把坏值规范化为空选。判定不依赖预设是否已勾选或目录能否读到。每条记录有本次分层版本内唯一且重读时稳定的 `issueId`。同一旧数组的所有错误元素合为一条记录，完整列出每处原下标与原值。服务端保留实际来源、原始分段路径、原值及错误种类；客户端只得到允许展示的原值、定位信息和适用操作。降级也以该范围为限，其他合法选择和工具照常按 3.6 使用。
+**嵌套损坏只修复出错的部分。** 按当前原始层查明哪个键或旧数组元素不合法，再生成降级和修复记录，不能先把坏值规范化为空选。判定不依赖预设是否已勾选或目录能否读到。每条记录有本次分层版本内唯一且重读时稳定的 `issueId`。同一旧数组的所有错误元素合为一条记录，完整列出每处原下标与原值。服务端保留实际来源、原始分段路径、原值及错误种类；客户端只得到允许展示的原值、定位信息和适用操作。降级也以该范围为限，其他合法选择照常按第 3 章使用。旧 `enabled`、`tools` 不在修复范围：前者只在是布尔值时参与换算，后者不读取。
 
 | 原始输入 | 最小修复单位和结果 |
 | --- | --- |
-| `presets[p].guidance` 为字符串等无法解释的内容 | 仅移除本层预设 `p` 的 `guidance` 键，预览它将继承的选择。保留同一预设的 `tools`、其他预设、总开关和名单 |
+| `mode`（顶部或某份预设记录）不是三个合法值之一 | 仅移除本层的这个 `mode` 键，预览它将继承的模式；下层只有旧 `enabled` 时按换算结果显示 |
+| `presets[p].guidance` 为字符串等无法解释的内容 | 仅移除本层预设 `p` 的 `guidance` 键，预览它将继承的选择。保留同一预设的 `mode`、其他预设、顶部模式和名单 |
 | `guidance` 是旧数组，夹有未知 ID、非字符串或重复项 | 以本次原数组和原始下标定位错误元素。移除非法元素及重复项中后出现的副本，保留首次出现的合法选择、原顺序和旧数组的完整选择语义。若原数组非空且全是坏项，清除的是无有效内容的 `guidance` 覆盖，预览继承；原来合法的空数组不属故障，不能改动 |
-| `guidance` 为稀疏对象，个别短句 ID 非法或值不是布尔值；`tools` 中已知项的值非法 | 只处理对应错误键。可正常编辑的合法 ID 仍能单独改值；不因出现错误删除其他合法键，保留格式允许的无关扩展 |
-| `guidanceAndTools`、`presets`、某份预设记录或其 `tools` 本身非对象 | 只移除该损坏容器；若能逐项识别，必须继续向下定位。不能将能识别的合法对象登记成整段损坏 |
+| `guidance` 为稀疏对象，个别短句 ID 非法或值不是布尔值 | 只处理对应错误键。可正常编辑的合法 ID 仍能单独改值；不因出现错误删除其他合法键，保留格式允许的无关扩展 |
+| `guidanceAndTools`、`presets` 或某份预设记录本身非对象 | 只移除该损坏容器；若能逐项识别，必须继续向下定位。不能将能识别的合法对象登记成整段损坏 |
 
 1. **明确暂存。** 除普通叶子操作外，`preview` 和 `save` 接受专用的 `clearInvalid(issueId)`，只表示用户要求清除已标出的非法原值。错误数组按同一预设的这一份数组集中列出所有坏项和各自位置，一次确认只处理列出的错误。除去错误后不得带入未编辑的继承值或默认键。内容、范围或原始位置变化就要求重新核对，不能指向新露出的下层值。无需切换预设、改变名单或另改一个合法字段。
 2. **先预演，锁内再核实。** 按下文同一版本在原始副本上先执行最小修复，再合并不重叠的明确修改；按写后层次重新校验，返回保留项、继承项、实际生效与待保存的区别，以及剩余问题。宿主编辑锁内重新定位本行、原层、路径、整份原数组及错误下标，重跑校验，确认该项仍坏且本次可原位修复。拒绝任意路径、客户端传入的替换对象、已合法项、重复标识，以及与整批清除、祖先或后代修改重叠的操作。`issueId` 由客户端看到的分层版本、来源、路径和原值算出：提交的版本已过期时仍整次不写，但锁内按同一来源、路径和原值能重新找到的坏项继续参与校验，使拒绝原因反映当下能核实的限制（跨层、位置或连删）；已消失或已变化的标识跳过，不指向新露出的值；没有任何修复能匹配时按冲突拒绝。任一项受限或仍有非法输入时整次不写；跨文件、只读和来源不明按下表处理。
@@ -269,13 +271,13 @@ guidanceAndTools: {
 - **采用时点。** 重挂后不打开设置页，核对原会话首个请求、指引、等待预算和提问计时。对照仅改文件、预演、写入中、本行已采用后其他组件报错，以及编辑器恢复旧值。检查只改下层时同修订通知仍刷新页面；反复查询不触发方案读取、迁移或额外模型请求。入口：`test/settings-remount.test.mjs`。
 - **原子保存。** 分别在 profile 和 HOME 验证同值覆盖、最后一项清除、同文件多条记录和只含 `disabled` 的末项。比较写前、写后各原始记录及实际来源，核实只改目标位置。验证直接提交非法输入、并发换序、旧草稿、跨层清除和会连带恢复无关设置的删除均不误写。对照写前拒绝、写后恢复、恢复失败和响应丢失，核对反馈、草稿及运行值。入口：`test/settings-position.test.mjs`、`test/settings-save.test.mjs`。
 - **分散保存。** 两个方案共用 HOME，核对界面语言、各自开关及等待时长。只改语言不得复制方案开关。用两语真实页面对照单文件、跨层受限、限制解除和读不到来源；检查操作前的共享影响、单项撤销、复制内容与手动取文、草稿和焦点。用有权和只读账户核对实际返回的位置。按同版参考完成备份、修改及恢复。
-- **按预设编辑。** 分别修改总开关、指引和工具，逐项及整批清除。覆盖未关联预设、同名不同 ID、旧数组与稀疏选择、损坏项与合法兄弟项并存。核对最小修复、撤销、预演、原层差异及关联后真实工具和指引；比较目录缺席、读取失败、预设损坏和恢复。入口：`test/settings-sparse.test.mjs`。
+- **按预设编辑。** 分别修改顶部模式、预设模式和指引，逐项及整批清除。覆盖未关联预设、同名不同 ID、旧数组与稀疏选择、只含旧 `enabled`/`tools` 的文件、损坏项与合法兄弟项并存。核对旧 `tools` 不产生诊断或限制、最小修复、撤销、预演、原层差异及关联后真实注入的指引；比较目录缺席、读取失败、预设损坏和恢复。入口：`test/settings-sparse.test.mjs`。
 
-## 3. 工作指引与工具关闭
+## 3. 轻量模型 Token 消耗优化
 
 ### 3.1 输入事实与归属
 
-用户在「适用预设」勾选的预设上保存两组选择：工作指引（短句 ID 列表）和工具关闭（2.1 的形状）。插件只在「应用所选设置」开启且会话实际预设在名单内时应用（需求 3.6）。对象按会话**实际组合**确认，不按预设文件推断：某项工具是否由该预设提供，以 `agent.ctx.tools` 对该 Agent 的可见清单为准。
+用户在「适用预设」勾选的预设上保存一份模式选择：顶部三选一（`off`/`all`/`perPreset`），`perPreset` 下各预设自己的 `off`/`all`/`custom` 与自选短句（2.1 的形状）。插件只在顶部模式不是 `off`、会话实际预设在名单内时注入（需求 3.6）。对象按会话**实际组合**确认，不按预设文件推断：某条短句依赖的工具是否对该 Agent 可用，以 1.2 的实际视图为准。本包不再提供按预设动态关闭工具（需求 3.6）：预设的工具清单只由预设文件和其他插件决定，本包对工具清单的唯一干预是异步核心所需的 `job_output`/`wait_agent` 隐藏（1.2）和工作流子代理的 `send_message`/`interrupt_agent` 限制（3.2 第 4 条）。
 
 ### 3.2 状态变化：按步骤边界切换
 
@@ -283,58 +285,54 @@ guidanceAndTools: {
 
 ```
 Map<Agent, {
-  applied: SettingsSnapshot | null,        // 当前步骤清单与指引段共用的已施加快照
-  deny: Set<toolName>,                      // applied 对应的工具限制
-  disposers: Map<toolName, () => void>,
+  applied: SettingsSnapshot | null,        // 当前步骤的指引段、隐藏与子代理限制共用的已施加快照
+  disposers: Map<'adopted' | 'workflowChild', () => void>,
   pending: SettingsSnapshot | null          // 运行中收到的新快照，等步骤边界再施加
 }>
 ```
 
-`SettingsSnapshot` 含：总开关、绑定名单、该预设的指引选择与工具选择、`agentLang`、`bound(agent)` 的判定结果。它在一次重算内一次性读取并冻结；同一步骤的组稿与限制都读这一份。
+`SettingsSnapshot` 含：顶部模式、绑定名单、该预设的模式与短句选择、`agentLang`、`adopted(agent)` 与 `workflow.has(agent)` 的判定结果。它在一次重算内一次性读取并冻结；同一步骤的组稿与限制都读这一份。
 
-**为什么必须在步骤边界。** 已核实 `dsh-tools/src/index.ts:559–561`：每次工具执行都用**当前** `root.get(name, scope)` 与 `toolStep.declares(entry)` 两项核对；PTC 的程序内绑定同样按当前 scope 解析（`dsh-tool-registry-ptc/src/index.ts:196–205`）。`ToolStep.capture` 只冻结「声明过哪些工具」，不冻结 `restrict` 视图。所以对运行中的步骤立即 `restrict()`，会让已捕获步骤中尚未执行的调用（Native 与 PTC 程序绑定都一样）以 `UNKNOWN_TOOL` 失败——这违反需求 3.6.3「已经确定清单的步骤……不因本次调整失去原入口」。附录 B 第 5 条说的就是这个。
+**为什么必须在步骤边界。** 已核实 `dsh-tools/src/index.ts:559–561`：每次工具执行都用**当前** `root.get(name, scope)` 与 `toolStep.declares(entry)` 两项核对；PTC 的程序内绑定同样按当前 scope 解析（`dsh-tool-registry-ptc/src/index.ts:196–205`）。`ToolStep.capture` 只冻结「声明过哪些工具」，不冻结 `restrict` 视图。所以对运行中的步骤立即 `restrict()` 或解除，会让已捕获步骤中尚未执行的调用（Native 与 PTC 程序绑定都一样）以 `UNKNOWN_TOOL` 失败——这违反需求 3.6.2「当前已开始的步骤和同一步重试沿用原提示」。附录 B 第 5 条说的就是这个。
 
 **重算规则：**
 
 1. **尚未捕获清单时立即施加。** `guidance.js` 的 `refreshState` 在允许延迟、Agent 正运行且已有捕获记录或回合尚不明确时暂存 `pending`。`turn/start`、`step/end` 与 `turn/end` 清除捕获标记并处理待应用的设置。两版 `dsh-agent-loop/src/agent.ts:375–383` 在 `step/end` 后仍可等待 `agent/turn-stopping`，收到下一步消息后不经过 `turn/start` 就再次捕获。因此空闲、首次捕获前及两步之间都应同步施加最新确认设置；不能把整个运行回合当成一个步骤。
 2. **从捕获到步骤结束保持不变。** 按实际 Agent、Session、活动回合和 `ToolStep` 保存已捕获状态。`agent.ts:286–311,324–349` 捕获后同步进入 `assemble`；在常驻指引段的同步提供者入口、任何空段提前返回之前，以组稿携带的 `toolStep` 和同一活动主体标记已捕获（两版 `dsh-system-prompt/src/index.ts:762–805`），不能等 `agent/pre-step` 或 `step/start`。不把工具目录查询、无 `toolStep` 的上下文刷新和非运行预览当作捕获。组稿异步等待、模型请求、同一步重试与工具执行期间只更新 `pending`。`step/start` 关联当步序号；匹配的 `step/end` 同步清掉已捕获状态并施加最新选择，即使没有 `pending` 也要解除该步占用。拒绝提案、空输入、异常未开步时在 `turn/end` 或离开运行状态时清理并重算；重挂时已有活动步骤先核实实际步骤边界，不把未知的在途调用当作空闲。
-3. **Agent 创建时**（`agent/created`，全局监听）：新 Agent 尚未捕获步骤，按第 1 条立即施加——两预设的新 Agent 第一步就看不到 `job_output`/`wait_agent` 与被关闭的工具，指引段在第一次组稿就已存在。
-4. **预设切换**（`agent-preset/selected`）：按第 1 或第 2 条处理，取决于是否已有未结束的捕获步骤。切换预设会发 `tools/change`，重算读切换后的 `composedPreset`。
-5. **Agent 结束**（`agent/disposed`）：释放全部 disposer，删除记录。`pending` 未施加的随记录丢弃（Agent 已结束，没有下一次步骤）。
-6. **触发源**：第 2 章确认生效的配置变化、`tools/change`、预设切换和 Agent 创建。目标继续独立核对许可，不随本节的 `pending` 状态切换（10.2）。
+3. **Agent 创建时**（`agent/created`，全局监听）：新 Agent 尚未捕获步骤，按第 1 条立即施加——两预设的新 Agent 第一步就看不到 `job_output`/`wait_agent`，指引段在第一次组稿就已存在。
+4. **工作流子代理**：`workflow-identity.js` 按 9.2 的实际运行和子 Agent 实例登记身份；`guidance.js` 通过 `workflow.has(agent)` 判定，在首个 `ToolStep.capture` 前施加 `send_message`、`interrupt_agent` 限制和 3.3 的身份说明。普通委派的描述可以与工作流任务相同，所以不按描述判定。普通委派、后续恢复的同 ID 实例和原生工作流分别对照。
+5. **预设切换**（`agent-preset/selected`）：按第 1 或第 2 条处理，取决于是否已有未结束的捕获步骤。切换预设会发 `tools/change`，重算读切换后的 `composedPreset`。
+6. **Agent 结束**（`agent/disposed`）：释放全部 disposer，删除记录。`pending` 未施加的随记录丢弃（Agent 已结束，没有下一次步骤）。
+7. **触发源**：第 2 章确认生效的配置变化、`tools/change`、预设切换和 Agent 创建。目标继续独立核对许可，不随本节的 `pending` 状态切换（10.2）。
 
 **重入保护。** `restrict()` 的施加与解除都同步发 `tools/change`（已核实 `dsh-scope/src/store.ts:257–262`、`dsh-tools/src/index.ts:121–122,295`），而 `tools/change` 本身是重算触发源：disposer 尚未返回时，本包的重算监听器会被再次调用。规则：
 
 - 同步事件派发中不重入：监听器持有「正在施加」标记，期间到达的 `tools/change` 只记一次「需再核对」，不立即重算。
-- disposer 登记进 `disposers` 之后才视为已施加；调用解除并从 `disposers` 移除之后才视为已解除。中途抛错的名字不算已施加，记 `failed`。
-- 每次重算以**实际限制清单**（`disposers` 的键集）与目标集合做差集后决定施加或解除，不拿上一次的意图集合比较，所以被重入打断的半成品在下一次核对时被修正。
-- 设置文件按 2.2 一次提交；会话内的限制逐工具施加、核对和解除。某项失败不撤下同批成功项。按实际入口名记录方向与 `failed/unknown`，核实恢复后只撤对应诊断。不从设置保存成功推断所有会话已应用。
+- disposer 登记进 `disposers` 之后才视为已施加；调用解除并从 `disposers` 移除之后才视为已解除。中途抛错的名字不算已施加，写 stderr 一行。
+- 每次重算以**实际限制集合**（`disposers` 的键集）与目标集合做差集后决定施加或解除，不拿上一次的意图集合比较，所以被重入打断的半成品在下一次核对时被修正。
 - 「需再核对」在当前派发结束后处理一次；实际清单与目标一致时无事发生。
 - Agent 结束、预设切换或行卸载时按 `disposers` 逐项释放；同一 disposer 重复释放无副作用。
 
-**同一快照同时决定指引与清单。** 已核实：每步的顺序是 `ToolStep.capture` → `systemPrompt.assemble` → `agent/pre-step` → 模型请求（`dsh-agent-loop/src/agent.ts` 的 `preStep`）。指引段 `text` 函数在 `assemble` 时求值；若它直接读 volatile 配置而限制在别处切换，保存恰好落在「捕获之后、组稿之前」时，会出现新指引配旧清单。所以指引段 `text(agent)` 读的是该 Agent 的 `applied` 快照（不是 volatile 当前值），与该步骤的清单来源相同；`pending` 在步骤边界一并切换两者。空闲 Agent 没有 `applied` 时，`text` 现算一份快照并缓存为 `applied`——这与第 1 条的「立即施加」是同一次读取。
+**同一快照同时决定指引与隐藏。** 已核实：每步的顺序是 `ToolStep.capture` → `systemPrompt.assemble` → `agent/pre-step` → 模型请求（`dsh-agent-loop/src/agent.ts` 的 `preStep`）。指引段 `text` 函数在 `assemble` 时求值；若它直接读 volatile 配置而限制在别处切换，保存恰好落在「捕获之后、组稿之前」时，会出现新指引配旧清单。所以指引段 `text(agent)` 读的是该 Agent 的 `applied` 快照（不是 volatile 当前值），与该步骤的限制来源相同；`pending` 在步骤边界一并切换两者。空闲 Agent 没有 `applied` 时，`text` 现算一份快照并缓存为 `applied`——这与第 1 条的「立即施加」是同一次读取。
 
 **重算内容（一次读取、一份快照）：**
 
-1. 先按 1.2 取可选关闭前的 `adopted`。采纳时隐藏 `job_output`、`wait_agent`，保留收集指引、既有作业交付和恢复；不受 3.6 的绑定、总开关或工作流选择影响。按真实组合和原有权限接管，不借被隐藏的工具执行额外操作。
-2. `bound(agent)` 为假或总开关关闭 → 工具关闭部分为空集，指引段为空；否则读该预设的 `tools` 选择，按需求 3.6.2 的表映射为工具名：定时任务 `none → {}`、`queries → {schedule_create, schedule_edit}`、`all → {schedule_create, schedule_edit, schedule_list, schedule_view}`（已核实 `dsh-tool-schedule/src/index.ts:373–440` 的四个工具名）；`asyncWorkflow → async_workflow`；`workflow → workflow`；`pluginManager → plugin_manager`；`pluginMarket → plugin_market`；`cordisInspect → cordis_inspect`（已核实三者的工具名）。
-3. **Native 根**：只对「该预设这一代确实由对应提供者注册」的工具施加限制：按 Cordis 实际装载的提供者 fiber，要求 fiber 在 Agent 的直接父作用域（预设层）、Agent 作用域就是它自己；`schedule`/`pluginMarket` 查提供者 fiber 下 service-injection 子 fiber 的 `tools.register()` 效果数（分别 4 个/1 个），`workflow` 要求提供者 fiber 的 `toolName` 为 `workflow` 且注册 1 个，`pluginManager`/`cordisInspect` 查提供者 fiber 直接注册 1 个；只有 `asyncWorkflow` 看该层的引擎隔离组（`shared.workflowScopes`）。只对提供且用户选关闭的名字施加 `deny`，不宣称未提供的已关闭；暂缺的工具不施加，也不记为关闭成功，用户已保存的选择保留。对用户选关闭的名字施加后按 1.2 的实际视图核对：无法取得可验证的定义清单时记为未确认；否则仍看到原定义即记为关闭失败。`restrict` 只限制继承贡献，Agent 自身注册或 `tools.include` 接入的同名贡献不受限制；同名替换不按原定义处理（需求 3.6.2、5.7.4）。设置页的供应状态另有来源（第 6 条），不取每个会话的这份结果。
-4. **PTC 根与 Native 根共用提供者判断。** 当前 `snapshotFor` 已用 `providesTool` 过滤，不能改成对所有勾选名称直接 `deny`。按第 3 条核实本代提供者、预设层和实际定义，在 1.2 的相应视图逐名确认，只限制该来源的继承项。限制已施加时以未受本 Agent 限制的原提供层复核来源，不能因本包已隐藏它就误判暂缺。限制记录绑定提供者和作用域代；换代、同名替换或无法再确认时撤下旧限制，不把同名新定义接到旧选择上。施加后按本 Agent 的实际绑定复核结果；可确认仍能调用原定义才算失败，无法核对按未确认，其他来源的同名项不是原定义。保留程序入口、其他绑定和引擎。
-5. 与当前实际限制集合比较：新增的名字调用 `agent.ctx.tools.restrict({ deny: [name] })`（每个名字一个 disposer，便于逐项解除），移除的名字调用对应 disposer。`job_output`/`wait_agent` 与用户关闭的工具走同一条比较路径，所以预设切换导致 `adopted` 由真变假时，这两个 deny 也会在步骤边界解除。
-6. **设置页的供应状态。** `guidance.js` 先查 `agentPresets.compositionInventory()`，再在 `acquireScope(id)` 返回的预设作用域内核对提供者和可见名（1.2）。明确没有或静态禁用为 `missing`；当前确有提供为 `provided`，定时工具只有部分入口为 `partial`。有明确启用条件且已确认条件未满足为 `conditional`，例如需要 `profileContext` 的管理工具；不自行执行任意条件表达式。作用域读取异常、超出 1500 ms 或未取得该项时为 `unknown`，预设损坏或清单结构错误为 `failed`。只有成功取得完整空清单才报空。新增关闭按 2.2 检查，暂缺时保留已有记录与撤销。页面区分 `conditional` 与 `unknown`，按需求 5.7.13 选择具体原因和操作，已知按条件提供但无更具体说明才用通用条件句。实际施加与解除的 `operations` 另列，不与供应状态混用。
-7. **工作流子代理的识别。** 普通委派的描述可以与工作流任务相同。`workflow-identity.js` 按 9.2 的实际运行和子 Agent 实例登记身份；`guidance.js` 通过 `workflow.has(agent)` 判定，在首个 `ToolStep.capture` 前施加 `send_message`、`interrupt_agent` 限制和 3.3 的身份说明。此规则与用户选择的关闭项分开。普通委派、后续恢复的同 ID 实例和原生工作流分别对照。
+1. 先按 1.2 取 `adopted`。采纳时在 `agent.ctx` 上 `restrict({ deny: ['job_output', 'wait_agent'] })`，并在同一 Agent 作用域注册 `tool:jobs` 的遮蔽段（3.3）；两者由同一个 disposer 释放，键为 `adopted`。保留收集指引、既有作业交付和恢复；不受 Token 消耗优化的绑定或模式影响。`adopted` 由真变假时（预设切换、其他插件限制或根变化），这两项在步骤边界解除。
+2. `bound(agent)` 为假、顶部模式为 `off`，或顶部模式为 `perPreset` 而该预设记录不是 `custom`/`all` → 指引段为空；`all` → 全部适用短句；`custom` → 读该预设的 `guidance` 选择。适用性按需求 3.6.2：短句依赖的工具在本步不可用时省略该短句（`text.js` 的 `GUIDANCE_TOOL_REQS`：`inspectFiles` 需 `glob`/`grep`/`read`，`targetedEdits` 需 `edit`，`delegateClearly` 需本步有可用的委派入口——本包定义的 `async_agent`/`async_workflow`，或登记在该 Agent 父作用域的原生 `subagent`/`workflow`，用 `registrations.get(name, viewer)` 核对，不读 fiber 或注册表效果）；「合并独立调用」与「合并 PTC 调用」都启用时，直调只发通用句，PTC 只发 PTC 句；只启用通用句且适用时，PTC 也发通用句（`selectTokenGuidance`）。
+3. `workflow.has(agent)` 为真时施加 `send_message`、`interrupt_agent` 的 `deny` 并遮蔽 `subagent:identity`（3.3），同一个 disposer 释放，键为 `workflowChild`。此规则与用户的指引选择分开。
+4. 与当前实际限制集合比较后施加或解除；`job_output`/`wait_agent` 与工作流子代理的两组限制各有自己的 disposer，便于分别解除。
 
-**不设 `tools.guard` 拒绝当前步骤的调用。** 清单已确定的步骤里，被关闭的工具仍可被调用到该步骤结束——这是需求 3.6.3 明确允许的；用 guard 拒绝会与需求相反。工具关闭不取消运行中的命令、编排、子代理或提问。
+**不设 `tools.guard` 拒绝当前步骤的调用。** 清单已确定的步骤里，隐藏与限制保持该步骤开始时的状态直到该步骤结束；用 guard 拒绝会与步骤边界矛盾。设置变化不取消运行中的命令、编排、子代理或提问。
 
-### 3.3 工作指引的注入与撤回
+### 3.3 指引的注入与撤回
 
 指引通过 `systemPrompt.section` 注入（已核实 `dsh-system-prompt/src/index.ts:550`，`PromptSection = {name, order, text | (ctx) => string, interpolate?, replacement?, retirement?}`）。开发目标：
 
-- 本包注册一个固定名的段，例如 `dsh-async-tools:guidance`，`order` 取 `getSectionOrder('TOOL_PWSH')` 之后、产品段之前的位置（沿用旧实现的 order 常量）。`text` 是函数，`AssembleContext` 提供 `agent` 与 `toolStep`：它读该 Agent 的 `applied` 快照（3.2，不读 volatile 当前值），按 `agentLang` 取原文、按需求 5.7.13 的行序合成一段，只发选中的适用短句。
-- **本步适用条件。** 直调按 `toolStep.declarations` 和 `declares` 核实；顶层声明不能证明程序内可调用哪些工具。PTC 按 1.2 取同一步程序绑定，核对短句依赖的全部工具；缺失或身份不明时不宣称可用。通用和 PTC 合并指引都选时只发对应模式一句；仅选通用句且适用时两种模式都发。
-- 撤回：当 `applied` 快照的 `bound(agent)` 为假、总开关关闭或选择清空时，`text` 返回空串。宿主的准入逻辑会把「之前有正文、现在为空」的段记为退休，并在**下一次组稿**追加一条「The earlier instructions from X no longer apply.」的通知（已核实 `dsh-system-prompt/src/admission.ts:54–66,180–194`；`retirement` 字段只在注册被释放时用，本包的段常驻，走的是空文本路径）。历史记录不改写，不另发变更消息，不唤醒空闲 Agent，不增加模型请求——这些都由宿主准入逻辑保证。
+- 本包注册一个固定名的段，例如 `dsh-async-tools:guidance`，`order` 取 `getSectionOrder('TOOL_PWSH')` 之后、产品段之前的位置（沿用旧实现的 order 常量）。`text` 是函数，`AssembleContext` 提供 `agent` 与 `toolStep`：它读该 Agent 的 `applied` 快照（3.2，不读 volatile 当前值），按 `agentLang` 取原文、按需求 5.7.13 的行序合成一段，只发选中的适用短句；原文已在 `text.js` 的 `GUIDANCE_TEXTS`，与需求 5.7.13 的表逐句相同。
+- **本步适用条件。** 直调按 `toolStep.declarations` 和 `declares` 核实；顶层声明不能证明程序内可调用哪些工具。PTC 按 1.2 取同一步程序绑定，核对短句依赖的全部工具；缺失或身份不明时不宣称可用。通用和 PTC 合并指引都适用时只发对应模式一句；仅通用句适用时两种模式都发（`selectTokenGuidance`，按需求 3.6.2）。
+- 撤回：当 `applied` 快照的 `bound(agent)` 为假、顶部模式为 `off` 或该预设的选择为空时，`text` 返回空串。宿主的准入逻辑会把「之前有正文、现在为空」的段记为退休，并在**下一次组稿**追加一条「The earlier instructions from X no longer apply.」的通知（已核实 `dsh-system-prompt/src/admission.ts:54–66,180–194`；`retirement` 字段只在注册被释放时用，本包的段常驻，走的是空文本路径）。历史记录不改写，不另发变更消息，不唤醒空闲 Agent，不增加模型请求——这些都由宿主准入逻辑保证。
 
-**生效时机（需求 3.6.3）。** 每次成功保存后，第一次新捕获同时使用新清单和新指引。已捕获步骤在 `step/end` 切换，两步之间的保存立即生效，不等下一回合。
+**生效时机（需求 3.6.2）。** 每次成功保存后，第一次新捕获同时使用新隐藏状态和新指引。已捕获步骤在 `step/end` 切换，两步之间的保存立即生效，不等下一回合。
 
 **异步纪律提示段。** 需求 3.1 的任务书指引、等待纪律和 ASK-01 的提问角色纪律是另一段（例如 `dsh-async-tools:discipline`），只对 `applied.bound(agent)` 为真的 Agent 发送，语言随 `applied.agentLang`。需求 4.2.4、5.7.13 和 5.8 未固定原文的 Agent-only 执行纪律、结构化返回与目标继续指引，由开发按需求 5.7.1 和 5.3 的行为契约撰写并核对，受 `agentLang` 控制，不改动已有核准原文。它不随用户的指引勾选变化，但与指引段共用同一份 `applied` 快照，保证「是否绑定」的判定一致。工作流子代理的纪律段把与委派和等待有关的句子换成与 9.3 一致的返回说明：普通任务给最终文字，结构化任务按 schema 调用 `structured_output`，不能用最后一条文字代替提交；提问与代词一句照旧，命令纪律一句按 `silentFailureGuard` 开关照旧。不发委派、等待其他代理与结束回合的说明。预设未绑定时整段为空是现有行为。
 
@@ -352,31 +350,31 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 
 ### 3.4 用户与 Agent 看到什么
 
-- 用户：设置页「工作指引与工具」组的两语原文按需求 5.7.13；「查看发给 Agent 的原文」按 `agentLang` 预览，预览使用草稿语言时显示「预览使用的是尚未保存的提示语言」。保存后，空闲会话下次发言起生效；运行中会话从当前步骤结束后的下一步起生效。
-- Agent：下一步的系统提示里多一段选中短句，或少一段已撤回的短句（带宿主的退休通知）；同一步骤的工具清单少了被关闭的工具。当前步骤未执行的调用仍按原清单执行。模型适配器是否生成「移除记录」由宿主决定（`buildRequest` 比对相邻 `request/header`，有变化才记 `developer/message`），本包不干预。
+- 用户：设置页「轻量模型 Token 消耗优化」组的两语原文按需求 5.7.13；「原文 ▾」按 `agentLang` 预览注入原文，预览使用草稿语言时显示「预览使用的是尚未保存的提示语言」。保存后，空闲会话下次发言起生效；运行中会话从当前步骤结束后的下一步起生效。
+- Agent：下一步的系统提示里多一段选中短句，或少一段已撤回的短句（带宿主的退休通知）。工具清单不受本设置影响：本包只按 1.2 隐藏 `job_output`/`wait_agent`、按 3.2 限制工作流子代理的 `send_message`/`interrupt_agent`，两者都在步骤边界切换。模型适配器是否生成「移除记录」由宿主决定（`buildRequest` 比对相邻 `request/header`，有变化才记 `developer/message`），本包不干预。
 
 ### 3.5 失败与恢复
 
 | 失败 | 处理 |
 | --- | --- |
-| `restrict` 抛「names unknown inherited tool」 | 只会在用 `allow` 时发生；本包只用 `deny`。若因宿主实现变化抛错，该项不施加、操作结果记为关闭失败；同批其他名字继续处理，已成功项不回滚（见 3.2）。设置页按「设置已保存，但插件未能关闭这个工具」提示。 |
-| 工具暂缺或同名替换 | 原选择保留，不限制替代工具。按 3.2 的提供者身份、实际绑定和限制方向分别核实；清单读取失败不报缺失，撤下旧限制不等于原工具恢复可用 |
-| 重入（`restrict()` 的同步 `tools/change`） | 按 3.2 重入保护：不重入、以实际清单做差集、失败项逐项记录且保留已成功项、释放幂等。 |
+| `restrict` 抛「names unknown inherited tool」 | 只会在用 `allow` 时发生；本包只用 `deny`。若因宿主实现变化抛错，该项不施加，写 stderr 一行；`adopted` 与 `workflowChild` 两组各自独立，一组失败不撤另一组（见 3.2）。作业交付不依赖隐藏是否成功。 |
+| 短句依赖的工具在本步不可用 | 按 3.2 第 2 条省略该短句，不宣称可用；选择保留，工具恢复可用后的下一步照常发送。 |
+| 重入（`restrict()` 的同步 `tools/change`） | 按 3.2 重入保护：不重入、以实际限制集合做差集、失败项逐项记录且保留已成功项、释放幂等。 |
 | 预设切换（首轮前 `agentPresets.select`） | `agent-preset/selected` 事件触发重算；新预设的已保存选择（如果有）被应用。 |
 | 插件停用 | 所有 disposer 随行退出调用，限制全部解除；提示段随行消失，宿主在下次组稿发退休通知。 |
 
 ### 3.6 证据方法
 
-- 组稿：在 Native 与 PTC 两种组合下，分别只选通用句、只选 PTC 句、两者都选，核对系统提示段内容；取消适用预设或关闭总开关后，核对下一步组稿含退休通知且不再含短句。
-- 限制：在同一会话、同一回合内先成功调用某工具，再勾选关闭并保存，分别在清单已确定但调用未开始、正在执行、同一步重试时保存，核对原步骤的调用结果不受影响（Native 与 PTC 程序绑定各一例）与下一步的工具清单（需求 8.6 第 3 条）。反向对照：把施加改为保存即 `restrict()`，预期同一步骤未执行的调用以 `UNKNOWN_TOOL` 失败——用这个对照证明「步骤边界」是必要的。
-- 指引与清单同步：分别在 `system-prompt/assemble` 已进入异步等待、组稿结束后的 `agent/pre-step` 和 `step/end` 后尚在等待的 `agent/turn-stopping` 保存。前两者原步不变；最后一种保存后再插话或注入 `next-step`，不发新 `turn/start`，核对同回合下一步已使用新声明、SDK、指引和实际限制。另测解除、连续保存、同一步重试及组稿被拒后的下一回合。
-- 重入：在 `restrict()` 的同步 `tools/change` 中再次触发保存与预设切换，核对重算不重入、`disposers` 与目标集合一致、无重复释放；注入一个关闭失败、一个无法核实及一个成功项，检查各自的提示和真实调用，再恢复失败项并核对同预设与其他会话。
-- 触发源：`tool-jobs` 行热更触发 `tools/change` 后限制仍正确；设置变化不影响第 10 章的独立许可。
-- PTC 根：对照官方预设、使用相同注册表的自建组合、改名入口、提供者同名替换和读取失败。对比本步实际 SDK、选中指引、旧程序调用和恢复后的结果；关闭只影响原工具，其他绑定仍能执行。定时任务 `partial` 只开放 `all`，供应稳定时连续读取不触发 `tools/change`。
-- 供应新鲜度与来源：读取供应状态期间卸载一个提供工具的插件，或在编辑器回调内改动供应版本，带新增关闭的保存按 `invalid` 拒绝并带该项 `toolStatus: unknown`，零写入；下层已保存的同值不放行新增关闭；供应稳定后无关字段的保存照常成功（2.2）。
-- 自建组合只挂 `async_wait` 与 `async_workflow`，先运行一项长工作流，再关闭唯一创建入口，多次触发 `tools/change`、跨步骤和重启。核对创建入口确已撤下，原生读取和等待仍隐藏，已启动任务、其他作业与未确认副本仍能按原编号交付；再恢复入口。改换仅挂查询的预设及同名替代定义作反向对照。
-- 不干扰：连续保存多次、总开关切换、重载，核对没有新增模型请求、空闲 Agent 未被唤醒、已启动作业仍能停止与交付。
-- 定时任务三档按需求 8.6 第 7 条核对。
+- 组稿：在 Native 与 PTC 两种组合下，顶部模式分别取 `off`、`all`、`perPreset`（预设 `off`/`all`/`custom` 各一例），`custom` 下分别只选通用句、只选 PTC 句、两者都选，核对系统提示段内容与需求 5.7.13 的行序；取消适用预设或切回 `off` 后，核对下一步组稿含退休通知且不再含短句。短句依赖的工具不可用（去掉 `edit`、去掉全部委派入口）时核对省略，恢复后核对重新发送。
+- 旧配置：含 `enabled: true` + `guidance` 选择 + `tools` 关闭记录的文件冷启动，核对无启动错误、注入内容与旧版一致、任何预设的工具清单与不装本包时相同；保存一次模式后再读，核对 `tools` 原样保留、不产生诊断。
+- 步骤边界：在同一会话、同一回合内先成功调用 `job_output`（自建预设）或先运行一项工作流，再切换预设或让另一插件施加/撤销 `restrict`，分别在清单已确定但调用未开始、正在执行、同一步重试时发生，核对原步骤的调用结果不受影响（Native 与 PTC 程序绑定各一例）与下一步的可见性（需求 8.6 第 3 条）。反向对照：把施加改为保存即 `restrict()`，预期同一步骤未执行的调用以 `UNKNOWN_TOOL` 失败——用这个对照证明「步骤边界」是必要的。
+- 指引与隐藏同步：分别在 `system-prompt/assemble` 已进入异步等待、组稿结束后的 `agent/pre-step` 和 `step/end` 后尚在等待的 `agent/turn-stopping` 保存。前两者原步不变；最后一种保存后再插话或注入 `next-step`，不发新 `turn/start`，核对同回合下一步已使用新指引。另测撤回、连续保存、同一步重试及组稿被拒后的下一回合。
+- 重入：在 `restrict()` 的同步 `tools/change` 中再次触发保存与预设切换，核对重算不重入、`disposers` 与目标集合一致、无重复释放；注入一个施加失败项，检查 stderr 与真实调用，再恢复并核对同预设与其他会话。
+- 触发源：`tool-jobs` 行热更触发 `tools/change` 后隐藏仍正确；设置变化不影响第 10 章的独立许可。
+- PTC 根：对照官方预设、使用相同注册表的自建组合、改名入口、同名替换和读取失败。对比本步实际 SDK、选中指引、旧程序调用和恢复后的结果；`delegateClearly` 只在本步确有委派入口时发送。
+- 自建组合只挂 `async_wait` 与 `async_workflow`，先运行一项长工作流，再由另一插件限制并撤销 `async_workflow`，多次触发 `tools/change`、跨步骤和重启。核对限制期间原生读取和等待入口可见、通知走宿主原生路径，撤销后恢复隐藏；已启动任务、其他作业与未确认副本始终能按原编号交付。改换仅挂查询的预设作反向对照。
+- 不干扰：连续保存多次、模式来回切换、重载，核对没有新增模型请求、空闲 Agent 未被唤醒、已启动作业仍能停止与交付。
+- 保存速度：设置回执、预演和保存不再读取任何预设作用域或工具供应；用含两份预设和大量工具的 profile 核对 `state`/`save` 的耗时与不含 Token 优化设置时相同。
 
 ## 4. 命令执行（`async_run`）
 
@@ -687,6 +685,8 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 
 独立只读工具，名称独立于原生 `list_subagent_models`（需求 2.3.4）。数据来自 `ctx.llm.listProviders()`、`listModels(providerId)`、`resolveModelInfo(provider, model, signal)`（已核实 `dsh-tool-subagent/src/list-models.ts` 的用法），策略来自 `allowedRoutes()`。分页参数 `page`（≥1）、`page_size`（1–100，默认 20）、`version`（页码 >1 必填）；版本令牌 = 「目录摘要 + 策略摘要 + 目标适用性摘要」的哈希，任一变化即失效并提示从第 1 页重查。
 
+**给定 `provider` 时只读该供应商。** `readCatalog` 现在对 `listProviders()` 排序后的每个供应商都串行 `await llm.listModels(id)`，与查询是否限定供应商无关。开发目标：`query.provider` 给定时仍先 `listProviders()`（用它判定该供应商「未列出」），但只对这一个 id 调用 `listModels`，`catalog.models` 只含它的模型；`failedProviders` 只可能是这一个（部分失败的措辞与「目录不完整」语义不变，需求 2.3.4）。版本令牌仍对完整 `providers` 列表和本次实际读到的目录摘要取哈希：供应商增删、改名或该供应商的模型变化都使令牌失效，其他供应商的模型变化不影响限定查询的翻页。未给定 `provider` 时行为不变。
+
 **目标适用性三步（需求 2.3.4）。** `resolveTarget` 按 `exec.agent` 取 `toolView`，直接调用时查所属作用域，PTC 另核 `programBindings`。两版 `dsh-tools/src/index.ts:341–388` 的无作用域查询只看全局根，不能证明某份预设没有注册工具。
 
 1. 以当前实际预设代、作用域链和提供者注册的确切定义确认目标，包括原生配置的别名。工具名、描述、`guidance.section` 或参数结构只能筛选候选，不能代替提供者身份。没查到全局定义不等于没有该预设定义。
@@ -708,6 +708,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 - 默认、显式、撤回、深度、取消、实际路由与工作区各一例；`list_agents` 树内地址与 `agent_id` 的分工（需求 7.3.4）。
 - 选模实时生效：保存名单后已有会话、新会话、恢复会话与子代理的后续调用；开关关闭时显式选择被拒、全省略不拒。
 - 路由查询：三步适用性分别核实；条件为真/假、读取失败、取消、步骤之外、目标移除/遮蔽（需求 7.3.3 第一行）。 另测全局根无同名定义、预设内原生别名和 PTC 实际绑定，目标换代后旧步骤不能误报新定义可用；分开核对工具行、后端、宿主默认和父路由。
+- 单供应商查询：用两个供应商、其中一个 `listModels` 抛错的夹具核对——给定 `provider` 为正常一方时 `listModels` 只被调用一次、结果完整、失败方不出现在 `failedProviders`；给定失败一方时结果标为不完整并只列它；未给定时两者都读。给定 `provider` 的翻页令牌在另一供应商模型变化后仍有效，在供应商列表或本供应商模型变化后失效。
 
 ## 9. 后台编排（`async_workflow`）
 
@@ -752,7 +753,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 
 ### 10.1 哪些会话可以使用
 
-`agentManageGoal` 默认关闭。开启后，`standard`、`cordis`、本包两预设和自建组合都按同一个条件判断：原会话的顶层 Agent 能直接使用 DSH 原生 `get_goal` 和同一目标服务。无需挂载任何本包工具行，也不查「适用预设」、3.6 的总开关、暂停来源或本回合是否有人发言。原生 `update_goal` 的权限不变。暂停状态和剩余轮次是**写入条件**（10.4），不把组稿时的目标状态或修订当作调用参数。
+`agentManageGoal` 默认关闭。开启后，`standard`、`cordis`、本包两预设和自建组合都按同一个条件判断：原会话的顶层 Agent 能直接使用 DSH 原生 `get_goal` 和同一目标服务。无需挂载任何本包工具行，也不查「适用预设」、3.6 的 Token 消耗优化模式、暂停来源或本回合是否有人发言。原生 `update_goal` 的权限不变。暂停状态和剩余轮次是**写入条件**（10.4），不把组稿时的目标状态或修订当作调用参数。
 
 **核实原生来源。** 以下依据在 `0.3.0-rc.1` 和 `0.3.0-rc.2` 一致；rc.3、rc.4 的 `allow` 根按 1.2 过滤 `tools.get/getAll`，对目标继续的影响见本节末，其余定位仍待在 rc.3、rc.4 复核。两版 Web 的目标服务在宿主层，`tool-goal` 由预设提供。不能拿预设名、行名、同名工具、描述或参数形状证明来源。按 1.4 从当前宿主模块树解析下列公开导出，按对象身份核对：
 
@@ -799,7 +800,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 
 ### 10.5 证据方法
 
-- 四版分别按需求 8.5 用最终安装件记录实际模型输入、派发、目标变更和后续轮次。`standard`、`cordis`、两份随包预设和未挂本包工具行的自建直调组合均核对正例：在原会话调用 `get_goal`，继续同一暂停目标，保留轮次和上限。覆盖手动暂停、提醒或后台结果触发、空名单及工作指引总开关关闭。另按 16.2 核对恢复默认模型、整包停启和原配置更新、重启，不重存开关。
+- 四版分别按需求 8.5 用最终安装件记录实际模型输入、派发、目标变更和后续轮次。`standard`、`cordis`、两份随包预设和未挂本包工具行的自建直调组合均核对正例：在原会话调用 `get_goal`，继续同一暂停目标，保留轮次和上限。覆盖手动暂停、提醒或后台结果触发、空名单及 Token 消耗优化关闭。另按 16.2 核对恢复默认模型、整包停启和原配置更新、重启，不重存开关。
 - rc.3/4 `allow` 根：自建预设挂 `native-tool-registry` 并配置名单，分别取同时含 `get_goal`、`async_goal`，只含其一，`[]` 和 `[web_search, web_fetch]`（即随包 `chat`），核对模型清单、SDK、指引和一次真实继续：仅前者提供定义、指引和写入，其余手调得到本包拒绝且目标不变。
 - 核实活动原生注册与服务身份；对照原生注册层为 PTC 而 Agent 直调、仅同名工具、原生被近层同名定义遮蔽、另一预设修订、服务缺失、子代理、普通 fork、跨会话、旧步骤、伪造或重放调用、取消、轮次用尽、目标被替换或修订和各非暂停状态。按需求 8.5 核对终端开、关、启动失败时两会话实际写入；PTC 根及切换前后核对模型清单、SDK、程序调用和指引，原生目标操作、普通程序调用保持不变。
 - 清单已选未发、已发未回、已回未派发、已入工具未写入四处分别关闭，已许可请求不因关闭本身失效。首处在 `system-prompt/assemble` 异步等待期间改变设置；另测失败后同一步多次重试、反向开启、重新关闭、开关不可读、仅其他字段降级及下一步恢复。对照首次请求、重试和下一步的实际模型输入，确认是否复用原清单及说明、独立指引何时撤下。让无许可重试发出一次有效格式的调用，核对中英文拒绝原因均来自本包而不是 `UNKNOWN_TOOL`，目标状态、修订、轮次和续轮不因该调用发生变化。下一次允许的请求仍须能正常继续。
@@ -920,9 +921,10 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 - **目标继续。** `goalConfirmed` 表示能确认开关，开启和关闭时都为真。页面读取状态为 `ready` 且该项为假时，在目标继续组内提示未确认，不把回退值当作生效值，也不提示仍按旧开关执行。页面读取失败与服务端确认开关未知是两种情况。保留 `asyncToolsGoal.state()`（`async-tools-goal/state`），按 2.3 返回 `on`、`off` 或 `unknown`，不依赖是否有会话或已暂停目标。设置页不单独调用这个接口。
 - **刷新。** 下层改变可能只更新 `layerVersion`。服务端按本行和实际修订发 `settings/document-updated`，即使 `revision` 不变，页面也重新读取。读取期间又来通知时合并重读，丢弃过期结果；插件变更和重连也刷新目录和设置。保留已有草稿与起始版本，版本不符先重读。确认原键已清除而下层另有自定义值时，报告仍在使用的来源，不重复清除；结果不明则保留草稿。
 
-- **帮助与折叠的键盘和视觉。** 问号帮助按 Escape 收起，焦点留在问号上。指引块的两个小标题与分组、待答子组同款：箭头加标题，`aria-expanded` 控制箭头方向。工具与指引条目是“复选框｜文字”两列网格，标签 13px 常规字重，注记在文字列。
-- **表单尾。** 保存成功提示右对齐、13px、主要文字色，紧贴「保存」按钮上方；页脚上内边距 8px；“仍有自定义值”的行保持左对齐。保存区清单对一对冲突只列左值字段一行（按 `CHAIN_PAIRS` 分左右），字段旁的行内提示不变。
-- **留空与读数。** 文本和数值框留空且没有暂存修改时，说明行末尾注明“此项没有自定义值，留空不会保存修改。”。毫秒读数只在值不超过 2147483647 时换算，小数毫秒照常显示；超出时输入段显示“—”并带非法标记，原因行给出上限。
+- **分组与首屏（需求 5.5）。** `FIELD_GROUPS` 的顺序固定为：适用预设；待答问题；命令与等待；发送给 Agent 的内容；轻量模型 Token 消耗优化；目标继续；高级设置；语言。默认展开适用预设、待答问题（三项计时子组默认收起）、Token 消耗优化和目标继续；命令与等待（含组说明）、发送给 Agent 的内容、高级设置和语言默认收起，`commands` 组的 `helpOpen` 改为 `false`。`pollIntervalMs` 从命令与等待移到高级设置。适用预设列表左对齐、紧凑并带刷新，只保留一层折叠、一个标题和一个帮助入口；长列表和异常项按需求 5.4.1 展示。收起的组在标题处按 5.7.4 标出「有未保存的修改」或「有设置需要修正」，开合不改变草稿。
+- **帮助与折叠的键盘和视觉。** 问号帮助按 Escape 收起，焦点留在问号上。Token 消耗优化块里的「查看全部指引原文」和每条「原文 ▾」与分组、待答子组同款：箭头加标题，`aria-expanded` 控制箭头方向。预设行和指引条目是“复选框｜文字”两列网格，标签 13px 常规字重，注记在文字列。
+- **秒输入（需求 5.2、5.5）。** `askTimeoutMs`、`askExtendMs`、`askAutoExtendMs`、`defaultYieldMs`、`minYieldMs`、`maxYieldMs`、`minWaitMs`、`maxWaitMs` 八个字段的输入框以秒为单位：标签改为「…（秒）」（5.7.5 原文），`format(ms)` 返回秒文本，`parse(text)` 把秒换算成毫秒后交给原有范围校验（最小值、最大值都在毫秒空间比较：`askTimeoutMs` 10000–600000 ms，其余 1–2147483647 ms）。换算用十进制字符串移动小数点三位，不经浮点乘除；输入只接受普通十进制数字（可带小数点，不接受指数记法），`0.5`、`1.234`、`0.0015` 与已有毫秒值 `1500`、`1234`、`1.5` 原样往返，不四舍五入；换算后的毫秒值再按原有最小值、最大值判定，不合法的输入段标红并禁用保存。`draftNumber` 对这八个字段返回换算后的毫秒数，`CHAIN_PAIRS` 的不等式在毫秒空间比较。存储仍是毫秒：旧配置不改写，显示时按同一规则换算为秒文本；`pollIntervalMs` 保留毫秒单位并移到高级设置。`defaultWaitMs` 不再有编辑位置：从 `FIELDS`、`FIELD_GROUPS`、`SCHEMA_DEFAULTS`、`FIELD_DEFAULTS`、`FIELD_MAX/MIN` 和 `CHAIN_PAIRS` 移除；`lib/config.js` 的 `CHAIN_INEQUALITIES` 与 `lib/budget-limits.js` 同步删除 `minWaitMs ≤ defaultWaitMs ≤ maxWaitMs` 这条链，只保留 `minYieldMs ≤ defaultYieldMs ≤ maxYieldMs`、`minWaitMs ≤ maxWaitMs`、`pollIntervalMs ≤ maxWaitMs`；`defaultWaitMs` 留在 `DEFAULTS`、`LIMITS` 和宿主 schema 中作为旧配置兼容，`descriptions.js` 给 `wait_ms` 示例代入的值改为夹紧到生效 `[minWaitMs, maxWaitMs]` 后的 `defaultWaitMs`（`tool-refresh.test.mjs` 按此核对）。客户端按 `FIELDS` 遍历的循环（标签、读数、默认值、`stillCustom` 行）从此不再处理它；服务端 `stillCustom` 只列本次暂存清除的字段，不会为它查找标签。读数行「生效：{值}」「待保存：{值}」继续显示秒文本（5.7.4），值与输入框相同的精确换算，不再经 `formatSeconds` 的两位小数截断；`pollIntervalMs` 仍以毫秒输入，读数沿用 `formatSeconds`。
+- **留空与读数。** 文本和数值框留空且没有暂存修改时，说明行末尾注明“此项没有自定义值，留空不会保存修改。”。秒输入的读数只在毫秒值不超过 2147483647 时换算；超出时输入段显示“—”并带非法标记，原因行给出上限。
 
 - **表单入口。** 同时要求 `ctx.remote.$host.isLoopback === true`、快照 `status === 'ready'`、`writable === true` 和本包保存服务可用。显示和操作入口都检查，发起保存前再核对，不把只读与读取失败混为一谈。回环标识由客户端连接按页面主机名或宿主自有传输确定，提供者 `writable` 不是回环判断（`dsh-client-connection/src/client/index.ts:155–158,275`、`dsh-api-gateway/src/client/index.ts:205–212`、`dsh-api-settings-controller/src/index.ts:101–109`）。
 - **服务端。** 保留宿主 Typert Gateway 的调用身份及逐端点权限检查；不增加自建传输、不把客户端传入的可写或回环标志当作授权。宿主 `settings/mutate` 和本包 `async-tools-settings/save` 各按自身端点受控，不能以成功读取推断有写权限。本包入口和实际提交前都核实宿主设置服务在场且 `writable === true`。两版原生设置控制器和 Gateway 未把客户端 `$host.isLoopback` 作为服务端条件；这是设置页入口限制，不是服务端能独立证明调用方网络位置的承诺（`dsh-api-gateway/src/index.ts:777–804`、`dsh-api-settings-controller/src/index.ts:191–217`）。
@@ -930,13 +932,13 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 - **同值不一定是未修改。** 合法开关来回切换回原值不产生操作。把显式开启改为与下层相同的关闭值是 `set false`，明确清除才是 `unset`。若原开关非法，即使控件显示为关，用户仍可通过来回切换明确提交 `false`，也可撤销。比较的是原始输入，不是回退值；初次显示、折叠、重读和切换语言都不算编辑。
 - **整段损坏。** 例如用户保存了字符串而非对象，没有业务键可供逐个清除。在分组外把 `settings` 作为一个需修复的配置项，用 5.7.4 的对象类型错误、原值或原值不可读说明。确认损坏项属于可编辑的用户覆盖时，在此项旁用现有「清除自定义值」，暂存后用「保存后将移除自定义值」，不另增替换按钮。此操作单独就形成有效草稿，可撤销，也能再明确设置个别字段。保存前预览清除后从下层取得的值和另行设置的值，尤其要标明目标继续是否将开启及其风险。未清除前不因改了无关字段自动覆盖损坏项。按 2.2 读回原层已移除或已重建并核实实际运行值后撤下原错误，开关未确认时仍按上文提示；不把有意重建的业务键当成整段清除失败。只读或损坏不在可编辑的用户层时，指出能核实的实际修复位置，不展示不起作用的清除按钮；跨层限制见 2.2。
 - **修复嵌套损坏。** 在同一表单的启动降级提示后、折叠组和预设选择器外，列出 2.2 确认的最小损坏项。保存区的「转到第一个错误」可直接定位该项及其操作。按 5.7.13 的组名、子组名、预设名称和真实 ID 标明归属；目录缺席时只按实际 ID 定位。已关联且可在原控件修正的叶子，定位到原控件而不再设第二个编辑处。未关联时只处理已损坏的持久值，不提供新增选择或普通编辑入口，不要求先关联。服务端 `state` 与 `preview` 只返回平铺的 `info` 字段、`settings` 和 `issues`，不另附顶层 `nestedIssues`；`issues` 已把匹配的嵌套明细（`issueId`、带 `settings` 前缀的路径、来源、可否清除、错误下标）并入对应条目。客户端 `collectNestedIssues` 从 `runtime.issues` 逐条规范化并按 `issueId` 去重重建嵌套条目，只把不能在原控件修正的条目列入修复区。顶层 `guidanceAndTools` 本身非对象时也作为一项损坏项列出：原值照常显示，不因控件已按降级值显示就算修复；按 2.2 只移除该容器，暂存对应 `issueId` 的清除（等价于该字段的 `unset`）；暂存前阻止无关保存，也不接受其下的新选择。
-- 每项分行显示原因、「需要修正的原值」或无法读取说明、「生效」或「未知」，再列下标原值和操作。原因按路径形状选用原文：开关叶子用布尔原文，`schedule` 叶子、旧版数组里的非法或重复 ID、未知键用允许值原文列出实际合法值，容器用对象类型原文，`guidance` 容器用专用说明（它同时接受对象和旧版列表，不能说成只接受对象），空字符串预设 ID 另有说明。形状都不匹配时直接显示真实原始诊断。服务端的英文原因经本项「查看原因」展开后原样显示，不把短句 ID 说成预设 ID。原值或生效值超过 60 个字符时只显示开头，经按钮查看全文；叶子标量不折叠。整份 `settings` 不是对象时，卡级行和保存区清单的标签用「整份设置」，不用技术键，清除按钮的可访问名称同样是「清除自定义值：整份设置」，原值同样折叠，英文原因同样进「查看原因」。旧数组只给错误项关联「清除自定义值」；合法选择另列，不能让人误以为要清掉该预设的所有选择。
+- 每项分行显示原因、「需要修正的原值」或无法读取说明、「生效」或「未知」，再列下标原值和操作。原因按路径形状选用原文：开关叶子用布尔原文，顶部或预设记录的 `mode` 叶子、旧版数组里的非法或重复 ID、未知键用允许值原文列出实际合法值（`mode` 的合法值为 `off, all, perPreset` 或 `off, all, custom`，按路径位置选取），容器用对象类型原文，`guidance` 容器用专用说明（它同时接受对象和旧版列表，不能说成只接受对象），空字符串预设 ID 另有说明。形状都不匹配时直接显示真实原始诊断。服务端的英文原因经本项「查看原因」展开后原样显示，不把短句 ID 说成预设 ID。原值或生效值超过 60 个字符时只显示开头，经按钮查看全文；叶子标量不折叠。整份 `settings` 不是对象时，卡级行和保存区清单的标签用「整份设置」，不用技术键，清除按钮的可访问名称同样是「清除自定义值：整份设置」，原值同样折叠，英文原因同样进「查看原因」。旧数组只给错误项关联「清除自定义值」；合法选择另列，不能让人误以为要清掉该预设的所有选择。
 - 清除时只暂存对应 `issueId`，按本项关联「保存后将移除自定义值」、预演后的「待保存」和原有撤销入口。撤销仅恢复该项先前的输入和错误。实际不能清除时显示对应限制及可核实的修复位置，已暂存则按 5.7.4 提供「撤销清除」。保存前就近显示共享范围；配置尚未实际修复前不能用预演替换运行值或撤下原值。
 
-- **保存反馈。** 成功、拒绝和未确认的文字沿用 5.7.4。失败与未确认的说明放在表单尾的红框里，分三段：说明与下一步、「查看原因」展开入口、可核实的修复位置。修复位置行用 5.7.4 的「配置文件：{位置}」作前缀，路径可选取；原始错误码、错误消息和位置键名只在展开区域里原样显示（5.7.1 保留原始诊断）。展开入口是一个共用组件（按钮加 `role="region"`，带 `aria-expanded`、`aria-controls`；没有错误码、消息和位置键名可展示时不出现），预设列表读取失败与单个预设装载失败的「查看详情」同用。`save-failed` 与自动恢复失败的 `conflict` 各接一行有依据的下一步（`saveFailure.notWritten`、`saveFailure.changed`）；其余拒绝码没有实测样本，不补原因。宿主表单页脚的失败标签留空，避免同一句说明上下重复；红框带 `role="status"` 承担播报。
+- **保存反馈。** 成功、拒绝和未确认的文字沿用 5.7.4。失败与未确认的说明放在表单尾的红框里，分三段：说明与下一步、「查看原因」展开入口、可核实的修复位置。修复位置行用 5.7.4 的「配置文件：{位置}」作前缀，路径可选取；原始错误码、错误消息和位置键名只在展开区域里原样显示（5.7.1 保留原始诊断）。展开入口是一个共用组件（按钮加 `role="region"`，带 `aria-expanded`、`aria-controls`；没有错误码、消息和位置键名可展示时不出现），预设列表读取失败与单个预设装载失败的「查看详情」同用。`save-failed` 与自动恢复失败的 `conflict` 各接一行有依据的下一步（`saveFailure.notWritten`、`saveFailure.changed`）；其余拒绝码没有实测样本，不补原因。保存条不带失败标签，避免同一句说明上下重复；红框带 `role="status"` 承担播报。
 - **预览。** 涉及清除时由服务端只读预演整个差集（2.2），以编辑起点的两个版本和本次草稿标识关联结果；只返回允许展示的来源、值及问题，不返回原始补丁。过期回执丢弃，未确认前不显示猜测的继承值或允许按旧预览提交。保存 RPC 只提交操作和版本，不接受预览作为写入依据。仅数值相同而来源变化时也要显示清除或设置动作。
 
-预设目录按 2.4 读取，降级清单和工具供应状态由本包的设置回执提供。`toolStatus` 按预设、按工具项返回 `provided`/`partial`/`conditional`/`missing`/`unknown`/`failed`（含义与原文见 3.2 第 6 条），并附按工具名记录的 `operations`；作用域读取失败或超时返回 `unknown`，预设损坏或清单不可读返回 `failed`，都不返回 `missing`。页面只为确实提供的工具提供新关闭入口（未提供且未选过的工具不列出，定时任务按状态只开放可提供的档位），已保存的选择保留撤销入口；保存被拒时把回执里的 `toolStatus` 显示在该项旁（2.2）。
+预设目录按 2.4 读取，降级清单由本包的设置回执提供。回执不再含工具供应状态和操作结果：本包不关闭工具，设置读取、预演和保存都不读取预设作用域或 `compositionInventory()`，`SettingsStateService` 不再接收 `toolStatus`/`toolSupply`/`toolSupplyVersion`。
 
 **按项呈现限制。** 在同一宿主表单中消费 2.2 的结果，不从路径数量、键是否相同或请求失败推断权限。全部文字、选用条件和中英文顺序以需求 5.7.4 为准，按实际生效的 `uiLang` 切换；语言草稿不改变当前提示和剪贴板文字。
 
@@ -944,7 +946,8 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 - 顶部只在 2.2 确认分散且受限时显示一个低强调信息框，位于设置标题后、第一组前。沿用宿主信息图标和次要操作样式。默认显示标题、限制标识、影响和下一步；只有当前值可用时才说明无需立即处理。详情含适用范围、单文件写入原因、按相同范围集中管理的建议及详细步骤入口。按安装件完整版本和界面语言核实目标章节，不能可靠直达时按 5.7.4 给出同版用户参考的查找方法。文档须确有该节，不能链接默认分支或以前版本。限制解除即撤下。
 - 保留字段的自定义状态。按可改、可清分别呈现控件；不能清除时用短提示和本项展开按钮替换清除按钮，不能改也不能清才整项只读。可能影响其他方案的说明必须在操作前可见；与清除限制合并，连续同范围项可共用一条明确关联的提示。未受限项保持原样。用稳定字段标识关联标签、说明和操作，展开按钮有含名称的可访问名及 `aria-expanded`、`aria-controls`。聚焦只改变强调样式，不移位或展开。详情紧跟控件，按事实分列来源、写入位置和本项操作。仅对经 Gateway 核准读取位置的调用返回实际路径和配置键；使用 `profileContext.patchPath` 和 `join(profileContext.home, PROFILE_PATCH_FILENAME)` 结合来源核实，不能拿 `settings.documentPath` 代替 HOME，或读编辑器私有属性。权限不明省略路径；长路径可换行选取，不能挤压相邻控件。来源不明用专用提示，不显示分散结论。
 - 留空或清除时记下**该项**操作前的草稿和目标来源。后来发现清除受限，保留这次操作但撤下将移除的预告，就近说明并提供单项撤销。撤销只还原先前该项输入、选择和错误；如无先前草稿则重新显示已保存值。宿主只有整表 `discard` 时，用适配层保留的其他操作重建暂存状态，不把清除改写为 `set`。保存区按项列名称、短原因和定位入口。服务端才发现限制时按 2.2 整次不写，区分拒绝和未确认。原版本变化后，重新核实其余草稿的值、来源、写入范围和关联约束；不受影响者可在新版本预览后一起保存，冲突者保留并提示用户核对，不能静默改到另一文件。未确认的旧清除不自动改指新露出的键。
-- **工作指引与工具。** 把总开关和 2.2 的各项分别登记为字段；按预设 ID 保存草稿、错误、来源、共享提示及撤销记录。字段控件只生成自己的一项操作，切换预设、重新勾选或变更总开关不会把显示中的整组值写回。清除总开关只恢复它的继承状态，显示对各适用预设的影响及保留的选择。清除预设的一项时，在当前预设和字段标签旁预览继承结果，不显示全部清除说明；只有 2.2 所述整批清除才用 5.7.13 的全部预设原文和单独确认。共同写入 HOME 时在操作前提示影响共享该文件的其他方案，即使当前方案没有同名的另一项也不能省略。未勾选预设的草稿按 5.4.2 提示将保存但不生效，保留单项撤销和错误定位，不使未勾选项成为可编辑的预设。总开关与全部预设清除按钮按 5.7.4、5.7.13 分别标明可见范围，确认动作保留全部预设范围；可访问名称含同一范围。核对触屏、键盘、读屏下的暂存、确认和撤销，未选预设也在全部清除的预览中。
+- **轻量模型 Token 消耗优化（需求 5.4.2、5.7.13）。** `GuidanceToolsBlock` 改为 `TokenGuidanceBlock`，字段键仍是 `guidanceAndTools`，组名和可见文案改为「轻量模型 Token 消耗优化」。顶部是三选一分段控件（关闭／全部开启／按预设自定义），用宿主的单选或分段样式，不用原生下拉框；每一档是一次 `setLeaf(['settings','guidanceAndTools','mode'], …)`，模式下方常驻说明（省 Token、强模型慎用、参考 `dsh-flash-presets` 及完整版建议，含项目链接）。`all` 时只显示一句摘要和一个默认收起的「查看全部指引原文（16 条）」，按 `GUIDANCE_IDS` 顺序列出预览语言原文。`perPreset` 时按 `boundPresets` 的草稿（含本页刚勾选尚未保存的预设）逐行列出预设，每行一组三档分段（关闭／全部开启／自选条目 → `presets[id].mode`），没有勾选任何预设时显示 5.7.13 的先到「适用预设」勾选提示；只有 `custom` 的行向下展开 16 条复选框（`presets[id].guidance[短句ID]`），每条右侧一个「原文 ▾」展开预览语言原文。取消勾选的预设从列表消失，但不产生任何 `unset`，其记录保留。清除入口「清除本组全部自定义设置」沿用 2.2 的 `clearPresets` 批量操作：确认前显示 5.7.13 的说明（所有预设恢复默认关闭，顶部模式不变），可访问名称含同一范围，未勾选预设也在预览中。预览语言取草稿 `agentLang`（空草稿取生效值），草稿语言与生效语言不同时显示「预览使用的是尚未保存的提示语言」；有未保存修改时常驻「保存后，从原会话 Agent 的下一步起生效」。把顶部模式、各预设模式和各条指引分别登记为字段；按预设 ID 保存草稿、错误、来源、共享提示及撤销记录。字段控件只生成自己的一项操作，切换预设或模式不会把显示中的整组值写回。共同写入 HOME 时在操作前提示影响共享该文件的其他方案，即使当前方案没有同名的另一项也不能省略。核对触屏、键盘、读屏下的暂存、确认和撤销。
+- **吸底保存条（需求 5.4、5.7.4）。** 宿主 `SettingsForm` 的页脚只有「保存」且不吸底，也不提供「放弃」（已核实 rc.4 `dsh-client-ui-primitives/src/client/settings-form/SettingsForm.tsx`），所以本包不再把 `P.SettingsForm` 用作表单外壳，改为自己的 `SettingsShell`：保留宿主外壳的三个行为——`available` 为假时只显示 `unavailable` 一行、`writable` 为假时在控件上方显示 `readOnly` 一行（`role="status"`）、卸载时调用一次 `discard`（`useEffect` 清理，与宿主 `discard.current()` 写法相同）；字段控件仍全部用宿主共享控件（`P.settingsNumberField` 等）。外壳末尾是保存条 `.ats-save-bar`：`position: sticky; bottom: 0`，背景取 `--dsw-alias-bg-layer-1`（深浅主题各自核实），上边框用宿主分隔线变量，内边距与宿主页脚一致；只在 `anyDirty` 或有校验错误时渲染，干净时不存在。条内从左到右：状态文字（有修改「有未保存的修改」，有错误「请先修正这些设置。」+「转到第一个错误」按钮，两者都有时错误优先，`role="status"`，`aria-live="polite"`）、「离开此页会丢弃未保存的修改。」、`「放弃」`（`actions.discard`，只在有修改时出现）、「保存」（`actions.save`，有错误或正在保存时禁用；正在保存时文字为「正在保存…」）。错误清单仍对一对冲突只列左值字段一行（按 `CHAIN_PAIRS` 分左右），字段旁的行内提示不变；「转到第一个错误」沿用现有 `goToFirstError`（展开组与子组、滚动到中心、聚焦）。窄屏时状态文字换行、按钮保持同一行并在条内右对齐；条不覆盖最后一个字段：`.ats-settings-form` 末尾留出与条等高的内边距，滚到底时条停在自己的位置。键盘：条内元素按 DOM 顺序进入 Tab 序列，`Escape` 不处理；读屏：状态变化经 `role="status"` 播报一次，保存成功后条消失并在原位留下现有的「已保存」提示（右对齐、13px，`savedNoteVisible` 判定不变）。现有针对宿主页脚的结构选择器 `.ats-settings-form > div:last-child > div:last-child` 随外壳替换一起删除，「已保存」提示的位置由 `SettingsShell` 自己的样式给出。
 - **复制处理说明。** 仅在已确认分散的受限项详情提供，按钮旁说明用途。点击时用固定业务键查两语名称与配置键，枚举映射已核实的位置类别和限制。涉及动态预设的路径，详情可按权限列实际键，复制只用固定设置标签与可独立核实的静态键；需要用户 ID 才能写出完整键时省略该行。按 5.7.4 依次拼首段、限制及共享影响（各一次）、可核实的键与类别、分析请求、操作边界。最后两段不可删；不能取 DOM 文本、路径、原始诊断、值、草稿、预设 ID 或其他用户文字。
 - 仅这次用户动作调用一次 `navigator.clipboard.writeText(text)`。无可用接口或明确拒绝时就近显示失败；超过 3 秒仍未结算则显示未确认，不等待浏览器结束授权提示。两种情况均提供同一份只读、可选取正文，计时结束不等于写入已取消，不自动再写。只有写入成功返回才报成功。用字段、语言、来源版本及本次复制序号隔离迟到结果，不能覆盖另一次操作的反馈或收走手动选择的文字；用本项状态区播报。查看和复制不改表单或会话草稿，也不粘贴、发送或调模型。
 
@@ -1029,17 +1032,25 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 
 ### 13.4 完成消息与状态消息
 
-用 `createUserMessage` 承载插件通知，`MessageSourceMap` 扩展来源 `dsh-async-tools`，结构化标明消息种类、批次和原始身份。宿主用 `user/message` 存这类上下文，`source.kind` 不是 `user`；正文也标明插件系统状态而非用户发言，不把来源字段当作模型一定能看见的文字。客户端为本包可验证的消息注册专有 `uiConversation.events` 定义，按消息 ID 只对该消息在 `chat` 目标上独占匹配，用自己的 `conversation.chat.node` 键展示，不覆盖其他来源。完成消息按需求 5.7.10；提问按需求 5.7.8，初次状态逐题列题号、题干和状态，可补答时附相应说明；有同名选择时按 11.2 列出带真实序号的可选项和实际选择，单独消歧时不加任何未答状态。补答与到期后不答用各自标题。共用正文按需求 5.7.2 取 `agentLang`，独立界面取 `uiLang`。通知和 13.2 的原提问记录分别验证。
+用 `createUserMessage` 承载插件通知，`MessageSourceMap` 扩展来源 `dsh-async-tools`，结构化标明消息种类、批次和原始身份。宿主用 `user/message` 存这类上下文，`source.kind` 不是 `user`；正文也标明插件系统状态而非用户发言，不把来源字段当作模型一定能看见的文字。客户端为本包可验证的消息注册专有 `uiConversation.events` 定义，按消息 ID 只对该消息在 `chat` 目标上独占匹配，用自己的 `conversation.chat.node` 键展示，不覆盖其他来源。完成消息按需求 5.7.10 和下文的完成卡片；提问按需求 5.7.8，初次状态逐题列题号、题干和状态，可补答时附相应说明；有同名选择时按 11.2 列出带真实序号的可选项和实际选择，单独消歧时不加任何未答状态。补答与到期后不答用各自标题。共用正文按需求 5.7.2 取 `agentLang`，独立界面取 `uiLang`。通知和 13.2 的原提问记录分别验证。
+
+**完成卡片按 `uiLang` 显示标题与状态行（需求 5.7.10）。** 现状：`completionMessage` 的正文以 `jobLine(lang, id, status)`（agentLang 的「Job {id}: {status}」）开头，客户端 `AsyncToolsMessageNodeView` 在 uiLang 标题下原样显示整段正文，于是同一张卡片里出现中文标题加英文状态行，作业编号也打印两次。开发目标，模型收到的正文一字不改：
+
+1. **服务端记下它发出的状态行。** `delivery-slices.js` 的 `renderSlice` 在 `!sameJob` 时把首行 `jobLine(lang, job.id, job.status)` 同时写入返回值的 `statusLine`（`sameJob` 时为 `undefined`）；`delivery.js` 的 `allocate()` 把它复制到 `delivery.statusLine`；`delivery-notice.js` 的 `completionMessage` 在 `source.entries[i]` 增加 `statusLine`，`content[0].text`、`source.text`、`entries[i].text` 与现在逐字节相同（会话历史与模型输入不变，7.4 的去重键也不变）。
+2. **客户端只删这一行。** `AsyncToolsMessageNodeView` 对 `note.kind === "result"` 且 `source.entries` 含 `statusLine` 的消息，把 `asyncContentTextOf(data.content)` 按行拆开，按 `entries` 顺序依次删除**第一条与该份 `entries[i].statusLine` 完全相等**的行（精确字符串比较，不用两套词典反查；提示只存在于整段正文里，所以按整段处理而不是按 `entries[i].text`），再拼回 `contentText`。没有 `statusLine` 的旧消息（升级前已写入会话的）照现在的方式显示，不改写历史。
+3. **状态行改为 uiLang。** 标题（`asyncChatNoteOf` 已按 `uiLang` 计算）之下、正文之上，按 `source.jobs` 的顺序为每个作业渲染一行 `t("msg.job")` 形式的「作业 {作业编号}：{状态}」（`asyncJobStatusLabel(t, status)`，5.7.9 的 uiLang 状态词，`asyncResultLines` 的备用行已在用）：`lines = [...状态行, contentText]`，正文为空时只有状态行。`jobIds` 去重后与 `jobs` 一致，不多渲染。这样同一卡片里作业编号只出现在状态行一次（标题为「作业结果：{作业}」时标题里的名称是实际简短名称或 ID，按 5.7.10 规定保留）。
+4. **正文其余部分仍按 `agentLang`。** 退出码、终止原因、省略字符数、转存路径、延后与读取失败提示都是模型正文的一部分，随 `entries[i].text` 原样显示；需求点名的混排（中文折叠标题配英文 `Job xxx: Finished`）由第 2、3 条消除。要把这些事实行也改成 `uiLang`，需要服务端把它们结构化进 `source.entries[i]` 并由客户端重新渲染，本设计不做，见 17.2 L-15。
 
 ### 13.5 证据方法
 
-- 设置页：两语、深浅主题、窄屏、键盘和触屏。检查分组开合、只读显示、修复入口、错误定位和草稿保留。核对目标继续开关旁的手动暂停风险、清除后可能开启的预览，以及已关闭、开关未确认、页面读取失败三种不同反馈。重连后对照运行值与实际新请求。
+- 设置页：两语、深浅主题、窄屏、键盘和触屏。检查分组开合（默认折叠的命令与等待、语言；默认展开的适用预设、Token 消耗优化）、只读显示、修复入口、错误定位和草稿保留。秒输入：含小数的旧毫秒配置（如 `defaultYieldMs: 1500`、`askTimeoutMs: 90500`）打开页面显示 `1.5`、`90.5`，不改直接保存后文件仍是原值；输入 `0.5` 保存后为 `500`；隐藏 `defaultWaitMs` 后只改等待上下限能保存，`wait_ms` 示例随夹紧值变化。Token 消耗优化：三档切换、按预设三档、`custom` 展开 16 条与「原文 ▾」、取消勾选预设后记录保留、清除前说明、`all` 的折叠原文入口；预览语言标注。吸底保存条：有修改或错误时在设置区域底部可见，滚到任一组都能保存或放弃；干净时不存在；窄屏换行、键盘 Tab 顺序、读屏播报一次；保存成功后条消失并留下「已保存」。核对目标继续开关旁的手动暂停风险、清除后可能开启的预览，以及已关闭、开关未确认、页面读取失败三种不同反馈。重连后对照运行值与实际新请求。
+- 完成卡片：真实浏览器里 `uiLang` 与 `agentLang` 不同的组合（zh/en、en/zh 各一），单作业与多作业完成消息各一例，对照卡片（uiLang 标题、每作业一行 uiLang 状态、作业编号只出现一次、其后是正文）与同一消息进入模型输入的原文（逐字节等于 `content[0].text`，仍为 agentLang，首行仍是 `Job {id}: {status}`）；升级前写入会话的旧完成消息（无 `statusLine`）照原样显示。
 - 面板：独立盲测者从正常入口编辑和排队发送消息、作答、加时、补答及停止回合，比较页面、下一轮收到的消息、真实期限和结算结果。核对审批前后、回看、重连和恢复（需求 8.2，V-ASK-5 至 V-ASK-17）。 真实页面多题答完第一题后，在不同滚动位置、深浅主题、窄屏、缩放及嵌入视图逐项核对文字、倒计时、选中标记、焦点及实际命中位置；键盘关闭中间和最后一条回执后继续操作，检查消息草稿、输入法及自动加时次数。
 - 作业行：运行时长、实时输出、两段式停止在原生面板可见。
 
 ### 13.6 客户端维护入口
 
-`client.js` 是随包客户端入口。沿 `configForms` 与 `SettingsFormModel` 查字段草稿及保存，沿 `ASK_REMOTE`、`saveAsk`、`receive` 和 `AskPanel` 查回执与页签恢复，沿 `asyncWorkflowRunNoteOf` 查工作流回放。保留宿主共享控件和原生行，不从卡片文字反推执行状态。中英文按需求 5.7、5.8 的出现条件核对；模板调整不能让依赖表格序号的无关分支误用其他行的文案。
+`client.js` 是随包客户端入口。沿 `configForms` 与 `SettingsFormModel` 查字段草稿及保存，沿 `SettingsShell`、`makeSaveBar` 查保存条与错误定位，沿 `TokenGuidanceBlock` 查 Token 消耗优化的三档与按预设编辑，沿 `ASK_REMOTE`、`saveAsk`、`receive` 和 `AskPanel` 查回执与页签恢复，沿 `asyncWorkflowRunNoteOf` 查工作流回放，沿 `AsyncToolsMessageNodeView` 查完成卡片（`statusLine` 删除与 uiLang 状态行）。保留宿主共享控件和原生行，不从卡片文字反推执行状态。中英文按需求 5.7、5.8 的出现条件核对；模板调整不能让依赖表格序号的无关分支误用其他行的文案。
 
 ## 14. 诊断与信息暴露
 
@@ -1059,10 +1070,10 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 | 行与服务 | `index.js`、`host.js`、`host-compat.js`、`shared.js` | 角色分派、注册前的宿主与依赖来源核对、按宿主隔离和退出释放 |
 | 设置 | `config.js`、`host-schema.js`、`settings-layers.js`、`settings-runtime.js` | 默认值与校验、宿主 schema、分层来源、运行快照与开关读数（2.1–2.3） |
 | 设置页读写 | `settings-state.js`、`settings-layers.js`、`settings-transaction.js` | 状态回执、整次预演、原位保存和结果核对；提交由 `settings-runtime.js` 的 `commit` 协调 |
-| 预设 | `preset-binding.js`、`guidance.js`、`tool-providers.js` | 实际组合、步骤边界、供应与操作状态 |
-| 命令与等待 | `jobs.js`、`jobs-common.js`、`wait.js`、`interrupts.js` | 启动、真实结局、预算和消息归属；等待执行以 `wait.js` 为准，`interrupts.js` 提供共用判定与常量，其 `watch*` 订阅封装不被 `wait.js` 调用 |
-| 交付 | `delivery.js`、`delivery-slices.js`、`delivery-notice.js`、`delivery-ptc.js`、`delivery-recovery.js`、`jobs-echo.js` | 读取、分段、通知、回显与确认 |
-| 委派与编排 | `agent.js`、`list-models.js`、`workflow.js`、`workflow-identity.js` | 实时策略、创建回执、引擎与作业结算 |
+| 预设 | `preset-binding.js`、`guidance.js` | 实际组合与采纳判定、步骤边界、指引注入与两组限制；`tool-providers.js` 已删除，`host.js` 不再向设置服务注入 `toolStatus`/`toolSupply` |
+| 命令与等待 | `jobs.js`、`jobs-common.js`、`wait.js`、`interrupts.js` | 启动、真实结局、预算和消息归属；等待执行以 `wait.js` 为准，`interrupts.js` 只保留常量与 `wakesWait`/`isLateAnswerSource` 两个判定（`classifyWake`、`watch*`、`preexistingWakeMessage`、`unclaimed*` 已删除） |
+| 交付 | `delivery.js`、`delivery-slices.js`、`delivery-notice.js`、`delivery-ptc.js`、`delivery-recovery.js`、`jobs-echo.js` | 读取、分段（含 `statusLine`）、通知（`source.entries[i].statusLine`）、回显与确认 |
+| 委派与编排 | `agent.js`、`list-models.js`、`workflow.js`、`workflow-identity.js` | 实时策略、创建回执、引擎与作业结算；`list-models.js` 的 `readCatalog` 在给定 `provider` 时只读取该供应商 |
 | 目标继续 | `goal-source.js`、`goal-request.js`、`goal.js` | 原生来源、会话资格、逐请求许可、派发与同一目标的修订检查；只读状态沿用设置运行时的判断 |
 | 提问 | `ask-takeover.js`、`ask-execution.js`、`ask-operations.js`、`ask-remote.js`、`ask-notices.js`、`ask-records.js` | 批次、原调用、操作、授权、通知和只读记录 |
 | 诊断及文案 | `silent-failure.js`、`descriptions.js`、`text.js`、`copy-tables.js` | 语言、动态值、触发条件和真实诊断 |
@@ -1076,7 +1087,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 | 包 | 契约 | 本文核实位置 |
 | --- | --- | --- |
 | `@deepseek-ai/dsh-tools` | `register/get/getAll/restrict`、`ToolStep.capture/declares/declarations`、`ToolExecution{callId, agent, toolStep, parent, signal}`、`tools/change`、`tools/result`、`tools/pre-execute`；`registrations.getAll(scope)`（TypeScript 私有成员，运行时可达，与 `selectBaseRoot` 的使用边界见 1.2） | `src/index.ts:138–141,263–296,305–321,556–600`、`src/step.ts`、`src/contracts.ts:249–360`、`src/events.ts` |
-| `@deepseek-ai/dsh-tools/pipeline` | `ToolStep.capture` 只保存当步定义对象；目标继续另用 `NativeToolRegistry`、`tools.include`、`tools/execute` 和执行对象的 `token`、`definition`；补回判定用 `NativeToolRegistry` 做 `instanceof` | `src/step.ts:30–46`、`src/index.ts:215–233`、`src/pipeline.ts:378–429` |
+| `@deepseek-ai/dsh-tools/pipeline` | `ToolStep.capture` 只保存当步定义对象；目标继续另用 `NativeToolRegistry`、`tools.include`、`tools/execute` 和执行对象的 `token`、`definition`；`toolView` 用 `NativeToolRegistry` 做 `instanceof` 识别 Native 根 | `src/step.ts:30–46`、`src/index.ts:215–233`、`src/pipeline.ts:378–429` |
 | `@deepseek-ai/dsh-tool-goal`、`@deepseek-ai/cordis` | 原生 `apply` 的运行记录、活动 fiber、`committed`、`provisions` 与本层定义身份（10.1） | `dsh-tool-goal/src/index.ts:196–219`、`cordis/src/registry.ts:222–240`、`cordis/src/fiber.ts:214–228` |
 | `@deepseek-ai/dsh-jobs` | `start/wait/read/readAt/kill/remove/list/events.subscribe`、`attachController(name)`（`dsh-jobs-local`，返回释放函数）、`JobSpec/JobView/JobOutcome` | `src/types.ts`、`src/index.ts`、`dsh-jobs-local/src/index.ts:217–224,361–367`、`dsh-jobs-local/src/events.ts:81–93` |
 | `@deepseek-ai/dsh-agent` | `agents.get/list/turnBoundaryOf/currentInitiator`、`agent.ctx/session/inbox/status/cancel/steer/inject/followup`、`agent.inbox.replace/remove`、`agent/created`、`agent/disposed` | `src/runtime-types.ts` |
@@ -1091,7 +1102,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 | `@deepseek-ai/dsh-workflow` | `workflowEngine.start`、`WorkflowRun/WorkflowResult`、`workflow/*` 事件 | `src/index.ts`、`src/runtime-types.ts`、`src/types.ts` |
 | `@deepseek-ai/dsh-goal` | `GoalService`、`goals.get/resume`、`GoalView`；会话事件 `goal/change`、Agent 通知 `goal/changed` | `src/index.ts:237–283,367–385,553–625` |
 | `@deepseek-ai/dsh-user-questions` | `ask`、`attachWait`、`UserQuestionError`、`user-questions/request` waterfall、`AskUserQuestionAnswer`；rc.3/4 带 `timeoutMs` 的 `ask` 以 `timeout: { id }` 派发，本包交回，不碰 `watchTimeout`/`holdTimeout` | `src/index.ts:45–59,242–295,315–391`、`src/types.ts`、`src/timed-wait.ts:45–82`；rc.3/4 `src/index.ts:414–438`、`src/types.ts:146–168` |
-| `@deepseek-ai/dsh-tool-registry-native`（只读其行为；optional peer，范围同 ptc） | rc.3/4 `allow` 省略全开、`[]` 全关，配置后为按名过滤 `get/getAll` 的普通对象；随包 `chat` 只允许 `web_search`、`web_fetch`；rc.1/2 无此项。本包只导入其 `apply`，用来找到安装 `allow` 根的官方 Cordis fiber（1.2） | `src/index.ts:14–44`（rc.3、rc.4 相同） |
+| `@deepseek-ai/dsh-tool-registry-native`（只读其行为；peer 声明随补回判定一起删除，见 15.4） | rc.3/4 `allow` 省略全开、`[]` 全关，配置后为按名过滤 `get/getAll` 的普通对象；随包 `chat` 只允许 `web_search`、`web_fetch`；rc.1/2 无此项。本包运行时不再导入它；`test/delivery-host.test.mjs`、`test/goal.test.mjs` 直接导入它构造 rc.3/4 的 `allow` 根，经 `_host-resolve.mjs` 的锚点解析 | `src/index.ts:14–44`（rc.3、rc.4 相同） |
 | `@deepseek-ai/dsh-cua`（只读其首次告知契约，不导入） | `cua-first-use` 单题、固定 `question`、两种宿主专用 `detail`、唯一 `Got it`、非多选、无 `intent`；原文内嵌于 `ask-takeover.js` | `src/first-use.ts:5–41`、`src/application-access.ts:224–269`（rc.3、rc.4 相同） |
 | `@deepseek-ai/dsh-session`、`dsh-tools`、`dsh-tool-registry-ptc` | `tools/execute`、`tools/result`，原调用、`agent/inbox/spliced` 及结果配对 | `dsh-tools/src/events.ts:19–49`、`src/batch.ts:243–269`、`dsh-tool-registry-ptc/src/ptc.ts:560–645`、`dsh-agent-loop/src/inbox.ts:299–315` |
 | `@deepseek-ai/dsh-storage-domain`、`dsh-session-persistence`、`dsh-session-data` | 13.2 的提问归属索引：`defineDomain`、`domainTable`、`storageDomain.open`、`sessionPersistence.stat`；按会话 `readEvents` 核实，未挂载历史只读 `sessionData.open` | `dsh-storage-domain/src/spec.ts:34–71`、`src/domain.ts:43–98`、`dsh-session-persistence/src/index.ts:212–226`、`dsh-session-data/src/data.ts:159–177,360–366,594` |
@@ -1101,10 +1112,42 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 | `@deepseek-ai/dsh-agent-preset-registry` | `composedPreset/presetForSession/list/select`、`agent-preset/selected` | `src/index.ts:115–117,219–231,360,404–422`；包在四版均存在，`exports` 相同 |
 | `@deepseek-ai/dsh-settings`、`@deepseek-ai/cosmokit`（Volatile） | `settings` 节点单次 volatile 与 `Volatile.get()` 快照、`configure(presentation, owner: Fiber)`、`writable`、`describe()`、`settings/document-updated`；原生 `mutate` 的 `unset` 会复制继承值，本包按 2.2 处理 | `dsh-settings/src/index.ts:86–104,266–277,304–426`；`cosmokit/src/volatile.ts:9–86`；`schemastery/src/index.ts:488–529` |
 | `@deepseek-ai/dsh-app-boot`、`@deepseek-ai/cordis-plugin-include`、`@deepseek-ai/dsh-config-editor` | `app-boot/config-reload`、`loadProfileDirectory`、`readProfilePatches`、`applyEntryPatches`、`configuration()`、`edit(entry, change)`；分层来源、互斥、预检、重载和失败恢复。直接导入时按 1.4 核实依赖；配套 `cordis-plugin-include` 在 rc.1、rc.2 为 1.2.0，rc.3、rc.4 为 1.2.1 | `dsh-app-boot/src/index.ts:404–427`、`dsh-config-editor/src/index.ts:64–141,215–280,342–381` |
-| `@deepseek-ai/dsh-cmdline`、`dsh-plugin-manager` | `appReady.onReady` 触发设置同步（2.3）；`plugin-manager/operation` 结束时刷新工具供应，`plugin-manager/changed` 通知页面刷新（3.2、13.1） | `dsh-cmdline/src/index.ts:44–63`、`dsh-plugin-manager/src/index.ts:1026–1031,1348–1368` |
+| `@deepseek-ai/dsh-cmdline`、`dsh-plugin-manager` | `appReady.onReady` 触发设置同步（2.3）；`plugin-manager/changed` 通知页面刷新（13.1）。本包不再监听 `plugin-manager/operation` 刷新工具供应 | `dsh-cmdline/src/index.ts:44–63`、`dsh-plugin-manager/src/index.ts:1026–1031,1348–1368` |
 | `@deepseek-ai/cordis-plugin-loader`、`cordis`、`schemastery` | 保存预检与实际加载的区分；`internal/status`、`internal/service`、`internal/config`、`rawConfig`、`effectiveConfig`、`loader/volatile-update` 及无事件时的核对（2.2、2.3） | `cordis-plugin-loader/src/config/entry.ts:155–211`、`cordis/src/fiber.ts:670–701`、`cordis/src/events.ts:178–181,299–324`、`schemastery/src/index.ts:515–554,668–707,812–835` |
 | `@deepseek-ai/dsh-sandbox-policy`、`dsh-user-approval`、`dsh-shell`、`dsh-shell-env`、`dsh-working-directory` | `resolve/approveEscalation/collect/resolve/ensure` | `dsh-tool-pwsh/src/index.ts` 的用法 |
 | 客户端：`dsh-client-ui-plugin-manager`（`plugins.bundle.config` owner props `{view}`）、`dsh-client-ui-settings`（`configForms.get(id)` 控制器快照）、`dsh-client-ui-session`（`registerPendingInteraction` precedence 规则）、`dsh-client-ui-conversation`（`conversation.input.dock` list 槽、`conversation.chat.node`） | 各 `src/client/` | 13.1、13.2 |
+
+### 15.4 本轮删除的代码
+
+设置服务与补回判定的删除源于同一前提——本包不再关闭工具；`interrupts.js` 的删除是因为那些函数已无调用方。删除后以现有测试的改写（第 16 章）核对，不新增只为删除而设的测试。
+
+- **设置服务不再等待工具供应。** `settings-state.js`：`SettingsStateService(ctx, options)` 不再接收 `toolStatus`、`toolSupply`、`toolSupplyVersion`；`state()` 不再 `await this.host.toolStatus?.()`，`submit()` 不再在预演前 `await toolSupply()`/`toolStatus()`；删除 `checkSupply`、`newRestrictions` 与回执里的 `toolStatus`、`operations`、`supplyEpoch` 字段。`host.js` 相应地不再把 guidance 引擎的供应方法传给设置服务。`guidance.js` 删除 `TOOL_MAP`、`SELECTION_TOOLS`、`TOOL_STATUS_KEYS`、`TOOL_PROVIDERS`、`computeToolStatusRows`、`inheritedNames`、`selectedToolNames`、`offersDelegation` 的 fiber/注册表读取、`withOperations`、`release`、`supplyEpoch`、`toolStatus`/`toolSupply`/`toolSupplyVersion` 及其对 `plugin-manager/operation` 的监听；`applySnapshot` 只按 3.2 第 1、3 条施加两组 `deny`，不再逐工具比较。`offersDelegation` 改为 3.2 第 2 条的 `registrations.get(name, viewer)` 核对。`lib/tool-providers.js` 整个删除。
+- **`preset-binding.js` 的补回判定。** 删除 `restrictionObjects`、`addedDeny`、`solelyHiddenBy`、`officialAllowRoot` 与 `dsh-tool-registry-native` 的动态导入；`adoptionOf(agent)` 不再接收 `hiddenWorkflow`，只做 1.2 的可见性核对。`lib/host-compat.js` 的 `imports` 去掉 `tool-registry-native`。`package.json` 删除只被供应状态或补回判定消费的六个可选对等依赖声明及其 `peerDependenciesMeta`：`dsh-tool-schedule`、`dsh-tool-workflow`、`dsh-plugin-manager`、`dsh-plugin-market`、`dsh-tool-cordis`、`dsh-tool-registry-native`（运行时不再导入它们；`test/delivery-host.test.mjs`、`test/goal.test.mjs`、`test/settings-goal-loader.test.mjs` 直接导入其中两个，经 `_host-resolve.mjs` 的锚点解析，不依赖 peer 声明）。删除后 `npm run check:host-compat` 与 V-LIFE-1 重新核对。
+- **`interrupts.js` 只留常量与两个判定。** 第 1–98 行的导出保留：`USER_MESSAGE_SOURCE`、`PACKAGE_SOURCE`、`LATE_ANSWER_SOURCE`、`LATE_SKIP_MESSAGE_TYPE`、`LATE_ANSWER_MESSAGE_TYPE`、`JOB_RESULT_MESSAGE_TYPE`、`ASK_STATUS_MESSAGE_TYPE`、`ASK_REMINDER_MESSAGE_TYPE`、`ASK_STATUS_SOURCE`、`isLateAnswerSource`、`LATE_ANSWER_EVENT`、`wakesWait`、`CONTEXT_FORMS`；删除第 99–584 行的 `classifyWake`、`watchWakeSignal`、`preexistingWakeMessage`、`unclaimedSettlement`、`unclaimedLateSources`、`watchLateAnswer`、`watchSubagentActivity` 及其尾注，连同只被它们使用的 `SETTLED`、`RELAY`、`WAKE_FORMS` 和 `import { t } from './text.js'`；文件头注释按剩余导出重写。调用方核对：`wait.js` 用 `LATE_ANSWER_EVENT`、`LATE_SKIP_MESSAGE_TYPE`、`ASK_STATUS_MESSAGE_TYPE`、`PACKAGE_SOURCE`、`wakesWait`、`isLateAnswerSource`；`ask-notices.js` 用 `ASK_*`、`LATE_*` 常量；`delivery.js` 用 `PACKAGE_SOURCE`；`delivery-notice.js` 用 `PACKAGE_SOURCE`、`JOB_RESULT_MESSAGE_TYPE`；没有测试导入被删除的函数。`wait.js` 的唤醒判定、迟到答案与补答行为不变，以现有 `delivery-wait`、`ask-*` 用例核对。
+- **`list-models.js` 单供应商读取**见 8.4。
+
+### 15.5 本轮文件级改动
+
+| 文件 | 改动 | 核对入口 |
+| --- | --- | --- |
+| `lib/config.js` | `DEFAULTS.guidanceAndTools` 改为 `{ mode: 'off', presets: {} }`；新增 `TOKEN_MODES`、`PRESET_MODES`，删除 `TOOL_DEFAULTS`；`validateGuidanceAndTools` 改为校验两处 `mode` 枚举、`guidance` 短句 ID 与布尔值，旧 `enabled` 只在是布尔值时参与换算，`tools` 不校验；`guidanceLayers` 实现 2.1 的旧文件读取规则，叶子路径改为 `[…, 'mode']`、`[…, 'presets', id, 'mode']`、`[…, 'presets', id, 'guidance', 短句ID]`，返回的 `value` 是规范化后的运行形态；`CHAIN_INEQUALITIES` 删除 `defaultWaitMs` 链 | `settings-sparse`、`settings-damage`、V-LEG-1 |
+| `lib/budget-limits.js` | 同步删除 `defaultWaitMs` 链（与 `client.js` 的配对常量是两处同值副本） | `settings-save` 的配对用例 |
+| `lib/host-schema.js` | `guidanceAndToolsSchema` 内层改为 `{ mode: z.union(['off','all','perPreset']).default('off'), presets: z.any().default({}) }`，外层 `.default({ mode: 'off', presets: {} })`，`loose` 保持使旧键照旧放行；运行值只取本包分层结果（2.1），宿主 `settings.get()` 填出的 `mode` 不参与注入 | `settings-damage`（`describe().schema` 可往返） |
+| `lib/settings-layers.js` | `allowedPath` 删除 `tools` 分支，加入两条 `mode` 叶子；`fieldInfo` 只遍历 `GUIDANCE_IDS`；`planEdit` 的 `presetChanges` 处理预设 `mode`；`clearPresets` 枚举时连同旧 `tools` 子对象一起移除、不含顶部 `mode`；嵌套损坏按 2.2 的新表（含 `mode` 行） | `settings-sparse`、`settings-position` |
+| `lib/settings-state.js` | 见 15.4 第 1 条；`checkRequest` 对两处 `mode` 做枚举检查、对短句 ID 做布尔检查 | `settings-save`、V-CLN-1 |
+| `lib/guidance.js` | 见 15.4 第 1 条；`SettingsSnapshot` 改为顶部模式、预设模式与短句选择；`applySnapshot` 只施加 `adopted`、`workflowChild` 两组 `deny` 与两处遮蔽；`offersDelegation` 改为 `registrations.get(name, viewer)` 核对 | `guidance-step`、`guidance-capture` |
+| `lib/preset-binding.js` | 删除 `restrictionObjects`、`addedDeny`、`solelyHiddenBy`、`officialAllowRoot`、`nativeRegistry` 导入；`adoptionOf(agent)` 单参 | `delivery-host:89–162`、`guard-binding` |
+| `lib/tool-providers.js` | 删除 | 无调用方 |
+| `lib/host.js` | `createGuidanceEngine` 与 `SettingsStateService` 的接线去掉供应相关参数；其余不变 | `settings-remount` |
+| `lib/host-compat.js`、`package.json` | 见 15.4 第 2 条 | `check:host-compat`、`preset-cascade`、V-LIFE-1 |
+| `lib/interrupts.js` | 见 15.4 第 3 条 | `delivery-wait`、`ask-*` 不改断言 |
+| `lib/list-models.js` | `readCatalog` 按 `query.provider` 只读一个供应商（8.4） | `routing` |
+| `lib/delivery-slices.js`、`delivery.js`、`delivery-notice.js` | `renderSlice` 返回 `statusLine`，`allocate` 复制到 `delivery.statusLine`，`completionMessage` 写入 `source.entries[i].statusLine`；正文不变 | `delivery-slices`、V-CARD-1 |
+| `lib/descriptions.js` | `wait_ms` 示例代入夹紧到 `[minWaitMs, maxWaitMs]` 的 `defaultWaitMs` | `tool-refresh` |
+| `lib/copy-tables.js` | 5.7.5 行改为秒标签并删除 `defaultWaitMs` 行与帮助，`askTakeover`、`boundPresets` 说明改为需求原文，5.7.13 块删除工具关闭文案、加入 Token 消耗优化文案；只接入需求原文，不撰写新文案 | `settings-save` 的词典核对 |
+| `client.js` | `FIELDS`/`FIELD_GROUPS`/`SCHEMA_DEFAULTS`/`FIELD_DEFAULTS`/`FIELD_MAX`/`FIELD_MIN`/`CHAIN_PAIRS` 按 13.1 调整；`boundedNumberSpec` 的 `format`/`parse` 与 `draftNumber` 改为秒；`normalizeGuidanceTools`→`normalizeTokenGuidance`、`guidanceToolsProblem` 改为新形状、`ENABLED_PATH`→`MODE_PATH`；`GuidanceToolsBlock`→`TokenGuidanceBlock`；`P.SettingsForm` 外壳→`SettingsShell` + `makeSaveBar`，`makeSaveBlock` 并入保存条，新增 `.ats-save-bar` 样式；`AsyncToolsMessageNodeView` 的 `statusLine` 删除与 uiLang 状态行；两语词典按需求 5.7.4、5.7.5、5.7.13 更新 | `guidance-controls`、`settings-save`、13.5 实测 |
+| `test/cases.json` | 用例增删改名后 `npm run test:record` 重录（16.1 第 4 条） | 四版与离线报告 |
+| `docs/user-reference*.md`、`README*.md`、`CHANGELOG.md`、`docs/issues.md` | 由验收主代理维护，清单见 16.5 | — |
 
 ## 16. 验证设计
 
@@ -1125,9 +1168,13 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 | V-PRESET-1 | 预设差异 | 差异恰好等于 1.2 表（含 `interrupt: true`） | 基线漂移、多出 `agents` 键、宿主行带 `toolName`、额外挂 `async_goal` 行 |
 | V-VIS-1 | 隐藏入口按采纳判定 | 两预设新会话调 `job_output`/`wait_agent` 得 `UNKNOWN_TOOL`；自建预设同时挂 `async_wait` + 交付入口 → 隐藏；采用组合的 Agent 组稿里 `tool:jobs` 段是宿主前两句 + 本包收集句，无 `job_output` | `standard` 会话可调用；只挂 `async_list_subagent_models` 或只挂 `async_wait` 的自建预设被隐藏；宿主收集句进入采用组合的组稿；rc.3/4 `allow` 根滤掉 `async_workflow` 后仍按采用组合隐藏 |
 | V-GOAL-VIS | `async_goal` 可见性 | 所有合资格内置和自建直调组合无需另挂工具行，按开关选择；PTC 清单、SDK、指引和调用路径都不提供；rc.3/4 `allow` 同时含 `get_goal`、`async_goal` 时直调照常继续 | 同名替换被当作原生；终端改变另一会话的可用性；PTC 暴露；关闭后新步骤仍含；rc.3/4 `allow` 只含其一、`[]` 或 `chat` 名单仍提供写入或指引 |
-| V-D1-1 | 指引 | 只选通用句时 Native/PTC 都发；只选 PTC 句仅 PTC 发 | 取消适用预设后仍发送；改写历史消息 |
-| V-D1-2 | 工具关闭的步骤边界 | 同一步骤未执行的调用与重试都按原清单成功；下一步少该工具；指引与清单来自同一快照 | 保存即 `restrict()` 使同一步骤调用 `UNKNOWN_TOOL`；新指引配旧清单 |
-| V-D1-3 | 供应状态与新增关闭的保存校验 | 官方 PTC 根的预设：连续两次读取供应版本相同，定时任务 `partial` 时只开放 `all`；仅唯一可见项为 `run_code` 的其他来源 PTC 根按 `unknown` 显示「暂时无法确认当前预设是否提供这个工具」；读取期间卸载提供插件，或编辑器回调内供应版本变化，带新增关闭的保存按 `invalid`（`toolStatus: unknown`）拒绝、零写入；下层继承的同值不放行 | 为读取另选临时根，使每次快照都像供应变化；`unknown`/`missing` 写成关闭成功；仅因自定义入口改名判定绑定缺失；读取失败当作 `missing` 或空名单；供应变化后仍按旧清单接受新增关闭 |
+| V-D1-1 | 指引 | 顶部 `off` 时不发；`all` 对名单内预设发全部适用短句；`perPreset` 下预设 `off`/`all`/`custom` 各按其选择；只选通用句时 Native/PTC 都发，只选 PTC 句仅 PTC 发；依赖工具不可用的短句省略 | 名单外预设有记录仍发送；取消适用预设后仍发送；改写历史消息；`tools` 记录造成任何限制或诊断 |
+| V-D1-2 | 隐藏与指引的步骤边界 | 自建预设切换、另一插件施加/撤销 `restrict` 发生在同一步骤内时，该步骤未执行的调用与重试都按原可见性成功，下一步按新状态；指引与隐藏来自同一快照；任何预设的工具清单与不装本包时只差 `job_output`/`wait_agent`（采用时）和工作流子代理的 `send_message`/`interrupt_agent` | 保存即 `restrict()` 使同一步骤调用 `UNKNOWN_TOOL`；新指引配旧隐藏状态；本包关闭 `schedule`/`workflow`/`plugin_*`/`cordis_inspect` 或据此拒收保存 |
+| V-LEG-1 | 旧配置兼容 | 含 `enabled: true`、`guidance` 选择与 `tools` 关闭记录的文件冷启动不报错，注入与旧版一致，无任何工具限制；保存一次模式后 `tools` 原样保留、无诊断；`enabled` 非布尔值被忽略 | 启动错误；设置页出现修复项；旧 `tools` 仍生效或被静默删除 |
+| V-SET-1 | 秒输入与隐藏字段 | 旧毫秒值含小数（`askTimeoutMs: 90500`、`defaultYieldMs: 1500`）显示 `90.5`、`1.5`，不改直接保存文件仍是原值；输入 `0.5` 保存为 `500`；只改 `minWaitMs`/`maxWaitMs` 可保存；`wait_ms` 示例等于夹紧后的 `defaultWaitMs`；`pollIntervalMs` 在高级设置且仍以毫秒输入 | 显示四舍五入后保存改值；`defaultWaitMs` 仍出现在设置页或阻塞保存；链式校验仍含 `defaultWaitMs` |
+| V-CARD-1 | 完成卡片 | `uiLang`≠`agentLang` 时卡片标题与每作业一行状态为 uiLang，作业编号只出现一次，其后正文逐字节等于 `content[0].text`；旧消息（无 `statusLine`）照原样显示 | 中文标题下仍有英文 `Job xxx: Finished`；模型输入被改写；`sameJob` 的续取消息被误删首行 |
+| V-LM-1 | 单供应商查询 | 给定 `provider` 时 `listModels` 只调用一次，结果完整或只标该供应商失败；翻页令牌在另一供应商变化后仍有效、在供应商列表或本供应商模型变化后失效 | 仍读取全部供应商；未列出供应商被当成目录为空；限定查询的失败被写成零匹配 |
+| V-CLN-1 | 删除后的行为 | 设置 `state`/`preview`/`save` 回执无 `toolStatus`/`operations`；`wait.js` 的唤醒、迟到答案、补答与交付用例不改断言全部通过；`package.json` 不含六个对等依赖且 `check:host-compat`、V-LIFE-1 通过 | 删除后仍有调用方导入被删符号；等待或交付行为变化；安装时仍提示已删依赖 |
 | V-RUN-1 | 目录与权限 | 三种 `workdir` 的实际目录；拒绝零启动 | 解析失败时在其他目录执行 |
 | V-WAIT-1 | WAIT-01 与完成消息的配合 | 无工作不挂起、有工作挂起、插话打断；等待 A 时 B 结算：指定 A 不提前交回、B 的消息下一步领取一次；未指定目标只返回一次且收件箱无副本 | 排队消息打断等待；非目标作业的本包完成消息唤醒指定目标的等待；未指定目标的等待返回后下一步又出现同一正文 |
 | V-WAIT-2 | 零等待 | 每个查询一次；总耗时 ≤ 上限 + 容差 | 零等待被夹到 `minWaitMs` |
@@ -1185,6 +1232,34 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 - 复用运行证据须核对运行代码、宿主接口及相关配置条件（需求 7.3.2）。局部成功不外推为四个版本整体通过，未取得的正向结果仍须验证。
 - Linux、真实读屏与输入法、精确取消窗口等缺口按需求 7.3.2 如实保留。
 
+### 16.4 测试同步清单
+
+按文件列出删、改、增；需求 9.1 列明的极端情况不补用例。改写后的文件用原名，便于 `cases.json` 对照。
+
+| 文件 | 删除 | 改写 | 新增 |
+| --- | --- | --- | --- |
+| `guidance-controls.test.mjs` | 「both workflows have independent controls…」「operation feedback identifies each affected entry…」「unavailable tools allow only undo…」及所有 `tools`/`schedule`/`toolStatus` 夹具 | Escape 关闭帮助、三种清除的可访问名称、撤销与范围、`boundPresets` 取消勾选后草稿保留、只读视图、损坏项清除控件——改为 `TokenGuidanceBlock` 的顶部模式、预设模式与短句夹具 | 三档分段切换只写 `mode` 一条操作；`perPreset` 列表随草稿 `boundPresets` 变化且取消勾选不产生 `unset`；`custom` 才展开 16 条；「原文 ▾」与预览语言标注；清除前说明 |
+| `guidance-step.test.mjs` | 「inventory follows injected services…」「stock PTC offers first-use controls…」「opaque program bindings cannot establish query availability」「operation reports isolate presets…」「tool supply snapshots become untrusted…」「stock PTC snapshots stay stable…」 | 「turn/start applies recovered settings…」的夹具改为新形状；「step declarations gate instructions…」加 `delegateClearly` 的父作用域核对 | `all` 发全部适用短句、`perPreset` 预设三档、依赖工具缺失时省略；任何设置下工具清单不变 |
+| `settings-sparse.test.mjs` | 「unavailable tools reject new restrictions…」「an inherited equal value cannot authorize a new HOME restriction…」「new restrictions are refused while tool supply changes…」 | 「legacy complete arrays… clearing all choices preserves the switch」改为保留顶部 `mode`；「invalid nested records…」加 `mode` 行；「runtime invalid guidance arrays…」加非法 `mode` | 含旧 `enabled`/`tools` 的文件：换算、忽略、保存后 `tools` 保留；`clearPresets` 连旧 `tools` 一起移除 |
+| `settings-save.test.mjs` | 词典断言中 `guidanceAndTools.enabled`、`.schedule` 两行；`millisecond readouts…` 用例改为秒输入 | 「a damaged guidanceAndTools value…」「a real-shape degraded top-level guidanceAndTools issue…」夹具改形状；「the footer save-failed label stays empty…」改为保存条无失败标签；「one save-block row per conflict…」并入保存条 | 秒输入往返（`1500`↔`1.5`、`0.5`→`500`）；保存条在有修改/有错误/干净三态的渲染与可访问名；「放弃」调用 `discard` |
+| `settings-layers.test.mjs`、`settings-position.test.mjs`、`settings-goal-loader.test.mjs`、`repair-lines.test.mjs`、`settings-damage.test.mjs`、`guidance-capture.test.mjs`、`route-bindings.test.mjs` | `guidance-capture` 的「关闭工作流」对照（`entry.tools.asyncWorkflow = closed`） | 夹具中的 `enabled: true`/`tools` 改为 `mode` 形状（`settings-layers:48`、`settings-position:121–141`、`guidance-capture:36–46`、`route-bindings:129–130`、`repair-lines:61–92,193,225`）；`repair-lines` 的 `schedule` 枚举行改为 `mode` 枚举，`normalizeGuidanceTools` 改为 `normalizeTokenGuidance` | `repair-lines`：`mode` 叶子的允许值原文 |
+| `delivery-host.test.mjs` | 「only the plugin workflow switch preserves delivery…」中「关闭工作流」前置与「只有本包限制」的补回断言 | 同名用例改为 1.5 采用判定的 (a)–(e)（无本包限制的四种对照） | — |
+| `tool-refresh.test.mjs` | — | `wait_ms` 示例断言改为夹紧值（`minWaitMs`/`maxWaitMs` 不同于 `defaultWaitMs` 的夹具） | — |
+| `routing.test.mjs` | — | 「catalog failures are incomplete…」改用单供应商夹具 | V-LM-1 的三组对照与令牌 |
+| `delivery-slices.test.mjs`、`delivery-ptc.test.mjs` | — | 断言 `statusLine` 在 `!sameJob` 时等于正文首行、`sameJob` 时为 `undefined` | 多份交付的 `completionMessage`：`entries[i].statusLine` 与正文逐字节不变 |
+| `guard-binding.test.mjs`、`preset-ui.test.mjs`、`preset-cascade.test.mjs`、`tool-refresh` 其余、`ask-*`、`delivery-wait/recovery`、`workflow*`、`goal`、`baseline`、`command-boundaries`、`job-slices-offline`、`validate-preset` | — | 不改断言 | — |
+
+客户端新用例（保存条、秒输入、完成卡片、Token 块）用 `react-dom/server` 或现有 `settings-save` 夹具做结构断言；真实浏览器核对按 13.5。改写后 `npm run test:record` 重录 `test/cases.json`，核对只有预期文件变化，再按 16.1 在四版与离线各跑一遍。
+
+### 16.5 公开文档改动清单（交验收主代理）
+
+当前公开文档描述的是 0.2.14-alpha.2 的动态关闭工具与毫秒设置页。需要更新的位置：
+
+- `README.md`、`README.en.md`：功能列表中「工作指引与工具关闭」改为「轻量模型 Token 消耗优化」（三种模式、只对适用预设立即生效、默认关闭、参考 `dsh-flash-presets`）；删除按预设关闭定时任务/工作流/插件管理/插件市场/Cordis 工具的说明与截图；设置页说明改为秒输入与吸底保存条；完成消息说明补「卡片按界面语言显示状态」；对等依赖列表如有列举，删除六个已删项。
+- `docs/user-reference.md`、`docs/user-reference.en.md`：设置页章节（分组顺序与默认折叠、八个秒输入字段、`pollIntervalMs` 在高级设置、`defaultWaitMs` 不再显示、三档模式与按预设自定义、清除本组全部自定义设置）；Token 消耗优化章节替换工作指引与工具章节（旧配置兼容一句：旧 `enabled`/`tools` 记录继续读取、`tools` 不再生效）；完成卡片章节；`async_list_subagent_models` 的 `provider` 参数说明补「只读取该供应商」；故障排查中删除「设置已保存，但插件未能关闭这个工具」与供应状态相关条目。
+- `CHANGELOG.md`：0.3.0 线条目——移除动态关闭工具、新增三档模式、设置页秒输入与吸底保存条、完成卡片按界面语言、`async_list_subagent_models` 单供应商读取、删除六个对等依赖；旧配置兼容说明。
+- `docs/issues.md`：删除供应状态与补回判定的未结项（如 L-14 对应条目）；新增 L-15（完成卡片事实行仍按 `agentLang`）与「`askTakeover` 说明去掉审批免责句」的核对项。
+
 ## 17. 适用范围与未解决的限制
 
 ### 17.1 通知替代范围
@@ -1199,7 +1274,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 
 | 编号 | 限制 | 用户所见 | 恢复或替代 |
 | --- | --- | --- | --- |
-| L-1 | PTC 顶层不列程序绑定，实际根查询依赖两版内部实现（1.2） | 无法核实根或绑定时，不能从单一入口推断工具暂缺或关闭成功 | 分别核实预设供应、本步 SDK 和真实调用。未知时不新增错误限制，保留撤销；自建组合的正常使用仍须验证 |
+| L-1 | PTC 顶层不列程序绑定，实际根查询依赖两版内部实现（1.2） | 无法核实根或绑定时，不能从单一入口推断某条指引适用或组合已采用：该短句省略、按未采用处理 | 分别核实预设供应、本步 SDK 和真实调用。未知时不宣称工具可用，也不新增限制；自建组合的正常使用仍须验证 |
 | L-2 | `goals.resume` 不接收调用许可和取消信号（10.4） | 入口核对后发生的取消或资格变化可能来不及阻止写入；关闭本就不撤销该次许可 | 执行入口核实后同步调用，宿主仍检查目标引用和轮次。结果不明先查状态，不重试 |
 | L-3 | 卸载后已启动的作业继续运行，宿主 `dsh-tool-jobs` 对它们发完成通知（7.5） | 通知正文指向 `job_output`：卸载后新步骤该工具恢复可用，`tool:jobs` 段恢复宿主原句；已捕获步骤派发已撤下的定义时得到 `UNKNOWN_TOOL` | 作业本身不受影响；用户参考按实际行为说明 |
 | L-4 | 无浏览器连接时提问接管仍到期结束并只返回现有答案（11.5） | 没有面板的用户看不到题，Agent 得到「等待已结束，用户没有回答」 | 这是能力限制；有浏览器时面板是唯一作答入口 |
@@ -1212,7 +1287,8 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 | L-11 | 两版 `timed` 原生行仍可显示回答按钮；原生只读回看发布优先级 1 的交互（13.2） | 接管期间该按钮只能切换详情；原生回看时会话项可能显示「待回答」，不代表能再提交 | 原生交互由宿主处理。只读记录不触发本包提醒，不提供提交入口；按真实等待状态发布或撤回本包提醒，不撤别人的提醒 |
 | L-12 | 客户端点击与服务端到题、结算及设置变更没有共同的原子顺序（11.2） | 误差区间内可能少加一批；已结束的题不能复活 | 按点击时刻取目标和配置；无法判序时不执行受影响项并注明该批未加时，部分成功按 4.3 逐批反馈。漏加按未满足原目标登记，不改用请求到达时间 |
 | L-13 | 本包提醒生效期间双 Esc 不生效，有消息草稿时原生主按钮可变为发送。卸载后本包面板消失 | 停止当前回合可取消尚在等待的整批提问，单题受理不证明 Agent 已收到 | 原生停止不可用时按 13.2 补充有权限的停止动作和事前说明。按 11.5 区分确认未送达与无法确认，不为未送达答案保存跨卸载副本 |
-| L-14 | 补回判定读取 `layers`、`registrations`、`selectBaseRoot`、`selectRoot` 四处 TypeScript 私有实现，以及 Cordis fiber 的 `state` 与 `getEffects()`；本包的 deny 对象靠登记前后的差集识别（1.2、3.2） | 记录不明（登记时同时新增多个过滤、该层被重建、服务实例更换）、根是普通对象而原生根模块不可导入、或根是 Native、官方 `allow` 包装、PTC 之外的执行器时，一律不补回：`job_output`/`wait_agent` 可见，通知走宿主原生路径；本包作业仍能创建、等待和直接交付 | 宿主接口变化时先跑 `test/delivery-host.test.mjs:89–162`。补回只影响采用组合下的隐藏与接管，不影响本包作业本身 |
+| L-14 | 采纳判定读取 `selectBaseRoot`、`registrations` 两处 TypeScript 私有实现（1.2、3.2）；本包已不施加工具关闭，补回判定随之删除 | 根无法确认、根是普通对象而原生根模块不可导入、或根是 PTC 之外的执行器时，按未采用处理：`job_output`/`wait_agent` 可见，通知走宿主原生路径；本包作业仍能创建、等待和直接交付 | 宿主接口变化时先跑 `test/delivery-host.test.mjs:89–162`。只影响隐藏与接管，不影响本包作业本身 |
+| L-15 | 完成卡片只把状态行改为 `uiLang`（13.4）；退出码、终止原因、省略字符数、转存路径与延后提示仍是模型正文的一部分，随正文按 `agentLang` 显示 | `uiLang` 与 `agentLang` 不同时，这些事实行与卡片标题语言不同；输出正文本身的语言由作业决定 | 需求点名的混排（中文标题配英文状态行）已消除。若验收方要求事实行也按 `uiLang`，需把这些事实结构化进 `source.entries[i]` 并由客户端重新渲染，本轮未做 |
 
 ## 附录 A：设计常量
 
@@ -1244,7 +1320,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 2. `dsh-tool-jobs` 在结算时只在 `inlineOutputBytes > 0 && job.output.total <= inlineOutputBytes`（默认 2048）时同步 `jobs.read()`，读取消费 `modelCursor` 与 `result` 并被 `ring.trim` 截断；完整通知装不下时只存 `pending.held`，模型要靠 `job_output` 取回。`jobs.events` 先派发给 `unscoped` 再派发给 `scoped` 订阅 → 采用组合时按 7.2 先捕获并替代失效通知。
 3. `jobs.read()` 的 `result` 只交付一次 → 恢复副本由本包账本承担（7.4）；本包先读后宿主看到空环。
 4. `jobs.start()` 要求作用域链至少一个控制器（`dsh-jobs-local/src/index.ts:217–224`，`attachController` `:361–367`），否则 `JOB_CONTROLLER_UNAVAILABLE`；本包两个工具行各自登记控制器（4.1）；每 owner 活跃上限默认 10。
-5. `restrict` 只限继承贡献、须在 `agent.ctx` 调用、`deny` 可预命名、`allow` 不可；每次执行用当前 `root.get(name, scope)` + `toolStep.declares(entry)` 核对（`dsh-tools/src/index.ts:559–561`），所以步骤中施加或撤下限制都立即影响该步骤未执行的调用 → 限制只在步骤边界切换（3.2）。
+5. `restrict` 只限继承贡献、须在 `agent.ctx` 调用、`deny` 可预命名、`allow` 不可；每次执行用当前 `root.get(name, scope)` + `toolStep.declares(entry)` 核对（`dsh-tools/src/index.ts:559–561`），所以步骤中施加或撤下限制都立即影响该步骤未执行的调用 → 本包的两组 `deny`（采用组合的 `job_output`/`wait_agent`、工作流子代理的 `send_message`/`interrupt_agent`）只在步骤边界切换（3.2）。
 6. PTC 的 `bindings(agent, toolStep)` 与 SDK 使用同一份步骤绑定，执行时还核对当前定义；作用域候选不足以证明实际声明。读取和身份检查见 1.2、3.2、3.3。
 7. 目标继续按 10.1、10.2 核实原生工具来源、顶层执行者、回合和尝试，不使用原生恢复所需的 `turn.directHuman`。
 8. `goals.resume` 同步检查引用与轮次，不复核许可和取消；它接受未启用自动续轮的 `active` 和 `blocked`，本包只允许 `paused`（10.4）。
@@ -1257,7 +1333,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 15. `workflowEngine` 只在 delegation 隔离组内可取得。
 16. 子代理经 `composeFrom` 加入父预设的同一修订，绑定名单对子代理同样成立。
 17. 预设行不带 `disabled` 护栏（loader `refresh()` 服务就绪前求值会静默跳过）。
-18. 四版基线逐字节相同（已核摘要）：standard 的 `tool-plugin-manager` 带 `disabled: !!js "!ctx.get('profileContext')"`、`tool-plugin-market` 带 `disabled: true`；cordis 的两者都带 `disabled: !!js "!ctx.get('profileContext')"`。两预设逐字保留这些条件；设置页对 `plugin_market` 在 standard 显示「当前预设不提供这个工具」，在 cordis 下须结合启用条件和实际提供状态判断（显示见 3.2 第 6 条）。基线 `tool-subagent-control` 带 `interrupt: false`，本包两预设改为 `true`（1.2）。
+18. 四版基线逐字节相同（已核摘要）：standard 的 `tool-plugin-manager` 带 `disabled: !!js "!ctx.get('profileContext')"`、`tool-plugin-market` 带 `disabled: true`；cordis 的两者都带 `disabled: !!js "!ctx.get('profileContext')"`。两预设逐字保留这些条件（本包不关闭这些工具，设置页不显示其供应状态）。基线 `tool-subagent-control` 带 `interrupt: false`，本包两预设改为 `true`（1.2）。
 19. `plugins.bundle.config` 的 owner props 只有 `{view}`（`PluginManagerPage.tsx:898`），表单控制器须经 `configForms.get(宿主行 id)` 取（`dsh-timeline/src/client/index.ts:44,99`）。
 20. `conversation.input.dock` 是输入框上方的列表槽（`slots.ts:305–309`），是提问面板唯一位置。`conversation.composer` 获选时以 `overlay: true` 隐藏但不卸载原输入区（`ConversationContent.tsx:190–203`）。审批结束后随输入框恢复，见 13.2、17.2 L-8。
 21. `registerPendingInteraction` 按会话取一个最高 precedence 者，同值时后注册的域胜出（`dsh-client-ui-session/src/client/index.ts:468–488`）；本包 -1、审批 0、普通提问 1、计划评审 2。会话列表以 `kind` 选择状态（13.2）。
