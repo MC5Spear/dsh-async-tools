@@ -86,7 +86,7 @@ async function host(t, { native = true, adopted = true, maxResultChars = 80, inl
   return { queue, agent, ctx, jobs, start, step, wakes: () => wakes, settings, shared, ledger, tools, preset }
 }
 
-test('only the plugin workflow switch preserves delivery; independent masks and root changes restore native notices and reads', async t => {
+test('adoption of the delivery combination follows the visible definitions; lifting a restriction or narrowing the root restores native notices and reads', async t => {
   const { apply } = await import('../lib/index.js')
   const { createGuidanceEngine } = await import('../lib/guidance.js')
   const { ToolStep } = await import('@deepseek-ai/dsh-tools/pipeline')
@@ -97,26 +97,22 @@ test('only the plugin workflow switch preserves delivery; independent masks and 
   for (const toolName of ['async_wait', 'async_workflow']) await preset.ctx.plugin(child => apply(child, { toolName }))
   preset.ctx.get('tools').register({ name: 'wait_agent', description: 'wait',
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'string' }, render: () => [] }, execute: async () => '' })
-  const workflow = tools.get('async_workflow', agent)
   const output = tools.get('job_output', agent)
   const wait = tools.get('wait_agent', agent)
-  assert.ok(workflow && output && wait)
+  assert.ok(output && wait)
   settings.boundPresets = ['demo']
-  const selection = { asyncWorkflow: false }
-  settings.guidanceAndTools = { enabled: true, presets: { demo: { guidance: [], tools: selection } } }
+  settings.guidanceAndTools = { mode: 'perPreset', presets: { demo: { mode: 'custom', guidance: [] } } }
   const guidance = shared.guidance = createGuidanceEngine({ ctx, settingsState: { get: () => settings }, presetOf: () => 'demo' })
   guidance.attach()
   guidance.refreshAgent(agent)
+  // The visible set carries this package's own async_wait + async_workflow,
+  // so the adopted combination hides the two reading entry points.
   assert.equal(tools.get('job_output', agent), undefined)
-  selection.asyncWorkflow = true
-  guidance.refreshAll()
   const check = async (adopted, label, canWait = true) => {
     const step = ToolStep.capture(tools, agent)
     const exposed = tools.getAll(agent)
     assert.equal(!!tools.get('async_wait', agent), canWait, label)
     assert.equal(exposed.some(tool => tool.name === 'async_wait'), canWait, label)
-    assert.equal(tools.get('async_workflow', agent), undefined, label)
-    assert.ok(!step.declares(workflow), label)
     for (const original of [output, wait]) {
       assert.equal(tools.get(original.name, agent), adopted ? undefined : original, label)
       assert.equal(exposed.includes(original), !adopted, label)

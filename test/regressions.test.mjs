@@ -180,9 +180,9 @@ agentHost('async_agent row config validates presets/options and rejects malforme
 const settingsMod = await loadOfflineSafe('../lib/settings-state.js');
 const settingsHost = await hostTestFor('../lib/settings-state.js');
 
-settingsHost('live diagnostics track repairs and retain the last valid wait chain', async () => {
+settingsHost('live diagnostics track repairs and retain the last valid yield chain', async () => {
   const { DEFAULTS, createSettingsState, validateSettings } = await import('../lib/config.js');
-  const raw = { ...DEFAULTS, minWaitMs: 40000, defaultWaitMs: 50000, maxWaitMs: 70000, maxResultChars: -1 };
+  const raw = { ...DEFAULTS, minYieldMs: 40000, defaultYieldMs: 50000, maxYieldMs: 70000, maxResultChars: -1 };
   const settingsState = createSettingsState({ get: () => raw });
   const service = Object.create(settingsMod.SettingsStateService.prototype);
   Object.defineProperty(service, 'ctx', { value: {} });
@@ -196,9 +196,9 @@ settingsHost('live diagnostics track repairs and retain the last valid wait chai
   assert.equal(invalid.degraded, 'runtime');
   assert.equal(invalid.issues[0].raw, -2);
   assert.equal(invalid.settings.maxResultChars, 9000);
-  Object.assign(raw, { minWaitMs: 90000, defaultWaitMs: 45000, maxWaitMs: 47000, maxResultChars: 8000 });
+  Object.assign(raw, { minYieldMs: 90000, defaultYieldMs: 45000, maxYieldMs: 47000, maxResultChars: 8000 });
   const { settings, issues } = await service.state();
-  assert.deepEqual([settings.minWaitMs, settings.defaultWaitMs, settings.maxWaitMs], [40000, 50000, 70000]);
+  assert.deepEqual([settings.minYieldMs, settings.defaultYieldMs, settings.maxYieldMs], [40000, 50000, 70000]);
   assert.equal(settings.maxResultChars, 8000);
   assert.deepEqual(validateSettings(settings), []);
   assert.equal(issues[0].raw, 90000);

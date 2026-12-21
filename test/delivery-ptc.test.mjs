@@ -193,3 +193,31 @@ for (const how of ['silent', 'truncated', 'cancel', 'rewrite', 'projection', 'om
   const { id } = await run(how)
   assert.match((await recover(id)).text, /recovery copy[\s\S]*PAYLOAD-1/)
 })
+
+test('completionMessage lists one card line per job, passes note status lines, and keeps the model text', async () => {
+  const { completionMessage } = await import('../lib/delivery-notice.js')
+  const deliveries = [
+    { job_id: 'job-1', label: 'build', status: 'completed', statusLine: 'Job job-1: Finished', text: 'FIRST\nJob job-1: Finished' },
+    { job_id: 'job-1', label: 'build', status: 'completed', text: 'SECOND\ncontinues' },
+    { job_id: 'job-2', label: '', status: 'failed', statusLine: 'Job job-2: Failed', text: 'THIRD' },
+  ]
+  const notes = ['NOTE']
+  const noteEntries = [{ jobId: 'job-3', status: 'completed', statusLine: 'Job job-3: Finished' }]
+  const message = completionMessage('en', deliveries, notes, false, noteEntries)
+  const body = 'FIRST\nJob job-1: Finished\nSECOND\ncontinues\nTHIRD\nNOTE'
+  // The model input is unchanged; the card metadata is separate from it.
+  assert.equal(message.content[0].type, 'text')
+  assert.equal(message.content[0].text, body)
+  assert.equal(message.source.text, body)
+  // A job delivered in several parts is one card line and one ID.
+  assert.deepEqual(message.source.jobs.map(job => job.jobId), ['job-1', 'job-2'])
+  assert.equal(message.source.jobs[1].label, 'job-2')
+  assert.deepEqual(message.source.jobIds, ['job-1', 'job-2'])
+  assert.deepEqual(message.source.entries.map(entry => [entry.jobId, entry.label, entry.status]), [
+    ['job-1', 'build', 'completed'], ['job-1', 'build', 'completed'], ['job-2', 'job-2', 'failed'],
+  ])
+  assert.equal(message.source.entries[0].statusLine, 'Job job-1: Finished')
+  assert.equal(message.source.entries[1].statusLine, undefined)
+  assert.equal(message.source.entries[2].statusLine, 'Job job-2: Failed')
+  assert.deepEqual(message.source.noteEntries, [{ jobId: 'job-3', status: 'completed', statusLine: 'Job job-3: Finished' }])
+})

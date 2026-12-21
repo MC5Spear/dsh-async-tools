@@ -27,7 +27,7 @@ hostTest('host workflow guest: parallel text, schema and ordinary same-label act
     const denies = new Set()
     const prompts = new Map()
     const agent = { id, status: 'idle', session: { id, header: { origin: 'subagent', parentSession: parent.id } }, ctx: {
-      tools: { restrict({ deny: [key] }) { denies.add(key); return () => denies.delete(key) } },
+      tools: { restrict({ deny }) { for (const key of deny) denies.add(key); return () => { for (const key of deny) denies.delete(key) } } },
       systemPrompt: {
         getSectionOrder: () => 1, getContextOrder: () => 2,
         section: () => () => {}, context(c) { prompts.set(c.name, c); return () => prompts.delete(c.name) },
@@ -72,7 +72,7 @@ hostTest('host workflow guest: parallel text, schema and ordinary same-label act
   assert.deepEqual(result.value, [raw, { ok: true }, null])
   assert.equal(firstSteps.length, 4)
   for (const step of firstSteps) {
-    for (const key of ['send_message', 'interrupt_agent']) assert.equal(step.denied.includes(key), step.id !== 'ordinary')
+    for (const key of ['send_message', 'interrupt_agent']) assert.equal(step.denied.includes(key), step.id !== 'ordinary', `${step.id} ${JSON.stringify(step)}`)
     if (step.id === 'ordinary') assert.equal(step.text, undefined)
     else assert.match(step.text, /structured_output.*final reply/)
   }

@@ -45,9 +45,7 @@ test('a fresh mount uses the current switch, including an explicit off or no ove
 test('hot activation uses its published ordinary settings and not another activation’s history', async t => {
   const fields = {
     boundPresets: ['custom'], askTakeover: true, uiLang: 'zh', agentLang: 'zh', maxResultChars: 5678,
-    guidanceAndTools: { enabled: true, presets: { custom: { guidance: [], tools: {
-      schedule: 'all', asyncWorkflow: true, workflow: false, pluginManager: true, pluginMarket: false, cordisInspect: false,
-    } } } },
+    guidanceAndTools: { mode: 'perPreset', presets: { custom: { mode: 'custom', guidance: ['stayInScope'] } } },
   }
   const f = await fixture(t, {}, fields)
   await f.unmount()
@@ -120,15 +118,16 @@ test('a failed save and failed restore before adoption leave the running switch 
 })
 
 test('conflicting wait fields expose both originals and accept an explicit repair equal to fallback', async t => {
-  const f = await fixture(t, {}, { minWaitMs: 25000, defaultWaitMs: 24000 })
+  const f = await fixture(t, {}, { maxWaitMs: 10000, pollIntervalMs: 20000 })
   const before = await f.service.state()
-  assert.deepEqual(before.issues.map(i => [i.key, i.raw]), [['minWaitMs', 25000], ['defaultWaitMs', 24000]])
-  assert.equal(before.settings.defaultWaitMs, 30000)
+  assert.deepEqual(before.issues.map(i => [i.key, i.raw]), [['pollIntervalMs', 20000], ['maxWaitMs', 10000]])
+  assert.equal(before.settings.pollIntervalMs, 500)
+  assert.equal(before.settings.maxWaitMs, 600000)
   await assert.rejects(f.service.save(request(before, set('uiLang', 'zh'))), { code: 'async-tools/settings-invalid' })
-  const after = await f.service.save(request(before, set('defaultWaitMs', 30000)))
+  const after = await f.service.save(request(before, set('pollIntervalMs', 500)))
   assert.deepEqual(after.issues, [])
-  assert.equal(after.settings.minWaitMs, 25000)
-  assert.deepEqual(f.stored('profile'), { minWaitMs: 25000, defaultWaitMs: 30000 })
+  assert.equal(after.settings.maxWaitMs, 10000)
+  assert.deepEqual(f.stored('profile'), { maxWaitMs: 10000, pollIntervalMs: 500 })
 })
 
 const goal = 'agentManageGoal'
@@ -234,16 +233,16 @@ test('the last profile config selects the switch, not an earlier value for the s
 })
 
 test('a lower-only reload adopts the new switch and rejects an older draft', async t => {
-  const f = await fixture(t, { defaultWaitMs: 90000 }, { defaultWaitMs: 60000 })
+  const f = await fixture(t, { defaultYieldMs: 90000 }, { defaultYieldMs: 60000 })
   const start = await f.service.state()
-  const draft = request(start, unset('defaultWaitMs'), set('maxWaitMs', 80000))
+  const draft = request(start, unset('defaultYieldMs'), set('maxYieldMs', 80000))
   const preview = await f.service.preview(draft)
-  assert.equal(preview.settings.defaultWaitMs, 90000)
+  assert.equal(preview.settings.defaultYieldMs, 90000)
   assert.equal(preview.issues[0].kind, 'conflict')
   await assert.rejects(f.service.save(draft), { code: 'async-tools/settings-invalid' })
   const events = []
   f.ctx.on('settings/document-updated', (...args) => events.push(args))
-  f.put('bundle', { [goal]: true, defaultWaitMs: 50000 })
+  f.put('bundle', { [goal]: true, defaultYieldMs: 50000 })
   await f.reload()
   assert.equal(f.runtime.readGoalSetting(), 'on')
   const next = await f.service.state()
@@ -251,9 +250,9 @@ test('a lower-only reload adopts the new switch and rejects an older draft', asy
   assert.notEqual(next.layerVersion, start.layerVersion)
   assert.ok(events.some(([ns, rev]) => ns === 'async-tools-host' && rev === next.revision))
   await assert.rejects(f.service.save(draft), e => e.code === 'async-tools/settings-conflict' && e.details.revision === next.revision)
-  assert.deepEqual(f.stored('profile'), { defaultWaitMs: 60000 })
-  const saved = await f.service.save(request(next, unset('defaultWaitMs'), set('minWaitMs', 40000)))
-  assert.equal(saved.settings.defaultWaitMs, 50000)
+  assert.deepEqual(f.stored('profile'), { defaultYieldMs: 60000 })
+  const saved = await f.service.save(request(next, unset('defaultYieldMs'), set('minYieldMs', 40000)))
+  assert.equal(saved.settings.defaultYieldMs, 50000)
   assert.equal(saved.goalConfirmed, true)
   assert.equal(f.runtime.readGoalSetting(), 'on')
 })

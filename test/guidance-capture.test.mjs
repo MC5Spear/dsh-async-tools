@@ -32,8 +32,10 @@ async function fixture(t, ptc) {
   const mount = toolName => preset.ctx.plugin(child => apply(child, { toolName }))
   await mount('async_wait')
   const workflow = await mount('async_workflow')
-  const entry = { tools: {}, guidance: [] }
-  const settings = { boundPresets: ['demo'], agentLang: 'en', guidanceAndTools: { enabled: true, presets: { demo: entry } } }
+  // The Token optimization group: top mode plus each preset's own mode and
+  // short-sentence selection (design 2.1).
+  const entry = { mode: 'custom', guidance: [] }
+  const settings = { boundPresets: ['demo'], agentLang: 'en', guidanceAndTools: { mode: 'perPreset', presets: { demo: entry } } }
   const engine = createGuidanceEngine({ ctx, settingsState: { get: () => settings }, presetOf: () => 'demo' })
   engine.attach(); engine.refreshAgent(agent)
   t.after(async () => { engine.dispose(); await scope.dispose(); await preset.dispose(); await service.dispose() })
@@ -42,8 +44,7 @@ async function fixture(t, ptc) {
   const bindings = step => ptc ? root.bindings(agent, step) : step?.declarations ?? tools.getAll(agent)
   const has = (name, step) => bindings(step).some(tool => tool.name === name)
   const event = (type, step = 1) => ctx.emit('session/event', agent.session, { type, data: { turn: 1, step } })
-  const save = (closed, guidance = []) => {
-    entry.tools.asyncWorkflow = closed
+  const save = guidance => {
     entry.guidance = guidance
     engine.refreshAll()
   }
@@ -51,49 +52,49 @@ async function fixture(t, ptc) {
 }
 
 for (const ptc of [false, true]) {
-  test(`${ptc ? 'PTC' : 'Native'}: capture, retry and between-step changes preserve the original delivery combination`, async t => {
-    const { agent, capture, render, event, save, has, engine, bindings } = await fixture(t, ptc)
+  test(`${ptc ? 'PTC' : 'Native'}: capture, retry and between-step changes preserve guidance and the adopted deny`, async t => {
+    const { agent, capture, render, event, save, has, engine } = await fixture(t, ptc)
+    // Adoption hides the two entry points even before the first step.
     assert.equal(has('job_output'), false)
+    assert.equal(has('wait_agent'), false)
     agent.status = 'running'
     event('turn/start')
-    save(true)
-    assert.equal(has('async_workflow'), false)
-    assert.equal(engine.getApplied(agent).adopted, true)
-    const initial = capture()
-    assert.equal(render(initial), '')
-    save(false, ['delegateClearly'])
-    assert.equal(has('async_workflow'), false)
+    // No step has captured yet: the confirmed selection applies immediately.
+    save(['delegateClearly'])
+    assert.deepEqual(engine.getApplied(agent).guidanceIds, ['delegateClearly'])
+    const step = capture()
+    const text = render(step)
+    assert.ok(text.includes(guidanceSentence('en', 'delegateClearly')))
+    // From capture to step end the snapshot stays; retries keep it.
+    save(['targetedEdits', 'inspectFiles', 'replyLanguage'])
     event('step/start'); event('assistant/attempt')
-    assert.equal(render(initial), '')
+    assert.equal(render(step), text)
     event('step/end')
-    assert.equal(has('async_workflow'), true)
-    save(true); save(false, ['delegateClearly', 'targetedEdits', 'inspectFiles'])
-    const next = capture()
-    const text = render(next)
-    for (const id of ['delegateClearly', 'targetedEdits', 'inspectFiles']) assert.ok(text.includes(guidanceSentence('en', id)), id)
-    event('step/start', 2); save(true); event('assistant/attempt', 2)
-    assert.equal(render(next), text)
-    const current = bindings().find(d => d.name === 'async_workflow')
-    assert.ok(current)
-    assert.ok(bindings(next).includes(current))
-    event('step/end', 2)
-    assert.equal(has('async_workflow'), false)
+    const next = render(capture())
+    for (const id of ['targetedEdits', 'inspectFiles', 'replyLanguage']) assert.ok(next.includes(guidanceSentence('en', id)), id)
+    assert.ok(!next.includes(guidanceSentence('en', 'delegateClearly')))
+    // The adopted group is independent of the guidance selection.
     assert.equal(has('job_output'), false)
-    save(false)
-    assert.equal(has('async_workflow'), true)
+    assert.equal(has('wait_agent'), false)
     event('turn/end')
   })
 
   test(`${ptc ? 'PTC' : 'Native'}: a replacement is neither restricted nor a delivery provider`, async t => {
     const { save, workflow, has, engine, agent, register, mount } = await fixture(t, ptc)
-    save(true)
+    save([])
+    // Without the package's own async_workflow definition the Agent no longer
+    // adopts the combination, so nothing is hidden and nothing is restored.
     await workflow.dispose()
-    register('async_workflow')
-    save(true)
-    assert.equal(has('async_workflow'), true)
-    assert.equal(has('job_output'), true)
+    await new Promise(setImmediate)
     assert.equal(engine.getApplied(agent).adopted, false)
+    assert.equal(has('job_output'), true)
+    register('async_workflow')
+    assert.equal(has('async_workflow'), true)
+    assert.equal(engine.getApplied(agent).adopted, false)
+    assert.equal(has('job_output'), true)
+    // The package's own delivery entry (async_run) completes the combination.
     await mount('async_run')
+    await new Promise(setImmediate)
     assert.equal(engine.getApplied(agent).adopted, true)
     assert.equal(has('job_output'), false)
   })

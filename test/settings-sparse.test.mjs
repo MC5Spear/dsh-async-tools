@@ -46,22 +46,23 @@ test('owner gateway: explicit equal values stay custom, markers disappear after 
 })
 
 test('sparse HOME preserves profile choices, distinguishes cross-layer from shared scope and reports all refused paths', async t => {
-  const profile = { ...entry({ guidance: ['stayInScope'], tools: { schedule: 'all', workflow: true } }), askTakeover: true }
+  const profile = { ...entry({ mode: 'custom', guidance: ['stayInScope'] }), askTakeover: true }
   const f = await fixture(t, {}, profile, { uiLang: 'zh' })
   const invoke = await owner(f.ctx)
   const state = await invoke('state')
-  const schedule = item('tools', 'schedule'), bit = item('guidance', 'stayInScope')
+  const bit = item('guidance', 'stayInScope')
   assert.equal(state.split, true)
-  assert.equal(field(state, ...schedule).canSet, true)
-  assert.equal(field(state, ...schedule).unsetReason, 'cross-layer')
+  assert.equal(field(state, ...bit).canSet, true)
+  assert.equal(field(state, ...bit).unsetReason, 'cross-layer')
   assert.equal(state.fixLocations.homePatch, f.files.home)
-  await assert.rejects(f.service.save(request(state, unset(...schedule), unset('askTakeover'), unset('uiLang'))),
+  await assert.rejects(f.service.save(request(state, unset(...bit), unset('askTakeover'), unset('uiLang'))),
     e => e.code === code('cross-layer').code && e.details.issues.length === 2)
-  const saved = await invoke('save', request(state, set(true, key, 'enabled'), set('none', ...schedule), set(false, ...bit)))
-  assert.deepEqual(f.stored('home'), { uiLang: 'zh', [key]: { enabled: true, presets: {
-    'p.q': { tools: { schedule: 'none' }, guidance: { stayInScope: false } },
+  const saved = await invoke('save', request(state, set('all', key, 'mode'),
+    set('custom', key, 'presets', 'p.q', 'mode'), set(false, ...bit)))
+  assert.deepEqual(f.stored('home'), { uiLang: 'zh', [key]: { mode: 'all', presets: {
+    'p.q': { mode: 'custom', guidance: { stayInScope: false } },
   } } })
-  assert.equal(saved.settings[key].presets['p.q'].tools.workflow, true)
+  assert.equal(saved.settings[key].mode, 'all')
   assert.deepEqual(saved.settings[key].presets['p.q'].guidance, [])
   assert.equal(saved.canClearPresets, false)
   const cleared = await invoke('save', request(saved, unset(...bit)))
@@ -70,50 +71,61 @@ test('sparse HOME preserves profile choices, distinguishes cross-layer from shar
   assert.deepEqual(f.stored('profile'), profile)
 })
 
-test('legacy complete arrays retain negative choices; clearing all choices preserves the switch and extensions', async t => {
-  const f = await fixture(t, entry({ guidance: ['inspectFiles', 'checkKeyFact'] }), {
-    [key]: { enabled: true, presets: { 'p.q': { guidance: [], tools: { future: true } }, hidden: { tools: { workflow: true } } } },
-  })
+test('legacy enabled converts the top mode, tools is ignored, and clearPresets removes both', async t => {
+  const presets = {
+    'p.q': { guidance: [], tools: { future: true } },
+    hidden: { tools: { workflow: true } },
+  }
+  const raw = { [key]: { enabled: true, presets } }
+  const f = await fixture(t, {}, raw)
   const state = await f.service.state()
-  f.service.host.toolStatus = async () => ({ 'p.q': { workflow: 'provided' } })
-  const first = await f.service.save(request(state, set(true, ...item('tools', 'workflow'))))
-  assert.deepEqual(f.stored('profile')[key].presets['p.q'].guidance, [])
-  const saved = await f.service.save(request(first, unset(...item('guidance', 'inspectFiles'))))
-  assert.equal(Object.keys(f.stored('profile')[key].presets['p.q'].guidance).length, 15)
-  assert.deepEqual(saved.settings[key].presets['p.q'].guidance, ['inspectFiles'])
+  // `enabled: true` reads as `perPreset`; preset records without a mode derive
+  // it from the merged selection. The legacy `tools` object is not a field: no
+  // diagnostic, no leaf, no restriction.
+  assert.equal(state.settings[key].mode, 'perPreset')
+  assert.equal(state.settings[key].enabled, undefined)
+  assert.deepEqual(state.settings[key].presets['p.q'], { mode: 'off', guidance: [] })
+  assert.deepEqual(state.settings[key].presets.hidden, { mode: 'off', guidance: [] })
+  assert.deepEqual(state.issues, [])
+  // Setting the top mode leaves the legacy keys in place, byte-for-byte.
+  const saved = await f.service.save(request(state, set('all', key, 'mode')))
+  assert.equal(saved.settings[key].mode, 'all')
+  assert.deepEqual(f.stored('profile'), { [key]: { mode: 'all', enabled: true, presets } })
   assert.equal(saved.canClearPresets, true)
   await f.service.save(request(saved, batch))
-  assert.deepEqual(f.stored('profile'), { [key]: { enabled: true, presets: { 'p.q': { tools: { future: true } } } } })
+  assert.equal(f.stored('profile'), undefined)
+  assert.equal((await f.service.state()).settings[key].mode, 'off')
 })
 
 test('invalid nested records: grouped indices, minimal repair, preview, no arbitrary operations or stale replay', async t => {
   const good = ['stayInScope', 'inspectFiles']
-  const raw = { [key]: { enabled: true, presets: {
-    a: { guidance: [good[0], 0, good[1], 'bad', good[0]], tools: { workflow: true, schedule: false } },
-    b: { guidance: 'bad', tools: { cordisInspect: true } }, c: { guidance: ['bad'] },
-    d: { guidance: { inspectFiles: true, invalid: true, stayInScope: 'bad' } }, e: { tools: 7 },
+  const raw = { [key]: { mode: 'all', presets: {
+    a: { mode: 'custom', guidance: [good[0], 0, good[1], 'bad', good[0]] },
+    b: { mode: 'bad', guidance: 'bad' },
+    c: { guidance: ['bad'] },
+    d: { mode: 'custom', guidance: { inspectFiles: true, invalid: true, stayInScope: 'bad' } },
+    e: { mode: 'custom' },
   } } }
   const f = await fixture(t, entry({ guidance: ['inspectFiles'] }, 'c'), raw)
   const invoke = await owner(f.ctx)
   const state = await invoke('state')
-  assert.equal(state.issues.length, 7)
+  assert.equal(state.issues.length, 6)
   assert.deepEqual(state.issues[0].invalidIndices, [1, 3, 4])
-  assert.equal(state.settings[key].presets.a.tools.workflow, true)
   assert.deepEqual(state.settings[key].presets.a.guidance, [...good].reverse())
   const ops = state.issues.map(clear)
   assert.ok(ops.every(op => op.issueId))
-  for (const bad of [batch, ops[0], { ...ops[0], value: [] }, set({}, key), set(false, ...item('guidance', 'inspectFiles', 'a'))]) {
+  for (const bad of [batch, { ...ops[0], value: [] }, set({}, key), set(false, ...item('guidance', 'inspectFiles', 'a'))]) {
     await assert.rejects(f.service.save(request(state, ...ops, bad)), code('invalid'))
   }
   assert.deepEqual(f.stored('profile'), raw)
   const edit = request(state, ...ops)
   const pending = await invoke('preview', edit)
   assert.deepEqual(pending.settings[key].presets.c.guidance, ['inspectFiles'])
-  assert.equal((await invoke('state')).issues.length, 7)
+  assert.equal((await invoke('state')).issues.length, 6)
   const after = await invoke('save', edit)
   assert.deepEqual(after.issues, [])
-  assert.deepEqual(f.stored('profile'), { [key]: { enabled: true, presets: {
-    a: { guidance: good, tools: { workflow: true } }, b: { tools: { cordisInspect: true } }, d: { guidance: { inspectFiles: true } },
+  assert.deepEqual(f.stored('profile'), { [key]: { mode: 'all', presets: {
+    a: { mode: 'custom', guidance: good }, d: { mode: 'custom', guidance: { inspectFiles: true } }, e: { mode: 'custom' },
   } } })
   await assert.rejects(f.service.save(edit), code('conflict'))
 })
@@ -169,17 +181,16 @@ test('a same-file alias cannot be mistaken for an independent mapping', async t 
 })
 
 test('a damaged leaf uses its own fallback, without rolling back siblings; clearing exposes the actual lower value', async t => {
-  const f = await fixture(t, entry({ tools: { workflow: true } }), entry({ tools: { workflow: 'bad', pluginMarket: true } }))
+  const f = await fixture(t, entry({ guidance: { inspectFiles: true } }),
+    entry({ guidance: { inspectFiles: 'bad', stayInScope: true } }))
   const state = await f.service.state()
-  assert.equal(state.settings[key].presets['p.q'].tools.workflow, false)
-  assert.equal(state.settings[key].presets['p.q'].tools.pluginMarket, true)
+  assert.deepEqual(state.settings[key].presets['p.q'].guidance, ['stayInScope'])
   const saved = await f.service.save(request(state, clear(state.issues[0])))
-  assert.equal(saved.settings[key].presets['p.q'].tools.workflow, true)
-  f.put('profile', entry({ tools: { workflow: 'bad', pluginMarket: false } }))
+  assert.deepEqual(saved.settings[key].presets['p.q'].guidance, ['inspectFiles', 'stayInScope'])
+  f.put('profile', entry({ guidance: { inspectFiles: 'bad', stayInScope: false } }))
   await f.reload()
   const live = await f.service.state()
-  assert.equal(live.settings[key].presets['p.q'].tools.workflow, true)
-  assert.equal(live.settings[key].presets['p.q'].tools.pluginMarket, false)
+  assert.deepEqual(live.settings[key].presets['p.q'].guidance, ['inspectFiles'])
   assert.equal(live.degraded, 'runtime')
 })
 
@@ -190,13 +201,12 @@ test('dynamic preset keys remain own data, never inherited paths', async t => {
   assert.equal(JSON.stringify(state).includes(JSON.stringify(f.files.profile).slice(1, -1)), false)
   assert.equal(JSON.stringify(state).includes(JSON.stringify(f.files.home).slice(1, -1)), false)
   const keys = ['__proto__', 'constructor', 'toString', 'a.b']
-  f.service.host.toolStatus = async () => Object.fromEntries(keys.map(id => [id, { workflow: 'provided' }]))
-  const saved = await f.service.save(request(state, ...keys.map(id => set(true, ...item('tools', 'workflow', id)))))
+  const saved = await f.service.save(request(state, ...keys.map(id => set(true, ...item('guidance', 'stayInScope', id)))))
   for (const k of keys) {
     assert.equal(Object.hasOwn(f.stored('profile')[key].presets, k), true)
-    assert.equal(saved.settings[key].presets[k].tools.workflow, true)
+    assert.deepEqual(saved.settings[key].presets[k].guidance, ['stayInScope'])
   }
-  assert.equal(Object.hasOwn(Object.prototype, 'tools'), false)
+  assert.equal(Object.hasOwn(Object.prototype, 'guidance'), false)
 })
 
 test('only genuine split restrictions count; a lower choice hidden by HOME does not qualify', async t => {
@@ -227,135 +237,81 @@ test('changing only a shadowed patch under lock invalidates the original transac
 
 test('lower damaged layers keep valid HOME values, higher choices and unrelated siblings', async t => {
   const f = await fixture(t, {}, 'bad', { askTimeoutMs: 60000, uiLang: 'zh', [key]: {
-    enabled: true, presets: { 'p.q': { guidance: { checkKeyFact: true }, tools: { workflow: true } } },
+    mode: 'perPreset', presets: { 'p.q': { mode: 'custom', guidance: { checkKeyFact: true }, tools: { workflow: true } } },
   } })
   const state = await f.service.state()
   assert.equal(state.settings.askTimeoutMs, 60000)
   assert.equal(state.settings.uiLang, 'zh')
   assert.equal(state.settings.maxResultChars, 12000)
-  assert.equal(state.settings[key].enabled, true)
+  assert.equal(state.settings[key].mode, 'perPreset')
   assert.deepEqual(state.settings[key].presets['p.q'].guidance, ['checkKeyFact'])
-  assert.equal(state.settings[key].presets['p.q'].tools.workflow, true)
   assert.ok(state.issues.some(issue => issue.kind === 'corrupt' && issue.raw === 'bad'))
   assert.equal(state.degraded, 'startup')
 
   for (const [low, group] of [
     [entry({ guidance: 'bad' }), 'guidance'],
-    [entry({ tools: 'bad' }), 'tools'],
+    [{ [key]: { mode: 'bad' } }, 'mode'],
   ]) {
-    const high = entry({ guidance: { checkKeyFact: true }, tools: { workflow: true } })
+    const high = entry({ mode: 'custom', guidance: { checkKeyFact: true } })
     const damaged = await fixture(t, {}, low, high)
     const result = await damaged.service.state()
-    assert.deepEqual(result.settings[key].presets['p.q'].guidance, ['checkKeyFact'])
-    assert.equal(result.settings[key].presets['p.q'].tools.workflow, true)
+    assert.deepEqual(result.settings[key].presets['p.q'].guidance, ['checkKeyFact'], group)
     assert.ok(result.issues.some(issue => issue.kind === 'shape'))
   }
 
   const siblings = await fixture(t, {}, entry({ guidance: 'bad', tools: { pluginMarket: true } }),
-    entry({ guidance: { checkKeyFact: true }, tools: { workflow: true } }))
+    entry({ mode: 'custom', guidance: { checkKeyFact: true, stayInScope: true } }))
   const result = await siblings.service.state()
-  assert.deepEqual(result.settings[key].presets['p.q'].guidance, ['checkKeyFact'])
-  assert.equal(result.settings[key].presets['p.q'].tools.workflow, true)
-  assert.equal(result.settings[key].presets['p.q'].tools.pluginMarket, true)
+  assert.deepEqual(result.settings[key].presets['p.q'].guidance, ['checkKeyFact', 'stayInScope'])
 })
 
 test('runtime invalid guidance arrays keep the last valid input and distinguish explicit, mixed and all-bad arrays', async () => {
   const { DEFAULTS, createSettingsState } = await import('../lib/config.js')
   let raw = { ...DEFAULTS, boundPresets: [...DEFAULTS.boundPresets], guidanceAndTools: {
-    enabled: true, presets: { 'p.q': { guidance: ['stayInScope'] } },
+    mode: 'perPreset', presets: { 'p.q': { guidance: ['stayInScope'] } },
   } }
   const state = createSettingsState({ get: () => raw })
   assert.deepEqual(state.read().settings.guidanceAndTools.presets['p.q'].guidance, ['stayInScope'])
+  assert.equal(state.read().settings.guidanceAndTools.presets['p.q'].mode, 'custom')
 
-  raw = { ...raw, guidanceAndTools: { enabled: true, presets: { 'p.q': { guidance: ['bad'] } } } }
+  raw = { ...raw, guidanceAndTools: { mode: 'perPreset', presets: { 'p.q': { guidance: ['bad'] } } } }
   let live = state.read()
   assert.deepEqual(live.settings.guidanceAndTools.presets['p.q'].guidance, ['stayInScope'])
   assert.equal(live.degraded, true)
   assert.deepEqual(live.issues.find(issue => issue.original?.length === 1).original, ['bad'])
 
-  raw = { ...raw, guidanceAndTools: { enabled: true, presets: { 'p.q': { guidance: [] } } } }
+  raw = { ...raw, guidanceAndTools: { mode: 'perPreset', presets: { 'p.q': { guidance: [] } } } }
   live = state.read()
   assert.deepEqual(live.settings.guidanceAndTools.presets['p.q'].guidance, [])
   assert.equal(live.degraded, false)
 
-  raw = { ...raw, guidanceAndTools: { enabled: true, presets: { 'p.q': { guidance: ['checkKeyFact', 'bad'] } } } }
+  raw = { ...raw, guidanceAndTools: { mode: 'perPreset', presets: { 'p.q': { guidance: ['checkKeyFact', 'bad'] } } } }
   live = state.read()
   assert.deepEqual(live.settings.guidanceAndTools.presets['p.q'].guidance, ['checkKeyFact'])
   assert.equal(live.issues.find(issue => Array.isArray(issue.original)).original.length, 2)
+  assert.equal(live.settings.guidanceAndTools.presets['p.q'].mode, 'custom')
 
-  raw = { ...raw, guidanceAndTools: { enabled: true, presets: { 'p.q': { guidance: ['bad', 'worse'] } } } }
+  raw = { ...raw, guidanceAndTools: { mode: 'perPreset', presets: { 'p.q': { guidance: ['bad', 'worse'] } } } }
   live = state.read()
   assert.deepEqual(live.settings.guidanceAndTools.presets['p.q'].guidance, ['checkKeyFact'])
 
-  raw = { ...raw, guidanceAndTools: { enabled: true, presets: {
+  raw = { ...raw, guidanceAndTools: { mode: 'perPreset', presets: {
     'p.q': { guidance: { checkKeyFact: true, stayInScope: 'bad' } },
   } } }
   live = state.read()
   assert.equal(live.settings.guidanceAndTools.presets['p.q'].guidance.includes('checkKeyFact'), true)
   assert.equal(live.issues.some(issue => issue.original === 'bad'), true)
-})
 
-test('unavailable tools reject new restrictions in preview and save while existing choices stay usable', async t => {
-  const f = await fixture(t, {}, undefined)
-  let inventory = { 'p.q': { workflow: 'missing', asyncWorkflow: 'provided', schedule: 'partial' } }
-  f.service.host.toolStatus = async () => inventory
-  let state = await f.service.state()
-  const setTool = (value, tool, id = 'p.q') => set(value, ...item('tools', tool, id))
-  const workflowOn = request(state, setTool(true, 'workflow'))
-  const readWorkflow = () => f.stored('profile')?.[key]?.presets['p.q']?.tools?.workflow
-
-  await assert.rejects(f.service.preview(workflowOn),
-    error => error.code === code('invalid').code && error.details.issues.some(issue =>
-      issue.path?.[5] === 'workflow' && issue.toolStatus === 'missing'))
-  await assert.rejects(f.service.save(workflowOn),
-    error => error.code === code('invalid').code && error.details.issues.some(issue => issue.toolStatus === 'missing'))
-  assert.equal(readWorkflow(), undefined)
-  assert.deepEqual(f.stored('profile'), undefined)
-
-  await assert.rejects(f.service.preview(request(state, setTool('queries', 'schedule'))), code('invalid'))
-  await assert.rejects(f.service.save(request(state, setTool('queries', 'schedule'))), code('invalid'))
-  assert.equal(f.stored('profile'), undefined)
-
-  inventory = { 'p.q': { workflow: 'provided', asyncWorkflow: 'conditional', schedule: 'partial' } }
-  const previewed = await f.service.preview(workflowOn)
-  assert.equal(previewed.settings[key].presets['p.q'].tools.workflow, true)
-  const first = await f.service.save(workflowOn)
-  assert.equal(first.settings[key].presets['p.q'].tools.workflow, true)
-  assert.deepEqual(f.stored('profile'), { [key]: { presets: { 'p.q': { tools: { workflow: true } } } } })
-
-  await assert.rejects(f.service.save(request(first, setTool(true, 'asyncWorkflow'))), code('invalid'))
-  assert.equal(f.stored('profile')[key].presets['p.q'].tools.asyncWorkflow, undefined)
-
-  inventory = { 'p.q': { workflow: 'missing', asyncWorkflow: 'missing', schedule: 'partial' } }
-  const savedState = await f.service.state()
-  const unrelated = await f.service.save(request(savedState, set('zh', 'uiLang')))
-  assert.equal(unrelated.settings.uiLang, 'zh')
-  assert.equal(f.stored('profile')[key].presets['p.q'].tools.workflow, true)
-  const retained = await f.service.preview(request(unrelated, setTool(true, 'workflow')))
-  assert.equal(retained.settings[key].presets['p.q'].tools.workflow, true)
-  const retainedSaved = await f.service.save(request(unrelated, setTool(true, 'workflow')))
-  assert.equal(f.stored('profile')[key].presets['p.q'].tools.workflow, true)
-
-  const off = await f.service.save(request(retainedSaved, setTool(false, 'workflow')))
-  assert.equal(off.settings[key].presets['p.q'].tools.workflow, false)
-  assert.equal(f.stored('profile')[key].presets['p.q'].tools.workflow, false)
-  await assert.rejects(f.service.preview(request(off, setTool(true, 'workflow'))), code('invalid'))
-  await assert.rejects(f.service.save(request(off, setTool(true, 'workflow'))), code('invalid'))
-  assert.equal(f.stored('profile')[key].presets['p.q'].tools.workflow, false)
-
-  const scheduleAll = await f.service.save(request(await f.service.state(), setTool('all', 'schedule')))
-  assert.equal(scheduleAll.settings[key].presets['p.q'].tools.schedule, 'all')
-  const scheduleState = await f.service.state()
-  await assert.rejects(f.service.save(request(scheduleState, setTool('queries', 'schedule'))), code('invalid'))
-  const cleared = await f.service.save(request(scheduleState, setTool('none', 'schedule')))
-  assert.equal(cleared.settings[key].presets['p.q'].tools.schedule, 'none')
-  assert.equal(f.stored('profile')[key].presets['p.q'].tools.schedule, 'none')
-
-  const removed = await f.service.save(request(await f.service.state(), unset(...item('tools', 'workflow'))))
-  assert.equal(removed.settings[key].presets['p.q'].tools.workflow, false)
-  assert.equal(f.stored('profile')[key].presets['p.q'].tools.workflow, undefined)
-  assert.equal(f.stored('profile')[key].presets['p.q'].tools.schedule, 'none')
-  assert.equal(f.stored('profile').uiLang, 'zh')
+  // An illegal top mode or preset mode keeps the last valid mode and is
+  // repaired at its own layer, like every other mode leaf (2.2).
+  raw = { ...raw, guidanceAndTools: { mode: 'nope', presets: { 'p.q': { mode: 'custom', guidance: ['checkKeyFact'] } } } }
+  live = state.read()
+  assert.equal(live.settings.guidanceAndTools.mode, 'perPreset')
+  assert.equal(live.degraded, true)
+  raw = { ...raw, guidanceAndTools: { mode: 'perPreset', presets: { 'p.q': { mode: 'nope', guidance: ['checkKeyFact'] } } } }
+  live = state.read()
+  assert.equal(live.settings.guidanceAndTools.presets['p.q'].mode, 'custom')
+  assert.deepEqual(live.settings.guidanceAndTools.presets['p.q'].guidance, ['checkKeyFact'])
 })
 
 test('known empty settings containers are removed in preview and save without deleting explicit or extension data', async t => {
@@ -363,7 +319,7 @@ test('known empty settings containers are removed in preview and save without de
     uiLang: 'zh',
     futureField: 'keep',
     [key]: {
-      enabled: true,
+      mode: 'all',
       futureGroup: 'keep',
       presets: {
         empty: {},
@@ -390,7 +346,7 @@ test('known empty settings containers are removed in preview and save without de
     uiLang: 'en',
     futureField: 'keep',
     [key]: {
-      enabled: true,
+      mode: 'all',
       futureGroup: 'keep',
       presets: {
         explicitNone: { guidance: [] },
@@ -416,28 +372,28 @@ test('known empty settings containers are removed in preview and save without de
 
 test('clearing the last sparse item removes known containers, marker and rows with existing boundary rules', async t => {
   const profile = {
-    [key]: { enabled: true, presets: { 'p.q': { guidance: { stayInScope: false }, tools: {} } } },
+    [key]: { mode: 'all', presets: { 'p.q': { mode: 'custom', guidance: { stayInScope: false }, tools: {} } } },
     _asyncToolsOverride: 'v1:profile',
   }
   const f = await fixture(t, {}, profile)
   const state = await f.service.state()
   assert.equal(field(state, ...item('guidance', 'stayInScope')).unsetReason, undefined)
   const pending = await f.service.preview(request(state, unset(...item('guidance', 'stayInScope'))))
-  assert.equal(pending.settings[key].enabled, true)
-  assert.equal(pending.settings[key].presets['p.q'], undefined)
+  assert.equal(pending.settings[key].mode, 'all')
+  assert.deepEqual(pending.settings[key].presets['p.q'], { mode: 'custom', guidance: [] })
   assert.equal(f.stored('profile')._asyncToolsOverride, 'v1:profile')
   const cleared = await f.service.save(request(state, unset(...item('guidance', 'stayInScope'))))
-  assert.equal(cleared.settings[key].enabled, true)
-  assert.deepEqual(f.stored('profile'), { [key]: { enabled: true } })
+  assert.equal(cleared.settings[key].mode, 'all')
+  assert.deepEqual(f.stored('profile'), { [key]: { mode: 'all', presets: { 'p.q': { mode: 'custom' } } } })
   assert.equal(Object.hasOwn(f.stored('profile'), '_asyncToolsOverride'), false)
-  const saved = await f.service.save(request(cleared, unset(key, 'enabled')))
+  const saved = await f.service.save(request(cleared, unset(key, 'mode'), unset(key, 'presets', 'p.q', 'mode')))
   assert.equal(saved.user[key], undefined)
   assert.equal(f.stored('profile'), undefined)
 
   const home = await fixture(t, {}, { uiLang: 'en' }, { uiLang: 'zh', [key]: { presets: {} } })
   const homeState = await home.service.state()
   assert.equal(homeState.writeLayer, 'home')
-  assert.equal(field(homeState, key, 'enabled').custom, false)
+  assert.equal(field(homeState, key, 'mode').custom, false)
   assert.equal(homeState.user[key], undefined)
   const clearHome = request(homeState, unset('uiLang'))
   const homePreview = await home.service.preview(clearHome)
@@ -551,24 +507,8 @@ test('stale clearInvalid matches the same raw issue across layer-version changes
   }
 })
 
-test('an inherited equal value cannot authorize a new HOME restriction when the tool is missing', async t => {
-  const profile = { ...entry({ tools: { workflow: true } }), askTakeover: true }
-  const f = await fixture(t, {}, profile, { uiLang: 'zh' })
-  let inventory = { 'p.q': { workflow: 'missing' } }
-  f.service.host.toolStatus = async () => inventory
-  const state = await f.service.state()
-  assert.equal(state.writeLayer, 'home')
-  const edit = request(state, set(true, ...item('tools', 'workflow')))
-  await assert.rejects(f.service.preview(edit), error =>
-    error.code === code('invalid').code && error.details.issues.some(issue =>
-      issue.path?.[5] === 'workflow' && issue.toolStatus === 'missing'))
-  await assert.rejects(f.service.save(edit), code('invalid'))
-  assert.deepEqual(f.stored('profile'), profile)
-  assert.deepEqual(f.stored('home'), { uiLang: 'zh' })
-})
-
 test('illegal empty preset identifiers stay visible instead of being silently pruned', async t => {
-  const raw = { [key]: { enabled: true, presets: { '': {} }, askTakeover: true } }
+  const raw = { [key]: { mode: 'perPreset', presets: { '': {} }, askTakeover: true } }
   const f = await fixture(t, {}, raw)
   const state = await f.service.state()
   const empty = state.issues.find(issue => issue.key === key && issue.path?.[3] === '')
@@ -607,36 +547,4 @@ test('multiple stale repairs report the still-verifiable cross-layer entry witho
     error.details.issues[0].path?.[3] === 'p.r')
   assert.deepEqual(f.stored('profile'), changed)
   assert.deepEqual(f.stored('home'), { uiLang: 'zh' })
-})
-
-test('new restrictions are refused while tool supply changes during the editor wait', async t => {
-  let inventory = { 'p.q': { workflow: 'provided' } }
-  let epoch = 0
-  const f = await fixture(t, {}, undefined, undefined, undefined, { host: {
-    toolSupply: async () => ({ status: inventory, stable: true, epoch }),
-    toolSupplyVersion: () => epoch,
-  } })
-  const state = await f.service.state()
-  const editor = f.ctx.configEditor, edit = editor.edit.bind(editor)
-  let entered = false
-  editor.edit = (entry, change) => edit(entry, (current, inherited) => {
-    entered = true
-    epoch += 1
-    inventory = { 'p.q': { workflow: 'missing' } }
-    return change(current, inherited)
-  })
-  await assert.rejects(f.service.save(request(state, set(true, ...item('tools', 'workflow')))), error =>
-    error.code === code('invalid').code && error.details.issues.some(issue =>
-      issue.path?.[5] === 'workflow' && issue.toolStatus === 'unknown'))
-  assert.equal(entered, true)
-  assert.deepEqual(f.stored('profile'), undefined)
-
-  // Stable supply and unrelated edits still work.
-  editor.edit = edit
-  f.service.host.toolSupply = async () => ({ status: inventory, stable: true, epoch })
-  const fresh = await f.service.state()
-  await assert.rejects(f.service.save(request(fresh, set(true, ...item('tools', 'workflow')))), code('invalid'))
-  const saved = await f.service.save(request(fresh, set('zh', 'uiLang')))
-  assert.equal(saved.settings.uiLang, 'zh')
-  assert.equal(f.stored('profile').uiLang, 'zh')
 })

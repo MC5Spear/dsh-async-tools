@@ -127,7 +127,7 @@ for (const program of ['run_code', false]) test(`native alias in ${program || 'd
   const { createGuidanceEngine, GUIDANCE_SECTION } = await import('../lib/guidance.js')
   const { guidanceSentence } = await import('../lib/text.js')
   const settings = { boundPresets: ['custom'], agentLang: 'en', guidanceAndTools: {
-    enabled: true, presets: { custom: { guidance: ['delegateClearly'] } },
+    mode: 'perPreset', presets: { custom: { mode: 'custom', guidance: ['delegateClearly'] } },
   } }
   const engine = createGuidanceEngine({ ctx: f.ctx, settingsState: { get: () => settings }, presetOf: () => 'custom' })
   engine.refreshAgent(f.agent)

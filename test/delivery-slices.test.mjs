@@ -19,6 +19,8 @@ test('a whole result that fits the limit is delivered without a cut or omission 
   const rendered = page(slot, read(text).job)
   assert.equal(rendered.body, 'Job x: Finished\nalpha\nbeta')
   assert.equal(rendered.chars, text.length)
+  assert.equal(rendered.statusLine, 'Job x: Finished')
+  assert.equal(rendered.statusLine, rendered.body.split('\n')[0])
   assert.equal(/omitted|省略/.test(rendered.body), false, rendered.body)
   assert.equal(/This part|以下内容/.test(rendered.body), false, rendered.body)
 })
@@ -48,4 +50,9 @@ test('a continuation slice is charged the characters it actually displays', () =
   const shown = /This part: characters (\d+)–(\d+)/.exec(rest.body)
   assert.ok(shown, rest.body)
   assert.equal(rest.chars, Number(shown[2]) - Number(shown[1]) + 1)
+  // A continuation of the same job carries no status line; the body itself is
+  // unchanged apart from the card-only status line (13.4).
+  const same = renderSlice(slot, { ...opts, sameJob: true })
+  assert.equal(same.statusLine, undefined)
+  assert.equal(same.body.includes('Job x'), false)
 })

@@ -59,14 +59,14 @@ test('unknown keys are retained, but unknown edits, expressions and invalid chan
 })
 
 test('startup diagnostics distinguish unreadable data, field errors and conflict peers', async t => {
-  const { service } = await fixture(t, {}, { minWaitMs: 40000, boundPresets: ['a', 'a'], maxResultChars: 0, askTimeoutMs: 'x' })
+  const { service } = await fixture(t, {}, { maxWaitMs: 10000, pollIntervalMs: 20000, boundPresets: ['a', 'a'], maxResultChars: 0, askTimeoutMs: 'x' })
   const issues = (await service.state()).issues
   const issue = key => issues.find(item => item.key === key)
   assert.equal(issue('boundPresets').kind, 'duplicateId')
   assert.equal(issue('maxResultChars').kind, 'range')
   assert.equal(issue('askTimeoutMs').kind, 'type')
-  assert.equal(issue('minWaitMs').kind, 'conflict')
-  assert.deepEqual(issue('minWaitMs').peers, ['defaultWaitMs'])
+  assert.equal(issue('pollIntervalMs').kind, 'conflict')
+  assert.deepEqual(issue('pollIntervalMs').peers, ['maxWaitMs'])
   const { createSettingsState } = await import('../lib/config.js')
   service.host.settingsState = createSettingsState({ get() { throw Error('unreadable') } })
   const [bad] = (await service.state()).issues

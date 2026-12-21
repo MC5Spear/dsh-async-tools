@@ -62,10 +62,7 @@ const guidancePath = ['settings', 'guidanceAndTools', 'presets', 'A', 'guidance'
 
 test('nestedReasonKey maps each damaged shape to the approved reason key', () => {
   const cases = [
-    [{ enabled: 'on' }, 'invalidBoolean'],
-    [{ presets: { A: { tools: { schedule: 'sometimes' } } } }, 'invalidEnum'],
     [{ presets: { A: { guidance: 'x' } } }, 'invalidGuidanceShape'],
-    [{ presets: { A: { tools: 5 } } }, 'invalidObject'],
     [{ presets: [] }, 'invalidObject'],
     [{ presets: { A: null } }, 'invalidObject'],
     [{ presets: { '': { guidance: {} } } }, 'invalidPresetId'],

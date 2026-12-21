@@ -64,6 +64,45 @@ test('a provider-scoped query reads only that provider directory', async () => {
   assert.deepEqual(calls.sort(), ['a', 'b']);
 });
 
+test('a provider-scoped page ignores the unread provider and follows the provider list or its own models', async () => {
+  const f = await setup();
+  let providers = [{ id: 'a' }, { id: 'b' }];
+  let models = { a: ['a1', 'a2'], b: ['b1'] };
+  const calls = [];
+  f.llm.listProviders = () => providers;
+  f.llm.listModels = id => {
+    calls.push(id);
+    if (id === 'b') throw new Error('b directory unavailable');
+    return (models[id] ?? []).map(model => ({ id: model }));
+  };
+  const first = await f.query({ provider: 'a', page_size: 1 });
+  // Only the named provider is read, and the failing sibling is not reported.
+  assert.deepEqual(calls, ['a']);
+  assert.deepEqual(first.failedProviders, []);
+  assert.equal(first.partial, false);
+  assert.deepEqual(first.entries.map(entry => entry.model), ['a1']);
+  const token = first.version;
+  // The sibling's models changed; the scoped page's token stays valid.
+  models.b = ['b2'];
+  const second = await f.query({ provider: 'a', page: 2, version: token, page_size: 1 });
+  assert.equal(second.version, token);
+  assert.deepEqual(second.entries.map(entry => entry.model), ['a2']);
+  // Asking for the failing provider marks only it as incomplete.
+  const failed = await f.query({ provider: 'b' });
+  assert.deepEqual(failed.failedProviders, ['b']);
+  assert.equal(failed.partial, true);
+  // This provider's own models invalidate the token ...
+  models.a = ['a1'];
+  const own = await f.query({ provider: 'a', page_size: 1 });
+  assert.notEqual(own.version, token);
+  await assert.rejects(f.query({ provider: 'a', page: 2, version: token, page_size: 1 }));
+  // ... and so does a changed provider list.
+  providers = [{ id: 'a' }, { id: 'c' }];
+  const renamed = await f.query({ provider: 'a', page_size: 1 });
+  assert.notEqual(renamed.version, own.version);
+  await assert.rejects(f.query({ provider: 'a', page: 2, version: own.version, page_size: 1 }));
+});
+
 test('live preset scope controls declarations and step-specific recovery hints', async () => {
   const { Context } = await import('@deepseek-ai/cordis');
   const { createScope, bindScopeParent } = await import('@deepseek-ai/dsh-scope');

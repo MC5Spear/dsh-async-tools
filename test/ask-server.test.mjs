@@ -359,29 +359,36 @@ test('a cleaned receipt keeps its operation id from reading absent', async t => 
 
 test('session click membership, setting revisions, stale timer, and multi-principal automatic coalescing', async t => {
   const { ask, state, input, write, set, r, receipt, settings, timers, click } = await fixture(t)
-  const a = ask(), [{ batchId }] = state().items
+  const a = ask(), [{ batchId: aId }] = state().items
+  a.catch(() => {})
   set(1010)
   const old = click()
   set(1020)
   const b = ask()
+  b.catch(() => {})
   set(1030)
   settings.askExtendMs = 30
   r.refreshConfig()
+  // The click's confirmed revision, not the later saved 30 ms, supplies the
+  // amount: both batches of the session are listed, the newer one excluded.
   const manual = write('extend', old)
   assert.deepEqual(manual.results.map(x => x.status), ['extended', 'excluded'])
-  const auto = input('autoExtend', { batchId, ...click() })
-  const first = r.operate('owner', auto)
-  const other = r.operate('other', { ...auto, operationId: 'different' })
-  assert.equal(first.status, 'accepted')
-  assert.equal(other.operationId, 'different')
-  assert.equal(receipt(auto, 'other').status, 'unknown')
-  assert.equal(receipt({ ...auto, operationId: 'different' }, 'other').status, 'accepted')
-  assert.deepEqual(state().items.map(q => q.expiresAt), [1280, 1120])
+  assert.equal(manual.results[0].expiresAt, 1170)
+  assert.equal(manual.results[0].amount, 70)
+  // A manual extension spends the batch's one automatic chance (4.3).
+  const autoA = input('autoExtend', { batchId: aId, ...click() })
+  const excluded = r.operate('owner', autoA)
+  assert.equal(excluded.results[0].status, 'excluded')
+  assert.equal(excluded.results[0].expiresAt, 1170)
+  assert.deepEqual(state().items.map(q => q.expiresAt), [1170, 1120])
   set(1100)
+  // The batch's original (now stale) timer re-checks the moved deadline.
   timers[0].callback()
   assert.equal(state().items[0].phase, 'open')
-  assert.deepEqual(write('extend', click()).results.map(x => x.expiresAt), [1310, 1150])
+  assert.deepEqual(write('extend', click()).results.map(x => x.expiresAt), [1200, 1150])
   set(1150)
+  // A click whose revision predates the newer batch cannot revive a batch that
+  // has already expired: the older one moves, the newer one is rejected.
   const partial = write('extend', { ...old, earliest: 1110, latest: 1115 })
   assert.deepEqual(partial.results.map(x => x.status), ['extended', 'rejected'])
   assert.deepEqual(await b, { answers: [] })
@@ -389,6 +396,75 @@ test('session click membership, setting revisions, stale timer, and multi-princi
   timers.at(-1).callback()
   assert.deepEqual(await a, { answers: [] })
   assert.equal(write('extend', click()).status, 'empty')
+
+  // Another page sees the same per-batch automatic result; its own operation
+  // id has a receipt, but it cannot read the owner's.
+  const d = ask([second])
+  d.catch(() => {})
+  const openItem = () => state().items.find(item => item.phase === 'open')
+  const auto = input('autoExtend', { batchId: openItem().batchId, ...click() })
+  const first = r.operate('owner', auto)
+  const other = r.operate('other', { ...auto, operationId: 'different' })
+  assert.equal(first.status, 'accepted')
+  assert.equal(first.results[0].expiresAt, 1550)
+  assert.equal(other.operationId, 'different')
+  assert.equal(other.status, 'accepted')
+  assert.equal(other.results[0].expiresAt, 1550)
+  assert.equal(receipt(auto, 'other').status, 'unknown')
+  assert.equal(receipt({ ...auto, operationId: 'different' }, 'other').status, 'accepted')
+})
+
+test('pause and resume a waiting batch; paused time is frozen, and excluded automatic actions keep it', async t => {
+  const { ask, state, input, receipt, settings, timers, click, set, r } = await fixture(t)
+  const a = ask()
+  a.catch(() => {})
+  const [{ batchId }] = state().items
+  set(1010)
+  // Resuming a running batch is idempotent and keeps its deadline.
+  const running = r.operate('owner', input('resume', { batchId }))
+  assert.equal(running.status, 'accepted')
+  assert.equal(running.results[0].status, 'resumed')
+  assert.equal(running.results[0].expiresAt, 1100)
+  set(1050)
+  const pauseInput = input('pause', { batchId })
+  const pause = r.operate('owner', pauseInput)
+  assert.equal(pause.status, 'accepted')
+  assert.equal(pause.results[0].status, 'paused')
+  assert.equal(pause.results[0].expiresAt, 1100)
+  assert.equal(pause.results[0].remainingMs, 50)
+  assert.equal(receipt(pauseInput).status, 'accepted')
+  assert.equal(state().items[0].paused, true)
+  assert.equal(state().items[0].remainingMs, 50)
+  // A second pause of a paused batch is idempotent.
+  const again = r.operate('owner', { ...pauseInput, operationId: 'pause-2' })
+  assert.equal(again.status, 'accepted')
+  assert.equal(again.results[0].status, 'paused')
+  set(1400)
+  // The stale original timer cannot expire a paused batch.
+  timers[0].callback()
+  assert.equal(state().items[0].phase, 'open')
+  assert.equal(state().items[0].paused, true)
+  const allowed = () => true
+  assert.equal(r.discover(allowed).sessions.find(row => row.sessionId === 's').expiresAt, null)
+  set(1500)
+  const resume = r.operate('owner', input('resume', { batchId }))
+  assert.equal(resume.status, 'accepted')
+  assert.equal(resume.results[0].status, 'resumed')
+  assert.equal(resume.results[0].expiresAt, 1550)
+  assert.equal(r.discover(allowed).sessions.find(row => row.sessionId === 's').expiresAt, 1550)
+  // A manual pause click spends the automatic chance even after a resume.
+  set(1520)
+  const auto = r.operate('owner', input('autoExtend', { batchId, ...click() }))
+  assert.equal(auto.results[0].status, 'excluded')
+  assert.equal(auto.results[0].expiresAt, 1550)
+  const pause2 = r.operate('owner', input('pause', { batchId }))
+  assert.equal(pause2.status, 'accepted')
+  assert.equal(pause2.results[0].status, 'paused')
+  assert.equal(pause2.results[0].remainingMs, 30)
+  set(1600)
+  timers.at(-1).callback()
+  assert.equal(state().items[0].phase, 'open')
+  assert.equal(state().items[0].paused, true)
 })
 
 test('mixed direct and nested settlements use native result, initial notice and actual append sequence', async t => {
