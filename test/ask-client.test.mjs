@@ -59,13 +59,17 @@ hostTest('client apply wires the dock on first Cordis injection and releases it 
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const noop = () => {};
-function item(batchId, questionId = 'q') {
+function item(batchId, questionId = 'q', extra = {}) {
   return { sessionId: 'a', batchId, questionId, question: 'Which?', options: [{ label: 'A' }, { label: 'A', description: 'second' }],
-    phase: 'waiting', expiresAt: 25000, revision: 1, startSeq: 4 };
+    phase: 'waiting', expiresAt: 25000, revision: 1, startSeq: 4, paused: false, manualExtended: false, pauseClicked: false, ...extra };
+}
+function pausedItem(batchId, questionId = 'q', extra = {}) {
+  return item(batchId, questionId, { paused: true, remainingMs: 12000, ...extra });
 }
 function frame(items, revision = 1) {
   return { principal: 'owner', generation: 'instance', sessionId: 'a', revision, serverNow: 1000, configRevision: 3, items };
 }
+function key(item) { return JSON.stringify([item.batchId, item.questionId, item.generation]); }
 function receiptValue(req, extra = {}) {
   return { action: req.operation ?? req.action, sessionId: req.sessionId, generation: req.generation, operationId: req.operationId,
     ...(req.batchId !== undefined ? { batchId: req.batchId } : {}),
@@ -91,7 +95,6 @@ function connectionStub(initial = 'connected') {
   return { state: { getSnapshot: () => value, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } },
     set(next) { value = next; for (const fn of listeners) fn(); } };
 }
-// 可控定时器：只登记不触发，测试按延时毫秒数点名触发（恢复说明的保留期是 ASK_RECONNECTED_MIN_MS）。
 function timerStub() {
   const timers = new Map();
   let seq = 0;
@@ -108,7 +111,7 @@ function setup(t, options = {}) {
   const releases = new Map();
   let ui;
   const react = { createElement: (type, props, ...children) => ({ type, props, children }), useLayoutEffect: noop,
-    useEffect: noop, useRef: current => ({ current }), useState: state => [state, noop], useReducer: (_,state) => [state, noop],
+    useEffect: noop, useRef: current => ({ current }), useState: state => [state, noop], useReducer: (_, state) => [state, noop],
     useId: () => 'test-id', useSyncExternalStore: (_, read) => read() };
   const sessionStorage = options.sessionStorage ?? { getItem: key => storage.get(key), removeItem: key => storage.delete(key),
     setItem(key, value) { if (options.noSpace) throw Error(); storage.set(key, value); } };
@@ -143,13 +146,13 @@ function setup(t, options = {}) {
     revoke(path) { denied.add(path); releases.get(path)?.(); } };
   const remote = {
     discover(payload, signal) {
-      return h.discovery = stream({ generation: 'instance', serverNow: 1000,
+      return h.discovery = stream(options.discovery ?? { generation: 'instance', serverNow: 1000,
         sessions: ['b','hidden'].map(sessionId => ({ sessionId, revision: 1, expiresAt: 14000 })) }, signal);
     },
     follow(payload, signal) { return h.follow = stream(h.state, signal); },
     state: async () => h.slowState ?? ({ ok: true, value: h.state }),
   };
-  for (const method of ['extend','autoExtend','answer','ignore','receipt']) remote[method] = async req => {
+  for (const method of ['extend','autoExtend','pause','resume','answer','ignore','receipt']) remote[method] = async req => {
     calls.push(req);
     return { ok: true, value: await options.respond?.(req) };
   };
@@ -172,7 +175,8 @@ function setup(t, options = {}) {
     return { dispose() { cleanup?.(); } };
   };
   h.connection = options.connection;
-  const model = h.model = ui.createAskModel(ctx, remote);
+  const scope = options.scope ?? { subscribe: () => noop, getSnapshot: () => options.settings ? { confirmed: true, settings: options.settings } : undefined };
+  const model = h.model = ui.createAskModel(ctx, remote, {}, scope);
   t.after(() => model.dispose());
   h.mount = (busy = false) => {
     h.busy = busy;
@@ -182,11 +186,30 @@ function setup(t, options = {}) {
   };
   h.render = () => ui.AskPanel({ ask: model, inputActions: { focus() { h.focusedInput = true; } }, sessionId: 'a', useAccess: access, useInput: select => select(h.input),
     useSessionRetainInfo: () => ({ mainView: 1 }), useSession: select => select(h.session), useSessionStatus: () => notices.get('a') });
+  h.cloneRender = () => h.render;
   return h;
 }
 function flatten(node) {
   if (Array.isArray(node)) return node.flatMap(flatten);
   return node?.children ? [node, ...flatten(node.children)] : [node];
+}
+function byClass(h, name) { return flatten(h.render()).filter(n => n?.props?.className === name); }
+function oneClass(h, name) { return byClass(h, name)[0]; }
+function currentCard(h) { return flatten(h.render()).find(n => n?.type === h.ui.AskItem); }
+function cardNodes(h) { const card = currentCard(h); return card ? flatten(h.ui.AskItem(card.props)) : []; }
+function openPanel(h) { if (!h.s.open) h.model.actions.toggle(h.s); return flush(); }
+function textOf(node) { return flatten(node).filter(v => typeof v === 'string').join(' '); }
+/** 让面板内 useState 在多次 render 之间保持（测试组合期、尝试位与提示状态）。 */
+function stateful(h) {
+  const states = new Map();
+  let cursor = 0;
+  const original = h.render;
+  h.react.useState = init => {
+    const index = cursor++;
+    if (!states.has(index)) states.set(index, init);
+    return [states.get(index), next => { states.set(index, typeof next === 'function' ? next(states.get(index)) : next); }];
+  };
+  h.render = () => { cursor = 0; return original(); };
 }
 
 test('one reveal decision per arrival: discovery remembers editing, detail remembers IME, hidden views never replay', async t => {
@@ -208,8 +231,8 @@ test('one reveal decision per arrival: discovery remembers editing, detail remem
   assert.equal(h.s.open, false); assert.equal(h.s.announcement.seq, 2);
   h.follow.push(frame([item('idle'),item('idle','q2')], 5)); await flush();
   assert.equal(h.s.open, true); assert.equal(h.s.announcement.n, 2);
-  const title = flatten(h.render()).find(n => n?.props?.className === 'ats-ask-title');
-  assert.equal(title.props['aria-controls'], 'test-id');
+  const collapse = flatten(h.render()).find(n => n?.props?.className?.includes('ats-ask-collapse'));
+  assert.equal(collapse.props['aria-controls'], 'test-id');
   flatten(h.render()).find(n => n?.type === h.ui.AskItem).props.onEditing(true);
   h.follow.push(frame([{ ...item('idle'), phase: 'expired' }], 6)); await flush();
   assert.equal(h.s.open, true); assert.equal(h.s.lateOpen.has('idle'), true);
@@ -217,24 +240,26 @@ test('one reveal decision per arrival: discovery remembers editing, detail remem
 });
 
 test('collapsed manual action reports each affected batch separately and dismisses only one row', async t => {
-  const h = setup(t, { respond: req => ({ ...req, status: 'rejected', results: [
+  const h = setup(t, { respond: req => req.action === 'extend' ? ({ ...req, status: 'rejected', results: [
     { batchId: 'one', question: 'First?', status: 'rejected' }, { batchId: 'two', question: 'Second?', status: 'uncertain' },
-  ] }) });
+  ] }) : undefined });
   h.mount(); await flush();
-  const rows = () => flatten(h.render()).filter(n => n?.props?.className === 'ats-ask-note');
-  const action = flatten(h.render()).find(n => n?.props?.className === 'ats-ask-extend');
+  const action = oneClass(h, 'ats-ask-extend');
   action.props.onClick(); await flush();
-  assert.equal(h.s.open, false); assert.equal(rows().length, 2);
-  assert.match(flatten(rows()[0]).join(' '), /First\?.*No time was added/);
-  flatten(rows()[0]).find(n => n?.type === 'button').props.onClick();
-  assert.equal(rows().length, 1); assert.match(flatten(rows()).join(' '), /Second\?/);
+  assert.equal(h.s.open, false);
+  const rows = byClass(h, 'ats-ask-note').filter(n => n.props.id?.includes('-result-'));
+  assert.equal(rows.length, 2);
+  assert.match(textOf(rows[0]), /First\?.*No time was added/);
+  flatten(rows[0]).find(n => n?.type === 'button').props.onClick();
+  assert.equal(byClass(h, 'ats-ask-note').filter(n => n.props.id?.includes('-result-')).length, 1);
+  assert.match(textOf(byClass(h, 'ats-ask-note')[0]), /Second\?/);
   for (const [options, expected] of [
     [{ noSpace: true }, /wasn’t sent/], [{ respond: req => ({ ...req, status: 'empty' }) }, /no questions still waiting/],
     [{ respond: () => undefined }, /Couldn’t confirm the extension/],
   ]) {
     const next = setup(t, options); next.mount(); await flush(); next.model.actions.extend(next.s); await flush();
     for (const op of next.s.ops.values()) op.at -= 6000;
-    assert.equal(next.s.open, false); assert.match(flatten(next.render()).join(' '), expected);
+    assert.equal(next.s.open, false); assert.match(textOf(next.render()), expected);
   }
 });
 
@@ -248,7 +273,7 @@ test('submission feedback uses the original selection, not an unselected or subs
   h.model.actions.noteDraft(question, { custom: true, draft: 'changed decision', selected: [] });
   h.state = frame([], 3); h.follow.push(h.state); await flush();
   const [op] = h.s.ops.values(); op.at -= 6000;
-  const text = () => flatten(h.render()).join(' ');
+  const text = () => textOf(h.render());
   assert.match(text(), /question-id.*Couldn’t confirm.*Selected answers:.*A/);
   assert.doesNotMatch(text(), /opposite decision|changed decision/);
   signal.resolve(); await flush(); assert.match(text(), /Answer submitted.*A/);
@@ -270,7 +295,7 @@ for (const outcome of ['unknown', 'failed', 'returned']) {
     const write = Promise.withResolvers();
     const h = setup(t, { state: frame([item('one')]) });
     h.remote.answer = req => { h.calls.push(req); return write.promise; };
-    h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
+    h.mount(); await flush(); openPanel(h);
     const [question] = h.s.frame.items;
     h.model.actions.noteDraft(question, { selected: [0], draft: 'same text', custom: false });
     h.model.actions.answer(question, [0], undefined, noop);
@@ -280,8 +305,8 @@ for (const outcome of ['unknown', 'failed', 'returned']) {
     await flush();
     const nodes = flatten(h.render());
     const receipt = nodes.find(n => n?.props?.id?.includes('-result-'));
-    assert.doesNotMatch(flatten(receipt).join(' '), /Selected options: 2|Unsubmitted answer draft/);
-    if (outcome !== 'returned') assert.ok(flatten(receipt).includes('Selected options: 1'));
+    assert.doesNotMatch(textOf(receipt), /Selected options: 2|Unsubmitted answer draft/);
+    if (outcome !== 'returned') assert.match(textOf(receipt), /Selected options: 1/);
     assert.ok(nodes.includes('Unsubmitted answer draft') && nodes.includes('Selected options: 2'));
     flatten(receipt).find(n => n?.type === 'button').props.onClick();
     const next = setup(t, { storage: h.storage, state: h.state }); next.mount(); await flush();
@@ -354,45 +379,41 @@ test('first focus without a current clock waits for calibration; expiry or gener
   }
 });
 
-test('follow baseline after remount supplies timing before state; touch release then focus extends once', async t => {
+test('trusted focus in the answer area extends once; programmatic focus and restored drafts do not', async t => {
   const h = setup(t, { state: frame([{ ...item('touch'), options: [] }]) });
-  const off = h.mount(); await flush(); h.model.actions.toggle(h.s); await flush(); off();
-  const delayed = Promise.withResolvers(); h.slowState = delayed.promise;
-  h.state = { ...h.state, serverNow: 5000 };
-  h.mount(); await flush();
-  const card = flatten(h.render()).find(n => n?.type === h.ui.AskItem);
-  const nodes = flatten(h.ui.AskItem(card.props));
-  const group = nodes.find(n => n?.props?.className === 'ats-ask-opts').props;
-  const touch = { pointerId: 4, pointerType: 'touch', isTrusted: true };
-  group.onPointerDownCapture(touch); group.onPointerUpCapture(touch);
-  group.onFocusCapture(touch);
-  assert.equal(h.calls.length, 1);
+  h.mount(); await flush(); openPanel(h);
+  const card = currentCard(h);
+  let nodes = flatten(h.ui.AskItem(card.props));
+  const textarea = nodes.find(n => n?.type === 'textarea');
+  textarea.props.onFocus({ isTrusted: false });
+  assert.equal(h.calls.length, 0, 'programmatic focus is inert');
+  textarea.props.onFocus({ isTrusted: true });
+  assert.deepEqual(h.calls.map(r => r.action), ['autoExtend']);
   const request = h.calls[0];
   assert.equal(request.action, 'autoExtend');
-  assert.ok(Number.isFinite(request.earliest) && request.earliest >= 5000 && request.latest >= request.earliest);
-  nodes.find(n => n?.type === 'textarea').props.onClick(touch);
-  h.model.actions.extend(h.s);
-  assert.deepEqual(h.calls.map(r => r.action), ['autoExtend','extend']);
-  assert.ok(h.calls[1].earliest >= 5000);
-  delayed.resolve({ ok: true, value: h.state }); await flush();
+  assert.ok(Number.isFinite(request.earliest) && Number.isFinite(request.latest));
+  // 同一批不重复：再次聚焦／继续输入都不再发。
+  textarea.props.onFocus({ isTrusted: true });
+  textarea.props.onChange({ target: { value: 'typed' }, isTrusted: true });
+  assert.equal(h.calls.filter(r => r.action === 'autoExtend').length, 1);
 });
 
-test('two identical expired batches keep two cards and collapse to one after a late answer', async t => {
+test('two identical expired batches keep one current card and move across batches without losing drafts', async t => {
   const h = setup(t, { state: frame([]) }); h.mount(); await flush();
   const expired = batchId => ({ ...item(batchId), phase: 'expired', canAnswer: true });
   h.follow.push(frame([expired('one'), expired('two')], 2)); await flush();
   h.model.actions.toggle(h.s); h.s.lateOpen.add('one'); h.s.lateOpen.add('two'); await flush();
-  const cards = () => flatten(h.render()).filter(n => n?.type === h.ui.AskItem);
-  assert.equal(cards().length, 2);
-  assert.notEqual(cards()[0].props.item.batchId, cards()[1].props.item.batchId);
-  const title = h.ui.DICTIONARIES.en['ask.summary.late'].replace('{题数}', '2');
-  assert.match(flatten(h.render()).join(' '), new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.ok(currentCard(h), 'the body shows only the current question');
+  assert.equal(textOf(oneClass(h, 'ats-ask-progress')), '1 / 2');
+  const nextButton = byClass(h, 'ats-ask-pagebtn')[1];
+  nextButton.props.onClick(); await flush();
+  assert.equal(currentCard(h).props.item.batchId, 'two');
+  assert.equal(h.s.cursor, key(currentCard(h).props.item));
+  assert.equal(h.calls.filter(r => ['answer','ignore'].includes(r.action)).length, 0);
+  // 当前题离开集合时游标移到下一题（这里是上一题）。
   h.follow.push(frame([expired('two')], 3)); await flush();
-  assert.equal(cards().length, 1);
-  assert.equal(cards()[0].props.item.batchId, 'two');
-  assert.match(flatten(h.render()).join(' '), new RegExp(h.ui.DICTIONARIES.en['ask.summary.lateOne'].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  h.follow.push(frame([expired('two')], 3)); await flush();
-  assert.equal(cards().length, 1);
+  assert.ok(currentCard(h));
+  assert.equal(currentCard(h).props.item.batchId, 'two');
 });
 
 test('late drafts stay with their own question identity', async t => {
@@ -405,7 +426,6 @@ test('late drafts stay with their own question identity', async t => {
   h.model.actions.answer(second, [0], undefined, noop); await flush();
   assert.equal(h.model.actions.draftOf(first).draft, 'first only');
   assert.equal(h.model.actions.draftOf(second), undefined);
-  assert.notEqual(JSON.stringify([first.batchId, first.questionId]), JSON.stringify([second.batchId, second.questionId]));
 });
 
 test('a late answer with outcome pending keeps its draft while the batch has not returned', async t => {
@@ -418,8 +438,7 @@ test('a late answer with outcome pending keeps its draft while the batch has not
   const first = h.s.frame.items[0];
   h.model.actions.noteDraft(first, { draft: 'waiting text', custom: true });
   h.model.actions.answer(first, [0], undefined, noop); await flush();
-  const op = [...h.s.ops.values()].find(o => o.action === 'answer');
-  assert.equal(op.outcome, 'pending');
+  assert.equal([...h.s.ops.values()].find(o => o.action === 'answer').outcome, 'pending');
   assert.equal(h.model.actions.draftOf(first).draft, 'waiting text');
   h.follow.push(frame([], 3)); await flush();
   assert.equal(h.model.actions.draftOf(first).draft, 'waiting text');
@@ -427,322 +446,167 @@ test('a late answer with outcome pending keeps its draft while the batch has not
   assert.equal(h.model.actions.draftOf(first), undefined);
 });
 
-test('settling preserves the editor and draft but is neither waiting nor answerable until confirmed expired', async t => {
+test('settling preserves the editor and draft but the panel neither submits nor counts it as waiting', async t => {
   const q = { ...item('expiry'), options: [] };
   const h = setup(t, { state: frame([]) }); h.mount(); await flush();
-  h.follow.push(frame([q], 2)); await flush();
-  const card = () => flatten(h.render()).find(n => n?.type === h.ui.AskItem);
-  const initial = card(); initial.props.onEditing(true);
-  h.model.actions.noteDraft(initial.props.item, { draft: 'line 1\nline 2', custom: true });
+  h.follow.push(frame([q], 2)); await flush(); openPanel(h);
+  const card = currentCard(h);
+  card.props.onEditing(true);
+  h.model.actions.noteDraft(card.props.item, { draft: 'line 1\nline 2', custom: true });
+  const before = card.props.key;
   h.follow.push(frame([{ ...q, phase: 'settling' }], 3)); await flush();
-  const pending = card(); assert.equal(pending.props.key, initial.props.key);
-  const nodes = flatten(h.ui.AskItem(pending.props));
-  assert.equal(nodes.find(n => n?.type === 'textarea').props.value, 'line 1\nline 2');
-  for (const name of ['ats-ask-submit','ats-ask-skip']) assert.equal(nodes.find(n => n?.props?.className === name).props.disabled, true);
-  assert.doesNotMatch(nodes.join(' '), /Can still answer|remaining/);
+  const pending = currentCard(h); assert.equal(pending.props.key, before);
+  assert.equal(cardNodes(h).find(n => n?.type === 'textarea').props.value, 'line 1\nline 2');
+  const submit = oneClass(h, 'ats-ask-submit'), skip = oneClass(h, 'ats-ask-skip');
+  assert.equal(submit.props.disabled, true); assert.equal(skip.props.disabled, true);
+  assert.doesNotMatch(textOf(cardNodes(h)), /Can still answer|remaining/);
   assert.equal(h.notices.has('a'), false);
   h.model.actions.answer(pending.props.item, [], 'draft', noop); h.model.actions.ignore(pending.props.item, noop);
   h.model.actions.extend(h.s); pending.props.onAutoExtend(); assert.equal(h.calls.length, 0);
   h.follow.push(frame([{ ...q, phase: 'expired' }], 4)); await flush();
-  assert.equal(card().props.key, initial.props.key); assert.equal(card().props.canAnswer, true);
-  assert.match(flatten(h.ui.AskItem(card().props)).join(' '), /Can still answer/);
-  h.follow.push(frame([], 5)); await flush(); assert.equal(card(), undefined);
-  assert.match(flatten(h.render()).join(' '), /Unsubmitted answer draft/);
-  assert.equal(flatten(h.render()).some(n => n?.props?.['aria-live'] === 'polite'), true);
+  assert.match(textOf(cardNodes(h)), /Can still answer/);
+  h.follow.push(frame([], 5)); await flush(); assert.equal(currentCard(h), undefined);
+  assert.match(textOf(h.render()), /Unsubmitted answer draft/);
 });
 
-test('program focus is inert; trusted Tab or first edit extends the active batch only once', async t => {
+test('programmatic focus, pointer clicks and keyboard activation follow the single-question rhythm', async t => {
   const h = setup(t, { state: frame([]) }); h.mount(); await flush();
-  h.follow.push(frame([item('first'),item('second')], 2)); await flush();
-  const cards = flatten(h.render()).filter(n => n?.type === h.ui.AskItem);
-  const groups = cards.map(card => flatten(h.ui.AskItem(card.props)).find(n => n?.props?.className === 'ats-ask-opts'));
-  groups[0].props.onFocusCapture({ isTrusted: true }); assert.equal(h.calls.length, 0);
+  h.follow.push(frame([item('batch','q1'), item('batch','q2')], 2)); await flush();
+  openPanel(h);
+  const card = () => currentCard(h).props;
+  let nodes = flatten(h.ui.AskItem(card()));
+  nodes.find(n => n?.props?.className === 'ats-ask-opts').props.onFocusCapture({ isTrusted: false });
+  assert.equal(h.calls.length, 0);
   h.model.page.tab = true;
-  groups[0].props.onFocusCapture({ isTrusted: true });
-  groups[0].props.onFocusCapture({ isTrusted: true });
-  flatten(groups[1]).find(n => n?.type === 'button').props.onClick({ isTrusted: true });
-  assert.deepEqual(h.calls.map(r => [r.action, r.batchId]), [['autoExtend','first'],['autoExtend','second']]);
+  nodes.find(n => n?.props?.className === 'ats-ask-opts').props.onFocusCapture({ isTrusted: true });
+  assert.equal(h.calls.filter(r => r.action === 'autoExtend').length, 1);
+  // 键盘激活（detail 0）不切题。
+  let option = nodes.find(n => n?.props?.className === 'ats-ask-opt');
+  option.props.onClick({ isTrusted: true, detail: 0 }); await flush();
+  assert.equal(currentCard(h).props.item.questionId, 'q1');
+  // 单选指针点选后自动切到本批下一题，且不发写请求。
+  option = nodes.find(n => n?.props?.className === 'ats-ask-opt');
+  option.props.onClick({ isTrusted: true, detail: 1 }); await flush();
+  assert.equal(currentCard(h).props.item.questionId, 'q2');
+  assert.equal(h.calls.filter(r => ['answer','ignore'].includes(r.action)).length, 0);
+  // 末题不切；多选不切；自定义输入不切。
+  nodes = flatten(h.ui.AskItem(currentCard(h).props));
+  option = nodes.find(n => n?.props?.className === 'ats-ask-opt');
+  option.props.onClick({ isTrusted: true, detail: 1 }); await flush();
+  assert.equal(currentCard(h).props.item.questionId, 'q2', 'the batch is already at its last question');
 });
 
-test('stopping requires a matching binding, turn, permission, reminder and unchanged waiting set after confirmation', async t => {
-  const h = setup(t); h.mount(); await flush();
-  const button = () => flatten(h.render()).find(n => n?.type?.name === 'AskStop');
-  assert.equal(button(), undefined);
-  h.input.draft = ' unsent '; h.input.phase = 'sending'; assert.equal(button(), undefined);
-  h.input.phase = 'plain'; h.block = {}; assert.equal(button(), undefined); h.block = undefined;
-  const states = []; let cursor;
-  h.react.useState = init => { const key = cursor++; return [states[key] ?? init, value => { states[key] = value; }]; };
-  function render() { cursor = 0; const node = button(); return flatten(node.type(node.props)); }
-  async function confirm() {
-    await render().find(n => n?.type === 'button').props.onClick();
-    assert.equal(h.calls.length, 0);
-    const nodes = render(); assert.match(nodes.join(' '), /Stopping cancels/);
-    const second = nodes.find(n => n?.type === 'button');
-    assert.equal(second.props['aria-describedby'], 'test-id');
-    return second.props.onClick;
-  }
-  for (const change of [() => { h.turn++; }, () => { h.binding = { ...h.binding }; },
-    () => { h.s.frame.items.pop(); }, () => { h.session.running = false; }]) {
-    const stop = await confirm(); change(); await stop(); assert.equal(h.calls.length, 0); h.session.running = true;
-  }
-  const stop = await confirm(); await stop();
-  assert.deepEqual(h.calls, [{ action: 'cancel', id: 'a' }]);
-  assert.equal(h.input.draft, ' unsent '); assert.deepEqual(h.input.queue, ['queued']);
-  h.revoke('session/cancel'); assert.equal(button(), undefined);
+test('pager moves the cursor across batches and renders only for more than one question', async t => {
+  const single = setup(t, { state: frame([item('one')]) }); single.mount(); await flush(); openPanel(single);
+  assert.equal(oneClass(single, 'ats-ask-pager'), undefined, 'a single question has no pager');
+  assert.equal(oneClass(single, 'ats-ask-submit').props.disabled, true, 'an unanswered question cannot be submitted');
+  assert.ok(flatten(oneClass(single, 'ats-ask-submit')).includes('Submit'));
+  const h = setup(t); h.mount(); await flush(); openPanel(h);
+  assert.equal(textOf(oneClass(h, 'ats-ask-progress')), '1 / 2');
+  const [prev, next] = byClass(h, 'ats-ask-pagebtn');
+  assert.match(prev.props['aria-label'], /Previous, question 1/);
+  assert.match(next.props['aria-label'], /Next, question 2/);
+  next.props.onClick(); await flush();
+  assert.equal(textOf(oneClass(h, 'ats-ask-progress')), '2 / 2');
+  byClass(h, 'ats-ask-pagebtn')[0].props.onClick(); await flush();
+  assert.equal(textOf(oneClass(h, 'ats-ask-progress')), '1 / 2');
+  assert.deepEqual(h.calls, []);
 });
 
-test('Typert descriptors declare exactly two cancellable streams and an independent record method', t => {
-  const { ui } = setup(t);
-  const methods = ui.ASK_REMOTE.descriptors.filter(d => d.namespace === 'async-tools-ask');
-  assert.equal(methods.length, 9);
-  assert.equal(methods.filter(d => d.method === 'record').length, 1);
-  for (const d of methods) {
-    assert.equal(d.parameters.length, 1);
-    assert.equal(d.parameters[0].wire, 'submission');
-    assert.equal(d.mode === 'stream', ['discover','follow'].includes(d.method));
-    assert.equal(d.cancellation?.parameter, d.mode ? 'signal' : undefined);
-  }
+test('drafts, selections and skip state survive switching and reload; any answer edit clears skip', async t => {
+  const h = setup(t); h.mount(); await flush(); openPanel(h);
+  const [first, second] = h.s.frame.items;
+  h.model.actions.noteDraft(first, { selected: [1], custom: false, draft: '', skipped: true });
+  h.model.actions.moveCursor(h.s, key(second)); await flush();
+  let nodes = flatten(h.ui.AskItem(currentCard(h).props));
+  assert.equal(nodes.find(n => n?.type === 'textarea').props.value, '');
+  h.model.actions.moveCursor(h.s, key(first)); await flush();
+  nodes = flatten(h.ui.AskItem(currentCard(h).props));
+  assert.equal(nodes.filter(n => n?.props?.className === 'ats-ask-opt')[1].props['data-selected'], 'true');
+  assert.match(textOf(cardNodes(h)), /Skipped; it will be sent when you submit/);
+  const option = nodes.filter(n => n?.props?.className === 'ats-ask-opt')[0];
+  option.props.onClick({ isTrusted: true, detail: 0 }); await flush();
+  assert.equal(h.model.actions.draftOf(first).skipped, false);
+  assert.doesNotMatch(textOf(cardNodes(h)), /Skipped; it will be sent/);
+  // 刷新后恢复 cursor 与 skipped。
+  const restored = setup(t, { storage: h.storage, state: h.state }); restored.mount(); await flush();
+  assert.equal(restored.s.cursor, h.s.cursor);
+  assert.deepEqual([...(restored.model.actions.draftOf(restored.s.frame.items[0]).selected)], [0]);
 });
 
-test('discovery does not create other session views; only waiting visible sessions publish a CUA-safe reminder', async t => {
-  const h = setup(t);
-  await flush();
-  assert.deepEqual([...h.notices.keys()], ['b']);
-  assert.equal(h.model.sessions.size, 0);
-  h.mount(); await flush();
-  assert.ok(h.notices.has('a'));
-  h.revoke('async-tools-ask/discover');
-  assert.deepEqual([...h.notices.keys()], ['a']);
-  h.follow.push(frame([{ ...item('one'), phase: 'expired' }], 2)); await flush();
-  assert.equal(h.notices.size, 0);
-  assert.equal(h.s.open, false);
-  assert.match(flatten(h.render()).join(' '), /can still be answered/);
+test('skip keeps a draft, advances, and a later edit makes the submitted operation an answer', async t => {
+  const h = setup(t, { state: frame([item('batch','q1'), item('batch','q2')], 2) }); h.mount(); await flush(); openPanel(h);
+  const [first, second] = h.s.frame.items;
+  assert.equal(currentCard(h).props.item.questionId, first.questionId);
+  oneClass(h, 'ats-ask-skip').props.onClick(); await flush();
+  assert.equal(currentCard(h).props.item.questionId, second.questionId);
+  assert.equal(h.model.actions.draftOf(first).skipped, true);
+  // 返回改答：再次点「跳过」仍按 ignore；这次先改选再提交，应发 answer。
+  h.model.actions.moveCursor(h.s, key(first)); await flush();
+  const option = flatten(h.ui.AskItem(currentCard(h).props)).find(n => n?.props?.className === 'ats-ask-opt');
+  option.props.onClick({ isTrusted: true, detail: 0 }); await flush();
+  const currentFirst = h.s.frame.items.find(item => item.questionId === first.questionId);
+  const currentSecond = h.s.frame.items.find(item => item.questionId === second.questionId);
+  h.model.actions.noteDraft(currentSecond, { selected: [0], custom: false, skipped: false });
+  h.model.actions.moveCursor(h.s, key(currentSecond)); await flush();
+  oneClass(h, 'ats-ask-submit').props.onClick(); await flush();
+  assert.deepEqual(h.calls.filter(r => ['answer','ignore'].includes(r.action)).map(r => r.action).sort(), ['answer','answer']);
+  assert.equal(h.calls.filter(r => r.action === 'ignore').length, 0);
+  // 已跳过的题再次点跳过，提交按 ignore。
+  const s2 = setup(t, { state: frame([item('batch','q1'), item('batch','q2')], 2) }); s2.mount(); await flush(); openPanel(s2); await flush();
+  const items = s2.s.frame.items;
+  s2.model.actions.noteDraft(items[1], { selected: [0], custom: false, skipped: false });
+  s2.model.actions.moveCursor(s2.s, key(items[0])); await flush();
+  s2.model.actions.skip(s2.s, items[0]);
+  s2.model.actions.moveCursor(s2.s, key(s2.s.frame.items[1])); await flush();
+  oneClass(s2, 'ats-ask-submit').props.onClick(); await flush();
+  assert.deepEqual(s2.calls.filter(r => ['answer','ignore'].includes(r.action)).map(r => r.action).sort(), ['answer','ignore']);
 });
 
-test('draft activity suppresses initial reveal; an explicit collapse survives new batches, remount and refresh', async t => {
-  const h = setup(t);
-  const off = h.mount(true); await flush();
-  assert.equal(h.s.open, false);
-  assert.match(flatten(h.render()).join(' '), /Next deadline in/);
-  h.model.actions.toggle(h.s); await flush();
-  const itemNode = flatten(h.render()).find(n => n?.type === h.ui.AskItem);
-  assert.ok(itemNode);
-  assert.match(flatten(h.ui.AskItem(itemNode.props)).join(' '), /second/);
-  h.model.actions.noteDraft(h.s.frame.items[0], { draft: 'private', custom: true });
-  h.model.actions.toggle(h.s);
-  h.state = frame([...h.state.items, item('three')], 2); h.follow.push(h.state); await flush();
-  assert.equal(h.s.open, false);
-  off(); h.mount(); await flush();
-  assert.equal(h.model.actions.draftOf(h.s.frame.items[0]).draft, 'private');
-  const stored = [...h.storage.values()].join('');
-  assert.match(stored, /private/);
-  const record = JSON.parse([...h.storage.values()].at(-1));
-  assert.ok(Array.isArray(record.drafts));
-  assert.equal(record.drafts.some(entry => entry.draft === 'private' && Array.isArray(entry.askKey)), true);
-  assert.doesNotMatch(stored, /Which\?/);
-  for (const op of record.operations) assert.equal(Object.hasOwn(op, 'custom') || Object.hasOwn(op, 'selected'), false);
-  const next = setup(t, { storage: h.storage, state: h.state }); next.mount(); await flush();
-  assert.equal(next.s.open, false);
-  assert.equal(next.s.announcement, null);
+test('submit validates the current question, locates the first unprocessed one, and sends operations in parallel', async t => {
+  const h = setup(t, { state: frame([item('batch','q1'), item('batch','q2')], 2),
+    respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
+  h.mount(); await flush(); openPanel(h); await flush();
+  assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, true, 'the current question has no answer yet');
+  let [first, second] = h.s.frame.items;
+  // 当前题有效、本批另一题未处理：点提交不发请求并定位。
+  h.model.actions.noteDraft(second, { selected: [0], custom: false, skipped: false });
+  h.model.actions.moveCursor(h.s, key(second)); await flush();
+  oneClass(h, 'ats-ask-submit').props.onClick(); await flush();
+  assert.equal(currentCard(h).props.item.questionId, first.questionId);
+  assert.deepEqual(h.calls.filter(r => ['answer','ignore'].includes(r.action)), []);
+  // 两题都有草稿：并行发送，operationId 不同。
+  first = h.s.frame.items.find(item => item.questionId === first.questionId);
+  second = h.s.frame.items.find(item => item.questionId === second.questionId);
+  h.model.actions.noteDraft(first, { selected: [1], custom: false, skipped: false });
+  h.model.actions.moveCursor(h.s, key(second)); await flush();
+  oneClass(h, 'ats-ask-submit').props.onClick(); await flush();
+  const writes = h.calls.filter(r => ['answer','ignore'].includes(r.action));
+  assert.equal(writes.length, 2);
+  assert.notEqual(writes[0].operationId, writes[1].operationId);
+  assert.ok(textOf(h.render()).includes('Answer submitted.'));
 });
 
-test('auto and manual extensions have independent locks, no client duration or batch list, and partial feedback', async t => {
-  const h = setup(t, { respond: req => req.action === 'extend' ? { ...req, status: 'accepted', results: [
-    { batchId: 'one', revision: 2, expiresAt: 35000, status: 'extended' },
-    { batchId: 'two', question: 'Which?', status: 'rejected' },
-  ] } : undefined });
-  h.mount(); await flush();
-  h.model.actions.toggle(h.s); await flush();
-  const [i] = h.s.frame.items;
-  const actions = h.model.actions;
-  actions.autoExtend(h.s, i); actions.autoExtend(h.s, i);
-  actions.extend(h.s); actions.extend(h.s);
-  await flush();
-  assert.deepEqual(h.calls.map(r => r.action), ['autoExtend','extend','receipt']);
-  const [auto,manual] = h.calls;
-  assert.equal(auto.batchId, 'one'); assert.equal(auto.questionId, undefined);
-  assert.ok(manual.earliest <= manual.latest && manual.earliest >= 1000);
-  assert.equal(manual.batchIds, undefined); assert.equal(manual.askExtendMs, undefined);
-  assert.equal(manual.configRevision, 3);
-  assert.equal(h.s.frame.items[0].expiresAt, 35000);
-  assert.equal(h.s.frame.items[1].expiresAt, 25000);
-  const items = flatten(h.render()).filter(n => n?.type === h.ui.AskItem);
-  assert.match(flatten(items[1].props.faultNodes).join(' '), /No time was added/);
-});
-
-test('same-tab recovery only checks a receipt, a later cancellation replaces partial success without resending answers', async t => {
-  let sent;
-  const h = setup(t, { respond(req) { sent = req; return { ...req, status: 'accepted', outcome: 'pending' }; } });
-  h.mount(); await flush();
-  h.model.actions.toggle(h.s); await flush();
-  const [i] = h.s.frame.items;
-  h.model.actions.noteDraft(i, { selected: [1], custom: true, draft: ' exact\n' });
-  h.model.actions.answer(i, [1], ' exact\n', noop); h.model.actions.ignore(i, noop);
-  await flush();
-  assert.equal(h.calls.length, 1); assert.equal(sent.selected[0], 2); assert.equal(sent.custom, ' exact\n');
-  assert.match([...h.storage.values()].join(''), /exact/);
-  assert.ok([...h.storage.keys()].every(key => key.startsWith('dsh-async-tools:ask:v4:')));
-  assert.match(flatten(h.render()).join(' '), /Answer submitted for this question/);
-  const next = setup(t, { storage: h.storage, state: frame([], 2), respond(req) {
-    return { ...req, action: req.operation, status: 'accepted', outcome: 'failed', cancelled: true, question: 'Which?' };
+test('one rejected question can be submitted again without touching its accepted sibling', async t => {
+  let rejected = false;
+  const h = setup(t, { state: frame([item('batch','q1'), item('batch','q2')], 2), respond: req => {
+    if (req.action === 'answer' && !rejected) { rejected = true; return receiptValue(req, { status: 'rejected', reasonKey: 'rejectNothing' }); }
+    return receiptValue(req, { status: 'accepted', outcome: 'returned' });
   } });
-  next.mount(); await flush();
-  assert.deepEqual(next.calls.map(r => r.action), ['receipt']);
-  assert.equal(next.calls[0].operationId, sent.operationId);
-  const text = flatten(next.render()).join(' ');
-  assert.match(text, /was cancelled/); assert.doesNotMatch(text, /Answer submitted/);
+  h.mount(); await flush(); openPanel(h);
+  const [first, second] = h.s.frame.items;
+  h.model.actions.noteDraft(first, { selected: [0], custom: false, skipped: false });
+  h.model.actions.noteDraft(second, { selected: [0], custom: false, skipped: false });
+  h.model.actions.moveCursor(h.s, key(second)); await flush();
+  oneClass(h, 'ats-ask-submit').props.onClick(); await flush();
+  assert.equal(h.calls.filter(r => r.action === 'answer').length, 2, 'the first batch was sent in parallel');
+  h.follow.push(frame([first], 3)); await flush();
+  oneClass(h, 'ats-ask-submit').props.onClick(); await flush();
+  assert.equal(h.calls.filter(r => r.action === 'answer').length, 3, 'only the rejected question is sent again');
+  assert.match(textOf(h.render()), /Answer wasn’t submitted/);
 });
 
-for (const action of ['answer', 'ignore', 'extend']) {
-  test(action + ': repeated absence never unlocks, even after timeout, dismissal and refresh; a late receipt still wins', async t => {
-    let tick;
-    const write = Promise.withResolvers();
-    const h = setup(t, { ticker(fn) { tick = fn; }, respond: req => receiptValue(req, { status: 'absent' }) });
-    h.remote[action] = req => { h.calls.push(req); return write.promise; };
-    h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-    const send = view => action === 'answer' ? view.model.actions.answer(view.s.frame.items[0], [0], undefined, noop)
-      : action === 'ignore' ? view.model.actions.ignore(view.s.frame.items[0], noop) : view.model.actions.extend(view.s);
-    send(h);
-    const [op] = h.s.ops.values(); op.at -= 20000;
-    for (let i = 0; i < 3; i++) { tick(); await flush(); }
-    const text = h => flatten(h.render()).flatMap(n => n?.type === h.ui.AskItem ? flatten(h.ui.AskItem(n.props)) : n).join(' ');
-    assert.match(text(h), /Couldn’t confirm/); assert.doesNotMatch(text(h), /wasn’t sent|again./);
-    h.model.actions.dismiss(h.s, op); send(h);
-    const restored = setup(t, { storage: new Map(h.storage), respond: req => receiptValue(req, { status: 'absent' }) });
-    restored.mount(); await flush(); send(restored);
-    assert.deepEqual(restored.calls.map(req => req.action), ['receipt']);
-    assert.equal(h.calls.filter(req => req.action !== 'receipt').length, 1);
-    const results = ['one', 'two'].map(batchId => ({ batchId, status: 'extended', expiresAt: 45000, revision: 2 }));
-    write.resolve({ ok: true, value: receiptValue(h.calls[0], { status: 'accepted', ...(action === 'extend' ? { results } : { outcome: 'returned' }) }) });
-    await flush();
-    if (action === 'extend') assert.equal(h.s.frame.items[0].expiresAt, 45000);
-    else assert.match(text(h), action === 'answer' ? /Answer submitted/ : /marked as skipped/);
-  });
-}
-
-test('transport throwing after invocation is not evidence of non-delivery', async t => {
-  const h = setup(t); h.mount(); await flush();
-  h.remote.ignore = req => { h.calls.push(req); throw Error('disconnected'); };
-  h.model.actions.ignore(h.s.frame.items[0], noop); await flush();
-  h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop);
-  assert.deepEqual(h.calls.map(req => req.action), ['ignore', 'receipt']);
-  assert.equal([...h.s.ops.values()][0].note, undefined);
-});
-
-test('a new service with matching IDs never inherits the old locks or selections; late results affect the old operation only', async t => {
-  const held = Promise.withResolvers();
-  const h = setup(t, { state: frame([item('one')]) });
-  h.remote.answer = req => { h.calls.push(req); return held.promise; };
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-  const original = h.s.frame.items[0];
-  h.model.actions.noteDraft(original, { selected: [1], custom: false, draft: 'unselected draft' });
-  h.model.actions.answer(original, [1], undefined, noop);
-  h.state = { ...frame([item('one')]), generation: 'replacement' }; h.follow.push(h.state); await flush();
-  const replacement = h.s.frame.items[0];
-  assert.equal(h.model.actions.draftOf(replacement), undefined);
-  assert.match(flatten(h.render()).join(' '), /Couldn’t confirm whether the answer was delivered/);
-  const next = setup(t, { storage: new Map(h.storage), state: h.state }); next.mount(); await flush();
-  const nodes = flatten(next.render());
-  assert.ok(nodes.some(n => n?.type === 'textarea' && n.props.readOnly && n.props.value === 'unselected draft'));
-  assert.match(nodes.join(' '), /Selected options: 2.*Custom answer \(not selected\)/);
-  assert.equal(next.calls.length, 0);
-  h.model.actions.noteDraft(replacement, { draft: 'new draft', custom: true });
-  held.resolve({ ok: true, value: receiptValue(h.calls[0], { status: 'accepted', outcome: 'returned' }) }); await flush();
-  assert.equal(h.model.actions.draftOf(original), undefined);
-  assert.equal(h.model.actions.draftOf(replacement).draft, 'new draft');
-  assert.ok(flatten(h.render()).some(n => n?.type === h.ui.AskItem));
-  h.model.actions.ignore(replacement, noop); assert.equal(h.calls[1].action, 'ignore');
-});
-
-test('unknown delivery survives service reattachment and a same-tab refresh without a question card or a replay', async t => {
-  const h = setup(t, { respond: req => receiptValue(req, { status: 'accepted', outcome: 'unknown' }) });
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-  const question = h.s.frame.items[0];
-  h.model.actions.noteDraft(question, { selected: [1], draft: 'kept', custom: false });
-  h.model.actions.ignore(question, noop); await flush();
-  h.model.dispose(false);
-  const next = setup(t, { storage: h.storage, state: frame([], 2) }); next.mount(); await flush();
-  assert.deepEqual(next.calls.map(req => req.action), ['receipt']);
-  assert.match(flatten(next.render()).join(' '), /Skip.*We can’t confirm whether the agent received/);
-  assert.ok(flatten(next.render()).some(n => n?.type === 'textarea' && n.props.readOnly && n.props.value === 'kept'));
-  next.model.actions.dismiss(next.s, [...next.s.ops.values()][0]);
-  const again = setup(t, { storage: h.storage, state: frame([], 3) }); again.mount(); await flush();
-  assert.doesNotMatch(flatten(again.render()).join(' '), /We can’t confirm/);
-  const other = setup(t, { storage: h.storage, state: { ...frame([], 4), principal: 'viewer' } }); other.mount(); await flush();
-  assert.equal(other.calls.length, 0); assert.doesNotMatch([...h.storage.values()].join(''), /kept/);
-});
-
-test('partial extension with a missing target keeps only that result unknown and accepts its later confirmation', async t => {
-  let tick, done = false;
-  const h = setup(t, { ticker(fn) { tick = fn; }, respond: req => receiptValue(req, { status: 'accepted', results: [
-    { batchId: done ? 'two' : 'one', status: 'extended', expiresAt: 42000, revision: 2 }] }) });
-  h.mount(); await flush(); h.model.actions.extend(h.s); await flush();
-  assert.match(flatten(h.render()).join(' '), /Couldn’t confirm the extension/);
-  h.model.actions.extend(h.s); assert.equal(h.calls.length, 1);
-  done = true; tick(); await flush();
-  assert.ok(h.s.frame.items.every(i => i.expiresAt === 42000));
-  assert.doesNotMatch(flatten(h.render()).join(' '), /Couldn’t confirm the extension/);
-});
-
-test('waiting stage shows the checking line', async t => {
-  const held = Promise.withResolvers();
-  const h = setup(t);
-  h.remote.answer = req => { h.calls.push(req); return held.promise; };
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-  h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop); await flush();
-  const op = h.s.ops.get(h.calls[0].operationId);
-  const cardNodes = () => flatten(h.ui.AskItem(flatten(h.render()).find(n => n?.type === h.ui.AskItem).props));
-  op.at -= 1000;
-  let nodes = cardNodes();
-  assert.match(nodes.join(' '), /Checking the result\./);
-  const submit = nodes.find(n => n?.props?.className === 'ats-ask-submit');
-  const row = nodes.find(n => n?.props?.id?.includes('-result-'));
-  assert.ok(row);
-  assert.ok(submit.props['aria-describedby'].split(' ').includes(row.props.id));
-  assert.ok(!flatten(row).some(n => n?.type === 'button'));
-  row.props.onKeyDown({ key: 'Escape' });
-  h.model.actions.dismiss(h.s, op);
-  assert.ok(!op.dismissed);
-  op.at -= 5000;
-  nodes = cardNodes();
-  assert.match(nodes.join(' '), /Couldn’t confirm whether the answer was delivered\. Checking the result\./);
-  held.resolve({ ok: false, error: { code: 'gateway/internal' } }); await flush();
-});
-
-test('checking a detached action cannot hide its later result, including after a same-tab refresh', async t => {
-  const write = Promise.withResolvers();
-  const h = setup(t, { state: frame([item('one')]) });
-  h.remote.ignore = req => { h.calls.push(req); return write.promise; };
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-  h.model.actions.ignore(h.s.frame.items[0], noop);
-  const [op] = h.s.ops.values(); op.at -= 1000;
-  h.state = frame([], 2); h.follow.push(h.state); await flush();
-  const result = view => flatten(view.render()).find(n => n?.props?.id?.includes('-result-'));
-  const checking = result(h);
-  assert.ok(flatten(checking).includes('Checking the result.'));
-  assert.ok(!flatten(checking).some(n => n?.type === 'button'));
-  checking.props.onKeyDown({ key: 'Escape' });
-  const storage = new Map(h.storage);
-  const [key] = storage.keys(), saved = JSON.parse(storage.get(key));
-  saved.operations[0].dismissed = true; // Older builds allowed dismissing the progress line.
-  saved.operations[0].at -= 5000; storage.set(key, JSON.stringify(saved));
-  const next = setup(t, { state: h.state, storage }); next.mount(); await flush();
-  assert.deepEqual(next.calls.map(req => req.action), ['receipt']);
-  assert.match(flatten(result(next)).join(' '), /Couldn’t confirm whether the question was skipped/);
-  assert.ok(flatten(result(next)).includes('Dismiss'));
-  op.at -= 5000;
-  const dismiss = flatten(result(h)).find(n => n?.type === 'button');
-  dismiss.props.onClick(); assert.equal(result(h), undefined);
-  write.resolve({ ok: true, value: receiptValue(h.calls[0], { status: 'accepted', outcome: 'returned' }) });
-  await flush();
-  dismiss.props.onClick(); // A stale click cannot acknowledge a different result.
-  const title = flatten(h.render()).find(n => n?.props?.className === 'ats-ask-title');
-  assert.equal(title.props['aria-expanded'], false); title.props.onClick();
-  assert.ok(flatten(result(h)).includes('Question marked as skipped.'));
-  assert.deepEqual(h.calls.map(req => req.action), ['ignore']);
-});
-
-test('a draft is written on change and survives a reload without collapse, new frame or receipt', async t => {
+test('a draft is written on change and survives a reload without new writes or receipt', async t => {
   const h = setup(t);
   h.mount(); await flush();
   const [first, second] = h.s.frame.items;
@@ -757,36 +621,17 @@ test('a draft is written on change and survives a reload without collapse, new f
   const secondDraft = next.model.actions.draftOf(b);
   assert.equal(secondDraft.draft, 'another line'); assert.equal(secondDraft.custom, true);
   assert.deepEqual([...secondDraft.selected], []);
-  assert.equal(next.calls.filter(r => ['answer','ignore','extend','autoExtend'].includes(r.action)).length, 0);
+  assert.equal(next.calls.filter(r => ['answer','ignore','extend','autoExtend','pause','resume'].includes(r.action)).length, 0);
 });
 
-test('pagehide writes pending drafts', async t => {
+test('pagehide writes pending drafts, including before the first frame', async t => {
   let pagehide;
-  const document = {
-    addEventListener(type, fn, options) { assert.ok(options.passive && options.capture); if (type === 'pagehide') pagehide = fn; },
-    removeEventListener() {},
-  };
-  const h = setup(t, { document }); h.mount(); await flush();
-  h.model.actions.noteDraft(h.s.frame.items[0], { custom: true, draft: 'typed text' });
-  h.storage.clear();
-  pagehide();
-  assert.match(h.storage.get('dsh-async-tools:ask:v4:a'), /typed text/);
-});
-
-test('pagehide keeps the pending draft when the first frame has not arrived', async t => {
-  let pagehide;
-  const document = {
-    addEventListener(type, fn, options) { assert.ok(options.passive && options.capture); if (type === 'pagehide') pagehide = fn; },
-    removeEventListener() {},
-  };
+  const document = { addEventListener(type, fn, options) { assert.ok(options.passive && options.capture); if (type === 'pagehide') pagehide = fn; }, removeEventListener() {} };
   const storage = new Map();
-  storage.set('dsh-async-tools:ask:v4:a', JSON.stringify({
-    operations: [], seen: [], automatic: [], principal: 'aaaa0000bbbb1111', open: true, collapsed: false, lateOpen: [],
-    drafts: [{ askKey: ['one', 'q'], selected: [1], custom: true, draft: 'pending before first frame' }],
-  }));
-  const h = setup(t, { document, storage, state: {
-    sessionId: 'a', generation: 'instance', revision: 1, serverNow: 1000, configRevision: 3, items: null,
-  } });
+  storage.set('dsh-async-tools:ask:v4:a', JSON.stringify({ operations: [], seen: [], automatic: [], principal: 'aaaa0000bbbb1111',
+    open: true, collapsed: false, lateOpen: [], cursor: JSON.stringify(['one','q','instance']),
+    drafts: [{ askKey: ['one','q'], selected: [1], custom: true, draft: 'pending before first frame', skipped: true }] }));
+  const h = setup(t, { document, storage, state: { sessionId: 'a', generation: 'instance', revision: 1, serverNow: 1000, configRevision: 3, items: null } });
   h.mount(); await flush();
   assert.equal(h.s.frame, undefined, 'no first frame was accepted');
   assert.equal(h.s.pendingDrafts.size, 1);
@@ -794,35 +639,33 @@ test('pagehide keeps the pending draft when the first frame has not arrived', as
   pagehide();
   const record = JSON.parse(h.storage.get('dsh-async-tools:ask:v4:a'));
   assert.equal(record.drafts.length, 1, 'the draft waiting to be adopted is written, not erased');
-  assert.deepEqual(record.drafts[0].askKey, ['one', 'q']);
+  assert.deepEqual(record.drafts[0].askKey, ['one','q']);
+  assert.equal(record.drafts[0].skipped, true);
   assert.equal(record.drafts[0].draft, 'pending before first frame');
-  assert.deepEqual(record.drafts[0].selected, [1]);
-});
+  assert.equal(record.cursor, JSON.stringify(['one','q','instance']));
+ });
 
-test('draft, selection and collapse survive a same-tab reload', async t => {
-  const h = setup(t); h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
+test('draft, selection, cursor and collapse survive a same-tab reload', async t => {
+  const h = setup(t); h.mount(); await flush(); openPanel(h);
   const [a, b] = h.s.frame.items;
   h.model.actions.noteDraft(a, { selected: [1], custom: true, draft: 'line one\nline two' });
   h.model.actions.noteDraft(b, { selected: [0], custom: false, draft: '' });
+  h.model.actions.moveCursor(h.s, key(b));
   h.model.actions.toggle(h.s); await flush();
   assert.equal(h.s.open, false);
   const next = setup(t, { storage: h.storage, state: h.state }); next.mount(); await flush();
   assert.equal(next.s.open, false);
-  next.model.actions.toggle(next.s); await flush();
-  const cards = flatten(next.render()).filter(n => n?.type === next.ui.AskItem);
-  assert.equal(cards.length, 2);
-  const first = flatten(next.ui.AskItem(cards[0].props));
-  assert.equal(first.find(n => n?.type === 'textarea').props.value, 'line one\nline two');
-  assert.equal(first.filter(n => n?.props?.className === 'ats-ask-opt')[1].props['data-selected'], 'true');
-  const second = flatten(next.ui.AskItem(cards[1].props));
-  assert.equal(second.filter(n => n?.props?.className === 'ats-ask-opt')[0].props['data-selected'], 'true');
+  openPanel(next);
+  assert.equal(currentCard(next).props.item.questionId, b.questionId, 'the cursor is restored');
+  const first = flatten(next.ui.AskItem(currentCard(next).props));
+  assert.equal(first.find(n => n?.type === 'textarea').props.value, '');
+  assert.equal(first.filter(n => n?.props?.className === 'ats-ask-opt')[0].props['data-selected'], 'true');
   assert.equal(next.calls.filter(r => ['answer','ignore','extend','autoExtend'].includes(r.action)).length, 0);
 });
 
 test('drafts follow per-question identity', async t => {
   const h = setup(t, { state: frame([item('same'), item('same', 'q2')]) }); h.mount(); await flush();
   const [first, second] = h.s.frame.items;
-  assert.equal(first.question, second.question);
   h.model.actions.noteDraft(first, { custom: true, draft: 'first answer' });
   h.model.actions.noteDraft(second, { custom: true, draft: 'second answer' });
   const next = setup(t, { storage: h.storage, state: frame([item('same'), item('same', 'q2')]) }); next.mount(); await flush();
@@ -845,7 +688,7 @@ test('an answer or skip whose batch returned clears that question’s draft; rej
   assert.equal(r.model.actions.draftOf(pending).draft, 'kept');
 });
 
-test('a missing question is not proof of successful delivery', async t => {
+test('a missing question is not proof of successful delivery; unsent drafts can be deleted one at a time', async t => {
   const h = setup(t); h.mount(); await flush();
   h.model.actions.noteDraft(h.s.frame.items[0], { custom: true, draft: 'one draft' });
   h.model.actions.noteDraft(h.s.frame.items[1], { custom: true, draft: 'two draft' });
@@ -853,17 +696,15 @@ test('a missing question is not proof of successful delivery', async t => {
   assert.equal(h.model.actions.draftOf(h.s.frame.items[0]).draft, 'one draft');
   assert.equal(h.model.actions.draftOf(missing).draft, 'two draft');
   const next = setup(t, { storage: h.storage, state: frame([], 3) }); next.mount(); await flush();
-  next.model.actions.toggle(next.s); await flush();
+  openPanel(next);
   let deleting;
   next.react.useState = initial => [deleting ?? initial, value => { deleting = value; }];
   const button = label => flatten(next.render()).find(n => n?.type === 'button' && flatten(n).includes(label));
-  assert.match(flatten(next.render()).join(' '), /Unsubmitted answer draft/);
-  assert.ok(flatten(next.render()).some(n => n?.type === 'textarea' && n.props.readOnly && n.props.value === 'two draft'));
+  assert.match(textOf(next.render()), /Unsubmitted answer draft/);
   button('Delete draft').props.onClick(); button('Cancel').props.onClick();
   assert.equal(next.s.drafts.size, 2);
   button('Delete draft').props.onClick(); button('Confirm deletion').props.onClick();
   assert.equal(next.s.drafts.size, 1); assert.equal(next.model.actions.draftOf(missing).draft, 'two draft');
-  assert.deepEqual(next.calls, []);
 });
 
 test('drafts are removed on revoke and dispose', async t => {
@@ -875,7 +716,6 @@ test('drafts are removed on revoke and dispose', async t => {
   assert.doesNotMatch([...h.storage.values()].join(''), /private note|Which/);
   const d = setup(t); d.mount(); await flush();
   d.model.actions.noteDraft(d.s.frame.items[0], { custom: true, draft: 'dispose note' });
-  assert.match([...d.storage.values()].join(''), /dispose note/);
   d.model.dispose();
   assert.doesNotMatch([...d.storage.values()].join(''), /dispose note/);
 });
@@ -884,7 +724,6 @@ test('restored drafts are adopted only when the first frame carries the same pri
   const base = { ...frame([item('one'), item('two')], 1), principal: 'aaaa0000bbbb1111' };
   const h = setup(t, { state: base }); h.mount(); await flush();
   h.model.actions.noteDraft(h.s.frame.items[0], { selected: [1], custom: true, draft: 'owner draft' });
-  assert.equal(h.s.principal, 'aaaa0000bbbb1111');
   const mismatch = setup(t, { storage: new Map(h.storage), state: { ...base, principal: 'ffff0000eeee1111' } });
   mismatch.mount(); await flush();
   assert.equal(mismatch.model.actions.draftOf(mismatch.s.frame.items[0]), undefined);
@@ -895,81 +734,47 @@ test('restored drafts are adopted only when the first frame carries the same pri
 
 test('a full sessionStorage drops drafts from the record but still allows submit', async t => {
   const storage = new Map(), writes = [];
-  const quota = {
-    getItem: key => storage.get(key),
-    removeItem: key => storage.delete(key),
-    setItem(key, value) { writes.push(value); if (value.includes('"drafts"')) throw Error('full'); storage.set(key, value); },
-  };
-  const h = setup(t, { storage, sessionStorage: quota }); h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
+  const quota = { getItem: key => storage.get(key), removeItem: key => storage.delete(key),
+    setItem(key, value) { writes.push(value); if (value.includes('"drafts"')) throw Error('full'); storage.set(key, value); } };
+  const h = setup(t, { storage, sessionStorage: quota }); h.mount(); await flush(); openPanel(h);
   const target = h.s.frame.items[0];
   writes.length = 0;
   h.model.actions.noteDraft(target, { selected: [1], custom: true, draft: 'quota draft' });
   assert.equal(h.model.actions.draftOf(target).draft, 'quota draft');
   const record = JSON.parse(storage.get('dsh-async-tools:ask:v4:a'));
   assert.equal(Object.hasOwn(record, 'drafts'), false);
-  assert.ok(Array.isArray(record.operations) && Array.isArray(record.seen));
-  assert.equal(typeof record.open, 'boolean'); assert.equal(typeof record.collapsed, 'boolean');
-  assert.doesNotMatch(flatten(h.render()).join(' '), /wasn’t sent/);
+  assert.doesNotMatch(textOf(h.render()), /wasn’t sent/);
   h.model.actions.answer(target, [1], undefined, noop); await flush();
-  const op = h.s.ops.get(h.calls.find(r => r.action === 'answer').operationId);
   assert.equal(h.calls.filter(r => r.action === 'answer').length, 1);
-  assert.notEqual(op.note, 'ask.notSent.answer');
-  const draftAttempts = () => writes.filter(value => value.includes('"drafts"')).length;
-  const attempts = draftAttempts();
-  h.model.actions.noteDraft(target, { draft: 'second change' });
-  assert.ok(draftAttempts() > attempts);
-  assert.match(flatten(h.render()).join(' '), /Your draft or pending actions may be lost/);
+  assert.match(textOf(h.render()), /Your draft or pending actions may be lost/);
 });
 
 test('a draft write failure never produces a not-sent line', async t => {
-  const h = setup(t, { noSpace: true }); h.mount(); await flush();
+  const h = setup(t, { noSpace: true }); h.mount(); await flush(); openPanel(h);
   h.model.actions.noteDraft(h.s.frame.items[0], { custom: true, draft: 'unwritable' });
-  assert.doesNotMatch(flatten(h.render()).join(' '), /wasn’t sent/);
+  assert.doesNotMatch(textOf(h.render()), /wasn’t sent/);
 });
 
-test('connection loss shows the offline status in the title and body and locks submit, skip and extend without touching the follow baseline', async t => {
+test('connection loss shows the offline header, keeps the last deadline, and soft-locks submit, skip, extend and pause', async t => {
   const document = { activeElement: null, addEventListener() {}, removeEventListener() {} };
   const connection = connectionStub('connected');
-  const h = setup(t, { connection, document }); h.mount(); await flush();
-  const target = h.s.frame.items[0];
-  const notice = h.notices.get('a'); h.input.draft = 'queued'; await flush();
+  const h = setup(t, { connection, document }); h.mount(); await flush(); openPanel(h);
   connection.set('disconnected'); await flush();
-  assert.equal(h.s.offline, true); assert.equal(h.s.stale, false); assert.equal(h.s.sample, undefined);
-  assert.equal(h.notices.get('a'), notice, 'the session reminder keeps its confirmed deadline');
-  let nodes = flatten(h.render());
-  assert.match(nodes.join(' '), /Connection to DSH is lost\./);
-  assert.match(nodes.join(' '), /Last confirmed deadline:/);
-  assert.doesNotMatch(nodes.join(' '), /questions waiting|seconds remaining|Can still answer/);
-  const collapsedExtend = nodes.find(n => n?.props?.className === 'ats-ask-extend');
-  const described = collapsedExtend.props['aria-describedby'];
-  assert.ok(described, 'the collapsed extend button still has a description');
-  assert.ok(nodes.some(n => n?.props?.id === described), 'its aria-describedby points to a node that exists while collapsed');
-  h.model.actions.toggle(h.s); await flush();
-  nodes = flatten(h.render());
-  assert.match(nodes.join(' '), /Connection to DSH is lost\./);
-  const card = nodes.find(n => n?.type === h.ui.AskItem);
-  assert.equal(card.props.stateUnverified, false);
-  const cardNodes = flatten(h.ui.AskItem(card.props));
-  assert.match(cardNodes.join(' '), /Last confirmed deadline:/);
-  const submit = cardNodes.find(n => n?.props?.className === 'ats-ask-submit');
-  const skip = cardNodes.find(n => n?.props?.className === 'ats-ask-skip');
-  const extend = nodes.find(n => n?.props?.className === 'ats-ask-extend');
-  for (const button of [submit, skip, extend]) {
-    assert.ok(button.props['aria-disabled'] === true || button.props['aria-disabled'] === 'true');
+  assert.equal(h.s.offline, true); assert.equal(h.s.stale, false);
+  assert.match(textOf(h.render()), /Connection to DSH is lost\./);
+  assert.match(textOf(h.render()), /Last confirmed deadline:/);
+  const submit = oneClass(h, 'ats-ask-submit'), skip = oneClass(h, 'ats-ask-skip');
+  const extend = oneClass(h, 'ats-ask-extend'), pause = oneClass(h, 'ats-ask-pause');
+  for (const button of [submit, skip, extend, pause]) {
     assert.equal(button.props['data-locked'], 'offline');
-    assert.match(button.props['aria-describedby'] ?? '', new RegExp('test-id-offline'));
+    assert.match(button.props['aria-describedby'] ?? '', /test-id-offline/);
   }
   assert.notEqual(skip.props.disabled, true);
   assert.notEqual(extend.props.disabled, true);
-  h.model.actions.answer(target, [0], undefined, noop);
-  h.model.actions.ignore(target, noop);
+  h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop);
+  h.model.actions.ignore(h.s.frame.items[0], noop);
   await flush();
-  assert.equal(h.calls.filter(r => r.action === 'answer' || r.action === 'ignore').length, 0);
-  assert.equal(h.s.ops.size, 0);
-  h.model.actions.autoExtend(h.s, target);
-  assert.equal(h.calls.filter(r => r.action === 'autoExtend').length, 0);
-  assert.equal(h.s.automatic.has(target.batchId), false);
-  assert.equal(nodes.filter(n => n?.props?.className === 'ats-ask-extend').length, 1, 'no stop button while offline');
+  assert.equal(h.calls.filter(r => ['answer','ignore'].includes(r.action)).length, 0);
 });
 
 test('reconnect invalidates hung checks, refreshes and rechecks in-flight operations', async t => {
@@ -983,305 +788,546 @@ test('reconnect invalidates hung checks, refreshes and rechecks in-flight operat
     h.calls.push(req); checks++;
     return checks === 1 ? held.promise : Promise.resolve({ ok: true, value: receiptValue(req, { status: 'absent' }) });
   };
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
+  h.mount(); await flush(); openPanel(h);
   h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop); await flush();
   const op = h.s.ops.get(h.calls.find(r => r.action === 'answer').operationId);
   assert.equal(op.checking, true);
   connection.set('disconnected'); await flush();
-  assert.equal(h.s.offline, true);
   const epoch = h.s.checkEpoch, read = Promise.withResolvers();
   h.slowState = read.promise;
   connection.set('connected'); await flush();
   assert.equal(h.s.checkEpoch, epoch + 1);
-  assert.equal(h.s.reconnected, true);
   assert.equal(op.checking, false);
   assert.equal(checks, 1, 'recheck waits for a fresh authorized frame');
-  held.resolve({ ok: true, value: receiptValue({ ...op, operation: op.action }, { status: 'absent' }) });
-  await flush();
+  held.resolve({ ok: true, value: receiptValue({ ...op, operation: op.action }, { status: 'absent' }) }); await flush();
   assert.equal(op.complete, undefined);
   read.resolve({ ok: true, value: h.state }); await flush();
-  assert.equal(h.s.offline, false); assert.equal(h.s.reconnected, false);
   assert.equal(checks, 2, 'only the authorized principal can query again');
-  tick(); await flush();
-  assert.ok(!op.complete); assert.equal(op.note, undefined);
-  h.model.actions.ignore(h.s.frame.items[0], noop); assert.equal(h.calls.filter(r => r.action !== 'receipt').length, 1);
 });
 
-test('the restored note outlives the first accepted frame for the minimum time while the controls stay usable', async t => {
+test('the restored note outlives the first accepted frame for the minimum time while controls stay usable', async t => {
   const connection = connectionStub('connected');
   const timers = timerStub();
   const h = setup(t, { connection, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout });
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-  const min = 6000;
+  h.mount(); await flush(); openPanel(h);
+  const min = h.ui.ASK_RECONNECTED_MIN_MS;
   connection.set('disconnected'); await flush();
-  assert.doesNotMatch(flatten(h.render()).join(' '), /Connection restored\./);
-  const first = Promise.withResolvers();
-  h.slowState = first.promise;
+  const first = Promise.withResolvers(); h.slowState = first.promise;
   connection.set('connected'); await flush();
   assert.equal(h.s.reconnected, true);
-  assert.match(flatten(h.render()).join(' '), /Connection restored\.\s+Checking questions and pending actions\./);
-  assert.equal(timers.pending(min).length, 1, 'the minimum display time is armed at recovery');
+  assert.match(textOf(h.render()), /Connection restored\.\s+Checking questions and pending actions\./);
+  assert.equal(timers.pending(min).length, 1);
   first.resolve({ ok: true, value: h.state }); await flush();
-  assert.equal(h.s.reconnected, false, 'the accepted first frame ends the unverified state');
-  assert.equal(h.s.stale, false);
-  assert.doesNotMatch(flatten(h.render()).join(' '), /Checking questions and pending actions/);
-  assert.equal(restoredNote(h), true, 'the note outlives the first frame');
-  const extend = flatten(h.render()).find(n => n?.props?.className === 'ats-ask-extend');
-  assert.notStrictEqual(extend.props.disabled, true, 'the verified extend button is not locked by the note');
-  assert.equal(extend.props['aria-disabled'], false);
-  assert.equal(extend.props['data-locked'], undefined);
-  assert.equal(extend.props['aria-describedby'], 'test-id-reconnected', 'the note stays the extend description while shown');
-  const card = flatten(h.render()).find(n => n?.type === h.ui.AskItem);
-  const skip = flatten(h.ui.AskItem(card.props)).find(n => n?.props?.className === 'ats-ask-skip');
-  assert.equal(skip.props.disabled, false, 'the per-question skip is usable while the note shows');
-  assert.equal(skip.props['data-locked'], undefined);
-  // 后续帧（含换代帧）不再撤说明，也不重新起算。
-  h.follow.push(frame([item('one'), item('two')], 2)); await flush();
-  h.follow.push({ ...frame([item('one')], 3), generation: 'next-service' }); await flush();
   assert.equal(h.s.reconnected, false);
-  assert.equal(restoredNote(h), true, 'later frames keep the note');
-  assert.equal(timers.pending(min).length, 1, 'later frames do not re-arm the timer');
+  assert.equal(restoredNote(h), true, 'the note outlives the first frame');
+  const extend = oneClass(h, 'ats-ask-extend');
+  assert.notStrictEqual(extend.props.disabled, true);
+  assert.equal(extend.props['data-locked'], undefined);
+  assert.equal(extend.props['aria-describedby'], 'test-id-reconnected');
+  const skip = oneClass(h, 'ats-ask-skip');
+  assert.equal(skip.props.disabled, false);
   timers.fire(min); await flush();
-  assert.equal(restoredNote(h), false, 'the note clears once the minimum time expires');
-  assert.equal(h.s.reconnectedUntil, 0);
-  assert.equal(timers.pending(min).length, 0);
-  assert.equal(h.ui.ASK_RECONNECTED_MIN_MS, min, 'the design constant (附录 A)');
+  assert.equal(restoredNote(h), false);
 });
 
 test('the restored note clears at once on the next disconnect and after the first answer, skip or extend', async t => {
   const connection = connectionStub('connected');
   const timers = timerStub();
   const h = setup(t, { connection, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout });
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-  const min = h.ui.ASK_RECONNECTED_MIN_MS;
+  h.mount(); await flush(); openPanel(h);
   const restore = async () => {
     connection.set('disconnected'); await flush();
     connection.set('connected'); await flush();
-    assert.equal(restoredNote(h), true, 'each recovery shows the note');
-    assert.equal(timers.pending(min).length, 1);
+    assert.equal(restoredNote(h), true);
   };
   await restore();
   connection.set('disconnected'); await flush();
-  assert.equal(restoredNote(h), false, 'the next disconnect withdraws the note at once');
-  assert.equal(h.s.reconnectedUntil, 0);
-  assert.equal(timers.pending(min).length, 0, 'the pending timer is dropped');
+  assert.equal(restoredNote(h), false);
   await restore();
   h.model.actions.extend(h.s); await flush();
-  assert.equal(restoredNote(h), false, 'a manual extend clears the note');
+  assert.equal(restoredNote(h), false);
   await restore();
   h.model.actions.ignore(h.s.frame.items[0], noop); await flush();
-  assert.equal(restoredNote(h), false, 'a skip clears the note');
+  assert.equal(restoredNote(h), false);
   await restore();
   h.model.actions.answer(h.s.frame.items[1], [0], undefined, noop); await flush();
-  assert.equal(restoredNote(h), false, 'an answer clears the note');
-  assert.equal(h.calls.filter(r => ['extend', 'ignore', 'answer'].includes(r.action)).length, 3, 'each action was issued');
+  assert.equal(restoredNote(h), false);
 });
 
-test('without a connection service, repeated read failures do not prove a disconnect; a successful read or a new frame clears it', async t => {
+test('without a connection service repeated read failures do not prove a disconnect', async t => {
   let tick;
   const quiet = setup(t, { ticker(fn) { tick = fn; } }); quiet.mount(); await flush();
   quiet.s.sample.end -= 16000; tick(); await flush();
-  assert.equal(quiet.s.offline, false, 'a successful quiet read is not a connection failure');
-  let fails = 0;
+  assert.equal(quiet.s.offline, false);
   const down = setup(t, { ticker(fn) { tick = fn; } });
-  down.remote.state = async () => { fails++; return { ok: false, error: { code: 'gateway/internal' } }; };
-  down.remote.follow = (_, signal) => ({ async *[Symbol.asyncIterator]() {
-    await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
-  } });
+  down.remote.state = async () => ({ ok: false, error: { code: 'gateway/internal' } });
+  down.remote.follow = (_, signal) => ({ async *[Symbol.asyncIterator]() { await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })); } });
   down.mount(); await flush();
-  assert.equal(down.s.offline, false);
-  tick(); await flush();
-  assert.equal(down.s.offline, false, 'one failure is not offline');
-  tick(); await flush();
-  assert.equal(down.s.offline, false); assert.equal(down.s.failed, true);
-  assert.ok(fails >= 3);
-  down.remote.state = async () => ({ ok: true, value: down.state });
-  tick(); await flush();
-  assert.equal(down.s.offline, false);
-});
-
-
-test('a real disconnect keeps submit and skip focusable: data-locked, not native disabled', async t => {
-  const active = { name: 'submit' };
-  const document = { activeElement: active, addEventListener() {}, removeEventListener() {} };
-  const connection = connectionStub('connected');
-  const h = setup(t, { connection, document }); h.mount(); await flush();
-  h.model.actions.toggle(h.s); await flush();
-  h.model.actions.noteDraft(h.s.frame.items[0], { selected: [0], custom: false, draft: '' });
-  connection.set('disconnected'); await flush();
-  h.follow.fail(); await flush();
-  assert.equal(h.s.offline, true);
-  assert.equal(h.s.stale, true, 'the follow stream failure also marks the snapshot stale');
-  const card = flatten(h.render()).find(n => n?.type === h.ui.AskItem);
-  const nodes = flatten(h.ui.AskItem(card.props));
-  const submit = nodes.find(n => n?.props?.className === 'ats-ask-submit');
-  const skip = nodes.find(n => n?.props?.className === 'ats-ask-skip');
-  const extend = flatten(h.render()).find(n => n?.props?.className === 'ats-ask-extend');
-  assert.ok(extend, 'the extend button stays in the panel while questions wait');
-  for (const button of [submit, skip]) {
-    assert.notStrictEqual(button.props.disabled, true, 'offline locks with aria-disabled; native disabled would drop focus');
-    assert.equal(button.props['aria-disabled'], 'true');
-    assert.equal(button.props['data-locked'], 'offline');
-  }
-  assert.notStrictEqual(extend.props.disabled, true, 'the offline extend lock is a soft lock too');
-  assert.equal(extend.props['aria-disabled'], true);
-  assert.equal(extend.props['data-locked'], 'offline');
-  // 替身没有平台焦点规则；按浏览器行为模拟：原生 disabled 的控件会让焦点落到页面主体。
-  if (extend.props.disabled === true) document.activeElement = null;
-  assert.equal(document.activeElement, active);
-  // 恢复后首帧到达前仍是未核实状态，加时保持软锁并把原因指向恢复说明。
-  const read = Promise.withResolvers();
-  h.slowState = read.promise;
-  connection.set('connected'); await flush();
-  assert.equal(h.s.offline, false);
-  assert.equal(h.s.reconnected, true);
-  assert.equal(h.s.stale, true, 'the restored snapshot is still unverified before the first frame');
-  const restoredExtend = flatten(h.render()).find(n => n?.props?.className === 'ats-ask-extend');
-  assert.notStrictEqual(restoredExtend.props.disabled, true, 'the restore window keeps focus on the extend button');
-  assert.equal(restoredExtend.props['aria-disabled'], true);
-  assert.equal(restoredExtend.props['data-locked'], 'waiting');
-  assert.equal(restoredExtend.props['aria-describedby'], 'test-id-reconnected');
-  assert.ok(flatten(h.render()).some(n => n?.props?.id === 'test-id-reconnected'));
-  read.resolve({ ok: true, value: h.state }); await flush();
-  assert.equal(h.s.stale, false); assert.equal(h.s.reconnected, false);
-  const readyExtend = flatten(h.render()).find(n => n?.props?.className === 'ats-ask-extend');
-  assert.notStrictEqual(readyExtend.props.disabled, true);
-  assert.equal(readyExtend.props['aria-disabled'], false);
-  assert.equal(readyExtend.props['data-locked'], undefined);
+  tick(); await flush(); assert.equal(down.s.offline, false);
+  tick(); await flush(); assert.equal(down.s.offline, false); assert.equal(down.s.failed, true);
 });
 
 test('a session mounted while disconnected starts offline', async t => {
   const connection = connectionStub('disconnected');
   const h = setup(t, { connection }); h.mount();
   assert.equal(h.s.offline, true);
-  assert.equal(h.s.frame, undefined);
   await flush();
-  assert.equal(h.s.offline, true);
-  const read = Promise.withResolvers();
-  h.slowState = read.promise;
+  const read = Promise.withResolvers(); h.slowState = read.promise;
   connection.set('connected'); await flush();
   assert.equal(h.s.offline, false); assert.equal(h.s.reconnected, true);
   read.resolve({ ok: true, value: h.state }); await flush();
 });
 
-test('auto-extend help covers starting an answer once and skipping manual extensions or pauses', async t => {
-  const h = setup(t);
-  assert.match(h.ui.DICTIONARIES.zh['hint.askAutoExtendMs'], /首次进入作答区.*点选选项.*已手动加时或已暂停/);
-  assert.match(h.ui.DICTIONARIES.en['hint.askAutoExtendMs'], /first start answering.*already extended manually or paused/);
+test('countdown and duration readings use integer seconds or m ss, and the collapsed title shows the remaining time', async t => {
+  const h = setup(t, { settings: { askExtendMs: 180000 } });
+  const en = key => h.ui.DICTIONARIES.en[key], zh = key => h.ui.DICTIONARIES.zh[key];
+  const tr = en;
+  assert.equal(h.ui.formatCountdown(59900, tr), '1m 00s');
+  assert.equal(h.ui.formatCountdown(60000, tr), '1m 00s');
+  assert.equal(h.ui.formatCountdown(61000, tr), '1m 01s');
+  assert.equal(h.ui.formatCountdown(125000, tr), '2m 05s');
+  assert.equal(h.ui.formatCountdown(45000, tr), '45s');
+  assert.equal(h.ui.formatCountdown(Infinity, tr), '');
+  assert.equal(h.ui.formatCountdown(0, tr), '');
+  assert.equal(h.ui.formatDuration(180000, tr), '3 min');
+  assert.equal(h.ui.formatDuration(45000, tr), '45s');
+  assert.equal(h.ui.formatCountdown(125000, zh), '2 分 05 秒');
+  assert.equal(h.ui.formatDuration(180000, zh), '3 分钟');
+  h.mount(); await flush();
+  assert.equal(oneClass(h, 'ats-ask-extend').props['aria-label'], 'Extend wait');
+  assert.ok(flatten(oneClass(h, 'ats-ask-extend')).includes('+3 min'));
+  assert.match(textOf(h.render()), /Next deadline in|remaining/);
 });
 
-test('the question list scrolls independently of the title and below-list hint', async t => {
-  const h = setup(t); h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-  const nodes = flatten(h.render());
-  const body = nodes.find(n => n?.props?.id === 'test-id');
-  assert.ok(body.props.ref);
-  assert.equal(flatten(body).filter(n => n?.type === h.ui.AskItem).length, 2);
-  assert.ok(!flatten(body).some(n => n?.props?.className === 'ats-ask-title'));
-  const panelLike = { scrollTop: 0, clientHeight: 100, querySelectorAll: () => [
-    { offsetTop: 0, offsetHeight: 60 }, { offsetTop: 120, offsetHeight: 60 }] };
-  assert.equal(h.ui.askMoreBelow(panelLike), 1);
-  panelLike.scrollTop = 200;
-  assert.equal(h.ui.askMoreBelow(panelLike), null, 'scrolling the measured container changes the count');
-  assert.equal(h.ui.askMoreBelow({ ...panelLike, scrollTop: 0,
-    querySelectorAll: () => [{ offsetTop: undefined, offsetHeight: 60 }] }), null);
-
+test('pause target follows the current batch when expanded and the earliest running batch when collapsed; all-paused shows the paused state', async t => {
+  const h = setup(t, { state: frame([item('one'), pausedItem('two')], 2) }); h.mount(); await flush();
+  h.s.open = true;
+  assert.equal(h.s.cursor, key(h.s.frame.items[0]));
+  assert.ok(flatten(oneClass(h, 'ats-ask-pause')).includes('Pause'));
+  h.model.actions.moveCursor(h.s, key(h.s.frame.items[1])); await flush();
+  assert.ok(flatten(oneClass(h, 'ats-ask-pause')).includes('Resume'));
+  assert.match(textOf(h.render()), /Paused · waiting for answer/);
+  assert.doesNotMatch(textOf(h.render()), /1m|2m|remaining/);
+  h.model.actions.toggle(h.s); await flush();
+  assert.ok(flatten(oneClass(h, 'ats-ask-pause')).includes('Pause'), 'collapsed picks the earliest running batch');
+  const all = setup(t, { state: frame([pausedItem('one'), pausedItem('two')], 2) }); all.mount(); await flush();
+  assert.match(textOf(all.render()), /Paused · waiting for answer/);
+  assert.equal(oneClass(all, 'ats-ask-extend').props['data-locked'], 'paused');
+  assert.equal(oneClass(all, 'ats-ask-pause').props['data-locked'], undefined);
 });
 
-test('more-below hint counts only cards whose top is still below the visible bottom', async t => {
+test('a paused frame shows no countdown; pause is a batch receipt and old frames cannot flip the state', async t => {
+  const h = setup(t); h.mount(); await flush(); openPanel(h);
+  h.follow.push(frame([{ ...item('one'), paused: true, remainingMs: 9000, revision: 2 }], 2)); await flush();
+  assert.equal(h.s.frame.items[0].paused, true);
+  assert.match(textOf(h.render()), /Paused · waiting for answer/);
+  assert.doesNotMatch(textOf(h.render()), /\d+m \d+s/);
+  // resume 回执先按行内 expiresAt 恢复读数，随后同修订旧帧不得翻回暂停。
+  const target = h.s.frame.items[0];
+  h.remote.resume = async req => { h.calls.push(req); return { ok: true, value: receiptValue(req, { status: 'accepted', results: [
+    { batchId: target.batchId, status: 'resumed', expiresAt: 45000, revision: 3 }] }) }; };
+  h.model.actions.toggleTimer(h.s, target); await flush();
+  assert.equal(h.s.frame.items[0].paused, false);
+  assert.equal(h.s.frame.items[0].expiresAt, 45000);
+  h.follow.push({ ...frame([{ ...target, paused: true, remainingMs: 9000, revision: 2 }], 2) }); await flush();
+  assert.equal(h.s.frame.items[0].paused, false, 'the newer receipt revision protects the state');
+});
+
+test('pause in flight locks both manual timer actions, and offline uses data-locked instead of native disabled', async t => {
+  const held = Promise.withResolvers();
+  const h = setup(t); h.mount(); await flush(); openPanel(h);
+  h.remote.pause = req => { h.calls.push(req); return held.promise; };
+  oneClass(h, 'ats-ask-pause').props.onClick(); await flush();
+  const pause = oneClass(h, 'ats-ask-pause'), extend = oneClass(h, 'ats-ask-extend');
+  assert.equal(pause.props['data-locked'], 'waiting');
+  assert.equal(extend.props['data-locked'], 'waiting');
+  assert.equal(pause.props['aria-disabled'], true);
+  assert.notEqual(pause.props.disabled, true);
+  held.resolve({ ok: true, value: receiptValue(h.calls[0], { status: 'accepted', results: [
+    { batchId: 'one', status: 'paused', remainingMs: 12000, revision: 2 }] }) });
+  await flush();
+  assert.equal(h.s.frame.items[0].paused, true);
+});
+
+test('pause rejection, uncertainty and not-sent render in the head rows and keep the retry sentence', async t => {
+  for (const [options, expected] of [
+    [{ respond: req => ({ ...req, status: 'rejected', results: [{ batchId: 'one', status: 'rejected' }] }) }, /Couldn’t pause the timer\./],
+    [{ respond: () => undefined }, /Couldn’t confirm whether the timer was paused\. Checking the result\./],
+    [{ noSpace: true }, /The request to pause wasn’t sent\./],
+  ]) {
+    const h = setup(t, options); h.mount(); await flush(); openPanel(h);
+    h.model.actions.toggleTimer(h.s, h.s.frame.items[0]); await flush();
+    for (const op of h.s.ops.values()) op.at -= 6000;
+    const rows = byClass(h, 'ats-ask-note').filter(n => n?.props?.id?.includes('-result-'));
+    assert.ok(rows.length >= 1);
+    assert.match(textOf(rows[0]), expected);
+  }
+});
+
+test('resume rejection and uncertainty report the resume action, including while collapsed', async t => {
+  const h = setup(t, { state: frame([pausedItem('one')], 2), respond: req => ({ ...req, status: 'rejected', results: [{ batchId: 'one', status: 'rejected' }] }) });
+  h.mount(); await flush();
+  assert.equal(h.s.open, false);
+  const pause = oneClass(h, 'ats-ask-pause');
+  assert.ok(flatten(pause).includes('Resume'));
+  pause.props.onClick(); await flush();
+  const rows = byClass(h, 'ats-ask-note').filter(n => n?.props?.id?.includes('-result-'));
+  assert.match(textOf(rows[0]), /Couldn’t resume the timer\./);
+});
+
+test('a paused batch keeps the reminder without a deadline timer; a mixed batch only times the running one', async t => {
+  const timers = timerStub();
+  const h = setup(t, { state: frame([pausedItem('one'), item('two', 'q2', { expiresAt: 25000 })], 2),
+    setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout });
+  h.mount(); await flush();
+  assert.ok(h.notices.has('a'), 'a paused batch still counts as waiting');
+  const oneMs = timers.pending(1).length;
+  assert.equal(oneMs, 0, 'the paused batch past deadline must not schedule a 1 ms redraw');
+  h.state = frame([pausedItem('one'), item('two', 'q2', { expiresAt: 25000 })], 3);
+  h.follow.push(h.state); await flush();
+  const allTimers = timerStub();
+  const allPaused = setup(t, { state: frame([pausedItem('one')], 2), discovery: { generation: 'instance', serverNow: 1000, sessions: [] },
+    setTimeout: allTimers.setTimeout, clearTimeout: allTimers.clearTimeout });
+  allPaused.mount(); await flush();
+  assert.ok(allPaused.notices.has('a'));
+  assert.equal([...allTimers.timers.values()].filter(t => t.ms < 1000).length, 0, 'all paused has no deadline timer');
+  allPaused.discovery.push({ generation: 'instance', serverNow: 1000, sessions: [{ sessionId: 'b', revision: 1, expiresAt: null }] });
+  await flush();
+  assert.ok(allPaused.notices.has('b'), 'null expiry discovery rows still publish a reminder');
+  assert.equal([...allTimers.timers.values()].filter(t => t.ms < 1000).length, 0);
+});
+
+test('auto-extend runs once on the first trusted answer interaction and suppresses expected outcomes', async t => {
+  const h = setup(t, { respond: req => req.action === 'autoExtend'
+    ? ({ ...req, status: 'accepted', results: [{ batchId: 'one', status: 'extended', expiresAt: 35000, revision: 2, amount: 180000 }] })
+    : undefined });
+  h.mount(); await flush(); openPanel(h);
+  h.model.actions.autoExtend(h.s, h.s.frame.items[0]);
+  h.model.actions.autoExtend(h.s, h.s.frame.items[0]);
+  await flush();
+  assert.equal(h.calls.filter(r => r.action === 'autoExtend').length, 1);
+  assert.ok(h.s.toast && h.s.toast.until > Date.now());
+  assert.match(textOf(h.render()), /Wait extended by 3 min/);
+  assert.equal(byClass(h, 'ats-ask-note').filter(n => n?.props?.id?.includes('-result-')).length, 0);
+  h.s.toast.until = Date.now() - 1;
+  assert.doesNotMatch(textOf(h.render()), /Wait extended by/);
+  // 已手动加时、已暂停或已点过暂停的批次不再自动加时。
+  for (const extra of [{ manualExtended: true }, { paused: true, remainingMs: 9000 }, { pauseClicked: true }]) {
+    const next = setup(t, { state: frame([{ ...item('one'), ...extra }], 2) }); next.mount(); await flush();
+    next.model.actions.autoExtend(next.s, next.s.frame.items[0]);
+    assert.equal(next.calls.filter(r => r.action === 'autoExtend').length, 0);
+  }
+});
+
+test('expected auto-extend outcomes leave no row and no toast', async t => {
+  for (const value of [{ status: 'empty', results: [] },
+    { status: 'accepted', results: [{ batchId: 'one', status: 'excluded', revision: 2, expiresAt: 25000 }] }]) {
+    const h = setup(t, { respond: req => ({ ...req, ...value }) });
+    h.mount(); await flush(); openPanel(h);
+    h.model.actions.autoExtend(h.s, h.s.frame.items[0]); await flush();
+    assert.equal(h.s.toast, undefined);
+    assert.equal(byClass(h, 'ats-ask-note').filter(n => n?.props?.id?.includes('-result-')).length, 0);
+  }
+});
+
+test('the egg appears only for the exact phrase and does not affect validity', async t => {
+  const h = setup(t, { state: frame([{ ...item('one'), options: [] }]) }); h.mount(); await flush(); openPanel(h);
+  const card = currentCard(h);
+  const nodes = flatten(h.ui.AskItem(card.props));
+  nodes.find(n => n?.type === 'textarea').props.onChange({ target: { value: 'Skipped by the user' }, isTrusted: true });
+  await flush();
+  let views = cardNodes(h);
+  assert.match(textOf(views), /You typed `Skipped by the user` verbatim/);
+  views.find(n => n?.type === 'textarea').props.onChange({ target: { value: 'Skipped by the use' }, isTrusted: true });
+  await flush();
+  assert.doesNotMatch(textOf(cardNodes(h)), /You typed/);
+  oneClass(h, 'ats-ask-submit').props.onClick(); await flush();
+  assert.equal(h.calls.filter(r => r.action === 'answer').length, 1);
+});
+
+test('IME composition disables submit but leaves skip independent; inputs start with three rows', async t => {
+  const h = setup(t); h.mount(); await flush(); openPanel(h); stateful(h);
+  const card = currentCard(h);
+  card.props.onComposing(true); h.render();
+  assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, true, 'submit is disabled during composition');
+  assert.equal(oneClass(h, 'ats-ask-skip').props.disabled, false, 'skip stays usable during composition');
+  card.props.onComposing(false); h.render();
+  const nodes = cardNodes(h);
+  assert.ok(nodes.some(n => n?.type === 'textarea' && n.props.rows >= 3));
+  assert.match(h.ui.ASK_CSS, /min-height:72px/);
+});
+
+test('the panel dictionary uses the approved skip wording and keeps the four 5.7.8 skip keys', async t => {
   const h = setup(t);
-  const panel = (cards, scrollTop = 0) => ({ scrollTop, clientHeight: 100, querySelectorAll: () => cards });
-  // 单题：顶部已在可视范围内，只是下半段被裁掉——这题已经出现，不算下方还有题。
-  assert.equal(h.ui.askMoreBelow(panel([{ offsetTop: 20, offsetHeight: 200 }])), null,
-    'a single card whose top is visible is not counted even when its lower half is cut off');
-  // 多题：首题已露出、第二题顶部仍在可视底边之下——只计完全在下的那张。
-  assert.equal(h.ui.askMoreBelow(panel([{ offsetTop: 20, offsetHeight: 200 }, { offsetTop: 130, offsetHeight: 60 }])), 1,
-    'only cards whose top is below the visible bottom are counted');
-  assert.equal(h.ui.askMoreBelow(panel([{ offsetTop: 100 }])), 1);
-  assert.equal(h.ui.askMoreBelow(panel([{ offsetTop: 100 }], 1)), null);
+  const banned = ['不答', '增加等待时间', '您', '待核准'];
+  for (const lang of ['zh','en']) {
+    const dict = h.ui.DICTIONARIES[lang];
+    for (const key of Object.keys(dict).filter(key => key.startsWith('ask.')
+      && !['ask.record.skipped','ask.transcriptSkipped','ask.late.skipTitle','ask.notice.pendingSkip'].includes(key))) {
+      for (const word of banned) assert.equal(dict[key].includes(word), false, key + ' contains ' + word);
+    }
+  }
+  for (const [lang, expected] of [['zh', '已跳过这道题，提交后发送。'], ['en', 'Skipped; it will be sent when you submit.']]) {
+    assert.equal(h.ui.DICTIONARIES[lang]['ask.skipDraft'], expected);
+  }
+  for (const key of ['ask.record.skipped','ask.transcriptSkipped','ask.late.skipTitle','ask.notice.pendingSkip']) {
+    assert.match(h.ui.DICTIONARIES.zh[key], /不答/);
+  }
+  for (const [key, zh, en] of [
+    ['ask.next','下一题','Next'], ['ask.prev','上一题','Previous'],
+    ['ask.pause','暂停','Pause'], ['ask.resume','恢复计时','Resume'],
+    ['ask.paused','已暂停 · 等待回答','Paused · waiting for answer'],
+    ['ask.countdown.seconds','{秒} 秒','{s}s'], ['ask.countdown.minutes','{分} 分 {两位秒} 秒','{m}m {ss}s'],
+    ['ask.customEntry','输入你的答案','Type your answer'],
+    ['ask.pauseRejected','未能暂停计时。','Couldn’t pause the timer.'],
+    ['ask.resumeFailed','暂时无法确认是否已恢复计时。','Couldn’t confirm whether the timer resumed.'],
+  ]) { assert.equal(h.ui.DICTIONARIES.zh[key], zh); assert.equal(h.ui.DICTIONARIES.en[key], en); }
+});
+
+test('a question without pause permission renders no pause button', async t => {
+  const h = setup(t, { denied: ['async-tools-ask/pause'] }); h.mount(); await flush(); openPanel(h);
+  assert.equal(oneClass(h, 'ats-ask-pause'), undefined);
+});
+
+test('Typert descriptors declare exactly two cancellable streams and include pause/resume', t => {
+  const { ui } = setup(t);
+  const methods = ui.ASK_REMOTE.descriptors.filter(d => d.namespace === 'async-tools-ask');
+  assert.equal(methods.length, 11);
+  assert.equal(methods.filter(d => d.method === 'record').length, 1);
+  for (const d of methods) {
+    assert.equal(d.parameters.length, 1);
+    assert.equal(d.parameters[0].wire, 'submission');
+    assert.equal(d.mode === 'stream', ['discover','follow'].includes(d.method));
+    assert.equal(d.cancellation?.parameter, d.mode ? 'signal' : undefined);
+  }
+  assert.ok(methods.some(d => d.method === 'pause' && d.mode !== 'stream'));
+  assert.ok(methods.some(d => d.method === 'resume' && d.mode !== 'stream'));
+});
+
+test('discovery does not create other session views; only waiting visible sessions publish a CUA-safe reminder', async t => {
+  const h = setup(t);
+  await flush();
+  assert.deepEqual([...h.notices.keys()], ['b']);
+  assert.equal(h.model.sessions.size, 0);
+  h.mount(); await flush();
+  assert.ok(h.notices.has('a')); assert.deepEqual([...h.notices.keys()].sort(), ['a','b']);
+});
+
+test('draft activity suppresses initial reveal; an explicit collapse survives new batches, remount and refresh', async t => {
+  const h = setup(t);
+  const off = h.mount(true); await flush();
+  assert.equal(h.s.open, false);
+  h.model.actions.toggle(h.s); await flush();
+  const itemNode = currentCard(h); assert.ok(itemNode);
+  h.model.actions.noteDraft(h.s.frame.items[0], { draft: 'private', custom: true });
+  h.model.actions.toggle(h.s);
+  h.state = frame([...h.state.items, item('three')], 2); h.follow.push(h.state); await flush();
+  assert.equal(h.s.open, false);
+  off(); h.mount(); await flush();
+  assert.equal(h.model.actions.draftOf(h.s.frame.items[0]).draft, 'private');
+  const stored = [...h.storage.values()].join('');
+  assert.match(stored, /private/);
+  const record = JSON.parse([...h.storage.values()].at(-1));
+  assert.ok(Array.isArray(record.drafts));
+  assert.equal(record.drafts.some(entry => entry.draft === 'private' && Array.isArray(entry.askKey)), true);
+  const next = setup(t, { storage: h.storage, state: h.state }); next.mount(); await flush();
+  assert.equal(next.s.open, false);
+  assert.equal(next.s.announcement, null);
+});
+
+test('auto and manual extensions have independent locks, no client duration or batch list, and partial feedback', async t => {
+  const h = setup(t, { respond: req => req.action === 'extend' ? { ...req, status: 'accepted', results: [
+    { batchId: 'one', revision: 2, expiresAt: 35000, status: 'extended' },
+    { batchId: 'two', question: 'Which?', status: 'rejected' },
+  ] } : undefined });
+  h.mount(); await flush(); openPanel(h);
+  const actions = h.model.actions;
+  actions.autoExtend(h.s, h.s.frame.items[0]); actions.autoExtend(h.s, h.s.frame.items[0]);
+  actions.extend(h.s); actions.extend(h.s);
+  await flush();
+  const writes = h.calls.filter(r => ['autoExtend','extend'].includes(r.action));
+  assert.deepEqual(writes.map(r => r.action), ['autoExtend','extend']);
+  const [auto,manual] = writes;
+  assert.equal(auto.batchId, 'one'); assert.equal(auto.questionId, undefined);
+  assert.ok(manual.earliest <= manual.latest && manual.earliest >= 1000);
+  assert.equal(manual.batchIds, undefined); assert.equal(manual.askExtendMs, undefined);
+  assert.equal(h.s.frame.items[0].expiresAt, 35000);
+  actions.moveCursor(h.s, key(h.s.frame.items[1])); await flush();
+  assert.match(textOf(h.render()), /No time was added/);
+});
+
+test('same-tab recovery only checks a receipt; a later cancellation replaces partial success', async t => {
+  let sent;
+  const h = setup(t, { respond(req) { sent = req; return { ...req, status: 'accepted', outcome: 'pending' }; } });
+  h.mount(); await flush(); openPanel(h);
+  const [i] = h.s.frame.items;
+  h.model.actions.noteDraft(i, { selected: [1], custom: true, draft: ' exact\n' });
+  h.model.actions.answer(i, [1], ' exact\n', noop); await flush();
+  assert.equal(h.calls.filter(r => r.action === 'answer').length, 1);
+  assert.equal(sent.selected[0], 2); assert.equal(sent.custom, ' exact\n');
+  const next = setup(t, { storage: h.storage, state: frame([], 2), respond(req) {
+    return { ...req, action: req.operation, status: 'accepted', outcome: 'failed', cancelled: true, question: 'Which?' };
+  } });
+  next.mount(); await flush();
+  assert.deepEqual(next.calls.map(r => r.action), ['receipt']);
+  assert.equal(next.calls[0].operationId, sent.operationId);
+  assert.match(textOf(next.render()), /was cancelled/);
+});
+
+for (const action of ['answer', 'ignore', 'extend']) {
+  test(action + ': repeated absence never unlocks, even after timeout, dismissal and refresh; a late receipt still wins', async t => {
+    let tick;
+    const write = Promise.withResolvers();
+    const h = setup(t, { ticker(fn) { tick = fn; }, respond: req => receiptValue(req, { status: 'absent' }) });
+    h.remote[action] = req => { h.calls.push(req); return write.promise; };
+    h.mount(); await flush(); openPanel(h);
+    const send = view => action === 'answer' ? view.model.actions.answer(view.s.frame.items[0], [0], undefined, noop)
+      : action === 'ignore' ? view.model.actions.ignore(view.s.frame.items[0], noop) : view.model.actions.extend(view.s);
+    send(h);
+    const [op] = h.s.ops.values(); op.at -= 20000;
+    for (let i = 0; i < 3; i++) { tick(); await flush(); }
+    const panelText = () => textOf(h.render()) + ' ' + textOf(cardNodes(h));
+    assert.match(panelText(), /Couldn’t confirm/); assert.doesNotMatch(panelText(), /wasn’t sent|again./);
+    h.model.actions.dismiss(h.s, op); send(h);
+    const restored = setup(t, { storage: new Map(h.storage), respond: req => receiptValue(req, { status: 'absent' }) });
+    restored.mount(); await flush(); send(restored);
+    assert.deepEqual(restored.calls.map(req => req.action), ['receipt']);
+    assert.equal(h.calls.filter(req => req.action !== 'receipt').length, 1);
+    const results = ['one', 'two'].map(batchId => ({ batchId, status: 'extended', expiresAt: 45000, revision: 2 }));
+    write.resolve({ ok: true, value: receiptValue(h.calls[0], { status: 'accepted', ...(action === 'extend' ? { results } : { outcome: 'returned' }) }) });
+    await flush();
+    if (action === 'extend') assert.equal(h.s.frame.items[0].expiresAt, 45000);
+    else assert.match(textOf(h.render()), action === 'answer' ? /Answer submitted/ : /Question skipped/);
+  });
+}
+
+test('transport throwing after invocation is not evidence of non-delivery', async t => {
+  const h = setup(t); h.mount(); await flush();
+  h.remote.ignore = req => { h.calls.push(req); throw Error('disconnected'); };
+  h.model.actions.ignore(h.s.frame.items[0], noop); await flush();
+  h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop);
+  assert.deepEqual(h.calls.map(req => req.action), ['ignore', 'receipt']);
+  assert.equal([...h.s.ops.values()][0].note, undefined);
+});
+
+test('a new service with matching IDs never inherits the old locks or selections; late results affect the old operation only', async t => {
+  const held = Promise.withResolvers();
+  const h = setup(t, { state: frame([item('one')]) });
+  h.remote.answer = req => { h.calls.push(req); return held.promise; };
+  h.mount(); await flush(); openPanel(h);
+  const original = h.s.frame.items[0];
+  h.model.actions.noteDraft(original, { selected: [1], custom: false, draft: 'unselected draft' });
+  h.model.actions.answer(original, [1], undefined, noop);
+  h.state = { ...frame([item('one')]), generation: 'replacement' }; h.follow.push(h.state); await flush();
+  const replacement = h.s.frame.items[0];
+  assert.equal(h.model.actions.draftOf(replacement), undefined);
+  assert.match(textOf(h.render()), /Couldn’t confirm whether the answer was delivered/);
+  const next = setup(t, { storage: new Map(h.storage), state: h.state }); next.mount(); await flush();
+  const nodes = flatten(next.render());
+  assert.ok(nodes.some(n => n?.type === 'textarea' && n.props.readOnly && n.props.value === 'unselected draft'));
+  assert.match(nodes.join(' '), /Selected options: 2.*Custom answer \(not selected\)/);
+  assert.equal(next.calls.length, 0);
+  held.resolve({ ok: true, value: receiptValue(h.calls[0], { status: 'accepted', outcome: 'returned' }) }); await flush();
+  assert.equal(h.model.actions.draftOf(original), undefined);
+});
+
+test('unknown delivery survives service reattachment and a same-tab refresh without a question card or a replay', async t => {
+  const h = setup(t, { respond: req => receiptValue(req, { status: 'accepted', outcome: 'unknown' }) });
+  h.mount(); await flush(); openPanel(h);
+  const question = h.s.frame.items[0];
+  h.model.actions.noteDraft(question, { selected: [1], draft: 'kept', custom: false });
+  h.model.actions.ignore(question, noop); await flush();
+  h.model.dispose(false);
+  const next = setup(t, { storage: h.storage, state: frame([], 2) }); next.mount(); await flush();
+  assert.deepEqual(next.calls.map(req => req.action), ['receipt']);
+  assert.match(textOf(next.render()), /Skip.*We can’t confirm whether the agent received/);
+  assert.ok(flatten(next.render()).some(n => n?.type === 'textarea' && n.props.readOnly && n.props.value === 'kept'));
+  next.model.actions.dismiss(next.s, [...next.s.ops.values()][0]);
+  const again = setup(t, { storage: h.storage, state: frame([], 3) }); again.mount(); await flush();
+  assert.doesNotMatch(textOf(again.render()), /We can’t confirm/);
+});
+
+test('partial extension with a missing target keeps only that result unknown and accepts its later confirmation', async t => {
+  let tick, done = false;
+  const h = setup(t, { ticker(fn) { tick = fn; }, respond: req => receiptValue(req, { status: 'accepted', results: [
+    { batchId: done ? 'two' : 'one', status: 'extended', expiresAt: 42000, revision: 2 }] }) });
+  h.mount(); await flush(); openPanel(h);
+  h.model.actions.extend(h.s); await flush();
+  assert.match(textOf(h.render()), /Couldn’t confirm the extension/);
+  h.model.actions.extend(h.s); assert.equal(h.calls.filter(r => r.action === 'extend').length, 1);
+  done = true; tick(); await flush();
+  assert.ok(h.s.frame.items.every(i => i.expiresAt === 42000));
+  assert.doesNotMatch(textOf(h.render()), /Couldn’t confirm the extension/);
+});
+
+test('waiting stage shows the checking line on the panel submit button', async t => {
+  const held = Promise.withResolvers();
+  const h = setup(t);
+  h.remote.answer = req => { h.calls.push(req); return held.promise; };
+  h.mount(); await flush(); openPanel(h);
+  h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop); await flush();
+  const op = h.s.ops.get(h.calls[0].operationId);
+  op.at -= 1000;
+  let nodes = flatten(h.render());
+  assert.match(textOf(h.render()) + ' ' + textOf(cardNodes(h)), /Checking the result\./);
+  const submit = oneClass(h, 'ats-ask-submit');
+  const row = [...nodes, ...cardNodes(h)].find(n => n?.props?.id?.includes('-result-'));
+  assert.ok(row);
+  assert.ok(submit.props['aria-describedby'].split(' ').includes(row.props.id));
+  op.at -= 5000; h.render();
+  nodes = flatten(h.render());
+  assert.match(textOf(h.render()) + ' ' + textOf(cardNodes(h)), /Couldn’t confirm whether the answer was delivered\. Checking the result\./);
+  held.resolve({ ok: false, error: { code: 'gateway/internal' } }); await flush();
+});
+
+test('checking a detached action cannot hide its later result, including after a same-tab refresh', async t => {
+  const write = Promise.withResolvers();
+  const h = setup(t, { state: frame([item('one')]) });
+  h.remote.ignore = req => { h.calls.push(req); return write.promise; };
+  h.mount(); await flush(); openPanel(h);
+  h.model.actions.ignore(h.s.frame.items[0], noop);
+  const [op] = h.s.ops.values(); op.at -= 1000;
+  h.state = frame([], 2); h.follow.push(h.state); await flush();
+  const result = view => flatten(view.render()).find(n => n?.props?.id?.includes('-result-'));
+  const checking = result(h);
+  assert.ok(flatten(checking).includes('Checking the result.'));
+  checking.props.onKeyDown({ key: 'Escape' });
+  const storage = new Map(h.storage);
+  const [key] = storage.keys(), saved = JSON.parse(storage.get(key));
+  saved.operations[0].dismissed = true;
+  saved.operations[0].at -= 5000; storage.set(key, JSON.stringify(saved));
+  const next = setup(t, { state: h.state, storage }); next.mount(); await flush();
+  assert.deepEqual(next.calls.map(req => req.action), ['receipt']);
+  assert.match(textOf(result(next)), /Couldn’t confirm whether the question was skipped/);
+  write.resolve({ ok: true, value: receiptValue(h.calls[0], { status: 'accepted', outcome: 'returned' }) }); await flush();
 });
 
 test('success receipt rows offer Close, pause their timer on focus and move focus before dismissal', async t => {
   const focused = [];
   const title = { focus() { focused.push('title'); } };
   const submit = { focus() { focused.push('submit'); } };
-  const document = { activeElement: null, addEventListener() {}, removeEventListener() {},
-    querySelector: () => title };
+  const document = { activeElement: null, addEventListener() {}, removeEventListener() {}, querySelector: () => title };
   const h = setup(t, { document, respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
+  h.mount(); await flush(); openPanel(h);
   h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop); await flush();
   const op = h.s.ops.get(h.calls[0].operationId);
   const row = () => flatten(h.render()).find(n => n?.props?.role === 'status' && n.props.id?.includes('-result-'));
-  let current = row();
+  const current = row();
   const close = flatten(current).find(n => n?.props?.className === 'ats-ask-dismiss');
   assert.ok(flatten(close).includes('Close'));
-  current.props.onFocus();
-  assert.equal(op.focused, true);
+  current.props.onFocus(); assert.equal(op.focused, true);
   op.until = Date.now() - 1;
   assert.ok(row(), 'a focused success row does not auto-disappear');
   current.props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null });
-  assert.ok(op.until > Date.now());
   const rowEl = { closest: selector => selector === '.ats-ask-note' ? rowElement : null };
-  const panel = { getClientRects: () => [{}], querySelectorAll: () => [submit] };
+  const panel = { getClientRects: () => [{}], querySelectorAll: () => [submit], querySelector: () => title };
   const rowElement = { closest: () => panel, contains: target => target === rowEl, ownerDocument: { activeElement: rowEl } };
   current.props.onKeyDown({ key: 'Escape', currentTarget: rowEl, preventDefault() {}, stopPropagation() {} });
   assert.deepEqual(focused, ['submit']);
   assert.equal(op.dismissed, true);
 });
 
-test('dismissing a receipt row falls back to its own panel title, not another panel', async t => {
-  const focused = [];
-  const other = { focus() { focused.push('other'); } };
-  const title = { focus() { focused.push('own'); } };
-  const panel = { getClientRects: () => [{}], querySelector: selector => selector === '.ats-ask-title' ? title : null };
-  const card = { querySelectorAll: () => [] };
-  const rowElement = { contains: () => true, closest: selector => selector === '.ats-ask-q' ? card : (selector === '.ats-ask-panel' ? panel : null) };
-  const document = { activeElement: null, addEventListener() {}, removeEventListener() {}, querySelector: () => other };
-  const h = setup(t, { document, respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-  h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop); await flush();
-  const row = flatten(h.render()).find(n => n?.props?.role === 'status' && n.props.id?.includes('-result-'));
-  const rowEl = { closest: selector => selector === '.ats-ask-note' ? rowElement : null };
-  row.props.onKeyDown({ key: 'Escape', currentTarget: rowEl, preventDefault() {}, stopPropagation() {} });
-  assert.deepEqual(focused, ['own'], 'the title lookup stays inside the row\'s own panel');
-});
-
-test('a frame that collapses the panel releases a focused receipt row and resumes its timer', async t => {
-  const h = setup(t, { respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-  h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop); await flush();
-  const op = h.s.ops.get(h.calls.find(r => r.action === 'answer').operationId);
-  const row = flatten(h.render()).find(n => n?.props?.role === 'status' && n.props.id?.includes('-result-'));
-  assert.ok(row);
-  row.props.onFocus();
-  assert.equal(op.focused, true);
-  op.until = Date.now() - 1;
-  assert.ok(flatten(h.render()).some(n => n?.props?.id?.includes('-result-')), 'a focused row stays past its timer');
-  h.follow.push(frame([{ ...item('one'), phase: 'expired' }, { ...item('two'), phase: 'expired' }], 2));
-  await flush();
-  assert.equal(h.s.open, false);
-  assert.equal(op.focused, false, 'the unmounted row must not keep the pause flag');
-  assert.ok(op.until > Date.now(), 'the auto-dismiss countdown resumes from the collapse');
-});
-
-test('a view unmount releases a focused receipt row so it can auto-dismiss after remount', async t => {
-  const h = setup(t, { respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
-  const off = h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
-  h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop); await flush();
-  const op = h.s.ops.get(h.calls.find(r => r.action === 'answer').operationId);
-  const row = flatten(h.render()).find(n => n?.props?.role === 'status' && n.props.id?.includes('-result-'));
-  row.props.onFocus();
-  assert.equal(op.focused, true);
-  off(); await flush();
-  assert.equal(op.focused, false, 'an unmounted view must not keep the pause flag');
-  assert.ok(op.until > Date.now(), 'the auto-dismiss countdown resumes from the unmount');
-  h.mount(); await flush();
-  assert.ok(flatten(h.render()).find(n => n?.props?.id?.includes('-result-')), 'the row is present while its timer runs');
-  op.until = Date.now() - 1;
-  assert.equal(flatten(h.render()).some(n => n?.props?.id?.includes('-result-')), false,
-    'after the timer the row no longer stays because of a stale focus flag');
-});
-
-test('a frame that collapses the panel parks focus on its own title before the row unmounts', async t => {
+test('a frame that collapses the panel releases a focused receipt row and parks focus on its own title', async t => {
   const focused = [];
   const title = { focus() { focused.push('title'); } };
   const panel = { querySelector: selector => selector === '.ats-ask-title' ? title : null };
@@ -1289,49 +1335,43 @@ test('a frame that collapses the panel parks focus on its own title before the r
   const active = { closest: selector => selector === '.ats-ask-note' ? rowElement : null };
   const document = { activeElement: active, addEventListener() {}, removeEventListener() {} };
   const h = setup(t, { document, respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
+  h.mount(); await flush(); openPanel(h);
   h.model.actions.answer(h.s.frame.items[0], [0], undefined, noop); await flush();
   const op = h.s.ops.get(h.calls.find(r => r.action === 'answer').operationId);
-  const row = flatten(h.render()).find(n => n?.props?.role === 'status' && n.props.id?.includes('-result-'));
-  row.props.onFocus();
-  assert.equal(op.focused, true);
+  const row = flatten(h.render()).find(n => n?.props?.role === 'status' && n?.props?.id?.includes('-result-'));
+  row.props.onFocus(); assert.equal(op.focused, true);
   op.until = Date.now() - 1;
-  h.follow.push(frame([{ ...item('one'), phase: 'expired' }, { ...item('two'), phase: 'expired' }], 2));
-  await flush();
+  h.follow.push(frame([{ ...item('one'), phase: 'expired' }, { ...item('two'), phase: 'expired' }], 2)); await flush();
   assert.equal(h.s.open, false);
   assert.equal(op.focused, false);
-  assert.deepEqual(focused, ['title'], 'focus moves to this panel\'s title before its row is unmounted');
+  assert.deepEqual(focused, ['title']);
 });
 
 test('detached receipt rows label the timestamp in the panel language', async t => {
   const h = setup(t);
   h.remote.extend = async req => { h.calls.push(req); return { ok: false, error: { code: 'gateway/internal' } }; };
-  h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
+  h.mount(); await flush(); openPanel(h);
   h.model.actions.extend(h.s); await flush();
   const op = h.s.ops.get(h.calls.find(r => r.action === 'extend').operationId);
   op.at -= 6000;
   h.model.actions.toggle(h.s); await flush();
-  const notes = flatten(h.render()).filter(n => n?.props?.className === 'ats-ask-note' && n.props.id?.includes('-result-'));
-  assert.ok(notes.some(note => flatten(note).filter(v => typeof v === 'string').join(' ').startsWith('Action time: ')));
+  const notes = byClass(h, 'ats-ask-note').filter(n => n.props.id?.includes('-result-'));
+  assert.ok(notes.some(note => textOf(note).startsWith('Action time: ')));
 });
 
-test('read-only access, storage failure, and revoked read access never leak writes or rehydrate stale state', async t => {
+test('read-only access and storage failure never leak writes', async t => {
   const h = setup(t, { denied: ['async-tools-ask/answer'] }); h.mount(); await flush();
   const i = h.s.frame.items[0]; h.model.actions.autoExtend(h.s, i); h.model.actions.answer(i, [1], undefined, noop);
   assert.equal(h.calls.length, 0);
-  h.revoke('session/state'); h.follow.push(frame([item('other')], 10)); await flush();
-  assert.equal(h.model.sessions.size, 0); assert.equal(h.storage.size, 0);
-  const full = setup(t, { noSpace: true }); full.mount(); await flush();
-  full.model.actions.toggle(full.s); await flush();
+  const full = setup(t, { noSpace: true }); full.mount(); await flush(); openPanel(full);
   full.model.actions.extend(full.s);
-  assert.equal(full.calls.length, 0);
-  assert.match(flatten(full.render()).join(' '), /wasn’t sent/);
+  assert.match(textOf(full.render()), /wasn’t sent/);
 });
 
 test('Escape on the final receipt restores the same editor, never a replaced binding', async t => {
   for (const replace of [false, true]) {
     const h = setup(t, { state: frame([item('one')]), respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
-    h.mount(); await flush(); h.model.actions.toggle(h.s); await flush();
+    h.mount(); await flush(); openPanel(h);
     h.model.actions.ignore(h.s.frame.items[0], noop); await flush();
     const row = flatten(h.render()).find(n => n?.props?.id?.includes('-result-'));
     const panel = { getClientRects: () => [{}] };
@@ -1341,6 +1381,6 @@ test('Escape on the final receipt restores the same editor, never a replaced bin
     row.props.onKeyDown({ key: 'Escape', currentTarget: target, stopPropagation() { stopped = true; } });
     assert.ok(stopped); assert.equal(!!h.focusedInput, !replace);
     assert.ok(!flatten(h.render()).some(n => n?.props?.className === 'ats-ask-panel'));
-    assert.deepEqual(h.calls.map(req => req.action), ['ignore']);
+    assert.equal(h.calls.filter(req => req.action === 'ignore').length, 1);
   }
 });

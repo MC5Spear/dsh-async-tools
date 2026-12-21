@@ -83,6 +83,7 @@ function harness(events) {
     assert.equal(matched.role, 'start');
     const start = { event, location: { kind: 'step', step: 3 } };
     const node = def.buildViewNode({ start, state: def.start({}, start), id: matched.id, key: matched.id });
+    if (!node) return null;
     assert.equal(node.location, start.location);
     assert.equal(node.anchorSeq, event.seq);
     assert.equal(node.groupTree, 'turn');

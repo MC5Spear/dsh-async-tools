@@ -710,6 +710,39 @@ function formatSeconds(ms, t) {
 var READOUT_PLACEHOLDER = "—";
 
 /**
+ * 提问倒计时读数（需求 4.3、8.2；设计 13.2.4）：非有限值或 ≤0 返回空串，
+ * 避免全暂停或空集合显示异常读数；向上取整保证最后一秒仍显示「1 秒」。
+ * @param {number} ms - 剩余毫秒。
+ * @param {Function} t - 文案函数。
+ * @returns {string} 整秒读数为 `{秒} 秒` 或 `{分} 分 {两位秒} 秒`；英文 `{s}s`／`{m}m {ss}s`。
+ */
+function formatCountdown(ms, t) {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return "";
+  var seconds = Math.max(1, Math.ceil(ms / 1000));
+  if (seconds < 60) return t("ask.countdown.seconds").replace("{秒}", String(seconds)).replace("{s}", String(seconds));
+  var minutes = Math.floor(seconds / 60), rest = seconds % 60;
+  return t("ask.countdown.minutes").replace("{分}", String(minutes)).replace("{m}", String(minutes))
+    .replace("{两位秒}", String(rest).padStart(2, "0")).replace("{ss}", String(rest).padStart(2, "0"));
+}
+
+/**
+ * 加时按钮与轻提示的时长（设计 13.2.4）：整分钟用「{分} 分钟」／`{m} min`，
+ * 否则取整数秒「{秒} 秒」／`{s}s`；倒计时另用 formatCountdown。
+ */
+function formatDuration(ms, t) {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return "";
+  var seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds % 60 === 0) return t("ask.duration.minutes").replace("{分}", String(seconds / 60)).replace("{m}", String(seconds / 60));
+  return t("ask.duration.seconds").replace("{秒}", String(seconds)).replace("{s}", String(seconds));
+}
+
+/** 生效的手动加时长度（取已核实运行快照；缺席按默认 180 秒）。 */
+function askExtendMsOf(snapshot) {
+  var value = snapshot?.settings?.askExtendMs;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 180000;
+}
+
+/**
  * 输入段读数（三姿态）：正数 → 秒文本；空文本 → `—` 占位；
  * 非数字/非正数/超过上限 → `—` 占位 + 非法标记。非法标记供字段外壳消费
  * （输入段标红、另加非法原因行），常驻说明行与两段读数保留。
@@ -5091,11 +5124,34 @@ var DICTIONARIES = {
     "help.agentContent": "结果太长时，Agent 可能只收到开头和结尾，也可能分几次收到。能否查看其余内容，请看结果中的提示。作业状态和必要的诊断信息另计。这里按字符计数，不是按 Token 计数。\n\n附加文字也占用结果字符上限。关闭工作流进度或原文，不会隐藏命令输出、最终结果或必要诊断。",
     "ask.firstDeadline": "最早一批还剩 {时间}",
     "ask.timedProgram": "如果发起提问的程序先结束，提问可能会提前取消。加时只能延长答题时间。",
-    "ask.cancelled": "这批提问已取消。Agent 没有收到这批题的回答，也没有收到您选择不答的通知。",
-    "ask.batchUnknown": "暂时无法确认 Agent 是否收到了这批题的回答或不答通知。",
+    "ask.cancelled": "这批提问已取消。Agent 没有收到这批题的回答，也没有收到你选择跳过的通知。",
+    "ask.batchUnknown": "暂时无法确认 Agent 是否收到了这批题的回答或跳过通知。",
     "ask.stop": "停止当前回合",
-    "ask.stopEffect": "停止后，当前仍在等待的整批提问会取消。已提交的回答和不答决定可能不会送达。消息草稿和排队消息会保留，后台作业不会因此停止。",
+    "ask.stopEffect": "停止后，当前仍在等待的整批提问会取消。已提交的回答和跳过决定可能不会送达。消息草稿和排队消息会保留，后台作业不会因此停止。",
     "ask.title": "提问",
+    "ask.next": "下一题",
+    "ask.prev": "上一题",
+    "ask.pager.prev": "上一题，第 {题号} 题",
+    "ask.pager.next": "下一题，第 {题号} 题",
+    "ask.countdown.seconds": "{秒} 秒",
+    "ask.countdown.minutes": "{分} 分 {两位秒} 秒",
+    "ask.duration.seconds": "{秒} 秒",
+    "ask.duration.minutes": "{分} 分钟",
+    "ask.pause": "暂停",
+    "ask.resume": "恢复计时",
+    "ask.paused": "已暂停 · 等待回答",
+    "ask.pauseRejected": "未能暂停计时。",
+    "ask.resumeRejected": "未能恢复计时。",
+    "ask.pauseFailed": "暂时无法确认是否已暂停计时。",
+    "ask.resumeFailed": "暂时无法确认是否已恢复计时。",
+    "ask.notSent.pause": "暂停请求未发出。",
+    "ask.notSent.resume": "恢复计时请求未发出。",
+    "ask.retry.pause": "可以再次点击「暂停」。",
+    "ask.retry.resume": "可以再次点击「恢复计时」。",
+    "ask.skipDraft": "已跳过这道题，提交后发送。",
+    "ask.autoExtended": "已为你自动延长 {时间}",
+    "ask.recommended": "推荐",
+    "ask.egg": "你真的一字不差敲了 `Skipped by the user`——想跳过直接点「跳过」就好；如果确实想发这句话给 Agent，也可以直接提交。",
     "ask.toggle.expand": "展开提问面板",
     "ask.toggle.collapse": "收起提问面板",
     "ask.summary.waiting": "{题数} 题待回答",
@@ -5108,7 +5164,7 @@ var DICTIONARIES = {
     "ask.countStale": "正在显示上次读取的问题。",
     "ask.stateFailed": "暂时无法刷新待答问题。",
     "ask.offline": "与 DSH 的连接已断开。",
-    "ask.offlineDetail": "连接恢复前，暂时不能在这里提交回答、选择不答、加时或停止当前回合。倒计时不会暂停。",
+    "ask.offlineDetail": "连接恢复前，暂时不能在这里提交回答、跳过、延长等待或停止当前回合。倒计时不会暂停。",
     "ask.reconnected": "连接已恢复。",
     "ask.rechecking": "正在核对题目和操作结果。",
     "ask.storageFailed": "刷新后可能找不回答题草稿或未确认的操作。请先另存答案，核对操作结果后再刷新。",
@@ -5124,7 +5180,6 @@ var DICTIONARIES = {
     "ask.draftOff": "自定义回答（未选）",
     "ask.stateRetrying": "正在自动重试。",
     "ask.submitBlocked": "暂时无法提交回答。",
-    "ask.moreBelow": "下方还有 {题数} 题",
     "ask.feedback.time": "操作时间：{时间}",
     "ask.announce": "新增 {题数} 个待答问题",
     "ask.announceOne": "新增 1 个待答问题",
@@ -5132,23 +5187,24 @@ var DICTIONARIES = {
     "ask.deadline.last": "上次确认的截止时间：{截止时间}",
     "ask.deadline.unknown": "截止时间未确认",
     "ask.item.late": "可补答",
-    "ask.item.lateNote": "Agent 已结束等待，您仍可回答这道题。",
+    "ask.item.lateNote": "Agent 已结束等待，你仍可回答这道题。",
     "ask.transcriptExpired": "未作答（等待已结束）",
     "ask.transcriptSkipped": "用户选择不答",
-    "ask.extend": "增加等待时间",
-    "ask.extendRejected": "未能增加等待时间。",
+    "ask.extend": "延长等待",
+    "ask.extendRejected": "未能延长等待。",
     "ask.extendRejectedRefresh": "请查看刷新后的剩余时间。",
     "ask.extendFailed": "暂时无法确认是否已加时。",
     "ask.extendNoWaiting": "当前会话中没有可以加时的问题。",
     "ask.extendLateOnly": "面板上标为「可补答」的问题仍可作答。",
     "ask.customAnswer": "自定义回答",
+    "ask.customEntry": "输入你的答案",
     "ask.customPlaceholder": "输入回答",
     "ask.choiceSingle": "单选",
     "ask.choiceMulti": "多选",
     "ask.answer": "提交",
-    "ask.ignore": "不答",
-    "ask.submitted": "这道题的回答已提交。",
-    "ask.skipped": "您已选择不回答这道题。",
+    "ask.ignore": "跳过",
+    "ask.submitted": "回答已提交。",
+    "ask.skipped": "已跳过这道题。",
     "ask.needAnswer": "请选择一项，或填写自定义回答。",
     "ask.needAnswerMulti": "可以选择多项，也可以同时填写自定义回答。",
     "ask.needCustom": "请填写自定义回答，或取消选择「自定义回答」。",
@@ -5157,24 +5213,24 @@ var DICTIONARIES = {
     "ask.noPresetNeedSelect": "要提交这段文字，请选中「自定义回答」。",
     "ask.noPresetRejected": "请确认已填写回答并选中「自定义回答」。",
     "ask.answerRejected": "未能提交回答。",
-    "ask.ignoreRejected": "未能将这道题标记为「不答」。",
+    "ask.ignoreRejected": "未能将这道题标记为「跳过」。",
     "ask.rejectUnknownOption": "所选项不在题目中，请重新选择。",
     "ask.rejectSingleMultiple": "单选题只能选择一项。",
     "ask.rejectBlankCustom": "请填写自定义回答，或取消选择这一项。",
     "ask.rejectNothing": "请选择选项，或填写自定义回答。",
     "ask.callFailed": "暂时无法确认回答是否已送达。",
-    "ask.ignoreFailed": "暂时无法确认这道题是否已标记为「不答」。",
+    "ask.ignoreFailed": "暂时无法确认这道题是否已标记为「跳过」。",
     "ask.notSent.answer": "提交回答的请求未发出。",
-    "ask.notSent.ignore": "「不答」请求未发出。",
+    "ask.notSent.ignore": "「跳过」请求未发出。",
     "ask.notSent.extend": "加时请求未发出。",
     "ask.retry.answer": "可以再次提交回答。",
-    "ask.retry.ignore": "可以再次选择「不答」。",
-    "ask.retry.extend": "可以再次选择「增加等待时间」。",
+    "ask.retry.ignore": "可以再次选择「跳过」。",
+    "ask.retry.extend": "可以再次点击「延长等待」。",
     "ask.checking": "正在核对结果。",
     "ask.lostAnswer": "回答未送达。",
-    "ask.lostIgnore": "未能把这道题标记为不答。",
+    "ask.lostIgnore": "未能把这道题标记为跳过。",
     "ask.lostReplySession": "可以在原会话直接回复。",
-    "ask.lostReplySkip": "可以在原会话说明不作答。",
+    "ask.lostReplySkip": "可以在原会话说明要跳过这道题。",
     "ask.gone": "这道题已无法在面板里处理。",
     "ask.goneReply": "如仍需回答，请在原会话回复。",
     "ask.unavailable": "暂时无法使用异步提问。",
@@ -5523,6 +5579,29 @@ var DICTIONARIES = {
     "ask.stop": "Stop current turn",
     "ask.stopEffect": "Stopping cancels the entire set of questions still awaiting a response. Answers and skip notices already submitted may not reach the agent. Your message draft and queued messages are kept. Background jobs aren’t stopped.",
     "ask.title": "Questions",
+    "ask.next": "Next",
+    "ask.prev": "Previous",
+    "ask.pager.prev": "Previous, question {题号}",
+    "ask.pager.next": "Next, question {题号}",
+    "ask.countdown.seconds": "{s}s",
+    "ask.countdown.minutes": "{m}m {ss}s",
+    "ask.duration.seconds": "{s}s",
+    "ask.duration.minutes": "{m} min",
+    "ask.pause": "Pause",
+    "ask.resume": "Resume",
+    "ask.paused": "Paused · waiting for answer",
+    "ask.pauseRejected": "Couldn’t pause the timer.",
+    "ask.resumeRejected": "Couldn’t resume the timer.",
+    "ask.pauseFailed": "Couldn’t confirm whether the timer was paused.",
+    "ask.resumeFailed": "Couldn’t confirm whether the timer resumed.",
+    "ask.notSent.pause": "The request to pause wasn’t sent.",
+    "ask.notSent.resume": "The request to resume wasn’t sent.",
+    "ask.retry.pause": "You can try pausing again.",
+    "ask.retry.resume": "You can try resuming again.",
+    "ask.skipDraft": "Skipped; it will be sent when you submit.",
+    "ask.autoExtended": "Wait extended by {时间}",
+    "ask.recommended": "Recommended",
+    "ask.egg": "You typed `Skipped by the user` verbatim—use Skip if you meant to skip, or submit if you really want to send that phrase to the agent.",
     "ask.toggle.expand": "Expand question panel",
     "ask.toggle.collapse": "Collapse question panel",
     "ask.summary.waiting": "{题数} questions waiting for answers",
@@ -5551,7 +5630,6 @@ var DICTIONARIES = {
     "ask.draftOff": "Custom answer (not selected)",
     "ask.stateRetrying": "Retrying automatically.",
     "ask.submitBlocked": "Answers can’t be submitted right now.",
-    "ask.moreBelow": "{题数} more below",
     "ask.feedback.time": "Action time: {时间}",
     "ask.announce": "{题数} new questions",
     "ask.announceOne": "1 new question",
@@ -5569,13 +5647,14 @@ var DICTIONARIES = {
     "ask.extendNoWaiting": "This session has no questions still waiting for an answer.",
     "ask.extendLateOnly": "You can still answer timed-out questions shown in the panel.",
     "ask.customAnswer": "Custom answer",
+    "ask.customEntry": "Type your answer",
     "ask.customPlaceholder": "Enter your answer",
     "ask.choiceSingle": "Choose one",
     "ask.choiceMulti": "Choose one or more",
     "ask.answer": "Submit",
     "ask.ignore": "Skip",
-    "ask.submitted": "Answer submitted for this question.",
-    "ask.skipped": "Question marked as skipped.",
+    "ask.submitted": "Answer submitted.",
+    "ask.skipped": "Question skipped.",
     "ask.needAnswer": "Choose one option or enter a custom answer.",
     "ask.needAnswerMulti": "Choose one or more options, enter a custom answer, or do both.",
     "ask.needCustom": "Enter a custom answer or deselect it.",
@@ -5596,7 +5675,7 @@ var DICTIONARIES = {
     "ask.notSent.extend": "The request to extend the wait wasn’t sent.",
     "ask.retry.answer": "You can submit the answer again.",
     "ask.retry.ignore": "You can select Skip again.",
-    "ask.retry.extend": "You can select Extend wait again.",
+    "ask.retry.extend": "You can click Extend wait again.",
     "ask.checking": "Checking the result.",
     "ask.lostAnswer": "The answer wasn’t delivered.",
     "ask.lostIgnore": "The question wasn’t marked as skipped.",
@@ -5814,7 +5893,7 @@ function passthroughCodec(typeSymbol) {
 var ASK_REMOTE = {
   package: PACKAGE_NAME,
   descriptors: [
-    ...['state','follow','receipt','record','answer','ignore','extend','autoExtend','discover'].map(method => ({
+    ...['state','follow','receipt','record','answer','ignore','extend','autoExtend','pause','resume','discover'].map(method => ({
       id: PACKAGE_NAME + '#' + ASK_NAMESPACE + '/' + method,
       service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method, invocation: { kind: 'direct' },
       ...(['follow','discover'].includes(method) && { mode: 'stream', cancellation: { parameter: 'signal' } }),
@@ -5863,10 +5942,17 @@ const ASK_WAIT_ICON_MS = 300, ASK_UNCONFIRMED_HINT_MS = 5000,
 const askPath = method => ASK_NAMESPACE + '/' + method;
 const askKey = item => JSON.stringify([item.batchId, item.questionId, item.generation]);
 const askStorage = id => PACKAGE_NAME + ':ask:v4:' + id;
-const askWriteActions = ['answer', 'ignore', 'extend', 'autoExtend'];
-const askIsExtension = op => op.action === 'extend' || op.action === 'autoExtend';
+const askWriteActions = ['answer', 'ignore', 'extend', 'autoExtend', 'pause', 'resume'];
+/** 会话级手动计时动作：与自动加时共用会话级在途锁（13.2.5）。 */
+const askManualActions = ['extend', 'pause', 'resume'];
+const askIsBatchOp = op => askWriteActions.includes(op.action) && op.action !== 'answer' && op.action !== 'ignore';
 const askServerTime = frame => frame.serverNow + performance.now() - frame.received;
-const askWaiting = (frame, item) => item.phase !== 'expired' && item.phase !== 'settling' && item.expiresAt > askServerTime(frame);
+// 暂停批次保留等待语义：期限停在暂停时刻，不计入最早期限或到期定时器。
+const askWaiting = (frame, item) => item.phase !== 'expired' && item.phase !== 'settling'
+  && (item.paused === true || item.expiresAt > askServerTime(frame));
+/** 批次的实际可计时期限：暂停批次为 Infinity（不参与 Math.min）。 */
+const askDeadline = item => item.paused === true ? Infinity : item.expiresAt;
+const ASK_TOAST_MS = 4000;
 function AtsAskInteraction(sessionId) {
   this.key = PACKAGE_NAME + ':ask:' + sessionId;
   this.kind = 'question';
@@ -5915,6 +6001,7 @@ function askSavedDrafts(saved) {
     const selected = Array.isArray(entry.selected) ? entry.selected.filter(index => Number.isInteger(index) && index >= 0) : [];
     drafts.set(JSON.stringify(entry.askKey), {
       selected, custom: entry.custom === true, draft: typeof entry.draft === 'string' ? entry.draft : '',
+      skipped: entry.skipped === true,
     });
   }
   return drafts;
@@ -5922,6 +6009,7 @@ function askSavedDrafts(saved) {
 function askStoredDrafts(s) {
   return [...(s.pendingDrafts ?? s.drafts)].map(([key, draft]) => ({
     askKey: JSON.parse(key), selected: [...(draft.selected ?? [])], custom: draft.custom === true, draft: draft.draft ?? '',
+    skipped: draft.skipped === true,
   }));
 }
 function askRecord(s, withDrafts) {
@@ -5930,10 +6018,11 @@ function askRecord(s, withDrafts) {
       batchIds, latest, outcome, complete, note, reason, late, results, dismissedBatches, dismissedKey, local, actionDraft }) =>
       ({ action, operationId, sessionId, generation, batchId, questionId, at, startSeq, accepted, dismissed,
         batchIds, latest, outcome, complete, note, reason, late, dismissedBatches, dismissedKey, local,
-        results: results?.map(({ batchId, status, expiresAt, revision }) => ({ batchId, status, expiresAt, revision })),
+        results: results?.map(({ batchId, status, expiresAt, revision, remainingMs }) => ({ batchId, status, expiresAt, revision, remainingMs })),
         ...(withDrafts && { actionDraft }) }));
   const record = { operations, seen: [...s.seen], automatic: [...s.automatic], principal: s.principal,
-    generation: s.frame?.generation ?? s.savedGeneration, open: s.open, collapsed: s.collapsed, lateOpen: [...s.lateOpen] };
+    generation: s.frame?.generation ?? s.savedGeneration, open: s.open, collapsed: s.collapsed, lateOpen: [...s.lateOpen],
+    cursor: s.cursor ?? null };
   if (withDrafts) record.drafts = askStoredDrafts(s);
   return record;
 }
@@ -5964,6 +6053,21 @@ function askInterval(sample, now = performance.now(), wall = Date.now()) {
   if (!sample || Math.abs(wall - sample.wall - (now - sample.start)) > 100)
     return { earliest: null, latest: null };
   return { earliest: Math.floor(sample.serverNow + now - sample.end), latest: Math.ceil(sample.serverNow + now - sample.start) };
+}
+/**
+ * 一题的草稿是否足以提交（13.2.2）：跳过为真即有效；否则要有一项选中，或
+ * 选中自定义且文本去首尾空白后非空。空白检查只判有效性，不改写文本。
+ */
+function askDraftValid(item, draft) {
+  if (!draft) return false;
+  if (draft.skipped === true) return true;
+  const selected = Array.isArray(draft.selected) ? draft.selected : [];
+  if (selected.length > 0) return true;
+  return draft.custom === true && typeof draft.draft === 'string' && draft.draft.trim() !== '';
+}
+function askShowItems(s) {
+  return (s.frame?.items || []).filter(item => item.phase !== 'expired'
+    || s.lateOpen.has(item.batchId) || askKey(item) === s.editing);
 }
 
 // 页面组合状态只用于抑制展开；作答区独立检查本题输入法和导航手势。
@@ -6007,7 +6111,7 @@ function askSameDraft(a, b) {
 function askDetachedDrafts(s) {
   if (!s.frame) return [];
   const latest = new Map();
-  for (const op of s.ops.values()) if (!askIsExtension(op)) latest.set(askKey(op), op);
+  for (const op of s.ops.values()) if (!askIsBatchOp(op)) latest.set(askKey(op), op);
   const editing = new Set(s.frame.items.map(askKey).filter(key => !latest.get(key)?.accepted));
   return [...s.drafts].filter(([key, draft]) => !editing.has(key) && (draft.draft || draft.selected?.length)
     && !askSameDraft(draft, latest.get(key)?.actionDraft));
@@ -6037,13 +6141,18 @@ function releaseAskFocus(s, park = false) {
 }
 function askManualPending(s) {
   if (!s.frame) return;
-  return [...s.ops.values()].find(op => op.action === 'extend' && !op.complete && op.generation === s.frame.generation &&
-    s.frame.items.some(item => {
-      if (!askWaiting(s.frame, item)) return false;
-      // 点击时可能已有尚未显示的题；只有能证明在点击后才开始的批次才能排除。
-      return op.batchIds?.includes(item.batchId) || !Number.isFinite(op.latest) || !Number.isFinite(item.receivedAt)
-        || item.receivedAt <= op.latest;
-    }));
+  return [...s.ops.values()].find(op => {
+    if (!askManualActions.includes(op.action) || op.complete || op.generation !== s.frame.generation) return false;
+    if (op.action === 'extend') {
+      return s.frame.items.some(item => {
+        if (!askWaiting(s.frame, item)) return false;
+        // 点击时可能已有尚未显示的题；只有能证明在点击后才开始的批次才能排除。
+        return op.batchIds?.includes(item.batchId) || !Number.isFinite(op.latest) || !Number.isFinite(item.receivedAt)
+          || item.receivedAt <= op.latest;
+      });
+    }
+    return s.frame.items.some(item => item.batchId === op.batchId && askWaiting(s.frame, item));
+  });
 }
 function askRetryKey(s, op) {
   if (!s.frame || s.stale || s.offline || op.generation !== s.frame.generation) return;
@@ -6056,6 +6165,10 @@ function askRetryKey(s, op) {
   if (op.action === 'extend') {
     if (askManualPending(s) || !s.frame.items.some(i => askWaiting(s.frame, i))) return;
     return 'ask.retry.extend';
+  }
+  if (op.action === 'pause' || op.action === 'resume') {
+    if (askManualPending(s) || !s.frame.items.some(i => i.batchId === op.batchId && askWaiting(s.frame, i))) return;
+    return 'ask.retry.' + op.action;
   }
 }
 function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
@@ -6128,29 +6241,46 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
   const resetConnection = () => { if (connectionService) setConnectionState(connectionService.state.getSnapshot()); };
   function syncReminders() {
     clearTimeout(deadlineTimer);
-    const deadlines = new Map();
+    const deadlines = new Map(), waiting = new Set();
     const visible = list.getSnapshot();
     if (!disposed && visible.phase === 'ready') {
       for (const [id, entry] of discovered) {
-        if (discoveries.get(id)?.granted && entry.until > performance.now() && Object.hasOwn(visible.byId, id)
-          && can(id, 'state') && can(id, 'discover')) deadlines.set(id, entry.until);
+        if (!discoveries.get(id)?.granted || entry.until <= performance.now() || !Object.hasOwn(visible.byId, id)
+          || !can(id, 'state') || !can(id, 'discover')) continue;
+        // 全暂停的发现行 `expiresAt: null` 按无期限处理：提醒仍在、不排到期定时器。
+        waiting.add(id);
+        if (Number.isFinite(entry.until)) deadlines.set(id, entry.until);
       }
       for (const [id, s] of sessions) {
         if (!s.mounted) continue;
-        deadlines.delete(id);
+        // 打开的会话以已核实的帧为准；仍未核实时沿用发现结果确认的最早期限。
         if (!current(s) || s.stale || !s.frame || !Object.hasOwn(visible.byId, id)) continue;
-        for (const item of s.frame.items) if (askWaiting(s.frame, item) && ![...s.ops.values()].some(op => op.accepted && askKey(op) === askKey(item))) {
-          deadlines.set(id, Math.min(deadlines.get(id) ?? Infinity, s.frame.received + item.expiresAt - s.frame.serverNow));
+        deadlines.delete(id); waiting.delete(id);
+        const pending = s.frame.items.filter(item => askWaiting(s.frame, item)
+          && ![...s.ops.values()].some(op => op.accepted && askKey(op) === askKey(item)));
+        if (pending.length) waiting.add(id);
+        for (const item of pending) {
+          const deadline = askDeadline(item);
+          if (!Number.isFinite(deadline)) continue;
+          const until = s.frame.received + deadline - s.frame.serverNow;
+          deadlines.set(id, Math.min(deadlines.get(id) ?? Infinity, until));
         }
       }
     }
-    for (const [id, carrier] of carriers) if (!deadlines.has(id)) {
+    for (const [id, carrier] of carriers) if (!waiting.has(id)) {
       carriers.delete(id);
       carrier.release();
     }
     let next = Infinity;
+    for (const until of deadlines.values()) next = Math.min(next, until);
     for (const [id, until] of deadlines) {
-      next = Math.min(next, until);
+      if (carriers.has(id)) continue;
+      const entry = { value: new AtsAskInteraction(id) };
+      entry.release = publish(entry.value, () => { if (carriers.get(id) === entry) carriers.delete(id); });
+      carriers.set(id, entry);
+    }
+    // 暂停批次没有期限也要保留提醒，但不排到期定时器。
+    for (const id of waiting) {
       if (carriers.has(id)) continue;
       const entry = { value: new AtsAskInteraction(id) };
       entry.release = publish(entry.value, () => { if (carriers.get(id) === entry) carriers.delete(id); });
@@ -6198,7 +6328,7 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
           s.arrival.revision = row.revision;
           if (askOccupied(s) || s.collapsed || page.composing) s.arrival.blocked = true;
         }
-        return [row.sessionId, { until: now + row.expiresAt - frame.serverNow }];
+        return [row.sessionId, { until: row.expiresAt === null ? Infinity : now + row.expiresAt - frame.serverNow }];
       }));
       reconcile();
     }, forgetDiscovery);
@@ -6237,7 +6367,8 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
       principal: typeof saved.principal === 'string' ? saved.principal : undefined, savedGeneration: saved.generation,
       ops: new Map(), seen: new Set(saved.seen),
       automatic: new Set(saved.automatic), lateOpen: new Set(saved.lateOpen || []), open: !!saved.open,
-      collapsed: !!saved.collapsed, listed: Object.hasOwn(list.getSnapshot().byId, id), stale: true, checkEpoch: 0,
+      collapsed: !!saved.collapsed, cursor: typeof saved.cursor === 'string' && saved.cursor !== '' ? saved.cursor : null,
+      listed: Object.hasOwn(list.getSnapshot().byId, id), stale: true, checkEpoch: 0,
       offline: false, close() {}, canRetry: action => can(id, action) && can(id, 'receipt') && typeof remote[action] === 'function' };
     for (const op of saved.operations) if (op?.sessionId === id && typeof op.operationId === 'string'
       && askWriteActions.includes(op.action) && Number.isFinite(op.at)) {
@@ -6291,7 +6422,8 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
     if (s.principal !== frame.principal) {
       for (const op of s.ops.values()) clearTimeout(op.timer);
       s.ops.clear(); s.drafts.clear(); s.pendingDrafts = null;
-      s.open = s.collapsed = s.baseline = false; s.editing = s.announcement = null; s.automatic.clear(); s.seen.clear(); s.lateOpen.clear();
+      s.open = s.collapsed = s.baseline = false; s.editing = s.announcement = null; s.cursor = null;
+      s.automatic.clear(); s.seen.clear(); s.lateOpen.clear();
     } else if (!s.frame && s.savedGeneration && s.savedGeneration !== frame.generation) {
       s.automatic.clear(); s.seen.clear(); s.lateOpen.clear();
     }
@@ -6302,10 +6434,19 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
       op.outcome = 'unknown';
     }
     const latest = new Map(prior.map(item => [item.batchId, item]));
+    const oldCursor = s.cursor;
+    const oldShown = s.frame?.generation === frame.generation
+      ? s.frame.items.filter(item => item.phase !== 'expired' || s.lateOpen.has(item.batchId) || askKey(item) === s.editing)
+      : [];
     const items = frame.items.map(item => {
       const known = latest.get(item.batchId);
-      return { ...item, generation: frame.generation, sessionId: s.id, ...(known && known.revision > item.revision && {
-        expiresAt: known.expiresAt, revision: known.revision, autoExtended: known.autoExtended
+      // 更新的修订可能来自恢复/暂停回执：旧帧不得把已暂停翻回运行，也不得把已恢复
+      // 翻回暂停——受保护的字段随修订一起取较新的一份。
+      const newer = known && known.revision > item.revision;
+      return { ...item, generation: frame.generation, sessionId: s.id, ...(newer && {
+        expiresAt: known.expiresAt, revision: known.revision, autoExtended: known.autoExtended,
+        paused: known.paused === true, remainingMs: known.remainingMs,
+        manualExtended: known.manualExtended, pauseClicked: known.pauseClicked
       }) };
     });
     // 上批确认行消失后不沿用空面板的展开状态。刷新首帧仍应恢复同批的选择。
@@ -6349,6 +6490,15 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
     if (items.length && !prior.length && items.every(i => i.phase === 'expired' && !s.lateOpen.has(i.batchId))) s.open = false;
     if (!askHasContent(s)) s.open = false;
     if (wasOpen && !s.open) releaseAskFocus(s, true);
+    // 当前题离开显示集合时移到下一题，没有下一题则移到上一题；空集合清空游标。
+    const shown = askShowItems(s);
+    if (!shown.some(item => askKey(item) === s.cursor)) {
+      const index = oldCursor ? oldShown.findIndex(item => askKey(item) === oldCursor) : -1;
+      const next = shown.length ? shown[Math.max(0, Math.min(index < 0 ? 0 : index, shown.length - 1))] : null;
+      const moved = s.cursor !== null && s.cursor !== (next && askKey(next));
+      s.cursor = next ? askKey(next) : null;
+      if (moved) s.editing = null;
+    }
     finishCalibration(s);
     saveAsk(s);
     if (!s.checkedBaseline) { s.checkedBaseline = true; for (const op of s.ops.values()) check(s, op); }
@@ -6422,23 +6572,25 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
     const r = result?.ok && result.value;
     if (!r || ['action','sessionId','generation','operationId','batchId','questionId'].some(k => r[k] !== op[k])
       || !['accepted','rejected','empty'].includes(r.status)) return false;
-    const extension = askIsExtension(op);
-    if (!extension && (r.status === 'empty' || (op.accepted && r.status !== 'accepted'))) return false;
-    if (extension && r.status === 'accepted' && (!Array.isArray(r.results) || !r.results.length)) return false;
-    if (extension && op.results?.some(row => row.status === 'extended') && r.status !== 'accepted') return false;
-    if (!extension && r.status === 'accepted' && r.outcome !== undefined
+    const batchOp = askIsBatchOp(op);
+    if (!batchOp && (r.status === 'empty' || (op.accepted && r.status !== 'accepted'))) return false;
+    if (batchOp && r.status === 'accepted' && (!Array.isArray(r.results) || !r.results.length)) return false;
+    if (batchOp && op.results?.some(row => ['extended','paused','resumed'].includes(row.status)) && r.status !== 'accepted') return false;
+    if (!batchOp && r.status === 'accepted' && r.outcome !== undefined
       && !['pending', 'unknown', 'returned', 'failed'].includes(r.outcome)) return false;
+    const rowStatuses = ['extended','rejected','uncertain','excluded','unknown','paused','resumed'];
     if (r.results !== undefined && (!Array.isArray(r.results) || r.results.some(row => !row?.batchId
-      || !['extended','rejected','uncertain','excluded','unknown'].includes(row.status)
-      || (row.status === 'extended' && (!Number.isFinite(row.expiresAt) || !Number.isFinite(row.revision)))
+      || !rowStatuses.includes(row.status)
+      || (['extended','resumed'].includes(row.status) && (!Number.isFinite(row.expiresAt) || !Number.isFinite(row.revision)))
+      || (row.status === 'paused' && !Number.isFinite(row.remainingMs))
       || (op.action === 'autoExtend' && row.batchId !== op.batchId)))) return false;
     clearTimeout(op.timer); op.timer = null;
     if (typeof r.question === 'string' && (!s.frame || s.frame.generation === op.generation)) op.question = r.question;
     const previous = op.outcome;
-    if (!extension && r.status === 'accepted' && previous === 'unknown' && op.accepted && r.outcome === 'pending') return false;
+    if (!batchOp && r.status === 'accepted' && previous === 'unknown' && op.accepted && r.outcome === 'pending') return false;
     op.evidence = (op.evidence ?? 0) + 1;
-    if (op.dismissed && !op.accepted && !extension) op.dismissed = false;
-    if (extension) {
+    if (op.dismissed && !op.accepted && !batchOp) op.dismissed = false;
+    if (batchOp) {
       const prior = new Map(op.results?.map(row => [row.batchId, row]));
       for (const row of r.results || []) {
         const old = prior.get(row.batchId);
@@ -6455,16 +6607,39 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
       op.results = [...prior.values()];
       op.complete = !op.results.some(row => row.status === 'unknown');
       if (s.frame?.generation === op.generation) {
-        for (const row of op.results) if (row.status === 'extended') {
+        for (const row of op.results) {
+          if (!['extended','paused','resumed'].includes(row.status)) continue;
           for (const item of s.frame.items) if (item.batchId === row.batchId && item.revision < row.revision) {
-            item.expiresAt = row.expiresAt;
-            item.revision = row.revision;
+            if (row.status === 'extended') { item.expiresAt = row.expiresAt; item.paused = false; delete item.remainingMs; }
+            else if (row.status === 'resumed') { item.paused = false; delete item.remainingMs; item.expiresAt = row.expiresAt; }
+            else { item.paused = true; item.remainingMs = row.remainingMs; }
+            if (item.revision < row.revision) item.revision = row.revision;
           }
         }
       }
       if (r.status === 'empty') { op.dismissed = false; op.note = op.action === 'autoExtend' ? 'ask.extendRejected' : 'ask.extendNoWaiting'; }
-      else if (r.status === 'rejected' && !op.results.some(row => row.status === 'rejected' || row.status === 'uncertain')) { op.dismissed = false; op.note = 'ask.extendRejected'; }
-      else if (op.complete && !op.results.some(row => row.status === 'rejected' || row.status === 'uncertain')) s.ops.delete(op.operationId);
+      else if (r.status === 'rejected') {
+        if (op.action === 'pause' || op.action === 'resume') {
+          op.complete = true; op.dismissed = false;
+          op.note = op.action === 'pause' ? 'ask.pauseRejected' : 'ask.resumeRejected';
+        } else if (!op.results.some(row => row.status === 'rejected' || row.status === 'uncertain')) {
+          op.dismissed = false; op.note = 'ask.extendRejected';
+        }
+      }
+      const unresolved = op.results.some(row => ['unknown','uncertain'].includes(row.status));
+      if (op.complete && !unresolved && !op.note && !op.results.some(row => row.status === 'rejected')) {
+        if (op.action === 'autoExtend') {
+          const added = op.results.find(row => row.status === 'extended' && Number.isFinite(row.amount));
+          if (added) s.toast = { amount: added.amount, until: Date.now() + ASK_TOAST_MS };
+          s.automatic.delete(op.batchId);
+        }
+        s.ops.delete(op.operationId);
+      } else if (op.action === 'autoExtend' && !unresolved) {
+        // 自动加时的 excluded／empty／rejected 是预期情况：无轻提示、无故障行。
+        delete op.note;
+        s.automatic.delete(op.batchId);
+        s.ops.delete(op.operationId);
+      }
     } else if (r.status === 'rejected') {
       op.complete = true;
       op.note = r.undelivered || r.reasonKey === 'gone' ? (op.action === 'answer' ? 'ask.lostAnswer' : 'ask.lostIgnore')
@@ -6542,11 +6717,15 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
     const frame = s.frame;
     if (item && (!frame.items.includes(item) || item.phase === 'settling')) return;
     const auto = action === 'autoExtend', manual = action === 'extend';
-    if (auto && (!can(s.id, 'answer') || !askWaiting(frame, item) || item.autoExtended || s.automatic.has(item.batchId))) return;
+    const toggleOp = action === 'pause' || action === 'resume';
+    if (auto && (!can(s.id, 'answer') || !askWaiting(frame, item) || item.autoExtended || item.manualExtended
+      || item.pauseClicked || item.paused || s.automatic.has(item.batchId))) return;
     if (manual && (askManualPending(s) || !frame.items.some(i => askWaiting(frame, i)))) return;
-    if (!manual && !auto && [...s.ops.values()].some(op => (!op.complete || op.accepted) && askKey(op) === askKey(item))) return;
+    if (toggleOp && (askManualPending(s) || !item || !askWaiting(frame, item))) return;
+    if (!manual && !auto && !toggleOp && [...s.ops.values()].some(op => (!op.complete || op.accepted) && askKey(op) === askKey(item))) return;
     const request = { action, sessionId: s.id, generation: frame.generation, operationId: crypto.randomUUID(),
-      ...(!manual && { batchId: item.batchId }), ...(!manual && !auto && { questionId: item.questionId }) };
+      ...(auto || toggleOp ? { batchId: item.batchId } : {}),
+      ...(!auto && !manual && !toggleOp && { batchId: item.batchId, questionId: item.questionId }) };
     const op = { ...request, item, startSeq: item?.startSeq, at: Date.now(), question: item?.question };
     if (manual || auto) {
       const bounds = askInterval(s.sample, point?.now, point?.wall);
@@ -6560,6 +6739,10 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
         op.batchIds = [...new Set(op.targets.map(i => i.batchId))];
         op.latest = request.latest;
       }
+    } else if (toggleOp) {
+      // 暂停／恢复不等时钟校准：目标批次与当前修订之外没有可换算的量。
+      op.batchIds = [item.batchId];
+      op.paused = item.paused === true;
     } else if (answer) {
       Object.assign(request, answer);
       // 回执只核实这次提交。草稿可继续修改，不能据此推断当时选择了什么。
@@ -6568,19 +6751,32 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
         return Object.freeze({ number, label: option?.label, description: option?.description });
       })), custom: answer.custom });
     }
-    if (!manual && !auto) op.actionDraft = s.drafts.get(askKey(item));
+    if (action === 'answer' || action === 'ignore') op.actionDraft = s.drafts.get(askKey(item));
     s.ops.set(op.operationId, op);
-    // 用户已作答、不答或手动加时，不再需要恢复说明；自动加时由作答触发，不算用户的操作。
+    // 用户已作答、跳过或手动计时动作，不再需要恢复说明；自动加时由作答触发，不算用户的操作。
     if (!auto) clearReconnectedNotice(s);
     function notSent() {
       op.local = op.complete = true;
-      op.note = 'ask.notSent.' + (auto ? 'extend' : action);
+      if (auto) {
+        s.automatic.delete(item.batchId);
+        s.ops.delete(op.operationId);
+        saveAsk(s);
+        notify();
+        return;
+      }
+      op.note = 'ask.notSent.' + action;
       saveAsk(s);
       notify();
     }
-    if ((auto || manual) && request.earliest === null) {
-      if (auto) s.automatic.delete(item.batchId);
+    if (manual && request.earliest === null) {
       notSent();
+      refresh(s);
+      return;
+    }
+    if (auto && request.earliest === null) {
+      s.ops.delete(op.operationId);
+      s.automatic.delete(item.batchId);
+      saveAsk(s); notify();
       refresh(s);
       return;
     }
@@ -6612,6 +6808,19 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
     ignore(item, done) { try { issue(sessions.get(item.sessionId), 'ignore', item); } finally { done(); } },
     extend(s) { issue(s, 'extend'); },
     autoExtend(s, item) { issue(s, 'autoExtend', item); },
+    /** 暂停／恢复目标批次；与手动加时共用会话级在途锁。 */
+    toggleTimer(s, item) { if (item?.paused) issue(s, 'resume', item); else issue(s, 'pause', item); },
+    /** 跳过只是草稿：保留选择和文字，提交时按 ignore 发送。 */
+    skip(s, item) { actions.noteDraft(item, { skipped: true }); },
+    /** 游标移动只换当前题，不清其他题草稿、不发写请求。 */
+    moveCursor(s, cursor) {
+      if (!current(s) || !s.mounted || !s.frame || typeof cursor !== 'string') return;
+      if (!askShowItems(s).some(item => askKey(item) === cursor)) return;
+      if (s.cursor === cursor) return;
+      s.cursor = cursor;
+      s.editing = null;
+      saveAsk(s); notify();
+    },
     toggle(s) {
       s.open = !s.open;
       s.collapsed = !s.open;
@@ -6675,180 +6884,146 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
 var ASK_CSS = ""
   // 嵌入会话的最大宽度含百分比，须在扣除两侧留白后的内容区内计算。
   + '.ats-ask-dock{box-sizing:border-box;width:100%;min-width:0;flex-shrink:0;padding:0 var(--dsh-composer-side-clearance,16px)}'
+  // 卡片：官方 0.3.0 输入卡外观，无边框，头部/底部固定、正文唯一滚动。
   + '.ats-ask-panel{position:relative;margin:0 auto;width:100%;'
-  + 'max-width:var(--dsh-composer-card-max-width,712px);max-height:clamp(108px,45dvh,560px);overflow-y:auto;'
-  + 'box-sizing:border-box;padding:6px 12px;flex-shrink:0;display:flex;flex-direction:column;'
-  + "border:.5px solid var(--dsw-alias-border-l4);border-radius:12px;"
-  + "background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);"
-  + "font-size:13px;line-height:1.5}"
-  // 正文与标题、提示各占一行。高度不足时外层也可滚动，不以浮层覆盖选项。
-  + '.ats-ask-headrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;margin-bottom:2px}'
-  + '.ats-ask-body{position:relative;overflow-y:auto;min-height:min(100px,24dvh);padding:3px;scroll-padding:4px;scrollbar-gutter:stable}'
+  + 'max-width:var(--dsh-composer-card-max-width,712px);max-height:min(60dvh,520px);overflow:hidden;'
+  + 'box-sizing:border-box;padding:0;display:flex;flex-direction:column;flex-shrink:0;'
+  + 'background:var(--dsw-specific-input-major,var(--dsw-alias-bg-layer-3));'
+  + 'box-shadow:var(--dsw-elevation-panel,none);border-radius:var(--dsw-radius-xl,12px);'
+  + 'color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;min-width:0;overflow-wrap:anywhere}'
+  + '.ats-ask-panel[data-open="false"]{max-height:none}'
+  + '.ats-ask-head{display:flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap;padding:12px 16px 0 20px}'
+  + '.ats-ask-panel[data-open="false"] .ats-ask-head{padding-bottom:12px}'
+  + '.ats-ask-headrows{display:flex;flex-direction:column;gap:4px;flex:none;padding:6px 20px 0}'
+  + '.ats-ask-toastrow{flex:none;padding:6px 20px 0;font-size:12px;color:var(--dsw-alias-label-secondary)}'
+  + '.ats-ask-body{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;'
+  + 'padding:4px 20px 0;scrollbar-gutter:stable}'
   + '.ats-ask-body[hidden]{display:none}'
-  + '.ats-ask-body:empty{min-height:0;padding:0}'
+  + '.ats-ask-body:empty{padding:0}'
+  + '.ats-ask-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;flex-wrap:nowrap;'
+  + 'margin-top:12px;padding:0 24px 0 19px}'
+  + '.ats-ask-foot-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}'
+  + '.ats-ask-pager{display:flex;align-items:center;gap:6px;flex-shrink:0}'
+  + '.ats-ask-pagebtn{display:grid;place-items:center;flex:0 0 24px;width:24px;height:24px;padding:0;'
+  + 'border:none;border-radius:var(--dsw-radius-sm,4px);background:transparent;'
+  + 'color:var(--dsw-alias-label-tertiary);cursor:pointer;font:inherit;font-size:18px;line-height:1}'
+  + '.ats-ask-pagebtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}'
+  + '.ats-ask-pagebtn:disabled{color:var(--dsw-alias-label-dimmed,var(--dsw-alias-label-tertiary));cursor:default}'
+  + '.ats-ask-pagebtn[data-locked="waiting"]{opacity:.5;cursor:not-allowed}'
+  + '.ats-ask-progress{padding:0 4px;color:var(--dsw-alias-label-secondary);font-size:14px;line-height:24px;'
+  + 'font-weight:500;white-space:nowrap;word-spacing:-2px;font-variant-numeric:tabular-nums}'
   + '.ats-ask-panel button{max-width:100%;overflow-wrap:anywhere}'
-  + ".ats-ask-title{display:inline-flex;align-items:center;gap:3px;font-size:12px;"
-  + "color:var(--dsw-alias-label-secondary);background:none;border:none;cursor:pointer;"
-  + "font-weight:600;padding:0;min-height:24px;box-sizing:border-box}"
-  // 折叠提示（ASK-PANEL-READABILITY-022 N5）：标题本身是开合按钮，但此前没有
-  // 任何可见的可点击线索。用 ::before 画 8×5 的三角，展开朝下、收起朝右；
-  // 不改 DOM、文本或无障碍名称，减少动态效果时不做过渡。
-  + ".ats-ask-title::before{content:'';flex:none;width:0;height:0;"
+  + '.ats-ask-title{display:inline-flex;align-items:center;gap:4px;font-size:15px;font-weight:500;'
+  + 'color:var(--dsw-alias-label-primary);min-width:0}'
+  + 'button.ats-ask-title{background:none;border:none;cursor:pointer;padding:0;min-height:24px;box-sizing:border-box}'
+  + "button.ats-ask-title::before{content:'';flex:none;width:0;height:0;"
   + "border-left:4px solid transparent;border-right:4px solid transparent;"
   + "border-top:5px solid currentColor;transform:none}"
-  + ".ats-ask-title[aria-expanded='false']::before{transform:rotate(-90deg)}"
-  + ".ats-ask-summary{font-size:12px;color:var(--dsw-alias-label-secondary)}"
-  + ".ats-ask-summary[data-late='true']{color:var(--dsw-alias-state-warn-primary)}"
-  + ".ats-ask-empty{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px}"
-  + ".ats-ask-extend{position:relative;background:none;border:.5px solid "
-  + "var(--dsw-alias-border-l4);border-radius:8px;cursor:pointer;"
-  + "color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;"
-  + "padding:2px 20px;min-height:24px;box-sizing:border-box}"
-  + ".ats-ask-q{padding:2px 0}"
-  // 题间分隔（ASK-PANEL-READABILITY-022）：相邻两题之间一条分隔线——「还有题」
-  // 由标题摘要计数、题间分隔与 aria-setsize 三者承载，不加可见题位行。
-  + ".ats-ask-q + .ats-ask-q{border-top:.5px solid var(--dsw-alias-border-l4);margin-top:2px;padding-top:4px}"
-  + ".ats-ask-text{margin:0 0 4px}"
-  // 题型语境行（需求 5.7.7「单选／多选」）：紧跟题干、排在选项组之前，12px
-  // 次要文字色；与题干间距 2px、与选项组间距 4px（0.2.1 同款）。
-  + ".ats-ask-selecthint{margin:-2px 0 4px;font-size:12px;"
-  + "color:var(--dsw-alias-label-secondary)}"
-  + ".ats-ask-opts{position:relative;display:flex;flex-direction:column;gap:4px;margin-bottom:4px}"
-  + ".ats-ask-opt{display:flex;align-items:flex-start;gap:8px;text-align:left;"
-  + "border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;background:none;"
-  + "color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:13px;"
-  + "padding:6px 8px;min-height:24px;box-sizing:border-box}"
-  + ".ats-ask-opt:not([data-selected='true']):hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}"
-  + ".ats-ask-opt[data-selected='true'],.ats-ask-custom[data-selected='true']{"
-  + "background:color-mix(in srgb,var(--dsw-alias-brand-primary) 21%,var(--dsw-alias-bg-layer-3));"
-  + "border-color:var(--dsw-alias-brand-primary)}"
-  + ".ats-ask-opt:focus-visible,.ats-ask-optctl:focus-visible,"
-  + ".ats-ask-custom .ats-ask-input:focus-visible,"
-  + ".ats-ask-submit:focus-visible,.ats-ask-skip:focus-visible,"
-  + ".ats-ask-extend:focus-visible,.ats-ask-title:focus-visible,"
-  + ".ats-ask-dismiss:focus-visible"
-  + "{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}"
-  + ".ats-ask-mark{flex:none;width:14px;height:14px;margin-top:2px;box-sizing:border-box;"
-  + "border:1.5px solid var(--dsw-alias-label-secondary);border-radius:50%}"
-  + ".ats-ask-opt[data-multi='true'] .ats-ask-mark,"
-  + ".ats-ask-custom[data-multi='true'] .ats-ask-mark{border-radius:4px}"
-  + ".ats-ask-opt[data-selected='true'] .ats-ask-mark,"
-  + ".ats-ask-custom[data-selected='true'] .ats-ask-mark"
-  + "{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);"
-  + "box-shadow:inset 0 0 0 2.5px var(--dsw-alias-bg-layer-3)}"
-  + ".ats-ask-optbody{display:flex;flex-direction:column;gap:2px;min-width:0}"
-  + ".ats-ask-optlabel{color:var(--dsw-alias-label-primary)}"
-  + ".ats-ask-optdesc{color:var(--dsw-alias-label-secondary);font-size:12px}"
-  + ".ats-ask-custom{display:flex;flex-direction:column;align-items:stretch;gap:6px;"
-  + "border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;background:none;"
-  + "padding:6px 8px}"
-  + ".ats-ask-optctl{display:flex;align-items:flex-start;gap:8px;background:none;"
-  + "border:none;cursor:pointer;font:inherit;font-size:13px;padding:0;"
-  + "min-height:24px;box-sizing:border-box;color:var(--dsw-alias-label-primary)}"
-  // VIS-HOVER-01：自定义作答开关的悬停可辨识（文字色加深；无背景壳可亮）。
-  + ".ats-ask-optctl:hover{color:var(--dsw-alias-state-business-primary)}"
-  // 上下布局（需求 §4.2.2）：第一行选择控件与标题，输入框独占该项可用内容
-  // 宽度；多行编辑——初始可见至少三行（VIS-INPUT-01 两档字号下均成立：
-  // 6em − padding 12 − 边框 1 ≥ 3 × 1.5 × 字号——13px 档 78−13=65 ≥ 58.5、
-  // 16px 档 96−13=83 ≥ 72），长文本自动换行（pre-wrap），超出可见高度纵向滚动，可拖拽扩高。
-  + ".ats-ask-custom .ats-ask-input{flex:none;width:100%;min-height:6em;"
-  + "resize:vertical;overflow-y:auto;white-space:pre-wrap;word-break:break-word;"
-  + "line-height:1.5;margin-bottom:0}"
-  // 就近原因行两档（ASK-PANEL-READABILITY-022，设计 §4.1）：首看是中性引导色
-  //（「请选择…」在用户什么都没做时不该像出错）；只有指针按过禁用的提交按钮
-  //（attempted）且答案仍无效才转 data-tone='error' 的错误色。
-  + ".ats-ask-reason{color:var(--dsw-alias-label-secondary);font-size:12px;margin:4px 0 0}"
-  + ".ats-ask-reason[data-tone='error']{color:var(--dsw-alias-state-error-primary)}"
-  // 等待和已阅但仍未确认的操作都不能重复执行。
-  + ".ats-ask-note{margin:4px 0;font-size:12px}"
-  + ".ats-ask-note[data-tone='neutral']{color:var(--dsw-alias-label-secondary)}"
-  + ".ats-ask-submit[data-locked='stopped'],.ats-ask-skip[data-locked='stopped'],"
-  + ".ats-ask-submit[data-locked='offline'],.ats-ask-skip[data-locked='offline']"
-  + "{opacity:.5;cursor:not-allowed}"
-  // 在途等待阶段的锁（两个按钮）与加时按钮的两种锁同款外观（ASK-FEEDBACK-ACCESS-01）：
-  // 只改不透明度与光标，不改尺寸；静默阶段不带标注，外观不变。
-  + ".ats-ask-submit[data-locked='waiting'],.ats-ask-skip[data-locked='waiting'],"
-  + ".ats-ask-extend[data-locked]{opacity:.5;cursor:not-allowed}"
-  + ".ats-ask-input{width:100%;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);"
-  + "border-radius:8px;background:var(--dsw-alias-bg-layer-3);font:inherit;"
-  // VIS-INPUT-01 两档机制（默认安全档）：基础档 16px——iOS Safari 对 <16px
-  // 的聚焦输入自动放大页面；字号到 16px 即不触发（不得用禁用缩放替代这条）。
-  // 仅「细指针且可悬停」的环境降 13px（与题干/选项标题同级）——媒体查询只
-  // 保证指针与悬停组合、不保证设备形态，粗指针与不可判环境一律落基础档；
-  // 媒体块必须置于本基础规则之后（层叠生效前提，T24 另有位置断言）。
-  + "font-size:16px;padding:6px 8px;color:var(--dsw-alias-label-primary);margin-bottom:6px}"
-  + "@media (pointer:fine) and (hover:hover){.ats-ask-input{font-size:13px}}"
-  + '.ats-ask-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}'
-  + '.ats-ask-panel{overflow-wrap:anywhere;min-width:0}'
+  + "button.ats-ask-title[aria-expanded='false']::before{transform:rotate(-90deg)}"
+  + '.ats-ask-summary{font-size:12px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}'
+  + '.ats-ask-summary[data-late="true"]{color:var(--dsw-alias-state-warn-primary)}'
+  + '.ats-ask-extend,.ats-ask-pause{position:relative;background:none;border:.5px solid var(--dsw-alias-border-l4);'
+  + 'border-radius:8px;cursor:pointer;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;'
+  + 'padding:2px 20px;min-height:24px;box-sizing:border-box}'
+  + '.ats-ask-extend[data-locked],.ats-ask-pause[data-locked]{opacity:.5;cursor:not-allowed}'
+  + '.ats-ask-extend:disabled,.ats-ask-pause:disabled{color:var(--dsw-alias-label-tertiary);'
+  + 'border-color:var(--dsw-alias-border-l4);cursor:not-allowed}'
+  + '.ats-ask-q{padding:2px 0}'
+  + '.ats-ask-text{margin:0 0 4px;white-space:pre-wrap}'
+  + '.ats-ask-selecthint{margin:-2px 0 4px;font-size:12px;color:var(--dsw-alias-label-secondary)}'
+  + '.ats-ask-opts{position:relative;display:flex;flex-direction:column;gap:1px;margin:8px 0 0;padding:4px 12px}'
+  + '.ats-ask-opt{display:flex;align-items:flex-start;gap:8px;width:100%;min-width:0;text-align:left;'
+  + 'border:.5px solid transparent;border-radius:var(--dsw-radius-md,8px);background:transparent;'
+  + 'color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:14px;'
+  + 'padding:8px 12px 8px 8px;min-height:40px;box-sizing:border-box;'
+  + 'transition:background-color 120ms ease,border-color 120ms ease}'
+  + '.ats-ask-opt:not([data-selected="true"]):hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}'
+  + '.ats-ask-opt[data-selected="true"]{background:var(--dsw-alias-interactive-bg-hover);'
+  + 'border-color:var(--dsw-alias-border-l2)}'
+  + '.ats-ask-opt:focus-visible,.ats-ask-customrow:focus-within,.ats-ask-customblock:focus-within,'
+  + '.ats-ask-submit:focus-visible,.ats-ask-skip:focus-visible,.ats-ask-pagebtn:focus-visible,'
+  + '.ats-ask-extend:focus-visible,.ats-ask-pause:focus-visible,.ats-ask-title:focus-visible,'
+  + '.ats-ask-dismiss:focus-visible'
+  + '{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}'
+  + '.ats-ask-num{flex:0 0 20px;width:20px;height:20px;margin-top:2px;display:grid;place-items:center;'
+  + 'border:none;border-radius:var(--dsw-radius-xs,4px);background:var(--dsw-alias-bg-module-platform);'
+  + 'color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:18px;'
+  + 'box-sizing:border-box;padding:0}'
+  + 'button.ats-ask-num{cursor:pointer}'
+  + '.ats-ask-opt[data-selected="true"] .ats-ask-num,'
+  + '.ats-ask-customrow[data-selected="true"] .ats-ask-num'
+  + '{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-label-primary-foreground)}'
+  + '.ats-ask-opt[data-multi="true"] .ats-ask-num{background:var(--dsw-alias-bg-module-platform)}'
+  + '.ats-ask-opt[data-multi="true"][data-selected="true"] .ats-ask-num{background:var(--dsw-alias-label-primary)}'
+  + '.ats-ask-optbody{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}'
+  + '.ats-ask-optlabel{font-size:14px;line-height:24px;font-weight:500;color:var(--dsw-alias-label-primary);'
+  + 'white-space:pre-wrap}'
+  + '.ats-ask-optdesc{color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px;white-space:pre-wrap}'
+  + '.ats-ask-badge{padding:0 4px;border-radius:var(--dsw-radius-xs,4px);'
+  + 'background:var(--dsw-specific-sidebar-nav-item-active-accent,var(--dsw-alias-button-info-fill));'
+  + 'color:var(--dsw-alias-button-info-fill);font-size:11px;line-height:18px;font-weight:600}'
+  + '.ats-ask-customrow{display:flex;align-items:flex-start;gap:8px;width:100%;min-height:40px;flex-shrink:0;'
+  + 'padding:8px 12px 8px 8px;border:.5px solid transparent;border-radius:var(--dsw-radius-md,8px);'
+  + 'transition:background-color 120ms ease,border-color 120ms ease}'
+  + '.ats-ask-customrow[data-selected="true"],.ats-ask-customrow:focus-within{'
+  + 'background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l2)}'
+  + '.ats-ask-customblock{margin:0 12px;min-height:64px;flex-shrink:0;padding:8px 12px;'
+  + 'border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-lg,10px);'
+  + 'background:var(--dsw-alias-bg-module-platform)}'
+  + '.ats-ask-customblock:focus-within{border-color:var(--dsw-alias-state-business-primary)}'
+  + '.ats-ask-customrow .ats-ask-input,.ats-ask-customblock .ats-ask-input{flex:1;width:100%;min-height:72px;'
+  + 'max-height:144px;resize:vertical;overflow-y:auto;white-space:pre-wrap;word-break:break-word;'
+  + 'line-height:1.5;margin-bottom:0}'
+  + '.ats-ask-reason{color:var(--dsw-alias-label-secondary);font-size:12px;margin:4px 0 0}'
+  + '.ats-ask-reason[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}'
+  + '.ats-ask-skipped{color:var(--dsw-alias-label-secondary);font-size:12px;margin:4px 0 0}'
+  + '.ats-ask-egg{color:var(--dsw-alias-label-secondary);font-size:12px;margin:4px 0 0}'
+  + '.ats-ask-note{margin:4px 0;font-size:12px}'
+  + '.ats-ask-note[data-tone="neutral"]{color:var(--dsw-alias-label-secondary)}'
+  + '.ats-ask-submit[data-locked="stopped"],.ats-ask-skip[data-locked="stopped"],'
+  + '.ats-ask-submit[data-locked="offline"],.ats-ask-skip[data-locked="offline"]'
+  + '{opacity:.5;cursor:not-allowed}'
+  + '.ats-ask-submit[data-locked="waiting"],.ats-ask-skip[data-locked="waiting"]'
+  + '{opacity:.5;cursor:not-allowed}'
+  + '.ats-ask-input{width:100%;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);'
+  + 'border-radius:8px;background:var(--dsw-alias-bg-layer-3);font:inherit;'
+  + 'font-size:16px;padding:6px 8px;color:var(--dsw-alias-label-primary);margin-bottom:6px}'
+  + '@media (pointer:fine) and (hover:hover){.ats-ask-input{font-size:13px}}'
   + '.ats-ask-text,.ats-ask-optlabel,.ats-ask-optdesc{white-space:pre-wrap}'
   + '.ats-ask-left{flex-wrap:wrap;min-width:0}'
-  + '.ats-ask-row>.ats-ask-left{flex:1 0 auto;max-width:100%;justify-content:flex-end}'
-  + '.ats-ask-row>.ats-ask-submit,.ats-ask-row>.ats-ask-skip{flex:0 1 auto;min-width:0}'
+  + '.ats-ask-left{margin-left:auto;color:var(--dsw-alias-label-secondary);font-size:12px;'
+  + 'display:inline-flex;align-items:center;gap:8px}'
   + ".ats-ask-submit{position:relative;border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;"
   + "background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-layer-3);"
-  // VIS-ACTION-TIER-01：44px 操作档（提交）——与「不答」同排同高；主次差
-  // 异只走底色与描边。
   + "cursor:pointer;font:inherit;font-size:13px;padding:4px 20px;"
-  + "min-height:44px;box-sizing:border-box}"
-  // 禁用态可辨认（ASK-FEEDBACK-ACCESS-01）：未选答案等原生禁用情形下，提交不再
-  // 保持实心主按钮外观——改为页面底色、常规描边与第三级文字色（设置页禁用输入
-  // 同色）；「不答」「增加等待时间」原生禁用时同样降为第三级文字色。只改底色／
-  // 文字色／描边／光标，不改尺寸与位置；上方 :focus-visible 规则不受影响。
+  + "min-height:44px;box-sizing:border-box;white-space:nowrap}"
   + ".ats-ask-submit:disabled{background:var(--dsw-alias-bg-layer-3);"
   + "color:var(--dsw-alias-label-tertiary);border-color:var(--dsw-alias-border-l4);"
   + "cursor:not-allowed}"
-  + ".ats-ask-skip:disabled,.ats-ask-extend:disabled{color:var(--dsw-alias-label-tertiary);"
-  + "border-color:var(--dsw-alias-border-l4);cursor:not-allowed}"
-  // VIS-ACTION-TIER-01：44px 操作档（不答）——与提交同排同高，不以缩小提交
-  // 点击区换取外观一致（同档抬升）；差异只走底色与描边。
   + ".ats-ask-skip{position:relative;border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;"
   + "background:none;color:var(--dsw-alias-label-secondary);cursor:pointer;"
-  + "font:inherit;font-size:13px;padding:4px 20px;min-height:44px;box-sizing:border-box}"
-  // 等待反馈（ASK-ACTION-FEEDBACK-01 设计 §3.8）：三个按钮相对定位，等待图标绝对
-  // 定位在按钮的起始内边距（20 px）里——10 px 环、距内缘 5 px、垂直居中，不占流内
-  // 宽度；标签外面包一层不换行的文字节点。静默、等待、提示三个阶段之间按钮的
-  // 宽度、高度、内边距与标签位置都不变。图标用当前文字色；旋转只在用户没有要求
-  // 减少动态效果时运行。左右内边距同时加大，环与标签保留≥4px 间隙（N4）。
-  + ".ats-ask-label{white-space:nowrap}"
+  + "font:inherit;font-size:13px;padding:4px 20px;min-height:44px;box-sizing:border-box;white-space:nowrap}"
+  + '.ats-ask-label{white-space:nowrap}'
   + ".ats-ask-wait{position:absolute;left:5px;top:50%;width:10px;height:10px;"
   + "margin-top:-5px;box-sizing:border-box;border:1.5px solid currentColor;"
   + "border-right-color:transparent;border-radius:50%}"
   + "@media (prefers-reduced-motion:no-preference){.ats-ask-wait{"
   + "animation:ats-ask-wait-spin .8s linear infinite}"
-  + ".ats-ask-title::before{transition:transform .12s ease}}"
+  + "button.ats-ask-title::before{transition:transform .12s ease}}"
   + "@keyframes ats-ask-wait-spin{to{transform:rotate(360deg)}}"
-  + ".ats-ask-left{margin-left:auto;color:var(--dsw-alias-label-secondary);font-size:12px;"
-  + "display:inline-flex;align-items:center;gap:8px}"
   + ".ats-ask-expired{color:var(--dsw-alias-state-warn-primary);font-size:12px}"
-  // N1（ASK-CONTRAST-01）：浅色主题下宿主 warn 文本色 #f59e0b 落在白/浅底上
-  // 仅 2.15:1（可补答摘要与「上次确认的截止时间」都受影响）。浅色下与黑混合
-  // 40%（对白底约 5:1，对浅层底约 4.9:1）；深色主题下宿主 warn 文本本身已达
-  // 6.49:1，保持原色。
   + "body:not([data-ds-dark-theme]) .ats-ask-summary[data-late='true'],"
   + "body:not([data-ds-dark-theme]) .ats-ask-expired{"
   + "color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 60%,black)}"
-  // 可补答标记（需求 5.7.7）：文字徽标＋说明行——区分不靠唯一颜色（文字自足）。
   + ".ats-ask-late{border:.5px solid var(--dsw-alias-border-l4);border-radius:6px;"
   + "padding:1px 6px;font-size:12px;color:var(--dsw-alias-label-secondary)}"
-  // 提问记录状态名（需求 5.7.8）：与「可补答」并列的次要文字，不抢说明行。
   + ".ats-ask-transcript{color:var(--dsw-alias-label-secondary);font-size:12px}"
   + ".ats-ask-latenote{color:var(--dsw-alias-label-secondary);font-size:12px}"
   + ".ats-ask-failed{color:var(--dsw-alias-state-error-primary);font-size:12px;margin:4px 0}"
-  // 12 px 错误文字在深色主题的对比度（ASK-FEEDBACK-ACCESS-01）：宿主错误色在深色主题
-  // 下是 #f25a5a，在深色背景 rgb(53,54,56) 上只有 3.68:1，低于小字要求的 4.5:1。
-  // 深色主题（宿主以 body[data-ds-dark-theme] 标记，与宿主自己的深色规则同一判据）
-  // 下把错误色向白色掺 35%（约 #f79494，对同一背景约 5.5:1）；浅色主题不变。
-  // 弱化的出路行（howto）用次要文字色，不在此列。
   + "body[data-ds-dark-theme] .ats-ask-failed:not(.ats-ask-howto)"
   + "{color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 65%,white)}"
   + "body[data-ds-dark-theme] .ats-ask-reason[data-tone='error']"
   + "{color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 65%,white)}"
-  // 状态格（需求 4.2.5「等待反馈本身不改变按钮尺寸、位置或换行」）：题卡动作行下与
-  // 面板标题行下的一层网格，占位与行叠在同一格。占位（.ats-ask-reserve，不带结果行
-  // 的类名与行类别）不可见、不收指针，文字取 data-text 的生成内容——与真行同一套
-  // 字号、行高与可用宽度，折行数一致，格高恒等于其中最高的一份。格内的行只留上边
-  // 距（本节规则排在结果行与错误行规则之后，同优先级时后者胜）：单行行高与占位
-  // 相同，提示行出现与撤掉时题卡与面板的高度都不变。
   + ".ats-ask-hintslot{display:grid}"
   + ".ats-ask-hintslot>*{grid-area:1/1;min-width:0}"
   + ".ats-ask-hintslot .ats-ask-reserve{visibility:hidden;pointer-events:none;"
@@ -6856,22 +7031,25 @@ var ASK_CSS = ""
   + ".ats-ask-hintslot .ats-ask-reserve::before{content:attr(data-text)}"
   + ".ats-ask-slotbody>*{margin:4px 0 0}"
   + ".ats-ask-slotbody>*+*{margin-top:4px}"
-  // 丢失名单的出路行（需求 5.7.7 lostRetryPanel 等）：从属其报错行的弱化行。
-  // 12px 普通文字用次要文字色（VIS-CONTRAST-01：tertiary 在浅底约 3.7:1，不足
-  // 4.5:1；深色主题下也不参与错误色提亮，设计 §4.3）。
   + ".ats-ask-howto{color:var(--dsw-alias-label-secondary)}"
   + ".ats-ask-dismiss{margin-left:8px;padding:0 8px;font-size:13px;"
   + "min-height:24px;box-sizing:border-box;"
   + "border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;"
   + "background:none;color:var(--dsw-alias-label-secondary);cursor:pointer}"
-  // 视觉隐藏的播报区域（ASK-ANNOUNCE-01）：几何裁剪隐藏（1px＋clip-path），
-  // 读屏可得、视觉无感；无任何颜色引用。
   + ".ats-ask-sr{position:absolute;width:1px;height:1px;margin:-1px;"
   + "overflow:hidden;clip-path:inset(50%);white-space:nowrap}"
-  + ".ats-ask-morebelow{flex:none;margin:0;padding:3px 0 0;font-size:12px;"
-  + "color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-3);pointer-events:none}"
+  + "@media (max-width:720px){"
+  + ".ats-ask-head{padding:10px 12px 0 18px}"
+  + ".ats-ask-headrows,.ats-ask-toastrow{padding-left:12px;padding-right:12px}"
+  + ".ats-ask-body{padding-left:12px;padding-right:12px}"
+  + ".ats-ask-title{font-size:15px;line-height:21px}"
+  + ".ats-ask-opt,.ats-ask-customrow{padding:8px 6px}"
+  + ".ats-ask-foot{align-items:flex-end;padding:0 10px}}"
   + "@media (pointer: coarse), (any-pointer: coarse){"
-  + ".ats-ask-extend,.ats-ask-opt,.ats-ask-optctl,.ats-ask-title,.ats-ask-dismiss{min-height:44px;padding-top:8px;padding-bottom:8px}}"
+  + ".ats-ask-extend,.ats-ask-pause,.ats-ask-pagebtn,.ats-ask-opt,.ats-ask-title,.ats-ask-dismiss{"
+  + "min-height:44px;padding-top:8px;padding-bottom:8px}}"
+  + "@media (prefers-reduced-motion: reduce){.ats-ask-opt,.ats-ask-customrow{transition:none}}";
+
 
 /** 在途登记所处阶段（ASK-ACTION-FEEDBACK-01 设计 §3.3）：quiet——不足等待图标时点，
  *  按钮外观与可用态相同；waiting——按钮内出等待图标；hint——出中性提示行，等待图标
@@ -6885,7 +7063,9 @@ function askStageOf(at, now) {
 
 function askUnconfirmedKey(action) {
   return action === "ignore" ? "ask.ignoreFailed"
-    : action === "extend" ? "ask.extendFailed" : "ask.callFailed";
+    : action === "extend" ? "ask.extendFailed"
+      : action === "pause" ? "ask.pauseFailed"
+        : action === "resume" ? "ask.resumeFailed" : "ask.callFailed";
 }
 
 /** 按钮内的等待图标（等待阶段才有）：对辅助技术隐藏，旋转与否由样式表按用户的
@@ -6893,17 +7073,22 @@ function askUnconfirmedKey(action) {
 function askWaitIcon(waiting) {
   return waiting ? React.createElement("span", { className: "ats-ask-wait", "aria-hidden": "true" }) : null;
 }
+/** 官方标签的推荐后缀：显示时去掉，提交仍用服务端原文标签（设计 13.2.3）。 */
+var ASK_RECOMMENDED_SUFFIX = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i;
+function askOptionDisplay(label) {
+  var text = typeof label === "string" ? label : "";
+  return ASK_RECOMMENDED_SUFFIX.test(text)
+    ? { label: text.replace(ASK_RECOMMENDED_SUFFIX, ""), recommended: true }
+    : { label: text, recommended: false };
+}
+
 function AskItem(props) {
   var item = props.item;
   var t = props.t;
   var ask = props.ask;
   var multi = item.multiSelect === true;
-  // 选择状态（需求 §4.2.1）：预设项集合 + 自定义项独立选中位。单选（multiSelect
-  // 缺省 false）点任一项是**替换**并清自定义选中；多选各自切换、互不清除——
-  // 与原生 user-questions 的 choose() 同语义。预设项以题内选项序号为身份
-  // （RA-OPTION-IDENTITY）：options 顺序由服务端接单冻结副本提供、跨快照稳定
-  // （item 以 batchId/questionId 挂键，刷新不重建组件），同标签不同说明的选项
-  // 各自独立选中；提交载荷 selected 即序号数组（wire 契约见 ASK_REMOTE 注释）。
+  // 选择状态（需求 4.2.1）：预设项集合 + 自定义项独立选中位。单选点任一项是
+  // 替换并清自定义选中；多选各自切换、互不清除。选项身份＝题内序号。
   var reducer = function (state, action) {
     if (action.type === "preset") {
       if (action.multiSelect === true) {
@@ -6922,20 +7107,20 @@ function AskItem(props) {
     return state;
   };
   var pair = React.useReducer(reducer, (function () {
-    // 当前页面内按会话与题目恢复选择；整页刷新后按题恢复选择与草稿，不自动提交。
     var saved = typeof ask?.actions?.draftOf === "function" ? ask.actions.draftOf(item) : null;
     return { presets: new Set(saved?.selected ?? []), custom: saved?.custom === true };
   })());
   var selection = pair[0];
   var rawDispatch = pair[1];
+  var skipped = (typeof ask?.actions?.draftOf === "function" ? ask.actions.draftOf(item) : null)?.skipped === true;
   var dispatch = function (action) {
-    // 写回模型：先按同一 reducer 算出下一选择态，随本地 dispatch 同步落记录
-    //（记录是控件外的权威——组件卸载/重挂由它还原）。选择变化复位尝试位。
+    // 写回模型：先按同一 reducer 算出下一选择态，随本地 dispatch 同步落记录。
     var next = reducer(selection, action);
     rawDispatch(action);
-    setAttempted(false);
+    if (typeof props.onEdited === "function") props.onEdited();
     if (typeof ask?.actions?.noteDraft === "function") {
-      ask.actions.noteDraft(item, { selected: Array.from(next.presets), custom: next.custom });
+      // 任何作答编辑立即清除跳过状态（13.2.2）；再次点「跳过」才重新标记。
+      ask.actions.noteDraft(item, { selected: Array.from(next.presets), custom: next.custom, skipped: false });
     }
   };
   // 取消选择仍保留草稿，但不提交。点击输入框或输入非空白文本后重新选中。
@@ -6945,34 +7130,14 @@ function AskItem(props) {
   })());
   var draft = draftPair[0];
   var rawSetDraft = draftPair[1];
-  // 「尝试过」位（ASK-PANEL-READABILITY-022，设计 §4.1）：指针按过禁用的提交按钮才
-  // 置真——原因行据此从中性引导转错误色并加 aria-invalid；选择或自定义文本变化
-  // 时复位（设计 §5.3：T F F → 引导句＋错误色，F F F → 引导句中性）。
-  var attemptedPair = React.useState(false);
-  var attempted = attemptedPair[0];
-  var setAttempted = attemptedPair[1];
   var setDraft = function (value) {
     rawSetDraft(value);
-    setAttempted(false);
+    if (typeof props.onEdited === "function") props.onEdited();
     if (typeof ask?.actions?.noteDraft === "function") {
-      ask.actions.noteDraft(item, { draft: value });
+      ask.actions.noteDraft(item, { draft: value, ...(value.trim() !== "" ? { skipped: false } : {}) });
     }
   };
-  var busyRef = React.useRef(false);
-  var rerender = React.useState(0)[1];
-  // 本地只防同步重入。回执未确认时由模型锁住同题，保留按钮焦点。
-  var lockOpId = props.pendingOp !== undefined && props.pendingOp !== null
-    ? props.pendingOp.operationId : (props.lockOpId ?? null);
-  var stoppedLocked = (props.pendingOp === undefined || props.pendingOp === null) && lockOpId !== null;
-  var pendingHere = !!props.pendingOp;
-  var submitPending = pendingHere && props.pendingOp.action === "answer";
-  var skipPending = pendingHere && props.pendingOp.action === "ignore";
-  // 输入法组合状态（ASK-IME-SUBMIT-01）：每题独立（每题一个 AskItem 实例）。
-  // ref 供事件回调与 submit 复查读（组合位的置/复位不受渲染批影响），镜像 state
-  // 供按钮/原因行/data-composing 渲染。compositionstart 同步置位（React 离散事件
-  // 同步派发）；compositionend 与 onBlur 都复位且幂等共存——失焦即组合终结，
-  // 个别引擎失焦不派发 compositionend 时提交限制不致卡死；compositionupdate 不
-  // 单独建状态（中间文本经下方 onChange 进草稿，无需跟踪）。
+  // 输入法组合状态：每题独立；组合期只禁用提交，跳过仍可用（需求 4.2.4）。
   var composingRef = React.useRef(false);
   var composingPair = React.useState(false);
   var composing = composingPair[0];
@@ -6985,226 +7150,133 @@ function AskItem(props) {
     compositionEnd.current = setTimeout(() => {
       composingRef.current = false;
       setComposing(false);
+      props.onComposing?.(false);
     }, 0);
   }
-  // 手势组合位（ASK-COMPOSITION-GESTURE，需求 §4.2.4 组合期行）：提交按钮
-  // pointerdown 时抄录当前组合位与**该手势的指针身份**——指针事件先于
-  // mousedown→blur 到达，抄到的值代表「本次手势开始时是否处于组合期」。组合期
-  // 按下按钮、按下使输入框失焦后，blur/compositionend 只复位当前组合位，同一
-  // 手势抬起派发的 click 由 submit() 复查此位当场拒绝（保留草稿与已选项，不
-  // 排队补发）。位在该**同一指针**的结束事件后清空：清位经 document 级
-  // pointerup/pointercancel 捕获监听按 pointerId 匹配（多点触控时另一指针的
-  // 抬起不得清掉仍按在按钮上的那次组合手势——否则该手势随后抬起派发的 click
-  // 会在组合已结束后被误放行；鼠标恒为同一常量 pointerId，行为与单指针一致）
-  // 加宏任务延迟：click 在 pointerup 之后同步派发，清位必须排在 click 之后
-  // （setTimeout(0)）；监听器与未触发的清位定时器随组件卸载成对清理，不泄
-  // 漏。抄录时同时撤销未触发的清位定时器——上一手势的清位不得抹掉新手势刚抄录
-  // 的值（两次按下之间该定时器可能仍未运行）。被中断的手势（按下后拖离、无
-  // click）不残留影响键盘提交——键盘激活按钮不产生指针事件，无从刷新此位。
-  var gestureComposingRef = React.useRef(false);
-  var gesturePointerIdRef = React.useRef(null);
-  var gestureClearTimerRef = React.useRef(null);
-  function recordGestureComposing(event) {
-    if (gestureClearTimerRef.current !== null) {
-      window.clearTimeout(gestureClearTimerRef.current);
-      gestureClearTimerRef.current = null;
-    }
-    gestureComposingRef.current = composingRef.current;
-    gesturePointerIdRef.current = event?.pointerId ?? null;
+  function startComposition(event) {
+    edit(event);
+    clearTimeout(compositionEnd.current);
+    composingRef.current = true;
+    setComposing(true);
+    props.onComposing?.(true);
   }
-  React.useEffect(function () {
-    if (typeof document === "undefined") return; // 无 DOM 环境（无头测试）不挂监听
-    function scheduleGestureClear(event) {
-      // 只认同一指针的结束：他指针的 pointerup/pointercancel 不清仍按住的手势位。
-      if ((event?.pointerId ?? null) !== gesturePointerIdRef.current) return;
-      if (gestureClearTimerRef.current !== null) return;
-      gestureClearTimerRef.current = window.setTimeout(function () {
-        gestureClearTimerRef.current = null;
-        gestureComposingRef.current = false;
-        gesturePointerIdRef.current = null;
-      }, 0);
-    }
-    document.addEventListener("pointerup", scheduleGestureClear, true);
-    document.addEventListener("pointercancel", scheduleGestureClear, true);
-    return function () {
-      document.removeEventListener("pointerup", scheduleGestureClear, true);
-      document.removeEventListener("pointercancel", scheduleGestureClear, true);
-      if (gestureClearTimerRef.current !== null) {
-        window.clearTimeout(gestureClearTimerRef.current);
-        gestureClearTimerRef.current = null;
-      }
-    };
-  }, []);
-  // 面板统一按服务端取时和本地单调时间更新读数。只有服务端确认到期后才能补答。
-  var deadlineNode = null;
-  if (item.expiresAt !== undefined && item.expiresAt !== null && Number.isFinite(item.expiresAt)) {
-    var leftMs = item.expiresAt - props.serverNow;
-    var inWindow = item.phase !== "expired" && leftMs > 0;
-    if (item.phase === 'settling') {
-      deadlineNode = React.createElement('span', { className: 'ats-ask-left' }, t('ask.submitBlocked'));
-    } else if (props.offline === true) {
-      // 离线时只显示上次确认的截止时间，不按缓存时间跑倒计时。
-      deadlineNode = React.createElement("span", {
-        className: "ats-ask-left ats-ask-expired"
-      }, t("ask.deadline.last").replace("{截止时间}", formatDeadline(item.expiresAt, props.langTag)));
-    } else if (props.stateStale === true) {
-      // 读取失败（stale，设计 §4.4／§5.1）：期限显示「上次确认的截止时间」，
-      // 不按缓存时间跑倒计时——缓存数字不作实时读数（需求 §5.7.7）。
-      deadlineNode = React.createElement("span", {
-        className: "ats-ask-left ats-ask-expired"
-      }, t("ask.deadline.last").replace("{截止时间}", formatDeadline(item.expiresAt, props.langTag)));
-    } else if (inWindow) {
-      // 正常计时只显示剩余时长。
-      deadlineNode = React.createElement("span", {
-        className: "ats-ask-left"
-      },
-        t("ask.deadline").replace("{时间}", formatSeconds(leftMs, t)));
-    } else if (item.phase !== 'expired') {
-      deadlineNode = React.createElement('span', { className: 'ats-ask-left' }, t('ask.deadline.unknown'));
-    } else {
-      deadlineNode = React.createElement("span", { className: "ats-ask-left ats-ask-expired" },
-        React.createElement("span", { className: "ats-ask-late" }, t("ask.item.late")),
-        // 提问记录状态（需求 5.7.8；ASK-TRANSCRIPT-STATUS-01）：到期未答的题仍在面板，
-        // 在「可补答」标记旁以次要文字标出「未作答（等待已结束）」，说明行照旧并存。
-        React.createElement("span", {
-          className: "ats-ask-transcript", "data-transcript": "expired"
-        }, t("ask.transcriptExpired")),
-        React.createElement("span", { className: "ats-ask-latenote" }, t("ask.item.lateNote")));
-    }
-  } else {
-    deadlineNode = React.createElement("span", { className: "ats-ask-left ats-ask-expired" },
-      t("ask.deadline.unknown"));
+  // 自动加时只认可信的用户事件；程序派发、草稿恢复与程序恢复焦点都不触发。
+  function edit(event) {
+    if (event !== undefined && event !== null && event.isTrusted === false) return;
+    props.onAutoExtend?.();
   }
-  // 有效性（需求 §4.2.4）：无选中项不可提交；选中的自定义文本去首尾空白后为空
-  // 同样不可提交——多选已选预设项也不能掩盖。空白检查只判有效性，不改写文本。
-  var hasAnswer = selection.presets.size > 0 || selection.custom;
-  var customBlank = selection.custom && draft.trim() === "";
-  var valid = hasAnswer && !customBlank;
-  function submit() {
-    // 组合期复查（ASK-IME-SUBMIT-01＋ASK-COMPOSITION-GESTURE）：平台层 disabled
-    // 拦住全部用户入口，这里再读两个 ref 承接残余——composingRef（当前组合位）
-    // 覆盖组合仍在进行时的程序化点击：compositionstart 与下一次渲染之间微窗口内
-    // 的点击、对 disabled 元素直接 dispatchEvent/click() 的合成路径（disabled 元
-    // 素不收用户事件，程序分发仍可触达监听器）；gestureComposingRef（手势组合
-    // 位）覆盖组合期开始的手势——按下使输入框失焦、当前组合位已复位后，同一手
-    // 势的迟到 click 仍拒绝。被拒动作当场终结，保留草稿与选择，无补发队列。
-    // 在途锁（设计 §4.5）：回执未确认期间 pendingOp 在场，同题不得二次提交——
-    // 平台层 disabled 之外再复查一次（承接程序化点击）。
-    if (props.stateUnverified || !props.canAnswer || busyRef.current || composingRef.current || gestureComposingRef.current || !valid
-      || lockOpId !== null || props.offline === true) return;
-    busyRef.current = true;
-    rerender(function (n) { return n + 1; });
-    // 载荷只含当前选中的预设项与选中且有效的自定义原文（需求 §4.2.4）。
-    ask.actions.answer(
-      item,
-      [...selection.presets],
-      selection.custom ? draft : undefined,
-      function () { busyRef.current = false; rerender(function (n) { return n + 1; }); }
-    );
-  }
-  function skip() {
-    // 在途锁同 submit（设计 §4.5：题有在途提交／不答，两钮同锁）。
-    if (props.stateUnverified || !props.canIgnore || busyRef.current || lockOpId !== null || props.offline === true) return;
-    busyRef.current = true;
-    rerender(function (n) { return n + 1; });
-    ask.actions.ignore(item, function () {
-      busyRef.current = false;
-      rerender(function (n) { return n + 1; });
-    });
-  }
-  const submitRef = React.useRef(null);
-  function noteAttempt(event) {
-    const rect = submitRef.current?.getBoundingClientRect();
-    if (rect && !valid && !composing && !props.stateUnverified && event.clientX >= rect.left && event.clientX <= rect.right
-      && event.clientY >= rect.top && event.clientY <= rect.bottom) setAttempted(true);
-  }
-  const answerRejected = props.answerRejected;
-  React.useEffect(() => { if (answerRejected) setAttempted(true); }, [answerRejected]);
-  const pointer = React.useRef(false);
-  function edit(event) { if (event.isTrusted) props.onAutoExtend(); }
   var ids = askDomIds(item);
   var questionDomId = ids.question;
   var optionRole = multi ? "checkbox" : "radio";
-  var customOn = function () { dispatch({ type: "customOn", multiSelect: multi }); };
-  // 自定义项收起／展开（设计 §4.2，需求 4.2.2 行 489）：没有预设选项时直接展示
-  // 输入框（不要求先展开，展示本身不等于选中）；有预设时只在选中或有草稿时展开
-  //——不隐藏功能，比现状多一次点击换回每题约 110px。
   var presetCount = Array.isArray(item.options) ? item.options.length : 0;
-  var customExpanded = presetCount === 0 || selection.custom === true || draft !== "";
+  var customBlock = presetCount === 0;
+  var selectedPresets = selection.presets;
+  // 有效性（需求 4.2.4）：无选中项，或选中的自定义文本去首尾空白后为空，都不可提交。
+  var hasAnswer = selectedPresets.size > 0 || selection.custom;
+  var customBlank = selection.custom && draft.trim() === "";
+  var valid = hasAnswer && !customBlank;
+  var placeholder = customBlock ? t("ask.customPlaceholder")
+    : selection.custom ? t("ask.customPlaceholder") : t("ask.customEntry");
+  var customOn = function () { dispatch({ type: "customOn", multiSelect: multi }); };
   var options = (Array.isArray(item.options) ? item.options : []).map(function (option, index) {
-    // 选项身份＝题内序号（RA-OPTION-IDENTITY）：key/选中判定/动作载荷都用序号
-    // ——同标签不同说明的选项各自独立（React 重复 key 消除、aria-checked 逐钮
-    // 独立）；可用名称靠选项体自含的说明文本区分（A10）。
-    var on = selection.presets.has(index);
+    var on = selectedPresets.has(index);
+    var display = askOptionDisplay(option?.label);
     return React.createElement("button", {
       key: "opt-" + index, type: "button", className: "ats-ask-opt",
       role: optionRole, "aria-checked": on ? "true" : "false",
       "data-selected": on ? "true" : "false", "data-multi": multi ? "true" : "false",
-      onClick(event) { edit(event); dispatch({ type: 'preset', index, multiSelect: multi }); }
+      onClick(event) {
+        edit(event);
+        dispatch({ type: "preset", index, multiSelect: multi });
+        // 单选指针点选后自动切到本批下一题；键盘激活（detail === 0）不切。
+        if (!multi && event?.detail > 0) props.onAdvance?.();
+      }
     },
-      React.createElement("span", { className: "ats-ask-mark", "aria-hidden": "true" }),
+      React.createElement("span", {
+        className: "ats-ask-num", "aria-hidden": "true"
+      }, multi && on ? "✓" : String(index + 1)),
       React.createElement("span", { className: "ats-ask-optbody" },
-        React.createElement("span", { className: "ats-ask-optlabel" }, index + 1, ". ", option.label),
-        typeof option.description === "string" && option.description !== ""
+        React.createElement("span", { className: "ats-ask-optlabel" },
+          display.label,
+          display.recommended
+            ? React.createElement("span", { className: "ats-ask-badge" }, t("ask.recommended"))
+            : null),
+        typeof option?.description === "string" && option.description !== ""
           ? React.createElement("span", { className: "ats-ask-optdesc" }, option.description)
           : null));
   });
-  // data-composing 是浏览器探针的组合态锚点（ASK-IME-SUBMIT-01）——探针据此断
-  // 言组合期提交钮禁用与 compositionend 后复位，无需猜内部状态。
-  // 题组属性（设计 §4.3「多题可发现性」）：role=group＋aria-labelledby 指向题干、
-  // aria-posinset／aria-setsize 给读屏题位与总数（不产生可见文字，不加题位行）。
-  var pendingOp = props.pendingOp;
-  const stage = pendingOp ? askStageOf(pendingOp.at, Date.now()) : 'quiet';
-  const waiting = stage === 'waiting';
-  // 等待反馈只带在被点击的那个按钮上（需求 5.7.7「辅助技术能识别当前动作及等待
-  // 状态」）：在途登记是哪个按钮的动作，哪个才出图标与等待属性，也只有它带这次
-  // 操作编号的 data-pending；同题被互斥锁住的另一个只带 aria-disabled。两个按钮
-  // 都带等待状态时，读屏分不清正在执行的是提交还是不答。
-  var pendingSkip = pendingOp !== undefined && pendingOp !== null && pendingOp.action === "ignore";
-  var submitWaiting = waiting && !pendingSkip;
-  var skipWaiting = waiting && pendingSkip;
-  // 已阅的未确认操作继续防重复，直到查到原操作的可靠结果。
-  var lockMark = props.offline === true ? "offline"
-    : props.restoring ? "waiting" : stoppedLocked ? "stopped"
-    : lockOpId !== null && pendingHere && stage !== "quiet" ? "waiting" : undefined;
-  // 就近原因行只看当前的组合位与有效性，不看本题是否有操作在途：没选选项就点
-  //「不答」时它照常留在原位——随在途退场会让题卡矮一行，其上的题面与按钮随之
-  // 挪动（需求 4.2.5「等待反馈本身不改变按钮尺寸、位置或换行」）。
-  var reasonShown = composing || !valid;
+  var reasonShown = !skipped && (composing || !valid);
   var reasonNode = !reasonShown ? null
     : React.createElement("p", {
       className: "ats-ask-reason", id: ids.reason,
-      // 引导／错误分档（设计 §4.1）：按过禁用提交且仍无效 → 错误色；组合句恒中性。
-      "data-tone": attempted && !composing ? "error" : "guide"
+      "data-tone": props.attempted && !composing ? "error" : "guide"
     },
-      // 就近原因（需求 5.7.7）：组合期优先于空白自定义/未选择——用户先完成
-      // 输入，再谈有效性。无预设题没有可取消的预设项，按无预设两档取已核准原文：
-      // 草稿去首尾空白后非空且自定义项未选中 → 要求选中；其余（未选中且空白、
-      // 已选中但空白或纯空格）→ 要求填写。不得落回带「取消选择」的
-      // ask.needCustom／ask.needAnswer*（设计 §4.3 无预设原因行分档）。
       t(composing ? "ask.composing"
         : presetCount === 0
           ? (!selection.custom && draft.trim() !== ""
             ? "ask.noPresetNeedSelect" : "ask.noPresetNeedAnswer")
           : customBlank ? "ask.needCustom"
             : multi ? "ask.needAnswerMulti" : "ask.needAnswer"));
-  // 按钮的可及说明（设计 §6、§3.9）：结果行（提示行、确认行）与本题的动作故障行
-  // （回执行 id 按会话／动作／批次／题四元组拼，不同题不共用）一起经
-  // aria-describedby 关联——键盘与读屏用户按锁定或禁用的按钮，仍能取得同一句说明。
-  var resultIds = [
-    props.offline === true && props.offlineId ? props.offlineId : null,
-    props.restoring ? props.reconnectedId : null,
-    ...(Array.isArray(props.faultIds) ? props.faultIds : [])
-  ];
-  // 提交按钮另挂就近原因行（需求 5.7.7）：组合期与空白自定义／未选择的原因句。
-  var describedBy = askDescribedBy([reasonNode !== null ? ids.reason : null, ...resultIds]);
-  // 不答按钮不挂答案有效性的原因行（与「不答」无关），只指向结果行与故障行。
-  var skipDescribedBy = askDescribedBy(resultIds);
+  var skipDraftNode = skipped
+    ? React.createElement("p", { className: "ats-ask-skipped" }, t("ask.skipDraft"))
+    : null;
+  var eggNode = draft === "Skipped by the user"
+    ? React.createElement("p", { className: "ats-ask-egg" }, t("ask.egg"))
+    : null;
+  // 结算中与可补答两态仍在题内；运行态倒计时已移到固定头部（13.2.4）。
+  var deadlineNode = null;
+  if (item.phase === "settling") {
+    deadlineNode = React.createElement("span", { className: "ats-ask-left" }, t("ask.submitBlocked"));
+  } else if (item.phase === "expired") {
+    deadlineNode = React.createElement("span", { className: "ats-ask-left ats-ask-expired" },
+      React.createElement("span", { className: "ats-ask-late" }, t("ask.item.late")),
+      React.createElement("span", { className: "ats-ask-transcript", "data-transcript": "expired" },
+        t("ask.transcriptExpired")),
+      React.createElement("span", { className: "ats-ask-latenote" }, t("ask.item.lateNote")));
+  }
+  // 自定义控件：有预设时一行内联输入（多选左侧徽章可切换选中位，单选留空位）；
+  // 没有预设时整块多行输入，展示本身不等于已选中。
+  var customInput = React.createElement("textarea", {
+    key: "custom-input", className: "ats-ask-input", rows: 3, value: draft,
+    id: ids.custom,
+    placeholder,
+    "aria-label": t("ask.customAnswer"),
+    onClick(event) { edit(event); customOn(); },
+    onFocus(event) { edit(event); },
+    onCompositionStart: startComposition,
+    onCompositionEnd: endComposition,
+    onBlur: endComposition,
+    onBeforeInput: edit, onPaste: edit,
+    onChange: function (event) { edit(event);
+      var value = event.target.value;
+      setDraft(value);
+      if (value.trim() !== "") customOn();
+    }
+  });
+  var customNode = customBlock
+    ? React.createElement("div", {
+      key: "custom", className: "ats-ask-customblock",
+      "data-selected": selection.custom ? "true" : "false", "data-multi": multi ? "true" : "false"
+    }, customInput)
+    : React.createElement("div", {
+      key: "custom", className: "ats-ask-customrow",
+      "data-selected": selection.custom ? "true" : "false", "data-multi": multi ? "true" : "false"
+    },
+      multi
+        ? React.createElement("button", {
+          type: "button", className: "ats-ask-num", role: optionRole,
+          "aria-checked": selection.custom ? "true" : "false",
+          "aria-label": t("ask.customAnswer"),
+          "aria-controls": ids.custom,
+          onClick(event) { edit(event);
+            dispatch({ type: selection.custom ? "customOff" : "customOn", multiSelect: multi });
+          }
+        }, selection.custom ? "✓" : "")
+        : React.createElement("span", { className: "ats-ask-num", "aria-hidden": "true" }),
+      customInput);
   return React.createElement("section", {
     className: "ats-ask-q", "data-composing": composing ? "true" : "false",
-    // 尝试位探针锚点（设计 §4.1 data-attempted）：浏览器探针据此断言首帧未尝试、
-    // 按下禁用提交后已尝试、在途期按下不置位。
-    "data-attempted": attempted ? "true" : "false",
+    "data-attempted": props.attempted ? "true" : "false",
     role: "group", "aria-labelledby": questionDomId,
     "aria-posinset": props.position, "aria-setsize": props.setSize,
     onFocus() { props.onEditing(true); }, onBlur() { props.onEditing(false); }
@@ -7212,136 +7284,26 @@ function AskItem(props) {
     React.createElement("p", { className: "ats-ask-text", id: questionDomId },
       item.header ? React.createElement("strong", null, item.header, " · ") : null, item.question),
     item.detail ? React.createElement("p", { className: "ats-ask-text" }, item.detail) : null,
-    // 题型语境行（需求 5.7.7 choiceSingle/choiceMulti）：只有预设选项时才显示
-    // 单选/多选；无选项题直接填自定义回答，不再提示「选择一个选项」（N6）。
     presetCount > 0 ? React.createElement("p", { className: "ats-ask-selecthint", id: ids.kind },
       t(multi ? "ask.choiceMulti" : "ask.choiceSingle")) : null,
     React.createElement("div", {
       className: "ats-ask-opts", role: presetCount === 0 ? "group" : (multi ? "group" : "radiogroup"),
-      'aria-busy': !!props.autoWaiting,
-      onPointerDownCapture(event) {
-        if (!event.isTrusted) return;
-        pointer.current = event.pointerId;
-      },
-      onPointerCancelCapture(event) { if (event.pointerId === pointer.current) pointer.current = false; },
-      onPointerUpCapture(event) {
-        // 触屏可在抬起后才转移焦点。只接受同一手势的焦点或随后可信点击。
-        if (event.pointerId !== pointer.current) return;
-        const released = pointer.current = {};
-        setTimeout(() => { if (pointer.current === released) pointer.current = false; }, 0);
-      },
-      onFocusCapture(event) {
-        if (pointer.current || props.page.tab) edit(event);
-        props.page.tab = pointer.current = false;
-      },
+      "aria-busy": !!props.autoWaiting,
       id: ids.opts,
       "aria-labelledby": questionDomId,
-      // 选项组的可及名称带上题型档（需求 5.7.7 choiceSingle/choiceMulti）——
-      // 读屏在进入选项组时即知「单选」还是「多选」，不必从交互试探。无预设
-      // 选项时只用题干命名，不把「单选」挂到只有自定义回答的组上。
       "aria-label": presetCount === 0 ? undefined : t(multi ? "ask.choiceMulti" : "ask.choiceSingle"),
-      // 无效说明关联与 aria-invalid（设计 §4.1）：说明行在场即关联；invalid 只在
-      // 尝试过且仍无效时标（引导档不标）。
       "aria-describedby": reasonNode !== null ? ids.reason : undefined,
-      // 服务端明确拒绝作答时本题置 aria-invalid（设计 §4.1 表；与本地有效性正交：
-      // 答案即使有效，拒绝也是服务端对该次提交的事实）。
-      "aria-invalid": attempted && (!valid || answerRejected) ? "true" : undefined
+      "aria-invalid": props.attempted && (!valid || props.answerRejected) ? "true" : undefined,
+      onFocusCapture(event) { if (event.isTrusted !== false) edit(event); }
     },
       props.autoWaiting && askWaitIcon(true),
       options,
-      React.createElement("div", {
-        key: "custom", className: "ats-ask-custom",
-        "data-selected": selection.custom ? "true" : "false",
-        "data-multi": multi ? "true" : "false"
-      },
-        React.createElement("button", {
-          type: "button", className: "ats-ask-optctl", role: optionRole,
-          "aria-checked": selection.custom ? "true" : "false",
-          "aria-label": t("ask.customAnswer"),
-          // 展开时把控件与输入框关联；收起态无受控元素、不带 aria-controls。
-          "aria-controls": customExpanded ? ids.custom : undefined,
-          onClick: function (event) { edit(event);
-            dispatch({ type: selection.custom ? "customOff" : "customOn", multiSelect: multi });
-          }
-        },
-          React.createElement("span", { className: "ats-ask-mark", "aria-hidden": "true" }),
-          React.createElement("span", { className: "ats-ask-optlabel" }, t("ask.customAnswer"))),
-        // 多行编辑（需求 §4.2.2）：textarea 而非单行 input——Enter 插入换行、
-        // 不触发提交（提交走下方按钮），输入法组合期的确认键由 textarea/IME
-        // 默认行为消费、同样不提交；换行与正文原样交付（4.2.4）。点击输入框
-        // 选中自定义项；键盘 Tab 聚焦不选中（只认点击与主动输入）。输入非空白
-        // 文本同样选中（取消后的重新选中路径）。
-        // 组合事件（ASK-IME-SUBMIT-01）：start 置位组合限制、end/blur 复位（幂等
-        // 共见上方 composingRef 注释——复位只作用于当前组合位；组合期按下提交按
-        // 钮的手势由手势组合位另行记下，end/blur 不让同一手势获准，见
-        // recordGestureComposing 注释）；浏览器在 compositionend 与最终 input 事件
-        // 的先后上各有差异——两个事件都到达、各司其职（草稿更新走 onChange，限
-        // 制复位走 compositionend/onBlur），有效性是渲染时从 draft+selection 现算
-        // 的派生值，无先后依赖。
-        customExpanded ? React.createElement("textarea", {
-          key: "custom-input", className: "ats-ask-input", rows: 3, value: draft,
-          id: ids.custom,
-          placeholder: t("ask.customPlaceholder"), "aria-label": t("ask.customAnswer"),
-          onClick(event) { edit(event); customOn(); },
-          onCompositionStart: function (event) { edit(event);
-            clearTimeout(compositionEnd.current);
-            composingRef.current = true;
-            setComposing(true);
-          },
-          onCompositionEnd: endComposition,
-          onBlur: endComposition,
-          onBeforeInput: edit, onPaste: edit,
-          onChange: function (event) { edit(event);
-            var value = event.target.value;
-            setDraft(value);
-            if (value.trim() !== "") customOn();
-          }
-        }) : null)),
-    React.createElement("div", {
-      className: "ats-ask-row",
-      // 尝试位入口：按下落在禁用提交按钮上（含触屏——事件冒到行上）即记一次尝试。
-      onPointerDown: noteAttempt
-    },
-      React.createElement("button", {
-        ref: submitRef,
-        type: "button", className: "ats-ask-submit", onClick: submit,
-        // 手势起点抄录（ASK-COMPOSITION-GESTURE）：pointerdown 先于 mousedown→
-        // blur 到达，此处抄录手势开始时的组合状态供 submit() 复查（见上方手势组
-        // 合位注释）；只记录、不 preventDefault——失焦照常发生。
-        onPointerDown: recordGestureComposing,
-        onKeyDown(event) {
-          if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) {
-            recordGestureComposing(event);
-            if (event.nativeEvent?.isComposing) gestureComposingRef.current = true;
-          }
-        },
-        // 平台层拦截（ASK-IME-SUBMIT-01）：组合位与既有 !valid/busy 同为原生
-        // disabled——鼠标/触屏/键盘三入口在平台层就不被接受。disabled 只反映当前
-        // 组合位：手势中途失焦结束组合后按钮重新可用，同一手势的提交由 submit()
-        // 复查手势组合位拒绝。状态未核实（读取失败，需求 5.7.7 submitBlocked）
-        // 同样禁用——不凭缓存题目状态提交。在途锁不用原生禁用（设计 §3.4）：改以
-        // aria-disabled 表达，标签保持「提交」直到可靠结果到达。
-        disabled: !props.canAnswer || !valid || composing || (props.stateUnverified === true && !props.restoring),
-        "aria-disabled": lockOpId !== null || props.offline === true || props.restoring ? "true" : undefined,
-        "data-pending": submitPending ? props.pendingOp.operationId : undefined,
-        "data-locked": lockMark,
-        "aria-busy": submitWaiting ? "true" : undefined,
-        "data-waiting": submitWaiting ? "true" : undefined,
-        "aria-describedby": describedBy === "" ? undefined : describedBy
-      }, askWaitIcon(submitWaiting), React.createElement("span", { className: "ats-ask-label" }, t("ask.answer"))),
-      React.createElement("button", {
-        type: "button", className: "ats-ask-skip", onClick: skip,
-        disabled: !props.canIgnore || (props.stateUnverified === true && !props.restoring),
-        "aria-disabled": lockOpId !== null || props.offline === true || props.restoring ? "true" : undefined,
-        "data-pending": skipPending ? props.pendingOp.operationId : undefined,
-        "data-locked": lockMark,
-        "aria-busy": skipWaiting ? "true" : undefined,
-        "data-waiting": skipWaiting ? "true" : undefined,
-        "aria-describedby": skipDescribedBy === "" ? undefined : skipDescribedBy
-      }, askWaitIcon(skipWaiting), React.createElement("span", { className: "ats-ask-label" }, t("ask.ignore"))),
-      deadlineNode),
-    props.timedProgram && React.createElement('p', { className: 'ats-ask-note' }, t('ask.timedProgram')),
+      presetCount > 0 ? customNode : null),
+    customBlock ? customNode : null,
+    skipDraftNode,
+    deadlineNode,
     reasonNode,
+    eggNode,
     askHintSlot(props.faultNodes || [], [
       t(askUnconfirmedKey("answer")) + " " + t("ask.checking"),
       t(askUnconfirmedKey("ignore")) + " " + t("ask.checking")
@@ -7358,20 +7320,6 @@ function askHintSlot(nodes, reserveTexts) {
       });
     }),
     nodes.length === 0 ? null : React.createElement("div", { className: "ats-ask-slotbody" }, nodes));
-}
-
-function askMoreBelow(panel) {
-  // 卡片的 offsetTop 与正文的滚动位置使用同一坐标系。
-  if (!panel || !Number.isFinite(panel.scrollTop) || !Number.isFinite(panel.clientHeight)
-    || typeof panel.querySelectorAll !== 'function') return null;
-  const bottom = panel.scrollTop + panel.clientHeight;
-  let count = 0;
-  for (const card of panel.querySelectorAll('.ats-ask-q')) {
-    if (!Number.isFinite(card.offsetTop)) return null;
-    // 只算尚未进入视口的题卡：顶部在可视底边之下才算「下方还有」；已露出的那张算已出现。
-    if (card.offsetTop >= bottom) count++;
-  }
-  return count || null;
 }
 
 /** 把在场的行 id 拼成 aria-describedby 的值：缺席的位（null、空串）丢弃，没有行可指
@@ -7406,21 +7354,32 @@ function formatDeadline(expiresAt, langTag) {
   }
 }
 function askFeedback(s, op, t, lang) {
-  if (op.dismissed) return [];
+  // 自动加时是后台动作：受理只出轻提示；excluded／empty／rejected 不生成故障行。
+  if (op.dismissed || op.action === 'autoExtend') return [];
   const lines = [];
-  const extension = askIsExtension(op);
+  const batchOp = askIsBatchOp(op);
   const stage = askStageOf(op.at, Date.now());
+  function failedKey() {
+    return op.action === 'extend' ? 'ask.extendFailed'
+      : op.action === 'pause' ? 'ask.pauseFailed' : 'ask.resumeFailed';
+  }
+  function rejectedKey() {
+    return op.action === 'extend' ? 'ask.extendRejected'
+      : op.action === 'pause' ? 'ask.pauseRejected' : 'ask.resumeRejected';
+  }
   function line(key, batchId = op.batchId, question = op.question, dismissKey = 'ask.dismissLost') {
     const retry = key === op.note && op.local && !s.storageFailed && s.canRetry?.(op.action) ? askRetryKey(s, op) : undefined;
     const text = t(key) + (op.reason ? ' ' + t(op.reason) : '') + (retry ? ' ' + t(retry) : '');
     lines.push({ op, batchId, question, text, key, dismiss: key !== 'ask.checking', dismissKey, time: formatDeadline(op.at, lang) });
   }
   if (op.note) line(op.note);
-  else if (extension && op.results?.length) {
+  else if (batchOp && op.results?.length) {
     for (const row of op.results) if (['rejected','uncertain','unknown'].includes(row.status) && !op.dismissedBatches?.includes(row.batchId)) {
       const item = op.targets?.find(i => i.batchId === row.batchId);
-      line(row.status === 'unknown' ? 'ask.extendFailed' : 'ask.extendRejected', row.batchId, row.question ?? item?.question);
+      line(row.status === 'unknown' ? failedKey() : rejectedKey(), row.batchId, row.question ?? item?.question);
     }
+  } else if (batchOp && op.action !== 'pause' && op.action !== 'resume') {
+    if (op.outcome === 'unknown' || !op.outcome) line(failedKey());
   } else if (op.accepted) {
     if (op.outcome === 'unknown' || !op.outcome) line(op.late ? askUnconfirmedKey(op.action) : 'ask.batchUnknown');
     else if (op.until > Date.now() || op.focused) {
@@ -7428,7 +7387,7 @@ function askFeedback(s, op, t, lang) {
     }
     else if (op.outcome === 'pending') line('ask.checking');
   } else if (stage === 'hint' || op.generation !== s.frame?.generation) {
-    line(askUnconfirmedKey(extension ? 'extend' : op.action));
+    line(askUnconfirmedKey(op.action));
     if (!s.offline && s.check && op.generation === s.frame?.generation) lines[lines.length - 1].text += ' ' + t('ask.checking');
   } else if (stage === 'waiting' && !s.offline) line('ask.checking', op.batchId, op.question);
   return lines;
@@ -7492,6 +7451,8 @@ function AskPanel(props) {
   const ignore = useAccess(askPath('ignore')) && receipt;
   const extend = useAccess(askPath('extend')) && receipt;
   const auto = useAccess(askPath('autoExtend')) && answer;
+  const pauseAccess = useAccess(askPath('pause')) && receipt;
+  const resumeAccess = useAccess(askPath('resume')) && receipt;
   const cancel = useAccess('session/cancel');
   const editing = props.useInput(value => !!(value.draft || value.attachmentIds.length || value.phase !== 'plain'));
   const needsStop = props.useInput(value => value.phase !== 'sending' && !!(value.draft.trim() || value.attachmentIds.length));
@@ -7504,13 +7465,11 @@ function AskPanel(props) {
   const binding = ask.ctx.sessions.binding(id);
   const panelId = React.useId();
   const panelRef = React.useRef(null);
+  const bodyRef = React.useRef(null);
   const [deleting, setDeleting] = React.useState(null);
-  const morePair = React.useState(null);
-  const moreBelow = morePair[0], setMoreBelow = morePair[1];
-  const measureBelow = () => {
-    const next = askMoreBelow(panelRef.current);
-    setMoreBelow(previous => previous === next ? previous : next);
-  };
+  const [attemptedKey, setAttemptedKey] = React.useState(null);
+  const [composing, setComposing] = React.useState(false);
+  const refocusTitle = React.useRef(false);
   const view = React.useRef({ busy() { return this.occupied; }, visible() { return this.shown; } }).current;
   view.occupied = editing || !!(interaction && !(interaction instanceof AtsAskInteraction));
   view.shown = !!(open && (retained?.mainView || retained?.sidebarView || retained?.sidebarChat));
@@ -7522,35 +7481,26 @@ function AskPanel(props) {
   React.useLayoutEffect(() => {
     if (view.occupied || !view.shown) ask.suppress(id);
   });
-
   const s = read && ask.sessions.get(id);
   const [, tick] = React.useReducer(n => n + 1, 0);
   const ops = s?.frame ? [...s.ops.values()] : [];
-  // 只在面板出现、服务代修订或操作行数变化时重建测量；每秒的读秒重绘不重复挂监听。
-  React.useLayoutEffect(() => {
-    const panel = panelRef.current;
-    if (!panel) { setMoreBelow(null); return; }
-    measureBelow();
-    let observer;
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(measureBelow);
-      observer.observe(panel);
-      for (const child of panel.children) observer.observe(child);
-    }
-    panel.addEventListener?.('scroll', measureBelow, { passive: true });
-    return () => {
-      observer?.disconnect();
-      panel.removeEventListener?.('scroll', measureBelow);
-    };
-  }, [s?.open, s?.frame?.generation, s?.frame?.revision, ops.length, s?.lateOpen.size, s?.storageFailed]);
   const active = !!(s?.frame?.items.length || ops.some(op => op.until > Date.now()
     || (!op.dismissed && !op.complete && !op.accepted && askStageOf(op.at, Date.now()) !== 'hint')));
+  const toastActive = !!s?.toast && s.toast.until > Date.now();
+  const currentKey = s?.cursor ?? null;
   const next = Math.min(...ops.flatMap(op => op.complete || op.accepted ? [op.until ?? Infinity]
     : [op.at + ASK_WAIT_ICON_MS, op.at + ASK_UNCONFIRMED_HINT_MS]).filter(at => at > Date.now()));
   React.useEffect(() => {
-    if (!active) return;
-    const timer = setTimeout(tick, Math.max(1, Math.min(1000, next - Date.now())));
+    if (!active && !toastActive) return;
+    const delay = next === Infinity ? 1000 : Math.max(1, Math.min(1000, next - Date.now()));
+    const timer = setTimeout(tick, delay);
     return () => clearTimeout(timer);
+  });
+  React.useEffect(() => { setComposing(false); setAttemptedKey(null); }, [currentKey]);
+  React.useLayoutEffect(() => {
+    if (!refocusTitle.current) return;
+    refocusTitle.current = false;
+    if (s && !s.open) panelRef.current?.querySelector?.('.ats-ask-title')?.focus?.();
   });
   if (!s || !s.mounted) return null;
   const lang = resolveAskLang(uiLangOf(ask.scope.getSnapshot()), ask.ctx.locale);
@@ -7560,31 +7510,45 @@ function AskPanel(props) {
   const h = React.createElement;
   const live = h(React.Fragment, null, h('style', null, ASK_CSS), h('span', { className: 'ats-ask-sr', role: 'status', 'aria-live': 'polite', 'aria-atomic': true },
     s.announcement?.view === view ? count('announce', s.announcement.n) + (s.announcement.seq % 2 ? '' : '\u200B') : ''));
-  const items = (s.frame?.items || []).filter(item => !ops.some(op => op.accepted && askKey(op) === askKey(item)));
+  const items = s.frame.items.filter(item => !ops.some(op => op.accepted && askKey(op) === askKey(item)));
+  const shown = askShowItems({ ...s, frame: { ...s.frame, items } });
+  const cursorIndex = Math.max(0, shown.findIndex(item => askKey(item) === s.cursor));
+  const current = shown[cursorIndex];
+  const currentBatchItems = current ? shown.filter(item => item.batchId === current.batchId) : [];
+  const currentIndexInBatch = current ? currentBatchItems.findIndex(item => item === current) : -1;
+  const lastInBatch = currentIndexInBatch >= 0 && currentIndexInBatch === currentBatchItems.length - 1;
+  const currentDraft = current ? ask.actions.draftOf(current) : undefined;
+  const currentSkipped = currentDraft?.skipped === true;
+  const currentValid = current ? askDraftValid(current, currentDraft) : false;
+  const attempted = !!current && attemptedKey === askKey(current);
   const rows = receipt ? ops.flatMap(op => askFeedback(s, op, t, langTag)) : [];
-  const waiting = items.filter(i => askWaiting(s.frame, i));
-  const late = items.filter(i => i.phase === 'expired');
-  const batches = new Set(waiting.map(i => i.batchId));
-  const pending = askManualPending(s);
-  const rowId = row => panelId + '-result-' + row.op.operationId + '-' + encodeURIComponent(row.batchId ?? '');
-  const pendingRow = pending && rows.find(row => row.op === pending);
-  const extendDescription = pendingRow ? rowId(pendingRow) : undefined;
+  const manualRows = rows.filter(row => askIsBatchOp(row.op) && row.op.action !== 'autoExtend');
+  const questionRows = rows.filter(row => !manualRows.includes(row));
+  const waitingItems = items.filter(item => askWaiting(s.frame, item));
+  const runningItems = waitingItems.filter(item => !item.paused);
+  const pausedItems = waitingItems.filter(item => item.paused);
+  const batches = new Set(runningItems.map(item => item.batchId));
+  const lateItems = items.filter(item => item.phase === 'expired');
+  const manual = askManualPending(s);
+  const awaited = ops.find(op => (op.action === 'answer' || op.action === 'ignore') && !op.complete && !op.accepted
+    && op.generation === s.frame.generation && (!current || op.batchId === current.batchId));
+  const answerLocked = !!awaited;
+  const manualLocked = !!manual;
+  const unverified = s.stale && !s.offline;
+  const restoring = !!s.reconnected && !s.failed;
+  const reconnectedNotice = !s.offline && (restoring || Date.now() < (s.reconnectedUntil ?? 0));
   const offlineId = panelId + '-offline';
   const offlineHeadId = panelId + '-offline-head';
   const reconnectedId = panelId + '-reconnected';
-  const progress = pending && askStageOf(pending.at, Date.now()) === 'waiting';
-  const remaining = Math.min(...waiting.map(i => i.expiresAt)) - (s.frame ? askServerTime(s.frame) : 0);
-  // 断线（含恢复后首帧到达前）不用原生禁用，焦点留在按钮上；与提交、不答同一状态位。
-  const unverified = s.stale && !s.offline;
-  // 恢复说明：未核对期间（s.reconnected）与核对后的最短保留期内都显示；断线说明与它不同时出现。
-  const reconnected = !s.offline && ((s.reconnected && !s.failed) || Date.now() < (s.reconnectedUntil ?? 0));
-  const blocked = !extend || !waiting.length;
-  const shown = items.filter(i => i.phase !== 'expired' || s.lateOpen.has(i.batchId));
-  const orphan = rows.filter(row => !shown.some(item => matches(row, item)));
+  const pausedId = panelId + '-paused';
+  const rowId = row => panelId + '-result-' + row.op.operationId + '-' + encodeURIComponent(row.batchId ?? '');
+  const currentRows = current ? questionRows.filter(row => matches(row, current)) : [];
+  const currentFaultIds = currentRows.map(rowId);
   function matches(row, item) {
     return row.op.generation === item.generation && row.batchId === item.batchId && (row.op.questionId === undefined
       ? shown.find(i => i.batchId === item.batchId) === item : row.op.questionId === item.questionId);
   }
+  const orphan = questionRows.filter(row => !shown.some(item => matches(row, item)));
   function draftFields(draft) {
     return h(React.Fragment, null,
       draft.selected?.length > 0 && h('div', null, t('ask.draftSelection').replace('{序号列表}',
@@ -7612,6 +7576,10 @@ function AskPanel(props) {
     const submitted = op.submitted;
     const draft = detached && op.outcome !== 'returned' && op.actionDraft;
     const key = rowId(row);
+    function actionKey() {
+      return op.action === 'answer' ? 'ask.answer' : op.action === 'ignore' ? 'ask.ignore'
+        : op.action === 'extend' ? 'ask.extend' : op.action === 'pause' ? 'ask.pause' : 'ask.resume';
+    }
     function dismissRow(event) {
       const target = event?.currentTarget;
       const rowEl = target?.closest?.('.ats-ask-note');
@@ -7625,8 +7593,8 @@ function AskPanel(props) {
       if (!askHasContent(s)) {
         props.inputActions?.focus();
       } else {
-        const next = adjacent ?? panel.querySelector('.ats-ask-title');
-        next?.focus(); next?.scrollIntoView?.({ block: 'nearest' });
+        const nextButton = adjacent ?? panel.querySelector('.ats-ask-title');
+        nextButton?.focus(); nextButton?.scrollIntoView?.({ block: 'nearest' });
       }
     }
     return h('div', { key, id: key, className: 'ats-ask-note', role: 'status', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
@@ -7635,7 +7603,7 @@ function AskPanel(props) {
         if (op.focused) { op.focused = false; if (op.outcome === 'returned') op.until = Date.now() + 3500; tick(); } },
       onKeyDown(event) { if (event.key === 'Escape' && !event.nativeEvent?.isComposing) { event.preventDefault?.(); event.stopPropagation?.(); dismissRow(event); } } },
       detached && h('div', null, t('ask.feedback.time').replace('{时间}', row.time), ' · ', op.questionId, ' ', row.question),
-      detached && h('span', null, t(askIsExtension(op) ? 'ask.extend' : 'ask.' + op.action), ' · '), row.text,
+      detached && h('span', null, t(actionKey()), ' · '), row.text,
       submitted && h('div', null,
         submitted.selected.length > 0 && h('div', null, t('ask.record.selected'), submitted.selected.map(option =>
           h('div', { key: option.number }, option.number, '. ', option.label, ' ', option.description))),
@@ -7646,73 +7614,221 @@ function AskPanel(props) {
   }
   if (!items.length && !rows.length && !detachedDrafts.length && !ops.some(op => receipt && !op.complete && !op.dismissed))
     return h(React.Fragment, null, live, null);
-  const uncertain = items.some(i => i.phase !== 'expired' && !Number.isFinite(i.expiresAt));
-  const time = uncertain ? t('ask.deadline.unknown') : waiting.length
-    ? t(batches.size > 1 ? 'ask.firstDeadline' : 'ask.deadline').replace('{时间}', formatSeconds(remaining, t)) : null;
-  const timed = waiting.find(i => i.timedProgram);
-  const showProgramNote = timed && (batches.size === 1 || timed.expiresAt === Math.min(...waiting.map(i => i.expiresAt)));
-  const knownDeadlines = items.filter(i => i.phase !== 'expired' && Number.isFinite(i.expiresAt));
-  const lastDeadline = !s.open && knownDeadlines.length
+
+  // 展开态取当前题所属批次；收起态取最早到期的运行批次，全部暂停时取第一暂停批次。
+  const pausedTarget = s.open ? currentBatchItems.find(item => askWaiting(s.frame, item) && item.paused)
+    : pausedItems[0];
+  const runningTarget = s.open ? currentBatchItems.find(item => askWaiting(s.frame, item) && !item.paused)
+    : [...runningItems].sort((a, b) => a.expiresAt - b.expiresAt)[0];
+  const headerItem = runningTarget ?? pausedTarget;
+  const headerPaused = !!pausedTarget && !runningTarget;
+  const headerRemaining = runningTarget ? askDeadline(runningTarget) - askServerTime(s.frame) : null;
+  const collapsed = !s.open;
+  const timeText = headerPaused ? t('ask.paused')
+    : headerRemaining === null ? null
+      : t(collapsed && batches.size > 1 ? 'ask.firstDeadline' : 'ask.deadline')
+        .replace('{时间}', formatCountdown(headerRemaining, t));
+  const timedItem = headerItem ?? null;
+  const showProgramNote = !!timedItem && timedItem.timedProgram && !s.stale && !s.offline;
+  const knownDeadlines = items.filter(i => i.phase !== 'expired' && !i.paused && Number.isFinite(i.expiresAt));
+  const lastDeadline = knownDeadlines.length
     ? t('ask.deadline.last').replace('{截止时间}', formatDeadline(Math.min(...knownDeadlines.map(i => i.expiresAt)), langTag)) : null;
-  const header = h('div', { className: 'ats-ask-headrow' },
-    h('button', { type: 'button', className: 'ats-ask-title', 'aria-expanded': s.open, 'aria-controls': panelId,
-      'aria-label': t(s.open ? 'ask.toggle.collapse' : 'ask.toggle.expand'), onClick: () => ask.actions.toggle(s) }, t('ask.title')),
+  const extendMs = askExtendMsOf(ask.scope.getSnapshot());
+  const extendLabel = '+' + formatDuration(extendMs, t);
+  const noRunning = waitingItems.length > 0 && runningItems.length === 0;
+  const extendPending = manual && manual.action === 'extend';
+  const extendPendingRow = extendPending ? manualRows.find(row => row.op === manual) : undefined;
+  const extendDescription = extendPendingRow ? rowId(extendPendingRow) : undefined;
+  const extendDescriptionIds = askDescribedBy([
+    s.offline ? (s.open ? offlineId : offlineHeadId) : null,
+    reconnectedNotice && s.open ? reconnectedId : null,
+    headerPaused ? pausedId : null, extendDescription
+  ]);
+  function pauseTarget() {
+    if (s.open) {
+      const item = currentBatchItems.find(entry => askWaiting(s.frame, entry) && entry.batchId === current?.batchId);
+      return item ?? undefined;
+    }
+    const firstRunning = [...runningItems].sort((a, b) => a.expiresAt - b.expiresAt)[0];
+    return firstRunning ?? pausedItems[0];
+  }
+  const targetItem = pauseTarget();
+  const pauseLabel = targetItem?.paused ? t('ask.resume') : t('ask.pause');
+  const pauseAllowed = !!targetItem && (targetItem.paused ? resumeAccess : pauseAccess);
+  const pausePending = manual && (manual.action === 'pause' || manual.action === 'resume') && manual.batchId === targetItem?.batchId;
+  const pausePendingRow = pausePending ? manualRows.find(row => row.op === manual) : undefined;
+  const pauseDescription = pausePendingRow ? rowId(pausePendingRow) : undefined;
+  const pauseDescriptionIds = askDescribedBy([
+    s.offline ? (s.open ? offlineId : offlineHeadId) : null,
+    reconnectedNotice && s.open ? reconnectedId : null, pauseDescription
+  ]);
+  function toggleOpen() {
+    const active = typeof document !== 'undefined' && document.activeElement && panelRef.current?.contains?.(document.activeElement);
+    refocusTitle.current = !!active;
+    ask.actions.toggle(s);
+  }
+  const header = h('div', { className: 'ats-ask-head' },
+    s.open
+      ? h('span', { className: 'ats-ask-title' }, t('ask.title'))
+      : h('button', { type: 'button', className: 'ats-ask-title', 'aria-expanded': 'false',
+        'aria-controls': panelId, 'aria-label': t('ask.toggle.expand'), onClick: toggleOpen }, t('ask.title')),
     s.offline ? h(React.Fragment, null,
       h('span', { className: 'ats-ask-summary', id: offlineHeadId, role: 'status' }, t('ask.offline')),
       lastDeadline && h('span', { className: 'ats-ask-summary' }, lastDeadline)) :
-    s.stale ? h('span', { className: 'ats-ask-summary' }, t(s.failed ? 'ask.stateFailed' : 'ask.countUnknown')) :
+    s.stale ? h('span', { className: 'ats-ask-summary', role: 'status' }, t(s.failed ? 'ask.stateFailed' : 'ask.countUnknown')) :
       h(React.Fragment, null,
-        !s.offline && waiting.length > 0 && h('strong', { className: 'ats-ask-summary' }, count('summary.waiting', waiting.length)),
-        !s.open && !s.offline && time && h('span', { className: 'ats-ask-summary' }, time),
+        !s.offline && waitingItems.length > 0 && h('strong', { className: 'ats-ask-summary' }, count('summary.waiting', waitingItems.length)),
+        !s.offline && timeText && h('span', { className: 'ats-ask-summary', id: headerPaused ? pausedId : undefined }, timeText),
         !s.open && !s.offline && showProgramNote && h('span', { className: 'ats-ask-summary' }, t('ask.timedProgram')),
-        !s.offline && late.length > 0 && h('button', { className: 'ats-ask-title', type: 'button', 'aria-expanded': s.open && late.every(i => s.lateOpen.has(i.batchId)),
+        !s.offline && lateItems.length > 0 && h('button', { className: 'ats-ask-title', type: 'button', 'aria-expanded': s.open && lateItems.every(i => s.lateOpen.has(i.batchId)),
           onClick() {
             if (!s.open) return ask.actions.toggle(s);
-            const fold = late.every(i => s.lateOpen.has(i.batchId));
-            for (const item of late) if (fold) s.lateOpen.delete(item.batchId); else s.lateOpen.add(item.batchId);
+            const fold = lateItems.every(i => s.lateOpen.has(i.batchId));
+            for (const item of lateItems) if (fold) s.lateOpen.delete(item.batchId); else s.lateOpen.add(item.batchId);
             saveAsk(s); tick();
-          } }, count('summary.late', late.length))),
-    (waiting.length > 0 || pending) && h('button', { type: 'button', className: 'ats-ask-extend',
-      disabled: !pending && (blocked || (unverified && !s.reconnected)),
-      'aria-disabled': !!(pending || s.offline || unverified),
-      'data-locked': s.offline ? 'offline' : (pending || unverified) ? 'waiting' : undefined,
-      'aria-describedby': askDescribedBy([s.offline ? (s.open ? offlineId : offlineHeadId) : null,
-        reconnected && s.open ? reconnectedId : null, extendDescription]) || undefined,
-      'aria-busy': !!progress, onClick() { if (!pending && !blocked && !s.stale && !s.offline) ask.actions.extend(s); } },
-      askWaitIcon(progress), t('ask.extend')),
-    cancel && needsStop && running && blockedByHost === undefined && !s.stale && !s.offline && waiting.length > 0 && interaction
-      && interaction === ask.carriers.get(id)?.value && h(AskStop, { ask, s, t }));
+          } }, count('summary.late', lateItems.length))),
+    (waitingItems.length > 0 || manual) && h('button', { type: 'button', className: 'ats-ask-extend',
+      'aria-label': t('ask.extend'),
+      'aria-disabled': !!(manualLocked || s.offline || unverified || noRunning),
+      'data-locked': s.offline ? 'offline' : (manualLocked || unverified) ? 'waiting' : noRunning ? 'paused' : undefined,
+      'aria-describedby': extendDescriptionIds || undefined,
+      'aria-busy': !!(extendPending && askStageOf(extendPending.at, Date.now()) === 'waiting'),
+      onClick() {
+        if (manualLocked || s.offline || s.stale || unverified || noRunning || !extend) return;
+        ask.actions.extend(s);
+      } },
+      askWaitIcon(extendPending && askStageOf(extendPending.at, Date.now()) === 'waiting'), extendLabel),
+    pauseAllowed && h('button', { type: 'button', className: 'ats-ask-pause',
+      'aria-disabled': !!(manualLocked || s.offline || unverified),
+      'data-locked': s.offline ? 'offline' : (manualLocked || unverified) ? 'waiting' : undefined,
+      'aria-describedby': pauseDescriptionIds || undefined,
+      'aria-busy': !!(pausePending && askStageOf(pausePending.at, Date.now()) === 'waiting'),
+      onClick() {
+        if (manualLocked || s.offline || s.stale || unverified) return;
+        ask.actions.toggleTimer(s, targetItem);
+      } }, askWaitIcon(pausePending && askStageOf(pausePending.at, Date.now()) === 'waiting'), pauseLabel),
+    cancel && needsStop && running && blockedByHost === undefined && !s.stale && !s.offline && waitingItems.length > 0 && interaction
+      && interaction === ask.carriers.get(id)?.value && h(AskStop, { ask, s, t }),
+    s.open && h('button', { type: 'button', className: 'ats-ask-collapse ats-ask-title',
+      'aria-expanded': 'true', 'aria-controls': panelId, 'aria-label': t('ask.toggle.collapse'), onClick: toggleOpen },
+      t('ask.toggle.collapse')));
   const body = !s.open ? null : h(React.Fragment, null,
     s.offline && h('p', { className: 'ats-ask-note', id: offlineId, role: 'status' }, t('ask.offlineDetail')),
-    reconnected && h('p', { className: 'ats-ask-note', id: reconnectedId, role: 'status' }, t('ask.reconnected'), s.reconnected && !s.failed ? ' ' + t('ask.rechecking') : null),
+    reconnectedNotice && h('p', { className: 'ats-ask-note', id: reconnectedId, role: 'status' }, t('ask.reconnected'),
+      restoring ? ' ' + t('ask.rechecking') : null),
     s.storageFailed && h('p', { className: 'ats-ask-note', role: 'status' }, t('ask.storageFailed')),
     s.failed && items.length > 0 && h('p', { className: 'ats-ask-note' }, t('ask.countStale')),
     (s.stale || !answer) && !s.offline && items.length > 0 && h('p', { className: 'ats-ask-note' }, t('ask.submitBlocked')),
-    shown.map((item, index) => {
-      const matching = rows.filter(row => matches(row, item));
-      const pendingOp = ops.find(op => !op.complete && !op.accepted && !op.dismissed && askKey(op) === askKey(item));
-      const lock = ops.find(op => !op.complete && askKey(op) === askKey(item));
-      const autoOp = ops.find(op => !op.complete && op.action === 'autoExtend' && op.generation === item.generation && op.batchId === item.batchId);
-      const timedProgram = item.timedProgram && !s.stale && !s.offline && waiting.find(i => i.batchId === item.batchId) === item;
-      return h(AskItem, { key: askKey(item), ask, item, t, position: index + 1, setSize: shown.length,
-        pendingOp, lockOpId: lock?.operationId, stateStale: s.stale, stateUnverified: s.stale && !s.offline,
-        offline: s.offline, offlineId, restoring: !!s.reconnected && !s.failed, reconnectedId,
-        canAnswer: answer && item.phase !== 'settling', canIgnore: ignore && item.phase !== 'settling',
-        timedProgram, langTag, serverNow: askServerTime(s.frame),
-        faultNodes: matching.map(feedback), faultIds: matching.map(rowId),
-        answerRejected: matching.some(row => row.op.note === 'ask.answerRejected'),
-        onEditing(value) { if (value) s.editing = askKey(item); else if (s.editing === askKey(item)) s.editing = null; },
-        autoWaiting: autoOp && askStageOf(autoOp.at, Date.now()) === 'waiting',
-        onAutoExtend() { if (auto) ask.actions.autoExtend(s, item); }, page: ask.page });
-    }), orphan.map(feedback), detachedDrafts.map(unsent));
+    showProgramNote && current && h('p', { className: 'ats-ask-note' }, t('ask.timedProgram')),
+    current && h(AskItem, { key: askKey(current), ask, item: current, t, position: cursorIndex + 1, setSize: shown.length,
+      pendingOp: ops.find(op => !op.complete && !op.accepted && !op.dismissed && askKey(op) === askKey(current)),
+      stateStale: s.stale, stateUnverified: unverified,
+      offline: s.offline, offlineId, restoring, reconnectedId,
+      canAnswer: answer && current.phase !== 'settling', canIgnore: ignore && current.phase !== 'settling',
+      langTag, serverNow: askServerTime(s.frame),
+      attempted, onEdited() { setAttemptedKey(null); }, onComposing(value) { setComposing(value); },
+      faultNodes: currentRows.map(feedback), faultIds: currentFaultIds,
+      answerRejected: currentRows.some(row => row.op.note === 'ask.answerRejected'),
+      onEditing(value) { if (value) s.editing = askKey(current); else if (s.editing === askKey(current)) s.editing = null; },
+      autoWaiting: ops.some(op => !op.complete && op.action === 'autoExtend' && op.generation === current.generation
+        && op.batchId === current.batchId && askStageOf(op.at, Date.now()) === 'waiting'),
+      onAutoExtend() {
+        if (!auto || !current) return;
+        if (current.autoExtended || current.manualExtended || current.pauseClicked || current.paused || s.automatic.has(current.batchId)) return;
+        ask.actions.autoExtend(s, current);
+      },
+      onAdvance() {
+        const nextItem = currentBatchItems[currentIndexInBatch + 1];
+        if (nextItem) ask.actions.moveCursor(s, askKey(nextItem));
+      }, page: ask.page }),
+    orphan.map(feedback), detachedDrafts.map(unsent));
+  function submitBatch() {
+    const batchItems = shown.filter(item => current && item.batchId === current.batchId
+      && item.phase !== 'settling' && !ops.some(op => op.accepted && askKey(op) === askKey(item)));
+    const missing = batchItems.find(item => !askDraftValid(item, ask.actions.draftOf(item)));
+    if (missing) {
+      setAttemptedKey(askKey(missing));
+      ask.actions.moveCursor(s, askKey(missing));
+      return;
+    }
+    for (const item of batchItems) {
+      const draft = ask.actions.draftOf(item) ?? {};
+      if (draft.skipped === true) ask.actions.ignore(item, function () {});
+      else ask.actions.answer(item, [...(draft.selected ?? [])],
+        draft.custom === true ? (draft.draft ?? '') : undefined, function () {});
+    }
+  }
+  function mainAction() {
+    if (answerLocked || s.offline || s.stale) return;
+    if (lastInBatch && composing) return;
+    if (!currentValid) { setAttemptedKey(askKey(current)); return; }
+    if (!lastInBatch) {
+      const nextItem = currentBatchItems[currentIndexInBatch + 1];
+      if (nextItem) ask.actions.moveCursor(s, askKey(nextItem));
+      return;
+    }
+    submitBatch();
+  }
+  function skipCurrent() {
+    if (answerLocked || s.offline || s.stale || !ignore || current.phase === 'settling') return;
+    ask.actions.skip(s, current);
+    const batchItems = shown.filter(item => item.batchId === current.batchId && item.phase !== 'settling'
+      && !ops.some(op => op.accepted && askKey(op) === askKey(item)));
+    const index = batchItems.indexOf(current);
+    const nextItem = batchItems[index + 1];
+    if (nextItem) { ask.actions.moveCursor(s, askKey(nextItem)); return; }
+    const remaining = batchItems.filter(item => item !== current);
+    const missing = remaining.find(item => !askDraftValid(item, ask.actions.draftOf(item)));
+    if (missing) { setAttemptedKey(askKey(missing)); ask.actions.moveCursor(s, askKey(missing)); return; }
+    submitBatch();
+  }
+  const foot = s.open && current ? h('div', { className: 'ats-ask-foot' },
+    shown.length > 1 && h('div', { className: 'ats-ask-pager' },
+      h('button', { type: 'button', className: 'ats-ask-pagebtn', 'aria-label': t('ask.pager.prev').replace('{题号}', String(Math.max(1, cursorIndex))),
+        'aria-disabled': cursorIndex === 0 || answerLocked || s.offline ? 'true' : undefined,
+        'data-locked': answerLocked ? 'waiting' : (s.offline ? 'offline' : undefined),
+        disabled: cursorIndex === 0,
+        onClick() { if (answerLocked || s.offline) return; ask.actions.moveCursor(s, askKey(shown[cursorIndex - 1])); } },
+        h('span', { 'aria-hidden': 'true' }, '‹')),
+      h('span', { className: 'ats-ask-progress', 'aria-live': 'polite', 'aria-atomic': 'true' },
+        (cursorIndex + 1) + ' / ' + shown.length),
+      h('button', { type: 'button', className: 'ats-ask-pagebtn', 'aria-label': t('ask.pager.next').replace('{题号}', String(Math.min(shown.length, cursorIndex + 2))),
+        'aria-disabled': cursorIndex === shown.length - 1 || answerLocked || s.offline ? 'true' : undefined,
+        'data-locked': answerLocked ? 'waiting' : (s.offline ? 'offline' : undefined),
+        disabled: cursorIndex === shown.length - 1,
+        onClick() { if (answerLocked || s.offline) return; ask.actions.moveCursor(s, askKey(shown[cursorIndex + 1])); } },
+        h('span', { 'aria-hidden': 'true' }, '›'))),
+    h('div', { className: 'ats-ask-foot-actions' },
+      h('button', { type: 'button', className: 'ats-ask-skip', onClick: skipCurrent,
+        disabled: !ignore || (unverified && !restoring) || current.phase === 'settling',
+        'aria-disabled': answerLocked || s.offline || restoring ? 'true' : undefined,
+        'data-locked': s.offline ? 'offline' : (answerLocked || restoring || unverified) ? 'waiting' : undefined,
+        'aria-describedby': askDescribedBy([...currentFaultIds, s.offline ? offlineId : null, restoring ? reconnectedId : null]) || undefined },
+        h('span', { className: 'ats-ask-label' }, t('ask.ignore'))),
+      h('button', { type: 'button', className: 'ats-ask-submit', onClick: mainAction,
+        disabled: !currentValid || (unverified && !restoring) || (lastInBatch && composing) || current.phase === 'settling',
+        'aria-disabled': answerLocked || s.offline || restoring ? 'true' : undefined,
+        'data-pending': awaited ? awaited.operationId : undefined,
+        'data-locked': s.offline ? 'offline' : (answerLocked || restoring || unverified) ? 'waiting' : undefined,
+        'aria-busy': !!(awaited && askStageOf(awaited.at, Date.now()) === 'waiting'),
+        'aria-describedby': askDescribedBy([
+          (!currentSkipped && (composing || !currentValid)) ? askDomIds(current).reason : null,
+          ...currentFaultIds,
+          s.offline ? offlineId : null, restoring ? reconnectedId : null
+        ]) || undefined,
+        onPointerDown() { if ((!currentValid && !currentSkipped) && lastInBatch && !composing) setAttemptedKey(askKey(current)); } },
+        askWaitIcon(awaited && askStageOf(awaited.at, Date.now()) === 'waiting'),
+        h('span', { className: 'ats-ask-label' }, t(lastInBatch ? 'ask.answer' : 'ask.next'))))) : null;
+  const toast = toastActive ? h('div', { className: 'ats-ask-toastrow', role: 'status' },
+    t('ask.autoExtended').replace('{时间}', formatDuration(s.toast.amount, t))) : null;
   return h(React.Fragment, null, live,
-    h('div', { className: 'ats-ask-dock' }, h('section', { className: 'ats-ask-panel', 'aria-label': t('ask.title'),
-      'aria-describedby': s.open && moreBelow ? panelId + '-more' : undefined },
-      header, !s.open && rows.filter(row => row.op.action === 'extend').map(feedback),
-      h('div', { id: panelId, className: 'ats-ask-body', hidden: !s.open, ref: panelRef }, body),
-      s.open && shown.length > 1 && h('div', { style: { minHeight: '21px', flex: 'none' } },
-        moreBelow && h('p', { id: panelId + '-more', className: 'ats-ask-morebelow' },
-          t('ask.moreBelow').replace('{题数}', String(moreBelow)))))));
+    h('div', { className: 'ats-ask-dock' }, h('section', { ref: panelRef, className: 'ats-ask-panel',
+      'data-open': s.open ? 'true' : 'false', 'aria-label': t('ask.title') },
+      header,
+      h('div', { className: 'ats-ask-headrows' }, manualRows.map(feedback)),
+      toast,
+      h('div', { id: panelId, className: 'ats-ask-body', hidden: !s.open, ref: bodyRef }, body),
+      foot)));
 }
 
 function resolveAskLang(uiLang, locale) {
@@ -8153,6 +8269,16 @@ function askRecordCandidate(event) {
 
 // A visible turn node splits native process groups even if its component renders
 // null. Admit only exact, verified event objects to the assembler, not guesses.
+function askQuestionAmbiguous(q) {
+  const selected = Array.isArray(q?.selected) ? q.selected : [], options = Array.isArray(q?.options) ? q.options : [];
+  return selected.some(index => options.some((option, other) => !selected.includes(other)
+    && option?.label === options[index]?.label
+    && (option?.description ?? '') !== (options[index]?.description ?? '')));
+}
+function askRecordClean(row) {
+  return !row?.incomplete && Array.isArray(row?.questions) && row.questions.length > 0
+    && row.questions.every(q => q.state === 'answered') && !row.questions.some(askQuestionAmbiguous);
+}
 function installAskRecords(ctx, remote) {
   const owners = new WeakMap(), bindings = new Map();
   let disposed = false, scheduled = false, unregister;
@@ -8167,6 +8293,8 @@ function installAskRecords(ctx, remote) {
     buildViewNode(context) {
       const entry = context.state;
       if (!entry?.row || !context.start) return null;
+      // 完整作答且无同名消歧时沿用原生回复气泡，不再显示只读记录（13.2.9）。
+      if (askRecordClean(entry.row)) return null;
       return { key: context.key, kind: ASK_RECORD_KIND, id: context.id, target: 'chat',
         anchorSeq: context.start.event.seq, location: context.start.location,
         groupTree: 'turn', visibility: 'visible', data: entry };
@@ -8301,8 +8429,7 @@ function AskRecordView(props) {
           const o = q.options[index];
           return h('div', { key: index }, `${index + 1}. ${o.label}`, o.description && ` — ${o.description}`);
         };
-        const ambiguous = q.selected.some(index => q.options.some((o, j) => !q.selected.includes(j) &&
-          o.label === q.options[index].label && (o.description ?? '') !== (q.options[index].description ?? '')));
+        const ambiguous = askQuestionAmbiguous(q);
         return h('div', { key: q.id, style: { marginBlock: '0.65em' } },
           h('strong', null, q.id, ' · ', q.header ? q.header + ' · ' : null,
             t('ask.record.question').replace('{题目}', () => q.question)),
@@ -8598,6 +8725,41 @@ function AsyncToolsMessageNodeView(props) {
     }
   }
   var lines = contentText !== "" ? [contentText] : note.lines;
+  if (note.kind === "result") {
+    var entries = Array.isArray(source?.entries) ? source.entries : [];
+    var noteEntries = Array.isArray(source?.noteEntries) ? source.noteEntries : [];
+    var hasStatusLine = entries.some(function (entry) { return typeof entry?.statusLine === "string"; })
+      || noteEntries.some(function (entry) { return typeof entry?.statusLine === "string"; });
+    if (hasStatusLine) {
+      // 服务端状态行随 agentLang 留在正文里；卡片按 uiLang 重画。按 `\n` 拆开并在
+      // 整段正文中按顺序删除第一条完全相等的行（不用 /\r?\n/，也不改写 CRLF）。
+      var contentParts = contentText.split("\n");
+      function removeStatusLine(statusLine) {
+        if (typeof statusLine !== "string" || statusLine === "") return;
+        var at = contentParts.indexOf(statusLine);
+        if (at >= 0) contentParts.splice(at, 1);
+      }
+      for (var entryIndex = 0; entryIndex < entries.length; entryIndex += 1) removeStatusLine(entries[entryIndex]?.statusLine);
+      for (var noteIndex = 0; noteIndex < noteEntries.length; noteIndex += 1) removeStatusLine(noteEntries[noteIndex]?.statusLine);
+      var statusJobs = [];
+      function addStatusJob(job) {
+        if (job === null || typeof job !== "object") return;
+        var jobId = job.jobId !== undefined ? job.jobId : job.id;
+        if (jobId === undefined || jobId === null || String(jobId) === "" || typeof job.status !== "string") return;
+        if (statusJobs.some(function (known) { return known.jobId === String(jobId); })) return;
+        statusJobs.push({ jobId: String(jobId), status: job.status });
+      }
+      var jobsForCard = Array.isArray(source?.jobs) ? source.jobs
+        : Array.isArray(source?.jobList) ? source.jobList : [];
+      for (var jobIndex = 0; jobIndex < jobsForCard.length; jobIndex += 1) addStatusJob(jobsForCard[jobIndex]);
+      for (var extraIndex = 0; extraIndex < noteEntries.length; extraIndex += 1) addStatusJob(noteEntries[extraIndex]);
+      var renderedStatus = statusJobs.map(function (job) {
+        return t("msg.job").replace("{作业编号}", job.jobId).replace("{状态}", asyncJobStatusLabel(t, job.status));
+      });
+      var remaining = contentParts.join("\n");
+      lines = remaining !== "" ? renderedStatus.concat([remaining]) : renderedStatus;
+    }
+  }
   if (lines.length === 0) {
     var summary = source !== null && typeof source === "object" ? asyncSourceText(source.summary) : "";
     if (summary !== "") lines = [summary];
@@ -9088,10 +9250,14 @@ module.exports = {
   ASK_REMOTE: ASK_REMOTE,
   ASK_NAMESPACE: ASK_NAMESPACE,
   ASK_SERVICE_KEY: ASK_SERVICE_KEY,
-  askMoreBelow: askMoreBelow,
   ASK_CSS: ASK_CSS,
   ASK_WAIT_ICON_MS: ASK_WAIT_ICON_MS,
   ASK_UNCONFIRMED_HINT_MS: ASK_UNCONFIRMED_HINT_MS,
+  ASK_TOAST_MS: ASK_TOAST_MS,
+  formatCountdown: formatCountdown,
+  formatDuration: formatDuration,
+  askDraftValid: askDraftValid,
+  askExtendMsOf: askExtendMsOf,
 
   ASK_RECONNECTED_MIN_MS: ASK_RECONNECTED_MIN_MS,
   /** 字段壳、自绘控件与预设条目样式表原文（同 ASK_CSS 成例，供浏览器外
