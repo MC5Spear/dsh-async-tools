@@ -49,30 +49,43 @@ Linux 的命令执行和单次提权尚未实机验证；macOS 和远程执行�
 
 ### 安装、固定来源与版本核对
 
-已有对应的 `.tgz` 安装包时，直接按下文安装。若要自行打包，请从项目仓库 `https://github.com/MC5Spear/dsh-async-tools.git` 取得 `adapt/dsh-0.3.0-alpha` 分支。仓库默认分支和旧的 `adapt/dsh-0.2.2-alpha` 分支都不适用于 DSH 0.3.0。
+打开「插件」→「添加插件」，在「包名或地址」中填入一个 GitHub 地址，点「安装」→「立即启用」。
 
-```powershell
-git clone --branch adapt/dsh-0.3.0-alpha --single-branch https://github.com/MC5Spear/dsh-async-tools.git
-cd dsh-async-tools
-git rev-parse HEAD
-npm pkg get version
+**安装最新 alpha 版**，用分支地址：
+
+```text
+github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
 ```
 
-分支会更新。若输出的版本不是所需版本，请先在该分支的提交历史中找到目标版本，用 `git switch --detach <完整提交号>` 切换，再核对提交号和版本。确认后，在源码目录运行 `npm pack --ignore-scripts`，记下生成的 `.tgz` 文件的绝对路径。源码目录不是 DSH 的运行目录。
+**固定安装 `0.2.14-alpha.2`**，用带完整提交号的地址。即使分支更新，这个地址仍指向同一份源码：
 
-在隔离实例的「插件」→「添加插件」中填入安装包路径。也可以在终端安装，先确认 DSH 和 `DSH_HOME` 指向隔离实例，再换成实际路径。如果无法确认，请使用隔离实例的插件页。
-
-```powershell
-dsh plugin --profile web add --ignore-scripts --save-exact "<安装包绝对路径>"
+```text
+github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f48afce4019498a0a6df55
 ```
 
-`web` 是运行配置名。在「插件」→「添加插件」安装后，页面会显示安装结果、安装详情和「立即启用」。从页面安装时，点「立即启用」后，DSH 才会尝试启动插件。命令行首次用 `add` 添加新依赖时会把它加入组合；更新已有依赖不会自动重新启用已停用的包。请核对组件的实际状态，启动失败时查看安装详情。若看到安装脚本授权提示，先按[授权排查](<#安装脚本授权排查>)处理。宿主提示需要重启或重新装载时，先处理活动任务并保存结果。
+**用命令行安装**，按需选一条。`web` 是运行配置名。
+
+最新 alpha 版：
+
+```powershell
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+```
+
+固定安装 `0.2.14-alpha.2`：
+
+```powershell
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f48afce4019498a0a6df55
+```
+
+要固定到其他版本，从[分支的提交历史](<https://github.com/MC5Spear/dsh-async-tools/commits/adapt/dsh-0.3.0-alpha>)复制对应的 40 位提交号，替换 `#` 后面的内容。安装后在插件详情中[确认加载结果](<#确认加载结果>)。若提示需要安装脚本，先查看[依赖和授权范围](<#安装脚本授权排查>)。
+
+**使用本地包**：在「包名或地址」中填入 `.tgz` 文件的绝对路径，或在上面的命令中用带引号的绝对路径替换 GitHub 地址。要自行打包，可从 `https://github.com/MC5Spear/dsh-async-tools.git` 检出所需提交，在源码目录运行 `npm pack --ignore-scripts`。
 
 ### 更新本线的插件包
 
-以下步骤适用于从本地安装包更新插件，不会升级 DSH。使用 `0.2.13-alpha.3` 的实例请先在原来的 DSH `0.3.0-rc.1` 或 `0.3.0-rc.2` 上更新插件。旧包不允许在 `0.3.0-rc.3` 或 `0.3.0-rc.4` 上加载。不要为了让旧包启动而跳过版本检查。
+**从 GitHub 安装的插件**不会随分支自动更新。要换用新版，先在插件详情的「来源信息」中记下原版本和地址。若 DSH 提示已安装，请先[处理活动任务、切换默认预设并卸载旧版](<#8-停用恢复与报障>)，再按上面的步骤添加新版。
 
-准备好新包，保留原安装包及摘要，备份实例配置。本地安装包不能通过市场直接更新。
+**使用本地安装包时**，请备份实例配置，保留原安装包及摘要，再按下列步骤更新。使用 `0.2.13-alpha.3` 时，请先在原来的 DSH `0.3.0-rc.1` 或 `0.3.0-rc.2` 上更新插件，再升级 DSH；旧包不能在 `0.3.0-rc.3` 或 `0.3.0-rc.4` 上加载。
 
 1. 先结束活动任务，保存重要输出和待答草稿，再停止隔离实例。确认终端仍使用原来的 DSH 安装、`DSH_HOME` 和运行配置。更换目录或新建空实例不能验证升级。
 2. 示例使用 `web`。如果原运行配置不是 `web`，请先把它换成原配置名，再填入新包的绝对路径。如果提示替换来源，请核对新旧路径。失败时先检查安装详情，不要清空原配置。
@@ -93,7 +106,7 @@ dsh plugin --profile web add --ignore-scripts --save-exact "<安装包绝对路�
 
 ### 安装排查
 
-找不到 `.tgz` 安装包时，请按[打包步骤](<#安装固定来源与版本核对>)从 0.3.0 的试用分支生成。若只找到旧版，请核对分支名和提交号，不要跳过 DSH 的版本检查。
+如果 DSH 无法从 GitHub 下载安装包，请先核对[完整地址](<#安装固定来源与版本核对>)，包括 `#` 后的分支名或提交号，再检查运行 DSH 的电脑能否访问 GitHub。也可以改用本地 `.tgz` 安装包。
 
 #### 安装脚本授权排查
 

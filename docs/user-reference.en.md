@@ -49,30 +49,43 @@ An outcome without output does not mean the job produced nothing. Keep the `job_
 
 ### Install, pin a source, and check the version
 
-If you already have the matching `.tgz` archive, skip to installation below. To build one, use the `adapt/dsh-0.3.0-alpha` branch of `https://github.com/MC5Spear/dsh-async-tools.git`. Neither the default branch nor the older `adapt/dsh-0.2.2-alpha` branch is for DSH 0.3.0.
+Open **Plugins** → **Add plugin**. Enter one GitHub address in **Package name or address**, then select **Install** → **Enable now**.
 
-```powershell
-git clone --branch adapt/dsh-0.3.0-alpha --single-branch https://github.com/MC5Spear/dsh-async-tools.git
-cd dsh-async-tools
-git rev-parse HEAD
-npm pkg get version
+**For the latest alpha**, use the branch address:
+
+```text
+github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
 ```
 
-The branch moves. If the version differs from the one you need, find the matching commit in the branch history, run `git switch --detach <full commit ID>` and check the commit and version again. Run `npm pack --ignore-scripts` in the source directory and note the absolute path of the resulting `.tgz` archive. Keep the DSH runtime directory separate from the source tree.
+**To pin `0.2.14-alpha.2`**, use the full commit ID. This address keeps pointing to the same source even when the branch moves:
 
-In the isolated instance, open **Plugins** → **Add plugin** and enter the archive path. To use the command line instead, first confirm that both DSH and `DSH_HOME` point to the isolated instance, then substitute the actual path below. If unsure, use the isolated instance’s plugin page.
-
-```powershell
-dsh plugin --profile web add --ignore-scripts --save-exact "<absolute path to the archive>"
+```text
+github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f48afce4019498a0a6df55
 ```
 
-Replace `web` if the instance uses a different profile. After installing through **Plugins** → **Add plugin**, the page shows the installation result, a way to view details, and **Enable now**. In the GUI, select **Enable now** to ask DSH to start the plugin. The CLI’s `add` command includes a new dependency in the composition on first install. Updating an existing dependency doesn’t re-enable a disabled package. Check the component states and open the installation details if startup fails. If prompted to allow install scripts, see [script-approval troubleshooting](<#installation-script-approval-troubleshooting>). If the host asks for a restart or reload, deal with active tasks and save the results you need first.
+**From the command line**, choose one of these commands. `web` is the profile name.
+
+Latest alpha:
+
+```powershell
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+```
+
+Pin `0.2.14-alpha.2`:
+
+```powershell
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f48afce4019498a0a6df55
+```
+
+To pin another version, copy its 40-character commit ID from the [branch history](<https://github.com/MC5Spear/dsh-async-tools/commits/adapt/dsh-0.3.0-alpha>) and replace everything after `#`. After installation, [check what loaded](<#check-what-loaded>) in the plugin details. If DSH requests permission to run installation scripts, [check the dependencies and approval scope](<#installation-script-approval-troubleshooting>) first.
+
+**Local archive:** Enter the absolute path of the `.tgz` file in **Package name or address**, or replace the GitHub address in the command above with the quoted absolute path. To create an archive, check out the desired commit from `https://github.com/MC5Spear/dsh-async-tools.git` and run `npm pack --ignore-scripts` in the source directory.
 
 ### Update the plugin on this line
 
-These steps update a plugin installed from a local archive. They do not upgrade DSH. If you use `0.2.13-alpha.3`, update the plugin on your existing DSH `0.3.0-rc.1` or `0.3.0-rc.2` instance first. The old package does not allow `0.3.0-rc.3` or `0.3.0-rc.4`. Don’t bypass version checks to load it.
+**GitHub installations** do not automatically follow branch changes. To switch versions, first note the current version and address in the plugin’s source information. If DSH reports that the plugin is already installed, [finish active tasks, change the default preset and uninstall the old version](<#8-disable-recover-and-report-problems>), then add the new version as described above.
 
-Obtain the new archive, keep the old one and its checksum, and back up the instance configuration. You can’t update a local archive directly from the marketplace.
+**For local archives**, back up the instance configuration and keep the old archive and checksum before following the steps below. If you use `0.2.13-alpha.3`, update the plugin on your existing DSH `0.3.0-rc.1` or `0.3.0-rc.2` instance before upgrading DSH. The old package won’t load on `0.3.0-rc.3` or `0.3.0-rc.4`.
 
 1. Finish active tasks, save important results and question drafts, then stop the isolated instance. Keep the same DSH installation, `DSH_HOME` and profile. A fresh instance does not test an upgrade.
 2. If the original profile isn’t `web`, replace `web` with its name before running the command. Substitute the new archive’s absolute path. Check both paths if DSH reports a change of source. If it fails, review the installation details rather than clearing settings.
@@ -93,7 +106,7 @@ If the version differs, use the instructions for the installed version. Keep the
 
 ### Installation troubleshooting
 
-If you can’t find a `.tgz` archive, [build it from the 0.3.0 alpha branch](<#install-pin-a-source-and-check-the-version>). If you only find older builds, check the branch name and commit ID. Don’t bypass DSH’s version checks.
+If DSH can’t download the plugin from GitHub, check the [full address](<#install-pin-a-source-and-check-the-version>), including the branch name or commit ID after `#`. Check that the computer running DSH can reach GitHub, or install a local `.tgz` archive instead.
 
 #### Installation script-approval troubleshooting
 
