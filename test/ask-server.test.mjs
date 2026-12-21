@@ -835,7 +835,7 @@ test('actual Gateway dispatch filters discovery, scopes write and receipt, ends 
   ctx.provide('typert', { local: { get() {}, hasSeen: () => false }, lookups: { definitions: () => [] }, resources: { entries: () => [] } })
   const gateway = new TypertGatewayService(ctx, {}), access = new RemoteAccessService(ctx)
   const namespace = 'async-tools-ask', grant = method => `${namespace}/${method}`
-  const actions = ['session/state', 'session/list', 'session/events', ...['state', 'record', 'receipt', 'autoExtend', 'discover', 'follow'].map(grant)]
+  const actions = ['session/state', 'session/list', 'session/events', ...['state', 'record', 'receipt', 'autoExtend', 'discover', 'follow', 'pause', 'resume'].map(grant)]
   access.registerPolicy('share-viewer', { bindings: () => [
     { resource: { kind: 'global' }, role: { actions: [grant('discover')] } },
     { resource: { kind: 'session', id: 's' }, role: { actions } },
@@ -863,6 +863,17 @@ test('actual Gateway dispatch filters discovery, scopes write and receipt, ends 
   const extended = await invoke(automatic)
   assert.equal(extended.status, 'accepted')
   assert.equal((await details.next()).value.items[0].expiresAt, 1210)
+  // Pause and resume are declared to remote access, while the service-level
+  // authorization also requires the manual extension grant.
+  const pause = input('pause', { batchId })
+  await assert.rejects(invoke(pause))
+  actions.push(grant('extend'))
+  const paused = await invoke(pause)
+  assert.equal(paused.status, 'accepted')
+  assert.equal(paused.results[0].status, 'paused')
+  const resumed = await invoke(input('resume', { batchId }))
+  assert.equal(resumed.status, 'accepted')
+  assert.equal(resumed.results[0].status, 'resumed')
   await details.return()
   const read = { ...automatic, action: 'receipt', operation: 'autoExtend' }
   assert.equal((await invoke(read, { kind: 'owner' })).status, 'unknown')
