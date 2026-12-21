@@ -997,6 +997,7 @@ DSH 异常退出或模型额度耗尽后，Agent 即使再次被唤醒，原目�
 | 单选／多选语境；不替用户选择；对应状态可关联至题目 | 单选；多选；推荐 | Choose one; Choose one or more; Recommended |
 | 固定底部操作栏按钮：跳过、上一题、下一题、提交 | 跳过；上一题；下一题；提交 | Skip; Previous; Next; Submit |
 | 分页按钮的可访问名称；可见内容仍是上一题/下一题图标与「1 / N」进度 | 上一题，第 {题号} 题；下一题，第 {题号} 题 | Previous, question {题号}; Next, question {题号} |
+| 当前题已标为跳过但整批尚未提交时的轻量状态；继续作答编辑即清除跳过 | 已跳过这道题，提交后发送。 | Skipped; it will be sent when you submit. |
 | 提交或跳过已确认；就近简短确认，不冒称 Agent 已读取 | 回答已提交。；已跳过这道题。 | Answer submitted.; Question skipped. |
 | 已确认整批取消，且这一批的回答和跳过决定都未交给 Agent | 这批提问已取消。Agent 没有收到这批题的回答，也没有收到你选择跳过的通知。 | This set of questions was cancelled. The agent received neither the answers nor any notices about skipped questions. |
 | 整批送达情况无法确认，不用单题的受理结果推断 | 暂时无法确认 Agent 是否收到了这批题的回答或跳过通知。 | We can’t confirm whether the agent received the answers or skip notices for this set of questions. |
