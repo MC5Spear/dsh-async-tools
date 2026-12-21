@@ -2,7 +2,7 @@
 
 [中文](<user-reference.md>) · [English home](<../README.en.md>)
 
-This guide covers `0.2.14-alpha.1+dsh.0.3.0`. Try it in an isolated instance and read the [known issues (Chinese)](<issues.md>) before installing. Packages and settings for DSH 0.2.x cannot be reused as-is.
+This guide covers `0.2.14-alpha.2+dsh.0.3.0`. Try it in an isolated instance and read the [known issues (Chinese)](<issues.md>) before installing. Packages and settings for DSH 0.2.x cannot be reused as-is.
 
 Find the task you need:
 
@@ -18,7 +18,7 @@ The alpha branch for DSH 0.3.0 is `adapt/dsh-0.3.0-alpha`. The table lists which
 
 | Component | Current applicable version |
 | --- | --- |
-| Plugin version | `0.2.14-alpha.1+dsh.0.3.0` |
+| Plugin version | `0.2.14-alpha.2+dsh.0.3.0` |
 | DSH versions allowed by the manifest | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4` |
 
 The host is the DSH instance that loads the plugin. Use the same archive for all four versions. Other versions, including later RCs and the final `0.3.0` release, are not covered.

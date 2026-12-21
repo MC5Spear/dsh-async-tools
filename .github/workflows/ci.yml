@@ -59,7 +59,7 @@ jobs:
           $version = '${{ matrix.dsh }}'
           $root = "$env:RUNNER_TEMP/dsat-host"
           New-Item -ItemType Directory $root
-          npm install --prefix $root --ignore-scripts --legacy-peer-deps "@deepseek-ai/dsh@$version"
+          npm install --prefix $root --ignore-scripts "@deepseek-ai/dsh@$version"
           if ($LASTEXITCODE) { throw 'host install failed' }
           "DSAT_HOST_MODULES=$root/node_modules" >> $env:GITHUB_ENV
           "DSAT_HOST_VERSION=$version" >> $env:GITHUB_ENV

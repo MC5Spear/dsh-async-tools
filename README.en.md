@@ -8,7 +8,7 @@ Run long commands and start subagents in the background so the DSH agent can mov
 
 | Component | Version declared by the package |
 | --- | --- |
-| Plugin version | `0.2.14-alpha.1+dsh.0.3.0` |
+| Plugin version | `0.2.14-alpha.2+dsh.0.3.0` |
 | DSH versions allowed by the manifest | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4` |
 
 Try this [alpha for DSH 0.3.0](<https://github.com/MC5Spear/dsh-async-tools/tree/adapt/dsh-0.3.0-alpha>) in an isolated instance. Use Node.js 24.x from 24.22.3 onward, or Node.js 26.13.1 or later. Don’t install a build for DSH 0.2.x or copy its settings wholesale. Before installing, check the [known issues (Chinese)](<docs/issues.md>), particularly failure reports for batched jobs, answers awaiting confirmation, and when goal continuation is available.
