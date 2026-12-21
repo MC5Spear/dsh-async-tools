@@ -875,7 +875,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 2. 服务端 `ask-operations.js` 核实服务代、网关主体和目标后，以主体、会话、操作 ID 登记，另核动作、目标摘要和写载荷摘要。在同一同步处理段内登记、修改、保存回执；同一请求只回放原结论，不同载荷不套用。`receipt` 是只读查询，`absent` 只说明此刻没查到。`ask-takeover.js` 在清理过期回执时保留本代去重标识。`client.js` 的 `issue` 只在调用前无法取得所需时间依据、保存最小核对记录失败或远程方法不可用时报告未发出。调用抛错后按原键只读核对。调用后的超时、抛错、断线、查无、换代和回执被清理都不证明操作未生效，不据此解锁或建议重试。
 3. 很快返回直接显示结果。超过 300 ms 仍在等待，在预留位置显示不改变按钮布局的进度标记，关联原动作并标记 `aria-busy`。断线、无效回执或 2 秒无结果即只读查原操作；等待与核对期间题卡内显示核对句，按钮的 `aria-describedby` 指向它。仍无结论在 5 秒时显示对应未确认并附核对句。重连和同页签整页刷新先恢复再核对，不自动展开或重发。任何可靠结果到达即取消等待反馈；迟到回执可确认旧操作，但不覆盖更新的期限。列表读取、题目消失或倒计时变化都不能确认操作。同一操作只允许更强的结论替换未决状态。把是否继续查询、是否显示、是否可重试和结果是否明确分开；已阅或停止查询不设为已确认。原写请求的迟到回执只要主体、权限、操作和原代仍可核实就接受，不能让更早的查询倒改新结论。过期读取或旧代响应不能写入新代题目。
 4. 两种加时均按 5.7.7 立即区分确定未发出、明确拒绝、确认全会话无等待批次。自动目标已结束但另有批次仍等待时用本次未加时，不说整个会话无题。自动故障与原作答区关联，手动故障与会话加时动作关联。确认全部无可加时题时才用会话无题句；当前确有补答入口才附相应说明。读取失败和操作故障分别保留，已阅不解除防重复。
-5. 手动加时部分生效时，成功批次只更新剩余时间；未延长的批次旁各自显示「未能延长等待。」并关联原动作，确有刷新才附刷新后查看的句子。结果不明的批次分别核对，不建议再点一次。服务端回执以原批次逐一记录，题已离场仍按原题干、提问及操作时间保留区别；权限有效才读回题干，用户不必识别内部编号。缺失分项或不能核实归属的回执按未确认处理，不能给成功批次标失败。面板外不另发通知。
+5. 手动加时部分生效时，成功批次只更新剩余时间；未延长的批次各在会话级 headrows 显示「未能延长等待。」并关联原动作，确有刷新才附刷新后查看的句子。结果不明的批次分别核对，不建议再点一次。服务端回执以原批次逐一记录，题已离场仍按原题干、提问及操作时间保留区别；权限有效才读回题干，用户不必识别内部编号。缺失分项或不能核实归属的回执按未确认处理，不能给成功批次标失败。面板外不另发通知。
 
 **单题受理不等于整批返回。** 每次提交或跳过分别记本题操作和所属批次结局。单题受理只显示 5.7.7 的简短确认，停止对该题的重复提交，不宣称已交给 Agent；同页签保留只读核对标识到整批有结论。整批工具成功、整批明确取消或失败、整批仍未确认互不替代。窗口内整批未返回的恢复见 11.5；工具成功但通知异常不能反过来判已答题未提交。
 
@@ -1090,7 +1090,7 @@ section.ats-ask-panel[data-open]
 - 收起态：只渲染头部（标题按钮、摘要、剩余时间或暂停状态、加时、暂停/恢复）与会话级 `.ats-ask-headrows` 回执行，`max-height:none`，正文与底部不渲染。切换会话、刷新或重连不撤销收起选择（现有）。收起态点加时或暂停/恢复失败时，回执行仍渲染在头部的 `.ats-ask-headrows`，不依赖正文；现有测试对会话级加时回执行的断言保留并扩展到暂停/恢复。
 - 头部与底部 `flex:none`，正文是唯一的滚动容器：题目再长、视口再矮（390px 窄屏或手机键盘弹出），头部和底部都在卡片内可见。卡片 `max-height:min(60dvh,520px)`、`overflow:hidden`、`display:flex; flex-direction:column`。不再让整个面板滚动。
 - 底部一行不换行：`flex-wrap:nowrap`，进度文字可收缩，按钮 `white-space:nowrap`。390px 下 pager（约 100px）加「跳过」「下一题」（各约 70px）加间距仍在一行内。
-- 回执行（提交、跳过、加时、暂停的确认与故障）仍按现行规则出现在所属题的下方，原题离场时归到正文顶部；它们不进入底部，也不改变按钮尺寸或位置（4.2.5）。
+- 回执行（提交、跳过、加时、暂停的确认与故障）分两类位置：会话级手动动作（加时、暂停/恢复）的确认与故障进头部 `.ats-ask-headrows`，展开态与收起态都可见；提交、跳过的逐题结果仍在所属题下方，原题离场时归到正文顶部。它们不进入底部，也不改变按钮尺寸或位置（4.2.5）。
 - 删除「下方还有 {题数} 题」提示、`askMoreBelow()` 及其测量与 `ResizeObserver`：题位由 pager 承担。
 
 #### 13.2.2 单题节奏与草稿
@@ -1174,7 +1174,7 @@ section.ats-ask-panel[data-open]
 
 #### 13.2.7 反馈、故障与焦点
 
-本节前文的回执关闭焦点、组合期、同页签恢复与 11.2 的操作确认规则不变：回执行按动作与结果分档（5.7.7 表），`aria-describedby` 关联、`Escape` 关闭最后一条回执行后焦点回编辑器、`AskStop` 的事前说明与两段式确认、断线时 `data-locked` 而非原生禁用、读取失败时不凭缓存提交。变化只有位置：回执行在正文内所属题下方，全局说明行在正文顶部，倒计时在头部。`AskItem` 的尝试位（`attempted`）与组合位改由 `AskPanel` 持有并传入：指针按在禁用的主按钮上才置位，原因行据此转错误色；提交手势开始时组合位由题上报的当前值决定，跳过手势不读组合位。
+本节前文的回执关闭焦点、组合期、同页签恢复与 11.2 的操作确认规则不变：回执行按动作与结果分档（5.7.7 表），`aria-describedby` 关联、`Escape` 关闭最后一条回执行后焦点回编辑器、`AskStop` 的事前说明与两段式确认、断线时 `data-locked` 而非原生禁用、读取失败时不凭缓存提交。位置：会话级手动动作（加时、暂停/恢复）的回执行在头部 `.ats-ask-headrows`，两种状态都可见；提交、跳过的逐题回执行在正文内所属题下方，原题离场时归正文顶部；全局说明行在正文顶部，倒计时在头部。`AskItem` 的尝试位（`attempted`）与组合位改由 `AskPanel` 持有并传入：指针按在禁用的主按钮上才置位，原因行据此转错误色；提交手势开始时组合位由题上报的当前值决定，跳过手势不读组合位。
 
 #### 13.2.8 文件级改动清单
 
@@ -1188,7 +1188,7 @@ section.ats-ask-panel[data-open]
   - `apply()`（约 6180）：题项合并 `paused`、`remainingMs`、`manualExtended`、`pauseClicked`。
   - `syncReminders()`：所有「最早期限、剩余时间、到期定时器」只对 `askDeadline` 有限且不早于当前服务端时间的**运行**批次计算；暂停批次既不参与 `Math.min`，也不进入到期回调。`discover` 行 `expiresAt === null` 的组装在 `client.js:6085` 附近的 discovery row 处，不在 `syncReminders()` 本体；`arm()` 对 `paused` 批次直接返回、不排定时器，同样进本文件清单。没有运行中的等待批次（含全部暂停、一暂停一运行但运行批次已过原期限尚未结算）时 `until = Infinity`，不设到期定时器；一暂停一运行的混合状态只按运行批次安排一次定时器，不得用暂停批次的过去期限触发 1ms 重绘。
   - `issue()`（6428 起）：`pause`/`resume` 按加时类动作处理，要求 `askPath('pause')`/`askPath('resume')` 与 `receipt` 权限，不走校准等待，直接发送；`autoExtend` 的跳过条件加入 `item.manualExtended`、`item.pauseClicked`、`item.paused`。
-  - `receive()`（6304 起）：动作集合与行状态集合加入 `paused`、`resumed`；`paused` 行要求 `remainingMs`，`resumed` 行要求 `expiresAt` 与 `revision`；`extended` 行可带 `amount`。
+  - `receive()`（6304 起）：动作集合与行状态集合加入 `paused`、`resumed`；`paused` 行要求 `remainingMs`，`resumed` 行要求 `expiresAt` 与 `revision`；`extended` 行可带 `amount`。客户端把 `row.revision` 写回 `item.revision`，`apply()` 合并时对 `paused`/`remainingMs`/`expiresAt` 按修订保护：修订更旧的帧不得把已暂停翻回运行、也不得把已恢复翻回暂停。
   - `askFeedback()`：按 13.2.5 生成暂停/恢复行；`autoExtend` 受理不生成行，改写 `s.toast = { text, until }`。
   - `askSaved`/`askRecord`/`askSavedDrafts`（5787–5840）：草稿条目增加 `skipped`，记录增加 `cursor`，缺省兼容。
   - `askManualPending`、`askRetryKey`：覆盖两个新动作。
@@ -1220,7 +1220,7 @@ section.ats-ask-panel[data-open]
 
 #### 13.2.10 文案
 
-需求 5.7.7、5.7.8 表内已有的键直接逐字替换：`ask.ignore`「跳过」/「Skip」；`ask.next`「下一题」/「Next」（新增键）；`ask.answer`「提交」/「Submit」沿用为主按钮文字与回执行动作名；`ask.submitted`「回答已提交。」/「Answer submitted.」；`ask.skipped`「已跳过这道题。」/「Question skipped.」；`ask.cancelled` 按 5.7.7 整批取消句；`ask.extend`「延长等待」/「Extend wait」（可访问名称）；`ask.pause`「暂停」、「恢复计时」、「已暂停 · 等待回答」/「Pause」「Resume」「Paused · waiting for answer」；`ask.autoExtended`「已为你自动延长 {时间}」/「Wait extended by {时间}」；`ask.recommended`「推荐」/「Recommended」；`ask.customEntry`「输入你的答案」/「Type your answer」（入口占位），`ask.customPlaceholder`「输入回答」/「Enter your answer」；`ask.egg` 彩蛋行。`ask.ignoreRejected`、`ask.retry.ignore`、`ask.notSent.ignore`、`ask.ignoreFailed` 与加时各键按 5.7.7 表，动作名统一为「跳过」「延长等待」。
+需求 5.7.7、5.7.8 表内已有的键直接逐字替换：`ask.ignore`「跳过」/「Skip」；`ask.next`「下一题」/「Next」（新增键）；`ask.skipDraft`「已跳过这道题，提交后发送。」/「Skipped; it will be sent when you submit.」（新增键）；`ask.answer`「提交」/「Submit」沿用为主按钮文字与回执行动作名；`ask.submitted`「回答已提交。」/「Answer submitted.」；`ask.skipped`「已跳过这道题。」/「Question skipped.」；`ask.cancelled` 按 5.7.7 整批取消句；`ask.extend`「延长等待」/「Extend wait」（可访问名称）；`ask.pause`「暂停」/「Pause」、`ask.resume`「恢复计时」/「Resume」、`ask.paused`「已暂停 · 等待回答」/「Paused · waiting for answer」；`ask.autoExtended`「已为你自动延长 {时间}」/「Wait extended by {时间}」；`ask.recommended`「推荐」/「Recommended」；`ask.customEntry`「输入你的答案」/「Type your answer」（入口占位），`ask.customPlaceholder`「输入回答」/「Enter your answer」；`ask.egg` 彩蛋行。`ask.ignoreRejected`、`ask.retry.ignore`、`ask.notSent.ignore`、`ask.ignoreFailed` 与加时各键按 5.7.7 表，动作名统一为「跳过」「延长等待」。
 
 需求表中没有、已核准的键：
 
@@ -1228,7 +1228,6 @@ section.ats-ask-panel[data-open]
 | --- | --- | --- |
 | `ask.prev` | 上一题 | Previous |
 | `ask.pager.prev` / `ask.pager.next` | 上一题，第 {题号} 题；下一题，第 {题号} 题（分页按钮的可访问名） | Previous, question {题号}; Next, question {题号} |
-| `ask.skipDraft` | 已跳过这道题，提交后发送。 | Skipped; it will be sent when you submit. |
 | `ask.countdown.seconds` / `.minutes` | {秒} 秒；{分} 分 {两位秒} 秒 | {s}s；{m}m {ss}s |
 | `ask.pauseRejected` / `ask.resumeRejected` | 未能暂停计时。；未能恢复计时。 | Couldn’t pause the timer.; Couldn’t resume the timer. |
 | `ask.pauseFailed` / `ask.resumeFailed` | 暂时无法确认是否已暂停计时。；暂时无法确认是否已恢复计时。 | Couldn’t confirm whether the timer was paused.; Couldn’t confirm whether the timer resumed. |
@@ -1478,8 +1477,8 @@ section.ats-ask-panel[data-open]
 | `tool-refresh.test.mjs` | — | `wait_ms` 示例断言改为夹紧值（`minWaitMs`/`maxWaitMs` 不同于 `defaultWaitMs` 的夹具） | — |
 | `routing.test.mjs` | — | 「catalog failures are incomplete…」改用单供应商夹具 | V-LM-1 的三组对照与令牌 |
 | `delivery-slices.test.mjs`、`delivery-ptc.test.mjs` | — | 断言 `statusLine` 在 `!sameJob` 时等于正文首行、`sameJob` 时为 `undefined` | 多份交付的 `completionMessage`：`entries[i].statusLine` 与正文逐字节不变；只有延后的 `notes` 卡片写入 `noteEntries[i].statusLine`；已交付加延后的混合卡片两类条目齐全 |
-| `ask-server.test.mjs` | — | — | 暂停与恢复（`timerStub` 推进时间）：暂停后推进超过原期限不结算、`state()` 带 `paused`/`remainingMs`；暂停后触发已排队的 `arm` 回调不重排、不结算；恢复后新期限等于恢复时刻加剩余时长，`history.revision` 递增且 `history.expiresAt` 等于新期限；重复 `pause`、对运行批次 `resume` 幂等；已过期限未结算的 `open` 批次 `pause` 回执 `rejected` 且批次转 `expired`。多批：只暂停目标批次，其他批次照常到期；`discover()` 全部暂停时 `expiresAt: null`，否则取最早运行批次。到期、取消、停止当前回合、父程序结束：已到期批次 `pause` 回执 `rejected`；暂停中取消仍结算为 `cancelled`，之后 `resume` 回执 `rejected`。加时：暂停批次手动加时 `excluded` 且期限不变；`manual`、`pauseClicked` 批次的 `autoExtend` 回执 `excluded`；`extended` 行带 `amount`；`history.manual` 在手动加时成功后为真。帧与回执：`follow` 帧携带四个新字段；`pause`/`resume` 的 `operationId` 去重与 `receipt` 查询；`toggle()` 先 `check()`；`authorize` 对无 `extend` 授权的分享视图拒绝 `pause` |
-| `ask-client.test.mjs` | `askMoreBelow` 两条用例与「the question list scrolls independently of the title and below-list hint」 | 凡在 `AskItem` 内查找 `ats-ask-submit`/`ats-ask-skip` 的现有用例改为渲染 `AskPanel`（沿用 `setup()` 与 `flatten()`）；`Typert descriptors` 用例的方法列表加入两个新方法（仍只有两个可取消流） | 单题渲染：正文只有一个 `ats-ask-q`；pager 的 `1 / N`；单题无 pager；当前题离开集合后游标后移；pager「上一题/下一题」移动游标且不发写请求。自动切题：单选指针点击后游标到下一题、无写请求；末题不切；键盘激活不切；多选与自定义不切。草稿：切题往返后选择、自定义文字、跳过位保留；刷新后从 `sessionStorage` 恢复 `skipped` 与 `cursor`；跳过后返回改选或输入会清除 `skipped` 并按 `answer` 发送，多选自定义徽章切换同样清除 `skipped`，再次点「跳过」仍按 `ignore`。提交：当前题无效时主按钮禁用；本批有未处理题时点击不发送并定位；有效时并行发出 `answer`/`ignore`，`operationId` 各异；一题被拒后再提交只发该题；全部受理后回执行逐字。读数：`formatCountdown` 对 59 900、60 000、61 000、125 000 毫秒的显示结果；无小数；标题收起态显示；`formatDuration` 对 180 000、45 000 毫秒分别显示「3 分钟」「45 秒」。暂停：目标批次选择（展开态当前题、收起态最早运行批次、全暂停时第一暂停批次）；`paused` 帧后头部「已暂停 · 等待回答」且不显示倒计时；`pause` 在途锁住加时与暂停按钮；离线 `data-locked="offline"`；`rejected`/`unknown`/未发出各自的行与可重试句；断线后在途 `pause` 不重发，重连后只读核对；一暂停一运行混合批次时提醒定时器只按运行批次安排，暂停批次的过去期限不触发 1ms 重绘；全暂停的 `discover` 行不设到期定时器。自动加时：首次可信 `focusin`/点选触发一次并写 `s.toast`；`manualExtended`、`pauseClicked`、`paused` 不发送；程序 `focus` 与草稿恢复不触发；`excluded` 回执无行无提示。彩蛋：精确相等显示、改一字消失、不影响有效性。输入法：组合期点「跳过」发送 `ignore`，点「提交」被禁用并显示 5.7.7 提示。输入框：初始高度不小于 72px（三行）且 `rows>=3`。词典：5.7.8 已核准的「用户选择不答」状态/折叠/通知键（`ask.record.*` 等四条）保留原样并继续由 `ask-record-ui` 断言；5.7.7 键集不含「不答」「增加等待时间」「您」「待核准」；13.2.10 新键（`ask.prev`、`ask.pager.prev/next`、`ask.countdown.seconds/minutes`、`ask.pause/resume/paused`、暂停/恢复八句、`ask.skipDraft`、`ask.customEntry`）逐字正向断言。收起态：现有会话级加时回执行用例（`ask-client.test.mjs:219`、`:943–946`）保留，并扩展到收起态 `pause`/`resume` 的 rejected/unknown/未发出仍显示在 `.ats-ask-headrows`。恢复与旧帧：`resumed` 回执先按行内 `expiresAt` 恢复读数，随后旧帧到达不得把 `paused`/`remainingMs` 翻转回运行态（按 `history.revision` 丢弃更旧帧）；已跳过末题按 `askDraftValid` 可提交；游标跨批次移动只换当前题、不清其他批草稿。权限：无 `pause` 权限不渲染按钮 |
+| `ask-server.test.mjs` | — | — | 暂停与恢复（`timerStub` 推进时间）：暂停后推进超过原期限不结算、`state()` 带 `paused`/`remainingMs`；暂停后触发已排队的 `arm` 回调不重排、不结算，且 `history.revision` 递增；恢复后新期限等于恢复时刻加剩余时长，`history.revision` 递增且 `history.expiresAt` 等于新期限；重复 `pause`、对运行批次 `resume` 幂等；已过期限未结算的 `open` 批次 `pause` 回执 `rejected` 且批次转 `expired`。多批：只暂停目标批次，其他批次照常到期；`discover()` 全部暂停时 `expiresAt: null`，否则取最早运行批次。到期、取消、停止当前回合、父程序结束：已到期批次 `pause` 回执 `rejected`；暂停中取消仍结算为 `cancelled`，之后 `resume` 回执 `rejected`。加时：暂停批次手动加时 `excluded` 且期限不变；`manual`、`pauseClicked` 批次的 `autoExtend` 回执 `excluded`；`extended` 行带 `amount`；`history.manual` 在手动加时成功后为真。帧与回执：`follow` 帧携带四个新字段；`pause`/`resume` 的 `operationId` 去重与 `receipt` 查询；`toggle()` 先 `check()`；`authorize` 对无 `extend` 授权的分享视图拒绝 `pause` |
+| `ask-client.test.mjs` | `askMoreBelow` 两条用例与「the question list scrolls independently of the title and below-list hint」 | 凡在 `AskItem` 内查找 `ats-ask-submit`/`ats-ask-skip` 的现有用例改为渲染 `AskPanel`（沿用 `setup()` 与 `flatten()`）；`Typert descriptors` 用例的方法列表加入两个新方法（仍只有两个可取消流） | 单题渲染：正文只有一个 `ats-ask-q`；pager 的 `1 / N`；单题无 pager；当前题离开集合后游标后移；pager「上一题/下一题」移动游标且不发写请求。自动切题：单选指针点击后游标到下一题、无写请求；末题不切；键盘激活不切；多选与自定义不切。草稿：切题往返后选择、自定义文字、跳过位保留；刷新后从 `sessionStorage` 恢复 `skipped` 与 `cursor`；跳过后返回改选或输入会清除 `skipped` 并按 `answer` 发送，多选自定义徽章切换同样清除 `skipped`，再次点「跳过」仍按 `ignore`。提交：当前题无效时主按钮禁用；本批有未处理题时点击不发送并定位；有效时并行发出 `answer`/`ignore`，`operationId` 各异；一题被拒后再提交只发该题；全部受理后回执行逐字。读数：`formatCountdown` 对 59 900、60 000、61 000、125 000 毫秒的显示结果；无小数；标题收起态显示；`formatDuration` 对 180 000、45 000 毫秒分别显示「3 分钟」「45 秒」。暂停：目标批次选择（展开态当前题、收起态最早运行批次、全暂停时第一暂停批次）；`paused` 帧后头部「已暂停 · 等待回答」且不显示倒计时；`pause` 在途锁住加时与暂停按钮；离线 `data-locked="offline"`；`rejected`/`unknown`/未发出各自的行与可重试句；断线后在途 `pause` 不重发，重连后只读核对；一暂停一运行混合批次时提醒定时器只按运行批次安排，暂停批次的过去期限不触发 1ms 重绘；全暂停的 `discover` 行不设到期定时器。自动加时：首次可信 `focusin`/点选触发一次并写 `s.toast`；`manualExtended`、`pauseClicked`、`paused` 不发送；程序 `focus` 与草稿恢复不触发；`excluded` 回执无行无提示。彩蛋：精确相等显示、改一字消失、不影响有效性。输入法：组合期点「跳过」发送 `ignore`，点「提交」被禁用并显示 5.7.7 提示。输入框：初始高度不小于 72px（三行）且 `rows>=3`。词典：5.7.8 已核准的「用户选择不答」状态/折叠/通知键（`ask.record.*` 等四条）保留原样并继续由 `ask-record-ui` 断言；5.7.7 键集不含「不答」「增加等待时间」「您」「待核准」；13.2.10 新键（`ask.prev`、`ask.pager.prev/next`、`ask.countdown.seconds/minutes`、`ask.pause/resume/paused`、暂停/恢复八句、`ask.skipDraft`、`ask.customEntry`）逐字正向断言。收起态：现有会话级加时回执行用例（`ask-client.test.mjs:219`、`:943–946`）保留，并扩展到收起态 `pause`/`resume` 的 rejected/unknown/未发出仍显示在 `.ats-ask-headrows`。恢复与旧帧：`resumed` 回执先按行内 `expiresAt` 恢复读数，随后旧帧到达不得把已恢复的批次翻回暂停态（按 `history.revision` 丢弃更旧帧）；已跳过末题按 `askDraftValid` 可提交；已跳过的题显示 `ask.skipDraft` 状态行、任何作答编辑后消失；游标跨批次移动只换当前题、不清其他批草稿。权限：无 `pause` 权限不渲染按钮 |
 | `ask-record-ui.test.mjs` | — | — | `buildViewNode` 对完整作答且无同名的记录返回 `null`；`skipped`、`expired`、`incomplete`、同名四种各返回节点且文案不变；现有记录用例不变 |
 | `guard-binding.test.mjs`、`preset-ui.test.mjs`、`preset-cascade.test.mjs`、`tool-refresh` 其余、`delivery-wait/recovery`、`workflow*`、`goal`、`baseline`、`command-boundaries`、`job-slices-offline`、`validate-preset` | — | 不改断言 | — |
 
