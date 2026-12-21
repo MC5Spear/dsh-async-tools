@@ -13,29 +13,26 @@ var module = { exports: {} }; var exports = module.exports;
 //   页脚唯一的保存按钮及其启用条件、卸载丢弃草稿），暂存/差集/保存全部由
 //   `SettingsFormModel` 承担——本包不自绘草稿、差集与写后回读。primitives 在
 //   冻结平台模块表里，直接 `require` 即可，`dsh.client.external` 一条都不用加。
-// - 字段壳统一自绘（设计 §5.5）：19 个普通字段共用 `FieldShell`，按七个渐进
+// - 字段壳统一自绘（设计 §5.5）：普通字段共用 `FieldShell`，按八个渐进
 //   披露组装配（`FIELD_GROUPS`——适用预设/待答问题/命令与等待/发送给 Agent
-//   的内容/Token 优化/高级设置/语言；四「—」共用组说明字段无字段级 hint/help，
-//   共用说明由命令与等待组的组级帮助承载，设计 §5.5/§5.6）。官方 `SettingsValueField`
-//   有每字段 `help` prop（自定义可访问名＋任意 JSX 展开正文，官方子代理设
-//   置页在用），
-//   但帮助图标硬编码 `IconInfoOutlineRegular`（带圈 i、size 12），无图标／
-//   样式配置，改不成需求 5.6 的带圈问号；枚举／布尔字段官方没有字段壳，毫秒
-//   双段读数也放不进官方单段纯文本 `hint`——值字段一并转入统一壳；块状字段
-//   不用壳——`boundPresets`（预设功能绑定，需求 9.4）是复选框块
-//   `PresetBindingBlock`，作为「适用预设」组整块渲染；`tokenPresetChoices`
-//   （Token 优化预设选择，需求 5.4.2）是 `TokenChoicesBlock`，挂在 Token 优化
-//   组——两者走同一模型与保存链。
+//   的内容/工作指引与工具/目标继续/高级设置/语言；四「—」共用组说明字段无
+//   字段级 hint/help，共用说明由命令与等待组的组级帮助承载，设计 §5.5/§5.6）。
+//   官方 `SettingsValueField` 有每字段 `help` prop（自定义可访问名＋任意 JSX
+//   展开正文，官方子代理设置页在用），但帮助图标硬编码
+//   `IconInfoOutlineRegular`（带圈 i、size 12），无图标／样式配置，改不成需求
+//   5.6 的带圈问号；枚举／布尔字段官方没有字段壳，毫秒双段读数也放不进官方
+//   单段纯文本 `hint`——值字段一并转入统一壳；块状字段不用壳——`boundPresets`
+//   （预设功能绑定，需求 9.4）是 `PresetBindingBlock`，`guidanceAndTools`
+//   （工作指引与工具，需求 5.7.13）是 `GuidanceToolsBlock`，各挂本组整块
+//   渲染——两者走同一模型与保存链。
 //   官方件继续在场：`SettingsForm`／`SettingsFormModel`／
 //   `settingsNumberField`／`settingsTextField`（模型 spec）、
 //   `P.Tag`／`P.IconQuestionOutlineRegular`（徽标与图标）。布尔开关自绘
 //   （UI-SETTINGS-AX：官方 `P.Switch` 只收 checked/onChange/label/disabled/
 //   title/className，摆不下 `id`／`aria-describedby`，做不了需求 §5.4 的
 //   label `for`/控件 `id` 绑定与说明关联——见 §5.5 字段壳注）。
-// - 模型的 scope = `ctx.configForms.get(ENTRY)` 的控制器（控制器就是官方
-//   `SettingsFormScope`——`getSnapshot`/`subscribe`/`mutate`）。bundle 槽的 owner props
-//   只有 `{view}`、没有 `form`，所以卡片自取控制器；模型在构造时订阅 scope，
-//   组件经 `model.bind(...)` 的快照存储 + `useSyncExternalStore` 重渲染（bind 只调一次）。
+// - 卡片自取 `ctx.configForms.get(ENTRY)`，用宿主快照核实修订和可写性。
+//   控件值和用户覆盖来自本包分层读取；卡片订阅两份快照与本页草稿。
 // - 枚举字段（uiLang/agentLang）与布尔字段（silentFailureGuard/askTakeover/
 //   workflowProgressLog/fullCommandEcho——防线总开关、提问接管与两个展示开
 //   关）：语义注册进模型（`enumFieldSpec`/`flagFieldSpec` 形状同
@@ -50,13 +47,7 @@ var module = { exports: {} }; var exports = module.exports;
 // - 帮助（需求 5.5/5.6）：每个字段标签旁带圈问号按钮（官方
 //   `IconQuestionOutlineRegular`），点击在字段下方展开 `help.<键>` 正文、再点收起；
 //   开合只存 `FieldShell` 局部 state，不碰草稿/保存/mutate；缺键回退＝按钮/说明行
-//   退场（`resolveCopy`）。21 字段的键组在场断言（标签/hint/help 三前缀，其中
-//   四个「—」共用组说明字段按设计 §5.5/§5.6 免字段级 hint/help、由命令与等待组
-//   的组级帮助承载；`boundPresets` 与 `tokenPresetChoices` 的同前缀键在场——后者的标签
-//   共用组标题原文）由 test/two-planes.test.mjs 的
-//   T18c 在场断言循环守；两语**词典全键集一致性**（DICTIONARIES.zh/en 逐键
-//   对照）由同文件的 T21 键集循环守（tools/check-model-text.mjs 只覆盖模型侧
-//   词典 TEXT，明确排除 client——改界面词典后勿按该检查器入口误判键集受检）。
+//   退场（`resolveCopy`）。共用说明由组标题旁的帮助按钮展开。
 // - 毫秒字段的秒数读数（需求 §5.4）长在说明行里，
 //   **与字段说明换行**（行首不带点——设置页读数行统一形态）：说明行 =
 //   字段说明 + 换行 + 「生效：T」+「 · 」+「待保存：T」。值**只写本地化秒文本**
@@ -67,9 +58,8 @@ var module = { exports: {} }; var exports = module.exports;
 //   担读数与非法判定；常驻说明与两段读数保留——四「—」字段说明缺席时读数
 //   行独立在场）。
 // - 保存语义：一个「保存」按钮，`!dirty || invalid || saving` 时禁用，
-//   保存中显示「保存中…」；模型 `save()` 一次 `mutate(ops, baseline.revision)`，
-//   布尔为假即 `failed` 并保留草稿，失败文案由官方页脚渲染；离开页面 = 卸载 =
-//   丢弃草稿。成功不弹文案；字段由活 section 值回填，谎报成功没有藏身处。
+//   保存带上编辑起点的宿主修订号与分层版本。失败或未确认时保留草稿；
+//   只有确认成功或离开页面时才丢弃已暂存的操作。
 //
 // ## 形态约束
 //
@@ -92,15 +82,13 @@ var PACKAGE_NAME = "dsh-async-tools";
 var NS = "settings.async-tools";
 
 // 字段表：key 与宿主 Config 的 settings 子树字段一一对应（设计 §5.1：22 个
-// 可编辑字段全在子树里——20 个 schema 键扣除退役的 `askUiSeat` 后加 Token
-// 优化两键与目标继续一键，值投影展平在 `settings` 键下，经 makeSettingsScopeView
+// 可编辑字段全在子树里——22 个字段（含新增的 askAutoExtendMs 与
+// guidanceAndTools），由 createCardModel 将分层读取的字段
 // 适配成官方模型的平铺寻址）；ms 字段的说明行带秒读数；四「—」共用组说明字段
 // 的 hint/help 缺席由命令与等待组的组级帮助承载（见 FIELD_GROUPS）。
-// 顺序 = `lib/config.js` 八组键的拼接：BUDGET_FIELD_KEYS → LANG_FIELD_KEYS →
-// FLAG_FIELD_KEYS → DISPLAY_FIELD_KEYS → ASK_FIELD_KEYS → PRESET_FIELD_KEYS
-// → TOKEN_FIELD_KEYS → GOAL_FIELD_KEYS（预设功能绑定组、Token 优化组与目标
-// 继续组殿后；与 test/two-planes.test.mjs T19 的键集对账，静默失败与两个展示
-// 开关字段在列）。
+// 顺序 = `lib/config.js` 组的拼接（适用预设、待答问题、命令与等待、发送给
+// Agent 的内容、工作指引与工具、目标继续、高级设置、语言；与 `lib/config.js`
+// 的键组对账）。
 // `toolName` 不在表里（它在根的非 volatile 固定路径，不可用户写——写会被宿主拒绝
 // `Config field "toolName" is not volatile`，`dsh-settings/lib/index.js:507`），
 // 这正是「volatile 子树才可编辑」语义的正确表达。
@@ -113,85 +101,47 @@ var FIELDS = [
   { key: "maxWaitMs", label: "maxWaitMs", ms: true },
   { key: "pollIntervalMs", label: "pollIntervalMs", ms: true },
   { key: "maxResultChars", label: "maxResultChars", ms: false },
-  { key: "jobKind", label: "jobKind", ms: false },
-  { key: "subagentProvider", label: "subagentProvider", ms: false },
-  // 两个语言开关：注册进模型的枚举 spec，控件本体是自绘 select。
-  { key: "uiLang", label: "uiLang", ms: false, options: ["auto", "zh", "en"] },
-  { key: "agentLang", label: "agentLang", ms: false, options: ["en", "zh"] },
-  // 静默失败防线总开关：volatile 布尔（默认 false = 三防线全不存在）。
-  // 壳照统一 FieldShell，控件本体是自绘开关（见 UI-SETTINGS-AX 注释）。
-  { key: "silentFailureGuard", label: "silentFailureGuard", ms: false, flag: true },
-  // 提问接管字段（需求 §5.2/设计 §4.2）：总开关默认关 = 零行为；窗口毫秒带秒读数
-  // 与上下界（10000–600000）；延长毫秒带秒读数与上下界（1–2^31-1，设计 §4.2）；
-  // 提问接管字段（设计 §4.3/§5.1）：askUiSeat 退役——FIELDS 删行（20→19），设置页不再出现；
-  // schema 校验保留（lib/config.js 不动），旧值合法不清洗。
-  { key: "askTakeover", label: "askTakeover", ms: false, flag: true },
-  // 两个展示开关（需求 9.3.4）：默认 false = 编排交付正文滤除各阶段进度行、
-  // 命令与编排交付不附原文（作业以编号与 description 等紧凑标识呈现）；开启后
-  // 进度日志进入交付正文，原文经批次类载体附加并计入同批预算（正文份额优先、
-  // 同一领取窗口同一作业只附一次）。任务列表注册名称两态恒为 description／
-  // meta.name——原文不进任务列表，不经注册名称绕过批次预算。
   { key: "workflowProgressLog", label: "workflowProgressLog", ms: false, flag: true },
   { key: "fullCommandEcho", label: "fullCommandEcho", ms: false, flag: true },
+  { key: "jobKind", label: "jobKind", ms: false },
+  { key: "subagentProvider", label: "subagentProvider", ms: false },
+  { key: "uiLang", label: "uiLang", ms: false, options: ["auto", "zh", "en"] },
+  { key: "agentLang", label: "agentLang", ms: false, options: ["en", "zh"] },
+  { key: "boundPresets", label: "boundPresets", ms: false, binding: true },
+  { key: "silentFailureGuard", label: "silentFailureGuard", ms: false, flag: true },
+  { key: "askTakeover", label: "askTakeover", ms: false, flag: true },
   { key: "askTimeoutMs", label: "askTimeoutMs", ms: true },
   { key: "askExtendMs", label: "askExtendMs", ms: true },
-  // 预设功能绑定（需求 9.4）：值 = 宿主预设 ID 数组，控件是复选框块
-  //（PresetBindingBlock，表单末尾独立块），不经 FieldShell——但 spec 注册进
-  // 同一模型，暂存/差集/保存与其他字段同机制。
-  { key: "boundPresets", label: "boundPresets", ms: false, binding: true },
-  // Token 优化组（需求 3.6/5.4.2，设计 §5.4.2/§5.5）：总开关是普通布尔开关；
-  // 按预设的选择对象 tokenPresetChoices 由 Token 优化组的整块编辑块承载
-  //（TokenChoicesBlock——16 条纪律开关＋原文预览＋停用缺口呈现），不经
-  // FieldShell，spec 同样注册进同一模型。
-  { key: "tokenOptimization", label: "tokenOptimization", ms: false, flag: true },
-  { key: "tokenPresetChoices", label: "tokenPresetChoices", ms: false, token: true },
-  // 目标继续组（需求 3.5/5.7.5，设计 §3.7/§5.5）：async_goal 的授权总开关，
-  // 默认关＝不注册不注入（零行为）；开启仍按会话资格链判定。开关的「授权
-  // 未知」状态经 async-tools-goal 状态 RPC 呈现（goal.authUnknown 提示行）。
-  { key: "agentManageGoal", label: "agentManageGoal", ms: false, flag: true }
+  { key: "askAutoExtendMs", label: "askAutoExtendMs", ms: true },
+  { key: "agentManageGoal", label: "agentManageGoal", ms: false, flag: true },
+  { key: "guidanceAndTools", label: "guidance.enabled", ms: false, guidance: true }
 ];
 var FIELD_KEYS = FIELDS.map(function (field) { return field.key; });
 
 /**
- * 设置页七组渐进披露（设计 §5.5，本轮）：展示分组——不与 `lib/config.js` 的
+ * 设置页八组渐进披露（设计 §5.5，本轮）：展示分组——不与 `lib/config.js` 的
  * 键组（BUDGET／LANG／FLAG／DISPLAY／ASK／PRESET／TOKEN）一一对应，只按需求
  * 5.5 的顺序装配界面。`open` = 默认展开；`fields` = 组内单值字段（顺序即呈现
  * 序）；`binding: true` = 该组内容是 PresetBindingBlock 整块（`boundPresets`）；
- * `token: true` = 该组在字段序列之后挂 TokenChoicesBlock 整块
- * （`tokenPresetChoices`）；`sub` = 组内可折叠子组（待答组的「等待与加时」）；
- * `groupHelp` = 组级展开帮助键（命令与等待组 `help.commands`——三段逐字取
- * 5.7.5「命令与等待组的问号帮助」，四「—」共用组说明字段的说明由它承载；
- * 发送给 Agent 的内容组 `help.agentContent`——5.7.5「两个附加内容设置合用」，
- * 两个附加内容开关共用一段）；`helpOpen` = 组级帮助默认展开（仅命令与等待组，
- * 需求 5.5：问号默认展开、显示在组标题下方、独立收起；内容组帮助默认收起）。
- * 八组并集 = FIELDS 全部 22 字段、无重无漏（two-planes T19 对账）。
+ * `key === "guidanceAndTools"` = 组内挂 GuidanceToolsBlock 整块；
+ * `sub` = 组内可折叠子组（待答组的「等待与加时」）；
+ * `groupHelp` 是标题旁问号的帮助键；`helpOpen` 表示帮助默认展开，与组的开合相互独立。
  */
 var FIELD_GROUPS = [
-  { key: "presets", open: true, binding: true },
-  {
-    key: "ask", open: true, fields: ["askTakeover"],
-    sub: { key: "askTimed", open: false, fields: ["askTimeoutMs", "askExtendMs"] }
-  },
-  {
-    key: "commands", open: false,
+  { key: "presets", open: true, binding: true, groupHelp: "help.boundPresets" },
+  { key: "ask", open: true, fields: ["askTakeover"],
+    sub: { key: "askTimed", open: false, fields: ["askTimeoutMs", "askExtendMs", "askAutoExtendMs"] } },
+  { key: "commands", open: false,
     fields: ["defaultYieldMs", "minYieldMs", "maxYieldMs", "defaultWaitMs", "minWaitMs", "maxWaitMs", "pollIntervalMs"],
-    groupHelp: "help.commands", helpOpen: true
-  },
-  {
-    key: "agentContent", open: false,
-    fields: ["maxResultChars", "workflowProgressLog", "fullCommandEcho"],
-    groupHelp: "help.agentContent"
-  },
-  // Token 优化组（需求 5.5/5.7.13，设计 §5.5）：默认展开——总开关直接可查；
-  // 组内两个子组（行为纪律／工具与插件）默认收起，由 TokenChoicesBlock 承载
-  //（open 状态与 block 内部其余交互态同属卡片层会话内状态）。
-  { key: "tokenOptimization", open: true, fields: ["tokenOptimization"], token: true },
-  // 目标继续组（需求 5.5/5.7.4，设计 §3.7/§5.5）：单字段组，默认展开——授权
-  // 开关直接可查；组内常驻授权未知提示行（goal.authUnknown，按状态 RPC 现值）。
-  { key: "goalManagement", open: true, fields: ["agentManageGoal"], goal: true },
+    groupHelp: "help.commands", helpOpen: true },
+  { key: "agentContent", open: false,
+    fields: ["maxResultChars", "workflowProgressLog", "fullCommandEcho"], groupHelp: "help.agentContent" },
+  { key: "guidanceAndTools", open: true, fields: [] },
+  { key: "goalManagement", open: true, goal: true, fields: ["agentManageGoal"] },
   { key: "advanced", open: false, fields: ["subagentProvider", "jobKind", "silentFailureGuard"] },
   { key: "language", open: true, fields: ["uiLang", "agentLang"] }
 ];
+
 /** 语言开关的键：`uiLang` 管本卡片文案，`agentLang` 管面向模型的文案（需求 §5.3）。 */
 var LANG_KEYS = ["uiLang", "agentLang"];
 
@@ -203,8 +153,7 @@ function isNumericField(field) {
 /**
  * 卡片层的预算上界常量（需求 §5.2）：与 `lib/budget-limits.js`
  * 同组的上界/配对常量——客户端模块图只投递平名包（见文件头形态约束），**引不到
- * lib/ 下的文件**，只能内联同值；`test/two-planes.test.mjs`（T23c）的对账断言钉住
- * 两处相等，只改一处必红。
+ * lib/ 下的文件**，修改时须同步更新两处。
  */
 var MS_FIELD_LIMIT = 2147483647;
 var RESULT_CHARS_LIMIT = 1000000;
@@ -222,10 +171,9 @@ var FIELD_MAX = {
   pollIntervalMs: MS_FIELD_LIMIT,
   maxResultChars: RESULT_CHARS_LIMIT,
   askTimeoutMs: ASK_TIMEOUT_LIMIT,
-  askExtendMs: ASK_EXTEND_LIMIT
+  askExtendMs: ASK_EXTEND_LIMIT,
+  askAutoExtendMs: ASK_EXTEND_LIMIT
 };
-/** 卡片层下界（设计 §5.4：全部数值字段的下界表——毫秒预算字段与 `maxResultChars`
- * 为 1，`askTimeoutMs` 为 10000；T23c 对账含上界）。 */
 var FIELD_MIN = {
   defaultYieldMs: 1,
   minYieldMs: 1,
@@ -236,15 +184,9 @@ var FIELD_MIN = {
   pollIntervalMs: 1,
   maxResultChars: 1,
   askTimeoutMs: 10000,
-  askExtendMs: 1
+  askExtendMs: 1,
+  askAutoExtendMs: 1
 };
-
-/**
- * 数值字段的越界 spec：包装官方 `settingsNumberField`——官方 parse 只验
- * 有限性，上界在这里补。parse 返回 `undefined` 走**官方非法通道**
- * （plan 聚合 → `state.invalid` → 保存按钮禁用），这是宿主 SettingsForm 唯一认的
- * 因果链（字段 props 的 `invalid` 只进显示层，不回流 shell）。
- */
 var INTEGER_FIELDS = { maxResultChars: true };
 function boundedNumberSpec(key) {
   var base = P.settingsNumberField(key);
@@ -281,7 +223,7 @@ function draftNumber(state, key) {
 
 /** 数值字段的 schema 默认值（设计 §5.4 清空侧预判）：与 `lib/config.js` 的
  * `.default()` 同值（客户端模块图只投递平名包，引不到 lib/ 下的文件，只能
- * 内联同值；`test/two-planes.test.mjs` 以 resolveConfig({}) 对账钉住相等）。 */
+ * 内联同值）。 */
 var SCHEMA_DEFAULTS = {
   defaultYieldMs: 20000,
   minYieldMs: 20000,
@@ -291,15 +233,15 @@ var SCHEMA_DEFAULTS = {
   maxWaitMs: 600000,
   pollIntervalMs: 500,
   maxResultChars: 12000,
-  askTimeoutMs: 60000,
-  askExtendMs: 60000
+  askTimeoutMs: 180000,
+  askExtendMs: 180000,
+  askAutoExtendMs: 180000
 };
-
 /**
  * 全部 22 个设置字段的出厂默认值（CFG-STARTUP-RECOVERY-022，设计 §5.6）：
  * `nextValue`／`clientIssues` 在「无草稿」档按 `Object.hasOwn` 取下一位，缺键
- * 时用它；整体损坏时它是完整基座。与 `lib/config.js` 的默认值逐键相等
- * （two-planes 以 `resolveConfig({})` 对账钉住）。对象/数组值每次取用都重新
+ * 时用它；整体损坏时它是完整基座。与 `lib/config.js` 的默认值逐键相等。
+ * 对象/数组值每次取用都重新
  * 构造（避免调用方可变引用污染默认表）。
  */
 var FIELD_DEFAULTS = {
@@ -311,23 +253,21 @@ var FIELD_DEFAULTS = {
   maxWaitMs: 600000,
   pollIntervalMs: 500,
   maxResultChars: 12000,
+  workflowProgressLog: false,
+  fullCommandEcho: false,
   jobKind: "async-command",
   subagentProvider: "spawn",
   uiLang: "auto",
   agentLang: "en",
+  boundPresets: ["dsh-async", "dsh-async-create"],
   silentFailureGuard: false,
   askTakeover: false,
-  workflowProgressLog: false,
-  fullCommandEcho: false,
-  askTimeoutMs: 60000,
-  askExtendMs: 60000,
-  boundPresets: ["dsh-async", "dsh-async-create"],
-  tokenOptimization: false,
-  tokenPresetChoices: {},
-  agentManageGoal: false
+  askTimeoutMs: 180000,
+  askExtendMs: 180000,
+  askAutoExtendMs: 180000,
+  agentManageGoal: false,
+  guidanceAndTools: { enabled: false, presets: {} }
 };
-
-/** 取一份新的出厂默认值（对象/数组值复制，原语直接返回）。 */
 function fieldDefaultOf(key) {
   var value = FIELD_DEFAULTS[key];
   if (Array.isArray(value)) return value.slice();
@@ -338,8 +278,7 @@ function fieldDefaultOf(key) {
 /**
  * 跨字段链式不等式（设计 §5.4）：与 `lib/budget-limits.js` 的 `CHAIN_INEQUALITIES`
  * 同组常量——客户端模块图只投递平名包（见文件头形态约束），引不到 lib/ 下的
- * 文件，只能内联同值；`test/two-planes.test.mjs`（T23c）的对账断言钉住两处
- * 相等。每对 `[leftKey, rightKey]` 要求 `left <= right`；链式键按左值字段扩展。
+ * 文件，只能内联同值。每对 `[leftKey, rightKey]` 要求 `left <= right`。
  */
 var CHAIN_PAIRS = [
   ["minYieldMs", "defaultYieldMs"],
@@ -349,42 +288,10 @@ var CHAIN_PAIRS = [
   ["pollIntervalMs", "maxWaitMs"]
 ];
 
-/**
- * 链式比较值（设计 §5.4「比较值按草稿状态解析」三档）：
- * - **草稿值在场**（非空合法草稿）→ 草稿值；
- * - **已清空的草稿**（空文本＋该字段有用户覆盖——官方 parse 空文本得
- *   `{kind:'clear'}`，保存将 unset 覆盖、恢复默认语义）→ 不回退当前生效值
- *   ——生效值仍含即将被清除的旧覆盖，「先仅清 minWaitMs 保存、再调低
- *   defaultWaitMs」的合法两步组合会被旧下限误拦；预判值取保存后的预期生效值
- *   ＝官方配置表单快照的 `base` 字段（清字段后回退的组合层解析值，逐字段可从
- *   快照直接读取；快照无 base 的旧装载形态按 SCHEMA_DEFAULTS 近似——近似
- *   双向受影响：更宽方向造成假放行，由服务端保存校验按完整下一值终判；更严
- *   方向造成假拦截，可对该字段显式填写一个合法值绕过）；
- * - **不改动**（无覆盖的空草稿——保存不发出任何操作——与未编辑同判）→ 当前
- *   生效值。
- * 非数字、非有限或越界的草稿不参与链式比较（draftNumber 得 null），只按单
- * 字段档处理。
- */
+// 清除后的关联校验也使用整次预演，不从宿主单层快照推测。
 function chainNumber(state, key) {
-  var draft = draftNumber(state, key);
-  if (draft !== null) return draft;
-  var entry = state.fields === undefined ? undefined : state.fields[key];
-  var text = entry !== undefined && typeof entry.text === "string" ? entry.text : "";
-  var cleared = text.trim() === "" && state.userHas !== undefined
-    && state.userHas[key] === true;
-  if (cleared) {
-    // 官方快照 base 层优先（设计 §5.4/§5.6：清字段＝unset 覆盖、重新继承组合层，
-    // base 即保存后回退的组合层解析值；键入空文本在没有用户键时同样产生
-    // unset，故判据是 plan 的 unset 而不是 userHas）。base 缺键或非数值时取出厂
-    // 默认（数值字段的默认恒为数值）；快照无 base 的旧装载形态同款近似。
-    var baseLayer = state.base === undefined || state.base === null ? {} : state.base;
-    var fromBase = Object.prototype.hasOwnProperty.call(baseLayer, key) ? baseLayer[key] : undefined;
-    if (typeof fromBase === "number" && Number.isFinite(fromBase)) return fromBase;
-    return typeof FIELD_DEFAULTS[key] === "number" ? FIELD_DEFAULTS[key] : null;
-  }
-  var source = state.effective === undefined || state.effective === null ? {} : state.effective;
-  var effective = source[key];
-  return typeof effective === "number" && Number.isFinite(effective) ? effective : null;
+  var value = state.nextValue?.[key];
+  return Number.isFinite(value) ? value : null;
 }
 
 /**
@@ -525,290 +432,158 @@ function decodeBoundDraft(text) {
 }
 
 /**
- * Token 优化 16 条纪律的稳定 ID，**按注入顺序**（需求 3.6.1，设计 §3.8.1）。
+ * 工作指引 16 条的稳定 ID，**按注入顺序**（需求 5.7.13）。
  * 客户端模块图引不到 `lib/text.js`（见文件头形态约束），这是运行副本；与
- * lib 侧 `TOKEN_GUIDANCE_IDS`、需求 5.7.13 表行的三方相等由测试互锚钉住。
+ * 内容与需求 5.7.13 表行逐条一致。
  */
-var TOKEN_GUIDANCE_IDS = [
-  "reassessEffort",
-  "checkKeyFact",
-  "deliverableFirst",
-  "verifyBeforeDelivery",
-  "reuseVerification",
-  "inspectFiles",
-  "groupIndependent",
-  "focusLongResults",
-  "groupPtc",
-  "reuseMaterial",
-  "recordEvidence",
-  "targetedEdits",
-  "replyLanguage",
-  "stayInScope",
-  "delegateClearly",
-  "tryDifferentApproach"
-];
+var GUIDANCE_IDS = ["reassessEffort","checkKeyFact","deliverableFirst","verifyBeforeDelivery","reuseVerification","inspectFiles","groupIndependent","focusLongResults","groupPtc","reuseMaterial","recordEvidence","targetedEdits","replyLanguage","stayInScope","delegateClearly","tryDifferentApproach"];
 
-/**
- * Token 优化「工具与插件」子组的候选停用项（需求 3.6.2 候选表，设计 §3.8.2
- * §1.4）。`kind` 区分插件/工具两栏；`id` 是 3.6.2 表的条目 ID（词典键
- * `token.item.{id}.*` 就近说明）；`ref` 是停用动作写入 wire 的行身份锚
- * （RowRef/ToolRef，与 lib/token-stop.js 的 STOP_CATALOG 同值——two-planes
- * 测试互锚）；`stoppable` 服务端驱动（目录合成 state＋stoppable 字段），
- * 客户端只按服务端目录渲染动作，不做静态供应断定（替代旧 TOKEN_STOP_SUPPLY）。
- */
-var TOKEN_STOP_ITEMS = [
-  // effects.retained＝「仍可用」说明规则（token.effect.* 锁定词典键；`requires`
-  // ＝该说明所依赖入口的 ID——服务端按基线行核对供应后随条目下发 retained
-  // `[{id, supplied}]`，未供应不列；无 requires 的说明是行级机制的结构事实）。
-  // 「一并关闭」入口表不在客户端维护：由服务端 item.affects 按实际供应下发
-  // （设计 :994/:995/:997——原生 workflow 默认已关**不列**；Office 组含
-  // office_render）。
-  { kind: "plugin", id: "workflow-ptc",
-    effects: { retained: [{ key: "ptcRetained" }, { key: "delegationRetained", requires: "async_agent" }] } },
-  { kind: "plugin", id: "tool-schedule", effects: { retained: [] } },
-  { kind: "plugin", id: "time-context" },
-  { kind: "plugin", id: "tool-office", effects: { retained: [] } },
-  { kind: "tool", id: "subagent_codex" },
-  { kind: "tool", id: "subagent_claude_code" },
-  { kind: "tool", id: "schedule_view",
-    effects: { retained: [{ key: "scheduleListRetained", requires: "schedule_list" }] } },
-  { kind: "tool", id: "office_convert" },
-  { kind: "tool", id: "office_recalculate" },
-  // present 按需求 :434 属工具（文件交付卡）；取证前缺口呈现（无停用动作）。
-  { kind: "tool", id: "present" }
-];
-
-/**
- * 停用动作的行身份锚客户端副本（与 `lib/token-stop.js` 的 STOP_CATALOG ref
- * 同值，two-planes 测试断言相等）：勾选写入 `disabledPlugins`（`{path,module}`）
- * 或 `disabledTools`（`{path,module,tool}`）。`pendingEvidence` 条目（present）
- * 在真机取证前不给停用动作（缺口呈现，设计 §6）。
- */
-var TOKEN_STOP_REFS = {
-  "workflow-ptc": { path: ["delegation", "workflow-ptc"], module: "@deepseek-ai/dsh-workflow-ptc" },
-  "tool-schedule": { path: ["tool-schedule"], module: "@deepseek-ai/dsh-tool-schedule" },
-  "time-context": { path: ["time-context"], module: "@deepseek-ai/dsh-time-context" },
-  "tool-office": { path: ["tool-office"], module: "@deepseek-ai/dsh-tool-office" },
-  "subagent_codex": {
-    path: ["delegation", "tool-subagent"], module: "@deepseek-ai/dsh-tool-subagent",
-    tool: "subagent_codex"
-  },
-  "subagent_claude_code": {
-    path: ["delegation", "tool-subagent"], module: "@deepseek-ai/dsh-tool-subagent",
-    tool: "subagent_claude_code"
-  },
-  "schedule_view": {
-    path: ["tool-schedule"], module: "@deepseek-ai/dsh-tool-schedule", tool: "schedule_view"
-  },
-  "office_convert": {
-    path: ["tool-office"], module: "@deepseek-ai/dsh-tool-office", tool: "office_convert"
-  },
-  "office_recalculate": {
-    path: ["tool-office"], module: "@deepseek-ai/dsh-tool-office", tool: "office_recalculate"
-  },
-  "present": { path: ["present"], module: "@deepseek-ai/dsh-tool-present", pendingEvidence: true }
-};
-
-/**
- * 级联联动（workflow-ptc 停用 ⇒ async-workflow 编排入口一并撤下——需求 5.7.13
- * 联动口径）：呈现层用于勾选后的就近说明（词典原文 token.item.workflow-ptc.hint
- * 已含该语义，此表只供测试锚定联动关系，不另发文案）。
- */
-var TOKEN_STOP_CASCADES = {
-  "workflow-ptc": ["async_workflow"]
-};
-
-/** 纪律 ID 的规范序客户端版：表内按注入序、表外字典序随后（与服务端
- * `canonicalTokenGuidanceIds` 同序，测试互锚）。
- * @param {string[]} ids - 任意顺序的纪律 ID。
- * @returns {string[]} 去重后的规范序数组。 */
 function canonicalGuidanceIds(ids) {
+  if (!Array.isArray(ids)) return [];
   var seen = {};
-  var known = [];
-  var unknown = [];
+  var out = [];
   for (var i = 0; i < ids.length; i += 1) {
-    if (Object.prototype.hasOwnProperty.call(seen, ids[i])) continue;
-    seen[ids[i]] = true;
-    if (TOKEN_GUIDANCE_IDS.indexOf(ids[i]) === -1) unknown.push(ids[i]);
+    var id = ids[i];
+    if (typeof id !== "string" || GUIDANCE_IDS.indexOf(id) === -1 || seen[id] === true) continue;
+    seen[id] = true;
+    out.push(id);
   }
-  for (var k = 0; k < TOKEN_GUIDANCE_IDS.length; k += 1) {
-    if (Object.prototype.hasOwnProperty.call(seen, TOKEN_GUIDANCE_IDS[k])) known.push(TOKEN_GUIDANCE_IDS[k]);
-  }
-  return known.concat(unknown.sort());
+  out.sort(function (a, b) { return GUIDANCE_IDS.indexOf(a) - GUIDANCE_IDS.indexOf(b); });
+  return out;
 }
 
-/** 引用排序键：插件按 `[path, module]`、工具按 `[path, module, tool]`（与服务端
- * 规范化同序——分隔符取普通空格：同一列表内引用元数一致，排序与查重语义与
- * 服务端的 NUL 分隔等同；路径段经 JSON 串化，内含空格不影响前缀边界）。
- * @param {object} ref - `{path, module, tool?}`。
- * @returns {string} 排序键。 */
-function tokenRefSortKey(ref) {
-  return JSON.stringify(ref.path) + " " + ref.module + (ref.tool === undefined ? "" : " " + ref.tool);
+function stableJson(value) {
+  try { return JSON.stringify(value); } catch (error) { return undefined; }
 }
 
-/** wire 判据的客户端严格版（与服务端 `TOKEN_CHOICES_VALIDATOR_SOURCE` 同判据）：
- * 字符串非空、无首尾空白、无控制字符；对象只收已知成员；预设 ID 与路径段拒绝
- * 原型污染键；重复按纪律 ID／引用键判定。返回 null＝合法，否则原因串。
- * @param {object} value - 待检对象。
- * @returns {string|null} */
-function tokenChoicesProblem(value) {
-  var FORBIDDEN = ["__proto__", "prototype", "constructor"];
-  var CONTROL = /[\u0000-\u001f\u007f]/;
-  function stringProblem(s) {
-    if (typeof s !== "string" || s.length === 0) return "a non-empty string";
-    if (s !== s.trim()) return "a string without leading or trailing whitespace";
-    if (CONTROL.test(s)) return "a string without control characters";
-    return null;
+var GUIDANCE_TOOL_KEYS = ["schedule", "asyncWorkflow", "workflow", "pluginManager", "pluginMarket", "cordisInspect"];
+var GUIDANCE_BOOL_TOOL_KEYS = ["asyncWorkflow", "workflow", "pluginManager", "pluginMarket", "cordisInspect"];
+var GUIDANCE_SCHEDULE_VALUES = ["none", "queries", "all"];
+
+function guidanceIdsFrom(value) {
+  if (Array.isArray(value)) return canonicalGuidanceIds(value);
+  if (value !== null && typeof value === "object") {
+    return GUIDANCE_IDS.filter(function (id) { return value[id] === true; });
   }
-  function refProblem(ref, withTool) {
-    if (ref === null || typeof ref !== "object" || Array.isArray(ref)) return "ref";
-    if (!Array.isArray(ref.path)) return "path";
-    for (var i = 0; i < ref.path.length; i += 1) {
-      if (FORBIDDEN.indexOf(ref.path[i]) !== -1) return "path";
-      if (stringProblem(ref.path[i]) !== null) return "path";
+  return [];
+}
+
+function normalizeGuidanceTools(value) {
+  var out = { enabled: false, presets: Object.create(null) };
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return out;
+  out.enabled = value.enabled === true;
+  var presets = value.presets;
+  if (presets === null || typeof presets !== "object" || Array.isArray(presets)) return out;
+  for (var id in presets) {
+    if (!Object.prototype.hasOwnProperty.call(presets, id)) continue;
+    var entry = presets[id];
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+    var tools = entry.tools !== null && typeof entry.tools === "object" && !Array.isArray(entry.tools) ? entry.tools : {};
+    var nextTools = {
+      schedule: GUIDANCE_SCHEDULE_VALUES.indexOf(tools.schedule) !== -1 ? tools.schedule : "none"
+    };
+    for (var i = 0; i < GUIDANCE_BOOL_TOOL_KEYS.length; i += 1) {
+      var tk = GUIDANCE_BOOL_TOOL_KEYS[i];
+      nextTools[tk] = tools[tk] === true;
     }
-    if (stringProblem(ref.module) !== null) return "module";
-    if (withTool && stringProblem(ref.tool) !== null) return "tool";
-    return null;
+    out.presets[id] = { guidance: guidanceIdsFrom(entry.guidance), tools: nextTools };
   }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return "record";
-  var presetIds = Object.keys(value);
-  for (var p = 0; p < presetIds.length; p += 1) {
-    var presetId = presetIds[p];
-    if (FORBIDDEN.indexOf(presetId) !== -1 || stringProblem(presetId) !== null) return "preset";
-    var entry = value[presetId];
-    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return "entry";
-    var members = Object.keys(entry);
-    for (var m = 0; m < members.length; m += 1) {
-      if (members[m] !== "guidance" && members[m] !== "disabledTools"
-        && members[m] !== "disabledPlugins") return "member";
-    }
-    var g = entry.guidance;
-    if (g !== undefined) {
-      if (!Array.isArray(g)) return "guidance";
-      var seen = {};
-      for (var gi = 0; gi < g.length; gi += 1) {
-        if (stringProblem(g[gi]) !== null) return "guidance";
-        if (Object.prototype.hasOwnProperty.call(seen, g[gi])) return "guidance";
-        seen[g[gi]] = true;
+  return out;
+}
+
+function guidanceToolsProblem(value, t) {
+  function problem(path, key, options) {
+    if (!t) return "shape";
+    var reason = options ? enumReason(t, options) : t(key);
+    return "guidanceAndTools" + path + t("saveArea.labelSep") + reason;
+  }
+  function object(candidate) {
+    return candidate !== null && typeof candidate === "object" && !Array.isArray(candidate);
+  }
+  if (!object(value)) return problem("", "invalidObject");
+  if (Object.prototype.hasOwnProperty.call(value, "enabled") && typeof value.enabled !== "boolean") {
+    return problem(".enabled", "invalidBoolean");
+  }
+  if (!Object.prototype.hasOwnProperty.call(value, "presets")) return null;
+  var presets = value.presets;
+  if (!object(presets)) return problem(".presets", "invalidObject");
+  for (var id in presets) {
+    if (!Object.prototype.hasOwnProperty.call(presets, id)) continue;
+    var path = ".presets[" + JSON.stringify(id) + "]";
+    if (!id) return problem(path, "invalidListEmptyId");
+    var entry = presets[id];
+    if (!object(entry)) return problem(path, "invalidObject");
+    if (Object.prototype.hasOwnProperty.call(entry, "guidance")) {
+      var guidance = entry.guidance;
+      if (Array.isArray(guidance)) {
+        var seen = {};
+        for (var gi = 0; gi < guidance.length; gi += 1) {
+          var gid = guidance[gi];
+          if (typeof gid !== "string" || GUIDANCE_IDS.indexOf(gid) === -1) {
+            return problem(path + ".guidance[" + gi + "]", "invalidEnum", GUIDANCE_IDS);
+          }
+          if (seen[gid] === true) return problem(path + ".guidance[" + gi + "]", "group.invalid");
+          seen[gid] = true;
+        }
+      } else if (object(guidance)) {
+        for (var key of Object.keys(guidance)) {
+          if (GUIDANCE_IDS.indexOf(key) === -1) {
+            return problem(path + ".guidance." + key, "invalidEnum", GUIDANCE_IDS);
+          }
+          if (typeof guidance[key] !== "boolean") {
+            return problem(path + ".guidance." + key, "invalidBoolean");
+          }
+        }
+      } else {
+        return problem(path + ".guidance", "group.invalid");
       }
     }
-    var lists = [["disabledPlugins", false], ["disabledTools", true]];
-    for (var li = 0; li < lists.length; li += 1) {
-      var list = entry[lists[li][0]];
-      if (list === undefined) continue;
-      if (!Array.isArray(list)) return lists[li][0];
-      var seenRefs = {};
-      for (var ri = 0; ri < list.length; ri += 1) {
-        if (refProblem(list[ri], lists[li][1]) !== null) return lists[li][0];
-        var key = tokenRefSortKey(list[ri]);
-        if (Object.prototype.hasOwnProperty.call(seenRefs, key)) return lists[li][0];
-        seenRefs[key] = true;
+    if (Object.prototype.hasOwnProperty.call(entry, "tools")) {
+      var tools = entry.tools;
+      if (!object(tools)) return problem(path + ".tools", "invalidObject");
+      if (Object.prototype.hasOwnProperty.call(tools, "schedule")
+        && GUIDANCE_SCHEDULE_VALUES.indexOf(tools.schedule) === -1) {
+        return problem(path + ".tools.schedule", "invalidEnum", GUIDANCE_SCHEDULE_VALUES);
+      }
+      for (var ti = 0; ti < GUIDANCE_BOOL_TOOL_KEYS.length; ti += 1) {
+        var toolKey = GUIDANCE_BOOL_TOOL_KEYS[ti];
+        if (Object.prototype.hasOwnProperty.call(tools, toolKey) && typeof tools[toolKey] !== "boolean") {
+          return problem(path + ".tools." + toolKey, "invalidBoolean");
+        }
       }
     }
   }
   return null;
 }
 
-/** 规范化选择对象客户端版（与服务端 `canonicalTokenPresetChoices` 同序：预设键
- * 字典序、guidance 按注入序、引用按排序键；空数组成员丢弃、空预设项删除、
- * 未知但合法的 ID 与引用保留）。
- * @param {object} value - 已过判据的选择对象。
- * @returns {object} 规范序普通对象。 */
-function canonicalTokenChoices(value) {
-  var out = {};
-  var presetIds = Object.keys(value).sort();
-  for (var p = 0; p < presetIds.length; p += 1) {
-    var entry = value[presetIds[p]];
-    var next = {};
-    var guidance = canonicalGuidanceIds(Array.isArray(entry.guidance) ? entry.guidance : []);
-    if (guidance.length > 0) next.guidance = guidance;
-    var lists = ["disabledPlugins", "disabledTools"];
-    for (var li = 0; li < lists.length; li += 1) {
-      var list = Array.isArray(entry[lists[li]]) ? entry[lists[li]].slice() : [];
-      list.sort(function (a, b) {
-        var ka = tokenRefSortKey(a);
-        var kb = tokenRefSortKey(b);
-        return ka < kb ? -1 : ka > kb ? 1 : 0;
-      });
-      if (list.length > 0) next[lists[li]] = list;
-    }
-    if (Object.keys(next).length > 0) out[presetIds[p]] = next;
-  }
-  return out;
-}
-
-/** 选择对象的规范 JSON（草稿文本形态；非对象折回 `'{}'`——损坏持久值不在草稿
- * 层爆开，与绑定字段 `'[]'` 同取舍）。
- * @param {object} value - 任意候选。
- * @returns {string} JSON 文本。 */
-function tokenChoicesJson(value) {
-  return JSON.stringify(value !== null && typeof value === "object" && !Array.isArray(value)
-    ? canonicalTokenChoices(value) : {});
-}
-
-/**
- * Token 预设选择字段的转换 spec（需求 5.4.2，设计 §5.4.2；照 presetBinding 的
- * spec 契约形状）：值＝`Record<PresetId, {guidance?, disabledTools?,
- * disabledPlugins?}>`，草稿文本＝规范 JSON 串。
- *
- * - `format`：对象原样规范 JSON；非对象（含降级态的损坏原值）折回 `'{}'`；
- * - `parse`：空文本判清除（恢复默认＝unset 只清用户覆盖；显式 `{}` 是用户
- *   覆盖、与 unset 区分）；JSON 解析后必须通过 wire 判据的严格版，非法走官方
- *   非法通道（保存禁用）；合法输出规范序对象——保存值与保存后组稿读到的
- *   规范化产物逐字节同形；
- * - 开关操作走模型的 `edit(key, 新JSON串)`：块内解码草稿、切换成员、重编码
- *   回写（空预设项随之删除、空对象 `{}` 保留为显式覆盖）。
- *
- * @param {string} key - 字段键（tokenPresetChoices）。
- * @returns {object} `SettingsFieldSpec` 形状的 spec。
- */
-function tokenChoicesFieldSpec(key) {
+function guidanceToolsFieldSpec(key) {
   return {
     field: key,
-    format: function (value) { return tokenChoicesJson(value); },
+    format: function (value) { return JSON.stringify(normalizeGuidanceTools(value)); },
     parse: function (text) {
       var trimmed = text.trim();
       if (trimmed === "") return { kind: "clear" };
       var parsed;
       try { parsed = JSON.parse(trimmed); } catch (error) { return undefined; }
-      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-      if (tokenChoicesProblem(parsed) !== null) return undefined;
-      return { kind: "set", value: canonicalTokenChoices(parsed) };
+      if (guidanceToolsProblem(parsed) !== null) return undefined;
+      return { kind: "set", value: normalizeGuidanceTools(parsed) };
     }
   };
 }
 
-/** 解码选择字段的草稿文本为对象（宽容版：非法/非对象 JSON 折回 null——块内
- * 按「无草稿」渲染，保存合法性由 spec.parse 严格版把守；损坏值不回写）。
- * @param {string|undefined} text - 模型暂存文本。
- * @returns {object|null} 草稿选择对象。 */
-function decodeTokenDraft(text) {
-  if (typeof text !== "string" || text.trim() === "") return null;
-  var parsed;
-  try { parsed = JSON.parse(text); } catch (error) { return null; }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-  return parsed;
+function decodeGuidanceDraft(text) {
+  if (typeof text === "string" && text.trim() !== "") {
+    try { return normalizeGuidanceTools(JSON.parse(text)); } catch (error) { /* fall through */ }
+  }
+  return { enabled: false, presets: {} };
 }
 
-/**
- * 模型装配：按 `FIELDS` 的字段形态逐项选 spec——数字字段与文本字段用官方
- * spec（`settingsNumberField`：毫秒预算 + `maxResultChars` + 提问接管两窗口；
- * `settingsTextField`：`jobKind`/`subagentProvider`）、枚举字段用本包
- * `enumFieldSpec`（两个语言开关 + 座位）、布尔字段用本包 `flagFieldSpec`
- * （静默失败防线、提问接管与两个展示开关共四个开关）、绑定字段用本包
- * `presetBindingFieldSpec`（预设功能绑定）。字段键集合与顺序必须与 `FIELDS`
- * 逐项相等（卡片装配断言钉住）；各类字段增减不维护本注释的计数——
- * 总数以 `FIELDS` 为单一来源。
- *
- * @returns {object[]} spec 列表（顺序 = FIELDS 顺序）。
- */
 function makeSpecs() {
   var specs = [];
   for (var i = 0; i < FIELDS.length; i += 1) {
     var field = FIELDS[i];
     if (field.binding === true) specs.push(presetBindingFieldSpec(field.key));
-    else if (field.token === true) specs.push(tokenChoicesFieldSpec(field.key));
+    else if (field.guidance === true) specs.push(guidanceToolsFieldSpec(field.key));
     else if (field.flag === true) specs.push(flagFieldSpec(field.key));
     else if (field.options !== undefined) specs.push(enumFieldSpec(field.key, field.options));
     else if (isNumericField(field)) specs.push(boundedNumberSpec(field.key));
@@ -817,20 +592,11 @@ function makeSpecs() {
   return specs;
 }
 
-/**
- * 毫秒 → 秒读数（需求 §5.4/5.7.4，本轮本地化）：`20000 → "20 s"`、
- * `1500 → "1.5 s"`、`250 → "0.25 s"`；**亚 10 毫秒的正数显示「小于 0.01 秒」／
- * `Less than 0.01 s`**（正数不得读成 `0 s`，也不留空——逐位键入时不给"读数
- * 消失"的错觉）。秒文本与亚秒短句走词典键（`readout.seconds` 的 `{数值}` 占位
- * 符／`readout.subSecond`），随生效 uiLang 显示。非有限正数返回空串（调用方
- * 决定占位）。
- * @param {number} ms - 毫秒值。
- * @param {Function} [t] - 文案函数；缺席时回退内置英文档（词典尚未可用的
- *   模块内自用路径）。
- * @returns {string} 形如 "20 s" / "Less than 0.01 s" 的读数；无法换算时空串。
- */
 function formatSeconds(ms, t) {
   if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return "";
+  // 超过毫秒字段上限的值不会再被读作合法读数（原因是上限原文）；不输出指数记法。
+  // 按上限判定而不按整数判定，合法的小数毫秒照常换算。
+  if (ms > MS_FIELD_LIMIT) return "";
   var subSecond = t === undefined ? "Less than 0.01 s" : t("readout.subSecond");
   if (ms < 10) return subSecond;
   var s = ms / 1000;
@@ -878,16 +644,21 @@ function resolveCopy(t, key) {
  * 字段说明**换行**接 `生效：{值}`，官方 plan 含该字段条目时再接
  * ` · 待保存：{值}`（设置页读数行统一形态：行首不带点、与字段说明分行；值只写
  * 秒文本——毫秒原值输入框里本来就有）。
- * - 生效段恒显示（值只取运行时快照；不取 describe 持久值）；
+ * - 生效段恒显示（值只取运行时快照；不取 describe 持久值）；毫秒字段与
+ *   `maxResultChars`（非毫秒数值字段）常显读数行；开关、枚举与文本字段只在
+ *   有草稿时显示（没有草稿时控件本身就是生效值）；
  * - 输入段只在官方模型 `plan()` 含该字段条目时渲染（set／unset／非法条目；
  *   键回基线的文本不产生条目），取**模型当前的暂存文本**（未保存就随键入刷新），
- *   三姿态见 `draftReadout`；
- * - 非毫秒字段无读数；
+ *   三姿态见 `draftReadout`；`maxResultChars` 的输入段按原样数字文本显示，
+ *   开关／枚举／文本的输入段按生效段同一规则显示；
+ * - 名单与工作指引与工具对象字段无读数（各自的块另有摘要行）；
  * - 只读态同样渲染（控件禁用，读数仍在）；
- * - **读数行与说明文字解耦（设计 §5.4/§5.5，本轮）**：`hint.<键>` 缺席/裸键名时
+ * - **读数行与说明文字解耦（设计 §5.4/§5.5）**：`hint.<键>` 缺席/裸键名时
  *   说明**文字**退场，毫秒读数行仍按 5.4 格式独立在场——四「—」共用组说明字段
  *   （`minYieldMs`/`maxYieldMs`/`minWaitMs`/`maxWaitMs`，5.7.5）常态即无
- *   字段级 hint，读数不随之退场；非毫秒字段缺 hint 时整行退场（返回 undefined）。
+ *   字段级 hint，读数不随之退场；其余非数值字段缺 hint 时整行退场（返回
+ *   undefined）。`maxResultChars` 是数值字段例外：有读数行，缺 hint 时只退说明
+ *   文字；有草稿的开关／枚举／文本字段同理。
  * @param {Function} t - 文案函数。
  * @param {{key: string, ms?: boolean, flag?: boolean, options?: string[]}} field - 字段表项。
  * @param {unknown} effectiveValue - 运行时实际采用的值（毫秒字段是毫秒数）；不可核实传 undefined。
@@ -895,9 +666,10 @@ function resolveCopy(t, key) {
  * @param {boolean} hasDraft - 官方模型 `plan()` 是否含该字段条目（set／unset／
  *   无 op 的非法条目）；false 时只渲染生效段。
  * @param {boolean} [showEffective] - 降级期对**全部**呈现字段显示生效读数
- *   （需求 5.4 行 632）；非毫秒字段常态不显示。
+ *   （需求 5.4 / 设计 §5.4）；非降级期毫秒字段与 `maxResultChars` 常显，
+ *   单值的开关／枚举／文本字段只在有草稿时显示。
  * @returns {string|Array|undefined} 无读数且无说明 = undefined；有读数时 =
- *   说明行的 children（`[说明?, 换行?, 生效段] ++ (毫秒字段有草稿 ? [" · ", 输入段] : [])`）。
+ *   说明行的 children（`[说明?, 换行?, 生效段] ++ (有草稿 ? [" · ", 输入段] : [])`）。
  */
 function composeHint(t, field, effectiveValue, stagedText, hasDraft, showEffective) {
   var hint = resolveCopy(t, "hint." + field.key);
@@ -905,14 +677,15 @@ function composeHint(t, field, effectiveValue, stagedText, hasDraft, showEffecti
   // 无需另点问号。以空行分段，由 FieldShell 逐段渲染。
   if (field.key === "agentManageGoal") {
     var limit = resolveCopy(t, "hint.agentManageGoal.limit");
-    if (hint !== undefined && limit !== undefined) hint = String(hint) + "\n\n" + limit;
+    if (limit !== undefined) hint = hint === undefined ? limit : String(hint) + "\n\n" + limit;
   }
-  var hasReadout = field.ms === true || showEffective === true;
+  var hasReadout = field.ms === true || field.key === "maxResultChars" || showEffective === true
+    || (hasDraft === true && isPlainValueField(field));
   if (hasReadout !== true) return hint;
   // 生效段只取运行时快照（READOUT-01／需求 5.4 行 632）：快照未 ready、缺席或
   // 值不可核实 → 「未知」文字（5.7.4），不以 `—` 冒充确证缺值，也不回退
   // describe 持久值。毫秒字段写本地化秒数；其余字段按形态写原值／枚举显示名／
-  // 布尔技术值（产品决定 2：未批准「开／关」词，回退 true/false）。
+  // 开关的生效值和草稿共用本地化读数。
   var effectiveFill;
   if (field.ms === true) {
     effectiveFill = formatSeconds(effectiveValue, t);
@@ -926,21 +699,56 @@ function composeHint(t, field, effectiveValue, stagedText, hasDraft, showEffecti
   }
   children.push(React.createElement("span", { key: "effective", className: "ats-sec-effective" },
     t("readout.effective").replace("{值}", effectiveFill === "" ? t("readout.unknown") : effectiveFill)));
-  if (field.ms === true && hasDraft === true) {
-    var draft = draftReadout(t, stagedText);
+  if (hasDraft === true) {
+    var draftFill;
+    var draftInvalid = false;
+    if (field.ms === true) {
+      var draft = draftReadout(t, stagedText);
+      draftFill = draft.fill;
+      draftInvalid = draft.invalid;
+    } else if (field.key === "maxResultChars") {
+      // 非毫秒数值字段（maxResultChars）：输入段按原样显示草稿字符数；空草稿与
+      // 非数字草稿给「—」，非整数/越界草稿显示原样文本并带非法标记（非数字的
+      // 占位段同样带非法标记）——字段原因行另由 reasonOf 提供，这里只保证读数行
+      // 不把草稿冒充生效值。
+      var raw = stagedText === undefined || stagedText === null ? "" : String(stagedText).trim();
+      var parsed = raw === "" ? null : Number(raw);
+      draftFill = raw === "" || !Number.isFinite(parsed) ? READOUT_PLACEHOLDER : raw;
+      draftInvalid = raw !== "" && (parsed === null || !Number.isFinite(parsed)
+        || !Number.isInteger(parsed) || parsed < FIELD_MIN[field.key]
+        || parsed > FIELD_MAX[field.key]);
+    } else {
+      // 开关、枚举与文本字段：没有草稿时控件本身就是生效值，不需要读数行；
+      // 一旦有草稿，控件显示的是待保存的输入，生效值只能从这里看到（需求
+      // 5.4 第 635 行）。待保存段与生效段同一套显示规则；空草稿给「—」，不标
+      // 非法（草稿非法的原因行另由 reasonOf 给出）。
+      var text = stagedText === undefined || stagedText === null ? "" : String(stagedText).trim();
+      var draftValue = field.flag === true
+        ? (text === "true" ? true : text === "false" ? false : text) : text;
+      draftFill = text === "" ? READOUT_PLACEHOLDER : compactEffectiveText(t, field, draftValue);
+    }
     children.push(" · ");
     children.push(React.createElement("span", {
       key: "input",
-      className: draft.invalid ? "ats-sec-input ats-sec-invalid" : "ats-sec-input"
-    }, t("readout.input").replace("{值}", draft.fill)));
+      className: draftInvalid ? "ats-sec-input ats-sec-invalid" : "ats-sec-input"
+    }, t("readout.input").replace("{值}", draftFill)));
   }
   return children;
 }
 
 /**
+ * FieldShell 里的单值非毫秒字段（开关、枚举、文本输入；`maxResultChars` 也在
+ * 其中，读数逻辑另分支）。名单与工作指引与工具对象由各自的块承载，不在此列。
+ * @param {object} field - 字段表项。
+ * @returns {boolean} 是否单值字段。
+ */
+function isPlainValueField(field) {
+  return field.ms !== true && field.binding !== true && field.guidance !== true;
+}
+
+/**
  * 非毫秒字段的生效读数文本（设计 §5.4）：枚举取已批准的选项显示名（键
- * `opt.<字段>.<值>`，缺键回退原值）；布尔写技术值 `true`／`false`（产品决定 2
- * 未批准中文开关词）；名单与 Token 对象按 JSON（块内另有摘要行）；其余用
+ * `opt.<字段>.<值>`，缺键回退原值）；布尔值显示开或关；名单和工作指引对象按 JSON；其余用
  * `String`。不可核实（undefined）走「未知」。
  * @param {Function} t - 文案函数。
  * @param {object} field - 字段表项。
@@ -949,7 +757,7 @@ function composeHint(t, field, effectiveValue, stagedText, hasDraft, showEffecti
  */
 function compactEffectiveText(t, field, value) {
   if (value === undefined) return t("readout.unknown");
-  if (field.flag === true) return value === true ? "true" : value === false ? "false" : String(value);
+  if (field.flag === true) return value === true ? t("readout.on") : value === false ? t("readout.off") : String(value);
   if (field.options !== undefined) {
     var label = typeof value === "string" ? resolveCopy(t, "opt." + field.key + "." + value) : undefined;
     return label !== undefined ? label : String(value);
@@ -971,17 +779,32 @@ function compactEffectiveText(t, field, value) {
 // token（check-alias-tokens 把关）。唯一例外：select 下拉箭头的 SVG data-URI
 // 内嵌固定色 %2381858C——data URI 内无法引用 CSS 变量，是本样式块唯一写死色的例外。
 var ENUM_CSS = ""
+  // 两列网格的复选框列宽：取原生复选框的实际渲染宽度（Chromium 默认 13.33px，
+  // 设计 5 B / 6.3），只在这里定义一次。
+  + ":root{--ats-check-col:13.33px}"
+  + ".ats-split,.ats-policy,.ats-repair{min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.55}"
+  + ".ats-split,.ats-repair{padding:12px 14px;border-radius:10px;background:var(--dsw-alias-bg-layer-3);margin:10px 0}"
+  + ".ats-policy{display:flex;align-items:baseline;gap:6px 10px;flex-wrap:wrap;max-width:100%}"
+  + ".ats-policy>div{width:100%;user-select:text}.ats-policy textarea{width:100%;box-sizing:border-box;resize:vertical;color:inherit;background:transparent}"
+  + ".ats-policy:focus-within,.ats-enum-head:focus-within>.ats-policy,.ats-guidance-guidance>div:focus-within>.ats-policy,.ats-guidance-tool-item:focus-within>.ats-policy,.ats-guidance-tool-group:focus-within>.ats-policy,.ats-repair:focus-within>.ats-policy{color:var(--dsw-alias-label-primary)}"
+  + ".ats-policy button:focus-visible,.ats-split button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}"
   + ".ats-enum-field{display:flex;flex-direction:column;gap:6px;padding:12px 0}"
   + ".ats-enum-field:not(:first-child){border-top:.5px solid var(--dsw-alias-border-l2)}"
   + ".ats-enum-head{display:flex;align-items:center;gap:8px}"
+  + ".ats-guidance-block>.ats-enum-head,.ats-guidance-block .ats-enum-badges{flex-wrap:wrap;min-width:0}"
+  + ".ats-guidance-block .ats-enum-reset{white-space:normal;overflow-wrap:anywhere;max-width:100%;min-height:24px}"
+  + ".ats-guidance-block>.ats-enum-head>.ats-enum-labelGroup{flex:0 0 auto}"
   + ".ats-enum-labelGroup{display:flex;align-items:center;gap:4px;flex:1;min-width:0}"
   + ".ats-enum-label{flex:0 1 auto;font-size:13px;font-weight:500;line-height:1.5;"
   + "color:var(--dsw-alias-label-primary)}"
   + ".ats-enum-badges{display:inline-flex;align-items:center;gap:8px}"
   + ".ats-enum-reset{border:none;background:none;padding:0;font:inherit;font-size:12px;"
   + "line-height:1.5;color:var(--dsw-alias-label-secondary);cursor:pointer}"
-  + ".ats-enum-reset:hover:not(:disabled){color:var(--dsw-alias-label-primary)}"
-  + ".ats-enum-reset:disabled{cursor:default}"
+  + ".ats-enum-reset:hover:not(:disabled):not([aria-disabled=true]){color:var(--dsw-alias-label-primary)}"
+  + ".ats-enum-reset:disabled,.ats-enum-reset[aria-disabled=true]{cursor:default}"
+  // 总开关关闭时锁定的「清除自定义值」：保持可聚焦（不用 disabled），外观与锁定的
+  // 停用开关同款半透明（.ats-switch:disabled）。
+  + ".ats-enum-reset[aria-disabled=true]{opacity:.5}"
   + ".ats-enum-select,.ats-value-input{height:34px;padding:0 12px;"
   + "border:.5px solid var(--dsw-alias-border-l4);border-radius:12px;"
   + "background:var(--dsw-alias-bg-layer-3);font:inherit;font-size:13px;line-height:1.5;"
@@ -1009,7 +832,7 @@ var ENUM_CSS = ""
   + "border-radius:999px;corner-shape:round;background:var(--dsw-alias-border-l3);"
   + "cursor:pointer}"
   + ".ats-switch[aria-checked='true']{background:var(--dsw-alias-brand-primary)}"
-  + ".ats-switch:disabled{cursor:default;opacity:.5}"
+  + ".ats-switch:disabled,.ats-switch[aria-disabled='true']{cursor:default;opacity:.5}"
   + ".ats-switch:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid "
   + "var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));"
   + "outline-offset:2px}"
@@ -1048,6 +871,30 @@ var ENUM_CSS = ""
   // 豁免于文字对比（WCAG 1.4.3），且需与可读说明拉开层级。
   + "color:var(--dsw-alias-label-secondary)}"
   + ".ats-enum-message[aria-invalid='true']{color:var(--dsw-alias-state-error-primary)}"
+  // 预设范围摘要行：字段说明与「当前适用／当前不应用于任何预设」是两件事，
+  // 文本里的换行在此显示为换行（其余说明行的换行照旧按空白折叠）。
+  + ".ats-enum-message.ats-preset-summary{white-space:pre-line}"
+  // 「当前适用」「保存后适用」的名单段：两列网格让名单折行悬挂对齐并在原位上折行
+  //（设计 5 C）。前缀列取 max-content，名单列占其余宽度。
+  + ".ats-list-copy{display:grid;grid-template-columns: max-content 1fr}"
+  + ".ats-list-prefix{white-space:nowrap}"
+  + ".ats-list-names{min-width:0}"
+  // 待保存句独立成段（设计 5 C）：与摘要段拉开 4px，主要文字色（未保存修改是
+  // 独立陈述，不与 12px 次要色的生效句同层）。非法态配色由 .ats-sec-invalid 覆盖。
+  + ".ats-enum-message.ats-preset-draft{margin-top:4px;color:var(--dsw-alias-label-primary)}"
+  // 读取状态行、原因行、摘要段与待保存段：与条目第二列（标签文字）同左缘（设计 5 B）。
+  + ".ats-preset-summary,.ats-preset-draft,.ats-preset-status,.ats-preset-reason{padding-left:calc(var(--ats-check-col) + 8px)}"
+  // 待保存段的非法标记：类自 alpha.18 起就挂在 DOM 上，但一直没有配色规则
+  // （非法主要靠字段原因行与控件描边表达）。这里补与错误文字一致的红色；
+  // 深色主题同错误色提亮比例，避免 4.24:1 一类的暗色低对比。
+  + ".ats-sec-input.ats-sec-invalid{color:var(--dsw-alias-state-error-primary)}"
+  + "body[data-ds-dark-theme] .ats-sec-input.ats-sec-invalid{"
+  + "color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 65%,white)}"
+  // N5（SETTINGS-CONTRAST-01）：深色主题下宿主错误色 #f25a5a 落在设置卡底
+  // rgb(44,44,46) 上约 4.24:1，略低于 4.5:1（浅色恰好 4.5:1）。与面板错误文字
+  // 同一处理：深色下向白掺 35%（ASK-FEEDBACK-ACCESS-01 的同一比例）。
+  + "body[data-ds-dark-theme] .ats-enum-message[aria-invalid='true']"
+  + "{color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 65%,white)}"
   // 卸载风险提示块（设计 §5.4）：静态非交互文本，长在表单顶部、全部字段之前；
   // 醒目外壳（需求 §7.2「在设置页醒目提示」）：警示浅底 + 左侧色条 + 三角警示
   // 图标，全部走 warn 态 token（深浅主题均可读），与普通字段说明拉开视觉层级；
@@ -1063,17 +910,17 @@ var ENUM_CSS = ""
   + "border-radius:8px;background:var(--dsw-alias-state-warn-tertiary);"
   + "font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}"
   + ".ats-uninstall-risk svg{flex:none;margin-top:1px}"
-  // 预设绑定块（需求 9.4）与 Token 停用行共用条目样式：条目行 = 原生 checkbox
+  // 预设绑定块（需求 9.4）与工作指引块共用条目样式：条目行 = 原生 checkbox
   // 或开关 + 宿主显示名称 + ID 小字（等宽、辅助辨识同名项）＋状态注记。停用
   // 行还带长说明与缺口明细，所以条目行可换行、每条说明独占下一行并允许断词，
   // 名称与长 ID 都不省略（完整折行可见，不越出卡片右缘）。样式只引用已定义
   // 别名（tools/check-alias-tokens.mjs 守护）。
   + ".ats-preset-list{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;"
-  + "list-style:none}"
-  + ".ats-preset-item{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;"
+  + "list-style:none;max-height:min(45vh,24rem);overflow-y:auto;overscroll-behavior-y:contain;scroll-padding-block:4px}"
+  + ".ats-preset-item{flex:none;display:grid;grid-template-columns: var(--ats-check-col) 1fr;"
+  + "column-gap:8px;row-gap:2px;align-items:center;"
   + "min-width:0;font-size:13px;line-height:1.5;"
   + "color:var(--dsw-alias-label-primary)}"
-  + ".ats-preset-item:has(> .ats-preset-note){align-items:flex-start}"
   + ".ats-preset-item input[type='checkbox']{flex:none;margin:0}"
   + ".ats-preset-item label{display:inline-flex;align-items:center;gap:8px;"
   + "min-width:0;max-width:100%;cursor:pointer}"
@@ -1085,7 +932,7 @@ var ENUM_CSS = ""
   // 这里只补长诊断的断行；不复用 .ats-preset-id 的 11px 等宽 tertiary（那会把
   // 常驻说明降成小号弱化字，浅底对比不足）。
   + ".ats-preset-reason{overflow-wrap:anywhere}"
-  + ".ats-preset-note{flex:1 1 100%;min-width:0;font-size:12px;line-height:1.5;"
+  + ".ats-preset-note{grid-column: 2;min-width:0;font-size:12px;line-height:1.5;"
   + "color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}"
   // 设置卡分组的折叠视觉（设计「设置卡折叠交互」§4.2）：组卡＝宿主插件卡的折叠
   // 形态（0.5px settings-card 描边 + 12px 圆角 + card 底）；组头 36px 整行按钮，
@@ -1093,7 +940,7 @@ var ENUM_CSS = ""
   // 的度量，不是 WebSearchCard 章节标题的 14/500）；组级标记靠右、收起时仍在；
   // 组级帮助区在组头下、与标题同左缘（组常驻说明已退役，需求 5.5）；组体（ats-group-region ats-group-body）仅展开时
   // 渲染，顶部 0.5px 发丝线、左右 14px 缩进（缩进用复合选择器压过 region 的底距，
-  // 理由见该规则上方的注释）。子组（ats-subgroup）与 Token 块内的折叠行（ats-subgroup-head）
+  // 理由见该规则上方的注释）。子组（ats-subgroup）与工作指引块内的折叠行（ats-subgroup-head）
   // 同构、不套卡片。设置卡与面板共用这一处顶层注入，设置页也会执行（模块顶层写
   // document.head，无页面门控），所以折叠样式只挂 `.ats-group-card`／
   // `.ats-subgroup` 等新类，不改字段壳与面板。颜色全部取主题 token；焦点环用
@@ -1107,7 +954,11 @@ var ENUM_CSS = ""
   + ".ats-group-card[data-open='true']{border-color:var(--dsw-alias-border-l3)}"
   + ".ats-group-headrow{display:flex;align-items:center;gap:2px;min-height:36px;"
   + "padding:0 6px}"
+  // 组头允许折行（需求 5.5「在窄屏上能完整阅读」）：窄屏下两个状态标记与标题
+  // 同放一行时，可收缩的标题会被挤到只剩几像素；折行后标记落到第二行、标题
+  // 保持完整，只有标题本身宽过容器时才按原有省略号规则截断。
   + ".ats-group-head{display:flex;flex:1;min-width:0;align-items:center;gap:8px;"
+  + "flex-wrap:wrap;"
   + "padding:6px 8px;border:0;border-radius:var(--dsw-radius-sm);"
   + "background:transparent;color:var(--dsw-alias-label-primary);font:inherit;"
   + "text-align:left;cursor:pointer}"
@@ -1129,10 +980,18 @@ var ENUM_CSS = ""
   + "@media (prefers-reduced-motion:reduce){.ats-group-chevron{transition:none}}"
   + ".ats-group-marks{display:inline-flex;flex:none;align-items:center;gap:6px;"
   + "margin-left:auto;padding-left:8px}"
-  // 组头标记用宿主 P.Tag（neutral／warning），不再复用 .ats-group-mark 的
-  // interactive-bg-hover 底色——那个底色与展开态/hover 的组头底色同值，标记会在
-  // 五个默认展开组里被吞掉。自绘 .ats-group-mark 只剩字段级用途（「保存后将移除
-  // 自定义值」标记，见 FieldShell）。
+  // 组头标记：「有未保存修改」用宿主 P.Tag neutral；「有设置需要修正」自绘尺寸相近
+  // 的标签（N1／SETTINGS-CONTRAST-01）——宿主 P.Tag warning 的 amber 文本直接落在
+  // 浅色卡底上实测 2.15:1，达不到 4.5:1。自绘标签取 warn-tertiary 底，文字在
+  // 浅色下与黑混合 40%（≈5:1）、深色下与白混合 35%（≈9.4:1），警告语义由文字与
+  // 暖色底共同承载。自绘 .ats-group-mark 只剩字段级用途（「保存后将移除自定义值」
+  // 标记，见 FieldShell）。
+  + ".ats-group-invalid{flex:none;display:inline-flex;align-items:center;"
+  + "padding:1px 6px;border-radius:6px;font-size:12px;line-height:1.5;"
+  + "background:var(--dsw-alias-state-warn-tertiary);white-space:nowrap;"
+  + "color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 60%,black)}"
+  + "body[data-ds-dark-theme] .ats-group-invalid{"
+  + "color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 65%,white)}"
   + ".ats-group-mark{flex:none;display:inline-flex;align-items:center;"
   + "padding:0 6px;border-radius:6px;font-size:11px;line-height:1.6;"
   + "background:var(--dsw-alias-interactive-bg-hover);"
@@ -1153,6 +1012,8 @@ var ENUM_CSS = ""
   + ".ats-group-card .ats-subgroup+.ats-subgroup,"
   + ".ats-group-body .ats-enum-field+.ats-subgroup{"
   + "border-top:.5px solid var(--dsw-alias-border-l2)}"
+  // 工作指引与工具块的两个小标题（设计 6.2）改用与分组、待答子组同款的
+  // .ats-subgroup-head，自带 10px 上内边距，箭头样式随 [aria-expanded] 规则生效。
   + ".ats-subgroup-head{display:flex;align-items:center;gap:6px;width:100%;"
   + "padding:10px 0 0;border:0;background:transparent;color:var(--dsw-alias-label-primary);"
   + "font:inherit;text-align:left;cursor:pointer}"
@@ -1161,16 +1022,108 @@ var ENUM_CSS = ""
   + "outline-offset:-2px}"
   + ".ats-subgroup-title{font-size:13px;font-weight:500;line-height:1.5}"
   // 保存区定位块（设计 §5.5 保存区与定位）：阻止保存字段清单＋「转到第一个
-  // 错误」按钮，紧邻保存动作、常驻表单尾。
+  // 错误」按钮，紧邻保存动作、常驻表单尾。底色不用 `state-error-secondary`——
+  // 那个令牌在深浅两主题都是不透明的 #f25a5a，正文与链接文字落在上面只有
+  // 3.15:1 与 1.29:1（SETTINGS-CONTRAST-02）。改为在所在表面叠 8% 错误色、
+  // 描边取半透明错误色，正文沿用 label-primary（宿主保证它对任意表面达标）；
+  // 按钮文字浅色下向黑混合 20%（宿主 business-primary 对白底只有约 4.2:1），
+  // 深色下保持原色（对深底约 5.5:1）。
   + ".ats-save-block{margin:12px 0 0;padding:10px 12px;"
   + "border-radius:8px;font-size:12px;line-height:1.5;"
-  + "background:var(--dsw-alias-state-error-secondary);"
+  + "border:.5px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);"
+  + "background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent);"
   + "color:var(--dsw-alias-label-primary)}"
   + ".ats-save-block ul{margin:4px 0 8px;padding-left:18px}"
   + ".ats-save-block button{border:none;background:none;padding:0;"
   + "font:inherit;font-size:12px;line-height:1.5;cursor:pointer;"
-  + "color:var(--dsw-alias-state-business-primary);"
+  + "color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 80%,black);"
   + "text-decoration:underline}"
+  + "body[data-ds-dark-theme] .ats-save-block button{"
+  + "color:var(--dsw-alias-state-business-primary)}"
+  // 设置卡外壳（设计 §5.5）：区标题（需求 5.7.4「异步工具设置」）与官方
+  // SettingsForm 上下排布，间距照宿主插件详情页各分区的 12px；标题度量照宿主
+  // 分区标题 `.sectionTitle`（14px／20px／500）。
+  + ".ats-settings-form{display:flex;flex-direction:column;gap:12px}"
+  + ".ats-settings-title{margin:0;font-size:14px;line-height:20px;font-weight:500;"
+  + "color:var(--dsw-alias-label-primary)}"
+  // 保存按钮位置固定（需求 5.4：保存区不随状态跳动）。官方 SettingsForm 的
+  // 页脚是「失败说明（flex:1）＋保存按钮」一行：没有失败说明时按钮靠左，保存
+  // 失败时被说明挤到最右。官方组件不收 className，这里按结构定位页脚——外壳里
+  // 最后一个 div 是表单根，表单根的最后一个 div 是页脚（0.2.2-rc.1 至 rc.5
+  // 同形）；宿主结构变化时这条规则自然失效，只是回到官方默认排布。
+  + ".ats-settings-form > div:last-child > div:last-child{justify-content:flex-end;padding-top:8px}"
+  // 保存成功提示（设计 6.4）：右对齐、13px 主要文字色，紧贴「保存」按钮上方；
+  // 「仍有自定义值」的说明行（.ats-group-note）保持左对齐与现有样式。
+  + ".ats-saved-note{text-align:right;margin:0 0 4px;font-size:13px;line-height:1.5;"
+  + "color:var(--dsw-alias-label-primary)}"
+  // 「查看原因」「查看详情」展开区（设计 2 A / 3 C）：错误码与原始诊断原样可选取、
+  // 可换行；默认收起时只渲染隐藏的空区域（hidden 由元素属性控制）。
+  + ".ats-why-region{margin:4px 0 0;padding:6px 8px;border-radius:6px;"
+  + "background:var(--dsw-alias-bg-layer-3);font-size:12px;line-height:1.5;"
+  + "color:var(--dsw-alias-label-secondary);min-width:0}"
+  + ".ats-why-region p{margin:0 0 4px}"
+  + ".ats-why-region p:last-child{margin-bottom:0}"
+  + ".ats-why-code{display:block;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;"
+  + "font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5}"
+  + ".ats-why-region code{user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}"
+  // 损坏项逐行显示（设计 3 B）：每个事实一个段落，行间距 2px；容器与段落同宽。
+  + ".ats-repair-lines{display:flex;flex-direction:column;gap:2px;min-width:0}"
+  + ".ats-repair-lines p{margin:0}"
+  + ".ats-repair-lines code,.ats-repair-lines .ats-repair-value{user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}"
+  // 工作指引与工具块的条目（设计 6.3）：条目两列网格，标签跨两列、注记与状态行
+  // 在文字列（第二列）；标签 13px 常规字重，与官方字段标签一致。
+  + ".ats-guidance-check{display:grid;grid-template-columns:var(--ats-check-col) 1fr;"
+  + "column-gap:8px;align-items:center;font-size:13px;font-weight:400;line-height:1.5;"
+  + "color:var(--dsw-alias-label-primary);cursor:pointer}"
+  + ".ats-guidance-check input[type='checkbox']{margin:0}"
+  + ".ats-guidance-tool-item,.ats-guidance-guidance>div{display:grid;"
+  + "grid-template-columns:var(--ats-check-col) 1fr;column-gap:8px;row-gap:2px;"
+  + "align-items:start}"
+  + ".ats-guidance-tool-item>*,.ats-guidance-guidance>div>*{grid-column:2;min-width:0}"
+  + ".ats-guidance-tool-item>.ats-guidance-check,.ats-guidance-guidance>div>.ats-guidance-check"
+  + "{grid-column:1 / -1}"
+  // 六.9：只作用于本包详情页的 README 滚动容器，宿主定位点变化时规则自然失效。
+  + "[data-plugin-detail=\"dsh-async-tools\"] [data-detail-document] > [role=\"region\"]"
+  + "{max-height:min(320px,40vh)}"
+  // 会话消息、工作流活动记录与 async_workflow 工具卡：只引用本表已用的宿主别名 token。
+  + ".ats-chat-note{margin:8px 0;padding:8px 10px;border-radius:8px;"
+  + "border:.5px solid var(--dsw-alias-border-l4);color:var(--dsw-alias-label-primary);"
+  + "font-size:13px;line-height:1.5}"
+  + ".ats-chat-note-title{font-weight:500;color:var(--dsw-alias-label-primary)}"
+  + ".ats-chat-note-body{margin-top:4px;color:var(--dsw-alias-label-primary);"
+  + "white-space:pre-wrap;overflow-wrap:anywhere}"
+  + ".ats-chat-note-body p{margin:0 0 4px;white-space:pre-wrap}"
+  + ".ats-workflow-run{margin:8px 0;padding:6px 10px;"
+  + "border-left:2px solid var(--dsw-alias-border-l4);color:var(--dsw-alias-label-primary);"
+  + "font-size:13px;line-height:1.5}"
+  + ".ats-workflow-run-title{font-weight:500}"
+  + ".ats-workflow-run-line{margin:2px 0;color:var(--dsw-alias-label-secondary);"
+  + "white-space:pre-wrap;overflow-wrap:anywhere}"
+  + ".ats-tool-row{margin:4px 0;border:.5px solid var(--dsw-alias-border-l4);border-radius:8px}"
+  + ".ats-tool-row-line{display:flex;align-items:center;min-width:0}"
+  + ".ats-tool-row-head{display:flex;align-items:center;gap:6px;width:100%;flex:1;min-width:0;"
+  + "padding:6px 8px;box-sizing:border-box;border:none;background:none;font:inherit;"
+  + "color:inherit;text-align:left;cursor:pointer}"
+  + ".ats-tool-row-head:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);"
+  + "outline-offset:-2px;border-radius:8px}"
+  + ".ats-tool-row-title{font-weight:500;color:var(--dsw-alias-label-primary)}"
+  + ".ats-tool-row-summary{flex:1;min-width:0;color:var(--dsw-alias-label-secondary);"
+  + "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+  + ".ats-tool-row-state{flex:none;color:var(--dsw-alias-label-secondary)}"
+  + ".ats-tool-row-inspect{flex:none;margin:0 8px 0 0;padding:2px 6px;min-height:24px;"
+  + "box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);border-radius:6px;"
+  + "background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;"
+  + "cursor:pointer}"
+  + ".ats-tool-row-inspect:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);"
+  + "outline-offset:-2px}"
+  + ".ats-tool-row-body{margin:0;padding:0 8px 8px;color:var(--dsw-alias-label-primary);"
+  + "font-size:13px;line-height:1.5}"
+  + ".ats-tool-row-body p{margin:0 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}"
+  + ".ats-tool-row-io-label{margin:4px 0 2px;font-size:12px;"
+  + "color:var(--dsw-alias-label-secondary)}"
+  + ".ats-tool-row-pre{margin:0 0 4px;padding:4px 6px;border-radius:6px;"
+  + "background:var(--dsw-alias-bg-layer-3);font-size:12px;line-height:1.45;"
+  + "white-space:pre-wrap;overflow-wrap:anywhere}"
 
 if (typeof document !== "undefined" && document.getElementById("dsh-async-tools-enum-style") === null) {
   var styleEl = document.createElement("style");
@@ -1197,6 +1150,18 @@ if (typeof document !== "undefined" && document.getElementById("dsh-async-tools-
  * @param {object} props - 字段文案与状态 + 控件形态（`flag`/`options`/`numeric`）。
  * @returns {object} React 元素。
  */
+function helpToggle(open, setOpen) {
+  return {
+    onClick: function () { setOpen(!open); },
+    onKeyDown: function (event) {
+      if (event.key === "Escape" && open) {
+        if (typeof event.preventDefault === "function") event.preventDefault();
+        setOpen(false);
+      }
+    }
+  };
+}
+
 function FieldShell(props) {
   var helpOpenState = React.useState(false);
   var helpOpen = helpOpenState[0];
@@ -1205,18 +1170,26 @@ function FieldShell(props) {
   var invalidId = props.id + "-invalid";
   var factId = props.factId === undefined ? props.id + "-fact" : props.factId;
   var helpId = props.id + "-help";
+  // 留空说明（设计 6.7）在说明段之后单独成段，不并入读数段：`extraHint` 由
+  // 字段装配给出，id 进 aria-describedby，读屏单独读到这一段。
+  var extraHint = typeof props.extraHint === "string" && props.extraHint !== "" ? props.extraHint : null;
+  var extraHintId = props.id + "-note";
   // 消息区三行并存：非法原因行（红、aria-invalid、独立 id）、需修复原值行
   //（CFG-STARTUP-RECOVERY-022，批准原文）与常驻说明/读数行。原因行只在有批准
   // 原文时渲染（没有原文的类别不渲染空段落、也不拿原值当原因）；非法标记仍在
   // 控件/块上。described 先指错误行，再指原值行，最后是说明行。
-  var helpButton = props.help === undefined ? null : React.createElement("button", {
-    type: "button",
-    className: "ats-help-button",
-    "aria-label": props.helpA11y,
-    "aria-expanded": helpOpen,
-    "aria-controls": helpId,
-    onClick: function () { setHelpOpen(!helpOpen); }
-  }, React.createElement(P.IconQuestionOutlineRegular, { size: 14 }));
+  var helpButton = props.help === undefined ? null : (function () {
+    var toggle = helpToggle(helpOpen, setHelpOpen);
+    return React.createElement("button", {
+      type: "button",
+      className: "ats-help-button",
+      "aria-label": props.helpA11y,
+      "aria-expanded": helpOpen,
+      "aria-controls": helpId,
+      onClick: toggle.onClick,
+      onKeyDown: toggle.onKeyDown
+    }, React.createElement(P.IconQuestionOutlineRegular, { size: 14 }));
+  })();
   // 常驻说明按空行分段时，各段 id 为 `-message`、`-message-1`…，describedby
   // 必须把每段都关联上（已知限制段不是装饰，读屏也要能读到）。降级期非毫秒
   // 字段的说明是数组 `[说明?, 换行?, 生效段, …]`：有说明文本时同样先分段（需求
@@ -1235,10 +1208,18 @@ function FieldShell(props) {
   }
   var hasInvalidRow = props.invalid === true && props.invalidLabel !== undefined;
   var hasFactRow = typeof props.needsFix === "string" && props.needsFix !== "";
+  // 保存进行中的锁（TOKEN-SAVE-LOCK-022）：保持可聚焦，用 aria-disabled 表达，
+  // 并由事件层拦下点按；说明行用已批准的 `saving` 原文，不自行补句。
+  var saveLockNote = props.saveLock === true && typeof props.saveLockLabel === "string"
+    ? props.saveLockLabel : null;
+  var saveLockId = props.id + "-save-lock";
   var described = [
+    props.policyId,
     hasInvalidRow ? invalidId : null,
     hasFactRow ? factId : null,
+    saveLockNote === null ? null : saveLockId,
     ...hintIds,
+    extraHint === null ? null : extraHintId,
     helpOpen ? helpId : null
   ].filter(function (part) { return part !== null; }).join(" ");
   var control;
@@ -1259,8 +1240,10 @@ function FieldShell(props) {
       "aria-label": props.label,
       "aria-invalid": props.invalid === true || badValue ? true : undefined,
       "aria-describedby": described === "" ? undefined : described,
+      "aria-disabled": props.saveLock === true ? "true" : undefined,
       disabled: props.disabled,
       onClick: function () {
+        if (props.saveLock === true) return;
         var from = badValue ? props.effective === true : props.text === "true";
         props.onEdit(from ? "false" : "true");
       }
@@ -1300,24 +1283,12 @@ function FieldShell(props) {
         // 点击可见标签即聚焦/激活开关（label 关联对 labelable 的 button 生效）。
         React.createElement("label", { className: "ats-enum-label", htmlFor: props.id }, props.label),
         helpButton),
-      // 徽标位两形态（设计 §5.5 换词）：有用户层覆盖且未清空 → 「已自定义」Tag
-      // ＋「清除自定义值」按钮；用户层覆盖在场且 plan 含该字段 unset → 只显示
-      // 「保存后将移除自定义值」标记（清除动作已在草稿里，不再给按钮）。
-      // READOUT-01：后一形态不能以 overridden 为前置——两条清除路径下官方模型
-      // 的 field().overridden 恒为 false（write.kind＝clear），而 pendingRemoval
-      // 已含 userHas＋planEntries 判据。
-      props.overridden === true && props.pendingRemoval !== true
-        ? React.createElement("span", { className: "ats-enum-badges" },
-          React.createElement(P.Tag, { tone: "neutral" }, props.overriddenLabel),
-          React.createElement("button", {
-            type: "button", className: "ats-enum-reset", disabled: props.disabled,
-            onClick: props.onReset
-          }, props.resetLabel))
-        : props.pendingRemoval === true
-        ? React.createElement("span", { className: "ats-enum-badges" },
-          React.createElement("span", { className: "ats-group-mark" }, props.pendingRemovalLabel))
-        : null),
+      props.controls),
     control,
+    saveLockNote === null ? null : React.createElement("p", {
+      id: saveLockId,
+      className: "ats-enum-message ats-save-lock"
+    }, saveLockNote),
     hasInvalidRow ? React.createElement("p", {
       id: invalidId,
       className: "ats-enum-message",
@@ -1331,6 +1302,7 @@ function FieldShell(props) {
     // 其余字段仍是一段；数组说明（毫秒字段，或降级期带读数的非毫秒字段）先按
     // 说明文本分段，其余内容（换行、生效段、输入段）并入**末段**——没有说明
     // 文本时那一段就是读数行本身。每段 id 都进 aria-describedby（见上方组装）。
+    // 留空说明（设计 6.7）由 extraHint 另起一段，不并入读数段。
     props.hint !== undefined ? hintParagraphs.map(function (paragraph, index) {
       var last = index === hintParagraphs.length - 1;
       return React.createElement("p", {
@@ -1343,6 +1315,11 @@ function FieldShell(props) {
       id: messageId,
       className: "ats-enum-message"
     }, hintRest)] : []) : null,
+    extraHint === null ? null : React.createElement("p", {
+      key: "extra-hint",
+      id: extraHintId,
+      className: "ats-enum-message"
+    }, extraHint),
     helpOpen && props.help !== undefined ? React.createElement("div", {
       id: helpId,
       role: "region",
@@ -1353,6 +1330,36 @@ function FieldShell(props) {
     })) : null);
 }
 
+/**
+ * 原始诊断的统一展开入口（设计 2 A.2 / 3 C）：lines 为要原样显示的诊断行
+ * （错误码、原始消息、位置键名等），每行一个 <code>，可选取、可换行。
+ * 全部为空时不渲染任何节点（设计 N5），不留点开为空的按钮。
+ */
+function WhyDetails(props) {
+  var openState = React.useState(false);
+  var open = openState[0];
+  var setOpen = openState[1];
+  var lines = Array.isArray(props.lines) ? props.lines.filter(function (line) {
+    return line !== undefined && line !== null && String(line) !== "";
+  }) : [];
+  if (lines.length === 0) return null;
+  var panelId = (props.controlsId || "ats-why") + "-why";
+  return React.createElement(React.Fragment, null,
+    React.createElement("button", {
+      type: "button", className: "ats-enum-reset",
+      "aria-expanded": open,
+      "aria-controls": panelId,
+      "aria-label": props.nameLabel,
+      onClick: function () { setOpen(!open); }
+    }, props.label),
+    React.createElement("div", {
+      id: panelId, role: "region", "aria-label": props.nameLabel,
+      className: "ats-why-region" + (props.regionClassName ? " " + props.regionClassName : ""),
+      hidden: !open
+    }, open ? lines.map(function (line, index) {
+      return React.createElement("code", { key: index, className: "ats-why-code" }, String(line));
+    }) : null));
+}
 /**
  * 从 describe 快照的值层（value/user/base）里取 settings 子树的内容
  * （设计 §5.1：20 字段全部展平在 `settings` 键下）。
@@ -1377,14 +1384,12 @@ function settingsLayerOf(layer) {
 }
 
 /**
- * 生效的 `uiLang`：用户层在场就用它，否则用实时解析值，再否则 `"auto"`。
- * @param {object|undefined} snapshot - 控制器快照。
+ * 会话、回放和设置卡共用已核实的运行语言，不读取尚未生效的编辑层。
+ * @param {object|undefined} snapshot - 本包运行快照。
  * @returns {string} `"auto" | "zh" | "en"`。
  */
 function uiLangOf(snapshot) {
-  var user = settingsLayerOf(snapshot !== undefined && snapshot !== null ? snapshot.user : undefined);
-  var value = settingsLayerOf(snapshot !== undefined && snapshot !== null ? snapshot.value : undefined);
-  var lang = user.uiLang !== undefined ? user.uiLang : value.uiLang;
+  var lang = snapshot?.confirmed || snapshot?.ordinaryConfirmed ? snapshot.settings?.uiLang : undefined;
   return lang === "zh" || lang === "en" ? lang : "auto";
 }
 
@@ -1404,172 +1409,71 @@ function makeTranslator(uiLang, hostT) {
   };
 }
 
-/**
- * 页面侧坏值检测（设计 §5.7）：RPC 未就绪时的替代判据，与服务端判据源同口径。
- * 值层 `settings` 非对象恰一条 corrupt；否则铺出厂默认表再叠值层，交给
- * `clientIssues` 逐键判定。`null` 字段值按未设置处理——服务端 schema 的
- * `.default()` 把 `null` 解析成出厂默认（`lib/config.js`，config 测试同源对账），
- * 页面侧若判成坏值就会出现「页面报错、服务端放行」的分歧。
- * @param {object} rawValueLayer - 快照原始值层。
- * @param {object} valueLayer - `settings` 层（`settingsLayerOf` 之后）。
- * @returns {object[]} 坏值条目。
- */
-function pageIssuesOf(rawValueLayer, valueLayer) {
-  var rawSettings = rawValueLayer !== null && rawValueLayer !== undefined
-    && typeof rawValueLayer === "object" && Object.prototype.hasOwnProperty.call(rawValueLayer, "settings")
-    ? rawValueLayer.settings : undefined;
-  if (rawSettings !== undefined && rawSettings !== null
-    && (typeof rawSettings !== "object" || Array.isArray(rawSettings))) {
-    return [{
-      key: null, kind: "corrupt", raw: rawSettings,
-      rawReadable: rawJsonReadable(rawSettings),
-      message: "settings must be an object"
-    }];
-  }
-  // 值层逐键判定（设计 §5.7）：缺键＝未设置（出厂默认生效），先铺出厂默认表再
-  // 叠值层，避免把「键缺席」误判成坏值；在场坏值的 raw 仍取值层原值。
-  var pageValue = {};
-  for (var pd = 0; pd < FIELDS.length; pd += 1) pageValue[FIELDS[pd].key] = fieldDefaultOf(FIELDS[pd].key);
-  for (var vk in valueLayer) {
-    if (!Object.prototype.hasOwnProperty.call(valueLayer, vk)) continue;
-    if (valueLayer[vk] === null) continue;
-    pageValue[vk] = valueLayer[vk];
-  }
-  return clientIssues(pageValue);
-}
-
-/** 坏值条目清单的比对签名（键、类别、原值；顺序保留）。 */
-function issueSignature(issues) {
-  return (Array.isArray(issues) ? issues : []).map(function (issue) {
-    if (issue === null || typeof issue !== "object") return "?";
-    return String(issue.key) + ":" + String(issue.kind) + ":" + rawDisplayText(issue.raw);
-  }).join("|");
-}
-
-/** 最近一次已记录的两侧不一致签名（同一组不一致只记一次，不随每次投影重复）。 */
-var lastIssueMismatchKey = null;
-
-/**
- * 两侧坏值判据的取证人（设计 §5.7）：启动降级期服务端明细与页面侧检测不一致时
- * 留一行控制台错误（不进词典、不改呈现——卡级呈现仍只认服务端明细）。
- * @param {object[]} serverIssues - RPC 回执的 `issues`。
- * @param {object[]} pageIssues - `pageIssuesOf` 的结果。
- * @returns {void}
- */
-function noteIssueSourceMismatch(serverIssues, pageIssues) {
-  var serverKey = issueSignature(serverIssues);
-  var pageKey = issueSignature(pageIssues);
-  if (serverKey === pageKey) return;
-  var line = serverKey + " vs " + pageKey;
-  if (line === lastIssueMismatchKey) return;
-  lastIssueMismatchKey = line;
-  (window.console && window.console.error) && window.console.error(
-    "[dsh-async-tools] settings issue sources disagree", { server: serverKey, page: pageKey });
-}
-
-/**
- * 卡片状态投影：模型外壳（dirty/invalid/saving/failed/available/writable）+ 逐字段状态
- * （草稿文本/覆盖徽标/非法）+ 毫秒字段的生效值（说明行读数用）+ 生效 `uiLang`（选词典用）。
- * 官方成例（`dsh-client-ui-settings-web-search` 的 `projection()`）就是把 shell 与逐字段
- * 状态放进同一次 `bind`。
- *
- * @param {object} model - `SettingsFormModel` 实例。
- * @param {object} scope - 控制器（`ctx.configForms.get(ENTRY)`）。
- * @param {object} [runtimeState] - 运行时状态模型快照（`createSettingsRuntime`
- *   的 store 值）；缺席＝未知（中性 idle）。
- * @returns {object} 投影状态（引用稳定到下一次 publish）。
- */
-function projectCardState(model, scope, runtimeState) {
-  var snapshot = scope.getSnapshot();
-  var runtime = runtimeState === undefined || runtimeState === null
-    ? { status: "idle", settings: null, degraded: null, issues: [] } : runtimeState;
-  var runtimeSettings = runtime.status === "ready" && runtime.settings !== null
-    && typeof runtime.settings === "object" ? runtime.settings : null;
-  var degradedRuntime = runtimeSettings !== null && runtime.degraded !== null
-    && runtime.degraded !== undefined && runtime.degraded !== "none";
+function projectCardState(model, runtime, plan, preview, specs, editable) {
+  var effective = runtime.confirmed || runtime.ordinaryConfirmed ? { ...runtime.settings } : {};
+  if (!runtime.goalConfirmed) delete effective.agentManageGoal;
   var state = {
-    shell: model.shell(), uiLang: uiLangOf(snapshot), fields: {}, effective: {},
-    userHas: {}, base: {}, planEntries: {}, plan: [],
-    issues: [], issueByKey: {}, corrupt: false, runtime: runtime
+    uiLang: uiLangOf(runtime), fields: {}, effective: effective, runtime: runtime,
+    userHas: {}, planEntries: {}, fieldDirty: {}, plan: plan,
+    issues: runtime.issues || [], issueByKey: {}, corrupt: false,
+    toolStatus: runtime.toolStatus || {},
+    fixLocations: runtime.fixLocations, nextValue: { ...editable }
   };
-  // 降级期页面语言取运行时快照（需求 5.4 行 632）：用户层优先会让界面文字
-  // 与实际生效值不一致。
-  if (degradedRuntime) {
-    var runtimeLang = runtimeSettings.uiLang;
-    if (runtimeLang === "zh" || runtimeLang === "en") state.uiLang = runtimeLang;
-  }
-  // 官方模型 `plan()` 的条目是草稿的唯一事实源（设计 §4.3）：有 op 记 op 名
-  // （set／unset），无 op ＝非法条目（记 invalid）。读数第二段、来源标记与组级
-  // 「有未保存修改」都由这张表判定——不再比较文本与基线。
-  var plan = typeof model.plan === "function" ? model.plan() : [];
-  state.plan = plan;
-  for (var pi = 0; pi < plan.length; pi += 1) {
-    var item = plan[pi];
-    if (item === null || item === undefined || typeof item.field !== "string") continue;
-    state.planEntries[item.field] = item.op === undefined || item.op === null
-      ? "invalid" : item.op.op;
-  }
-  var rawValueLayer = snapshot !== undefined && snapshot !== null ? snapshot.value : undefined;
-  var valueLayer = settingsLayerOf(rawValueLayer);
-  // 官方快照 base 层（设计 §5.4/§5.6）：清字段（unset 覆盖）后回退的组合层
-  // 解析值——chainNumber 与 nextValue 的清空档都用它，不用 schema 默认近似。
-  var baseLayer = settingsLayerOf(snapshot !== undefined && snapshot !== null ? snapshot.base : undefined);
-  // 用户覆盖层键集（设计 §5.4 清空侧预判的「有覆盖」判据）。
-  var userLayer = settingsLayerOf(snapshot !== undefined && snapshot !== null ? snapshot.user : undefined);
-  for (var userKey in userLayer) {
-    if (Object.prototype.hasOwnProperty.call(userLayer, userKey)) state.userHas[userKey] = true;
-  }
-  // 坏值明细（设计 §5.7）：运行时状态 ready 时只认服务端 issues（仅 startup 非空，
-  // `key:null` ＝ settings 整体损坏，不从投影反推）；RPC 不可用/未就绪时页面侧检测
-  // ——值层 settings 非对象恰一条 corrupt，否则用 clientIssues 逐键判定（raw 取
-  // 值层原值）。`describe` 未 ready 时无法判定，保持空明细。
-  var describeReady = snapshot !== undefined && snapshot !== null
-    && (snapshot.status === undefined || snapshot.status === "ready");
-  if (runtime.status === "ready") {
-    state.issues = Array.isArray(runtime.issues) ? runtime.issues : [];
-    // 控制台取证（设计 §5.7）：启动降级期两侧判据都可用时对账——服务端明细与
-    // 页面侧检测不一致，各留一行摘要（不进词典、不改呈现；同一组不一致只记一次）。
-    if (runtime.degraded === "startup" && describeReady === true) {
-      noteIssueSourceMismatch(runtime.issues, pageIssuesOf(rawValueLayer, valueLayer));
+  state.nestedIssues = collectNestedIssues(runtime);
+  if (preview) {
+    var knownNested = new Set(state.nestedIssues.map(function (issue) { return issue.issueId; }));
+    for (var extraNested of collectNestedIssues({ issues: preview.issues })) {
+      if (!knownNested.has(extraNested.issueId)) state.nestedIssues.push(extraNested);
     }
-  } else if (describeReady === true) {
-    state.issues = pageIssuesOf(rawValueLayer, valueLayer);
   }
-  for (var issueIndex = 0; issueIndex < state.issues.length; issueIndex += 1) {
-    var issue = state.issues[issueIndex];
-    if (issue === null || typeof issue !== "object") continue;
+  state.itemsByPath = new Map(plan.map(function (item) { return [pathKey(item.path), item]; }));
+  for (var key of Object.keys(runtime.user || {})) state.userHas[key] = true;
+  for (var issue of state.issues) {
+    if (Array.isArray(issue.path)) continue;
     if (issue.key === null) state.corrupt = true;
-    else if (typeof issue.key === "string" && state.issueByKey[issue.key] === undefined) {
-      state.issueByKey[issue.key] = issue;
+    else {
+      state.issueByKey[issue.key] ??= issue;
+      state.nextValue[issue.key] = issue.raw;
     }
   }
-  for (var i = 0; i < FIELDS.length; i += 1) {
-    var field = FIELDS[i];
-    state.fields[field.key] = model.field(field.key);
-    // base 层按**全部** FIELDS 投影原始值（缺键与 `null` 要能区分：`hasOwn`）。
-    if (Object.prototype.hasOwnProperty.call(baseLayer, field.key)) {
-      state.base[field.key] = baseLayer[field.key];
+  for (var item of plan) {
+    state.fieldDirty[item.field] = true;
+    if (item.nested) {
+      state.fieldDirty.guidanceAndTools = true;
+      state.planEntries.guidanceAndTools = item.op.op === "clearPresets" ? "unset" : "set";
+      continue;
     }
-    // 生效值：降级期全部字段读运行时快照（需求 5.4 行 632）；非降级期沿用
-    // 毫秒字段、绑定块、Token 块与 agentLang 的既有读数来源。
-    if (degradedRuntime) {
-      state.effective[field.key] = runtimeSettings[field.key];
-    } else if (field.ms === true || field.binding === true || field.token === true
-      || field.key === "agentLang") {
-      state.effective[field.key] = valueLayer[field.key];
+    state.planEntries[item.field] = item.op?.op || "invalid";
+    if (item.op?.op === "set") state.nextValue[item.field] = item.op.value;
+  }
+  state.clearRoot = state.planEntries.settings === "unset";
+  state.previewPending = !preview && plan.some(needsPreview);
+  if (preview) state.nextValue = preview.settings;
+  else {
+    // 顶层损坏值按原样保留，直到草稿或预演给出合法下一值；否则归一化会把
+    // 非法原值换成默认对象，页面便看不见仍待修复的持久坏值。
+    if (!(state.issueByKey.guidanceAndTools && guidanceToolsProblem(state.nextValue.guidanceAndTools) !== null)) {
+      var draft = normalizeGuidanceTools(state.nextValue.guidanceAndTools);
+      for (var change of plan) if (change.nested && change.op.op === "set") applyLeaf(draft, change.path, change.op.value);
+      state.nextValue.guidanceAndTools = draft;
     }
   }
-  // 完整下一值（设计 §5.6）：官方 plan 的条目逐键求值，未编辑字段取当前生效
-  // 值；整体损坏时按「出厂默认 → 继承层 → 草稿」。阻止保存清单用它判定持久
-  // 坏值是否仍未修复（草稿修好即从清单消失）。
-  state.describeValue = valueLayer;
-  state.nextValue = nextValueOf(state);
-  state.clientIssues = clientIssues(state.nextValue);
+  for (var field of FIELDS) {
+    key = field.key;
+    var entry = model.field(key);
+    if (key === "guidanceAndTools") entry.text = specs[key].format(state.nextValue[key]);
+    else if (state.planEntries[key] === "unset" || (state.clearRoot && !state.planEntries[key])) {
+      entry.text = specs[key].format(preview ? preview.settings[key] : editable?.[key]);
+    } else if (!state.planEntries[key]) {
+      entry.text = specs[key].format(editable?.[key]);
+    }
+    state.fields[key] = entry;
+  }
+  state.clientIssues = preview ? preview.issues : runtime.settings ? clientIssues(state.nextValue) : [];
+  state.clientIssues = state.clientIssues.concat(preview ? [] : state.nestedIssues.filter(function (issue) {
+    return !plan.some(function (item) { return item.nested && pathKey(item.path) === pathKey(issue.path); });
+  }));
   state.blockingKeys = blockingKeysOf(state);
-  // 修复位置只取启动降级回执（设计 §5.8）：非 startup 时不显示路径块。
-  state.fixLocations = runtime.status === "ready" && runtime.degraded === "startup"
-    && runtime.fixLocations !== null && typeof runtime.fixLocations === "object"
-    && !Array.isArray(runtime.fixLocations) ? runtime.fixLocations : undefined;
   return state;
 }
 
@@ -1588,53 +1492,70 @@ function rawDisplayText(value) {
   }
 }
 
-/**
- * 完整下一值（设计 §5.6）：官方 `plan()` 条目逐键求值，
- * - `set` → 条目值；
- * - `unset` → `base` 层同键值（`Object.hasOwn` 判）否则出厂默认；
- * - 无条目 → 当前生效值（`describe.value`）；整体损坏 → 出厂默认（再叠继承层）。
- * 非法草稿（无 op 条目）本身已由草稿非法清单阻止保存，这里保留当前值、不重复判。
- * @param {object} state - `projectCardState` 的中间状态。
- * @returns {object} 全部 22 键的下一值对象。
- */
-function nextValueOf(state) {
-  var out = {};
-  var i;
-  var field;
-  var key;
-  if (state.corrupt === true) {
-    for (i = 0; i < FIELDS.length; i += 1) out[FIELDS[i].key] = fieldDefaultOf(FIELDS[i].key);
-    for (i = 0; i < FIELDS.length; i += 1) {
-      key = FIELDS[i].key;
-      if (Object.prototype.hasOwnProperty.call(state.base, key)) out[key] = state.base[key];
-    }
-  } else {
-    var current = state.describeValue === undefined || state.describeValue === null
-      ? {} : state.describeValue;
-    for (i = 0; i < FIELDS.length; i += 1) out[FIELDS[i].key] = current[FIELDS[i].key];
-  }
-  var plan = Array.isArray(state.plan) ? state.plan : [];
-  for (i = 0; i < plan.length; i += 1) {
-    var item = plan[i];
-    if (item === null || item === undefined || typeof item.field !== "string") continue;
-    if (FIELDS.some(function (entry) { return entry.key === item.field; }) !== true) continue;
-    var op = item.op;
-    if (op === undefined || op === null) continue;
-    if (op.op === "set") {
-      out[item.field] = op.value;
-    } else if (op.op === "unset") {
-      out[item.field] = Object.prototype.hasOwnProperty.call(state.base, item.field)
-        ? state.base[item.field] : fieldDefaultOf(item.field);
-    }
-  }
-  return out;
+// 「当前适用：{预设列表}」「保存后适用：{预设列表}」在占位处切开：前缀一段、名单一段，
+// 段落内用两段 span 配两列网格让名单折行悬挂对齐（设计 5 C；不在 <p> 里放 <div>）。
+function splitListCopy(text) {
+  var marker = "{预设列表}";
+  var at = typeof text === "string" ? text.indexOf(marker) : -1;
+  if (at === -1) return { prefix: text, names: "" };
+  return { prefix: text.slice(0, at), names: text.slice(at + marker.length) };
 }
+function listCopyNode(split, names) {
+  return React.createElement("span", { className: "ats-list-copy" },
+    React.createElement("span", { className: "ats-list-prefix" }, split.prefix),
+    React.createElement("span", { className: "ats-list-names" }, names));
+}
+// 原值/生效值超过 60 个字符时折叠，全文经按钮展开（设计 3 D）。leafText 的标量短句
+// 也走这里：长度按显示文本算，短句原样返回。
+var READOUT_FOLD_AT = 60;
+function readoutText(text) {
+  var string = text === undefined || text === null ? "" : String(text);
+  return string.length > READOUT_FOLD_AT ? string.slice(0, READOUT_FOLD_AT) + "…" : string;
+}
+function splitTemplatePlaceholder(template) {
+  var text = typeof template === "string" ? template : "";
+  var match = /\{[^}]+\}/.exec(text);
+  if (match === null) return { prefix: text, suffix: "" };
+  return { prefix: text.slice(0, match.index), suffix: text.slice(match.index + match[0].length) };
+}
+// 折叠值组件：未展开时显示截断文本，展开后显示全文 <code>（可选取）。
+function FoldReadout(props) {
+  var openState = React.useState(false);
+  var open = openState[0];
+  var setOpen = openState[1];
+  var full = props.text === undefined || props.text === null ? "" : String(props.text);
+  var parts = splitTemplatePlaceholder(props.template);
+  return React.createElement(React.Fragment, null,
+    parts.prefix,
+    open ? React.createElement("code", null, full)
+      : React.createElement("span", { className: "ats-repair-value" }, readoutText(full)),
+    parts.suffix,
+    React.createElement("button", {
+      type: "button", className: "ats-enum-reset",
+      "aria-expanded": open,
+      // 展开内容就地替换截断文本，没有独立面板可指向，所以只补可访问名称
+      // （设计 3 D；与 WhyDetails 的 aria-label 一致）。
+      "aria-label": props.label,
+      onClick: function () { setOpen(!open); }
+    }, props.label));
+}
+// 一个事实段落（原值 / 生效值）：短文本直接入模板，长文本走折叠组件。
+function repairFactNode(keyName, template, text, showLabel) {
+  var full = text === undefined || text === null ? "" : String(text);
+  if (full.length <= READOUT_FOLD_AT) {
+    return React.createElement("p", { key: keyName },
+      template.replace(/\{[^}]+\}/, function () { return full; }));
+  }
+  return React.createElement("p", { key: keyName },
+    React.createElement(FoldReadout, { template: template, text: full, label: showLabel }));
+}
+
 
 /**
  * 页面侧判据（与服务端判据源同判据，设计 §5.6）：对**完整下一值**逐键求值，
  * 返回 `{key, kind, raw, rawReadable, peers?}` 列表；只供阻止保存与页面原因
  * 文案，不替代服务端 `issues` 的启动明细。条目顺序与服务端一致：冲突 → 数值 →
- * 枚举/jobKind/provider → 布尔 → 名单 → Token → jobKindEmpty；`kind` 取值同表
+ * 枚举/jobKind/provider → 布尔 → 名单 → 工作指引 → jobKindEmpty；`kind` 取值同表
  *（布尔类型错也是 `type`）。
  * @param {object} value - `nextValueOf` 的产物。
  * @returns {object[]} 坏值条目（空数组＝合法）。
@@ -1658,6 +1579,8 @@ function clientIssues(value) {
       && typeof right === "number" && Number.isFinite(right) && left > right) {
       issues.push({
         key: leftKey, kind: "conflict", raw: left, rawReadable: readable(left), peers: [rightKey]
+      }, {
+        key: rightKey, kind: "conflict", raw: right, rawReadable: readable(right), peers: [leftKey]
       });
     }
   }
@@ -1710,10 +1633,10 @@ function clientIssues(value) {
   if (listKind !== null) {
     issues.push({ key: "boundPresets", kind: listKind, raw: bound, rawReadable: readable(bound) });
   }
-  if (tokenChoicesProblem(value.tokenPresetChoices) !== null) {
+  if (guidanceToolsProblem(value.guidanceAndTools) !== null) {
     issues.push({
-      key: "tokenPresetChoices", kind: "tokenShape", raw: value.tokenPresetChoices,
-      rawReadable: readable(value.tokenPresetChoices)
+      key: "guidanceAndTools", kind: "shape", raw: value.guidanceAndTools,
+      rawReadable: readable(value.guidanceAndTools)
     });
   }
   if (value.jobKind === "") {
@@ -1786,227 +1709,967 @@ function persistentBlockedOf(state, key) {
  * @returns {boolean}
  */
 function corruptFieldMark(state, key) {
-  return state !== null && state !== undefined && state.corrupt === true
+  return state !== null && state !== undefined && state.corrupt === true && !state.clearRoot && !state.userHas?.[key]
     && (state.planEntries === undefined
       || !Object.prototype.hasOwnProperty.call(state.planEntries, key));
 }
 
-/**
- * 官方 `SettingsFormModel` 的字段寻址是**根平铺**（`value?.[field]`、
- * `path:[field]`，冻结平台模块表的建资产实证）；本包的行 Config 是
- * `settings` 子树形态（设计 §5.1），值投影在 `settings` 键下。适配层把
- * 控制器包装成官方模型看得懂的形状：`value`/`base`/`user` 三层经
- * `settingsLayerOf` 展平，`mutate` 的 op 路径整体加 `settings` 前缀——
- * UI 结构语义不变，只有线上的寻址形状换轨。
- *
- * 保存结局分类（SETTINGS-FEEDBACK-01，需求 5.7.4 行 707/708）：传入
- * `feedback` 时在 mutate 出口拦截——宿主契约为 Promise 布尔（见宿主
- * `dsh-client-ui-settings` ConfigForm.mutate：`true`＝接受；`{ok:false}` 恢复
- * 读取后 `false`＝确认拒绝；promise 拒绝＝传输层断连、无可确认结果）。分类：
- * `saved`（true）／`rejected`（false——走 saveFailed 行）／`unconfirmed`
- *（拒绝路径——渲染层把 SettingsForm 的失败文案换 saveUnconfirmed 行）。
- * 只观察不改写：透传返回值与异常，官方模型行为不受影响。
- *
- * @param {object} scope - 控制器（`ctx.configForms.get(ENTRY)`）。
- * @param {object} [feedback] - 可选反馈记录 `{outcome, seq}`（createCardModel 持有）。
- * @param {Function} [onOutcome] - 结局落定回调（READOUT-01：运行时设置通道重读；
- *   页面提交被拒不改文档、没有文档事件，只有这条显式重读能带出降级说明）。
- * @returns {object} 官方模型可用的同接口控制器视图。
- */
-function makeSettingsScopeView(scope, feedback, onOutcome) {
-  function flatSnapshot() {
-    var snap = scope.getSnapshot();
-    if (snap === undefined || snap === null) return snap;
-    var flat = {};
-    for (var key in snap) {
-      if (!Object.prototype.hasOwnProperty.call(snap, key)) continue;
-      flat[key] = (key === "value" || key === "base" || key === "user")
-        ? settingsLayerOf(snap[key])
-        : snap[key];
+var ENABLED_PATH = ["settings", "guidanceAndTools", "enabled"];
+var PRESETS_PATH = ["settings", "guidanceAndTools", "presets"];
+function pathKey(path) { return JSON.stringify(path); }
+function pathId(path) { return "ats-setting-" + encodeURIComponent(pathKey(path)); }
+function controlId(path) { return pathId(path) + "-control"; }
+function clientNestedIssue(issue) {
+  if (issue === null || typeof issue !== "object" || Array.isArray(issue)
+    || !Array.isArray(issue.path) || issue.path.some(function (part) { return typeof part !== "string"; })
+    || typeof issue.issueId !== "string" || issue.issueId === "") return null;
+  var out = Object.assign({}, issue);
+  if (out.path[0] !== "settings") out.path = ["settings"].concat(out.path);
+  if (typeof out.key !== "string" && out.key !== null) out.key = out.path[1] ?? null;
+  if (typeof out.message !== "string") out.message = typeof issue.reason === "string" ? issue.reason : "";
+  var hasRaw = Object.prototype.hasOwnProperty.call(issue, "raw");
+  var hasOriginal = Object.prototype.hasOwnProperty.call(issue, "original");
+  if (typeof out.rawReadable !== "boolean") {
+    out.rawReadable = hasRaw ? rawJsonReadable(issue.raw)
+      : hasOriginal ? rawJsonReadable(issue.original) : false;
+  }
+  if (!hasRaw && hasOriginal && out.rawReadable) out.raw = issue.original;
+  return out;
+}
+// `state()` 的 `issues` 已带嵌套明细；顶层 `nestedIssues` 是 fieldInfo 产物。两者合并，
+// 以同一 `issueId` 去重，保留 issue 里的可展示性与原文。
+function collectNestedIssues(runtime) {
+  var out = [];
+  var byId = new Map();
+  function add(issue) {
+    var rec = clientNestedIssue(issue);
+    if (rec === null) return;
+    var previous = byId.get(rec.issueId);
+    if (previous === undefined) {
+      byId.set(rec.issueId, rec);
+      out.push(rec);
+      return;
     }
-    return flat;
+    if (!previous.message && rec.message) previous.message = rec.message;
+    if (previous.key === undefined && rec.key !== undefined) previous.key = rec.key;
+    if (previous.invalidIndices === undefined && rec.invalidIndices !== undefined) previous.invalidIndices = rec.invalidIndices;
+    if (previous.canUnset === undefined && rec.canUnset !== undefined) previous.canUnset = rec.canUnset;
+    if (!previous.unsetReason && rec.unsetReason) previous.unsetReason = rec.unsetReason;
+    if (!previous.source && rec.source) previous.source = rec.source;
   }
-  /**
-   * 整体损坏判据（设计 §5.6）：控制器快照值层的 `settings` 在场、非 null 且非
-   * 普通对象（数组/字符串/数字/布尔）。只用于**改写保存路径**；卡级呈现仍以
-   * 服务端 `issues` 的 `key:null` 为准。
-   */
-  function snapshotCorrupt(snap) {
-    if (snap === null || snap === undefined || typeof snap !== "object") return false;
-    var layer = snap.value;
-    if (layer === null || typeof layer !== "object" || Array.isArray(layer)) return false;
-    if (!Object.prototype.hasOwnProperty.call(layer, "settings")) return false;
-    var raw = layer.settings;
-    return raw !== null && (typeof raw !== "object" || Array.isArray(raw));
+  var issues = Array.isArray(runtime?.issues) ? runtime.issues : [];
+  for (var issue of issues) add(issue);
+  var nested = Array.isArray(runtime?.nestedIssues) ? runtime.nestedIssues : [];
+  for (var entry of nested) add(entry);
+  return out;
+}
+function isLeaf(path) {
+  return pathKey(path) === pathKey(ENABLED_PATH) || (path.length === 6 && path[0] === "settings"
+    && path[1] === "guidanceAndTools" && path[2] === "presets" && typeof path[3] === "string" && path[3] !== ""
+    && (path[4] === "guidance" ? GUIDANCE_IDS.includes(path[5]) : path[4] === "tools" && GUIDANCE_TOOL_KEYS.includes(path[5])));
+}
+function readLeaf(settings, path) {
+  var value = settings;
+  for (var i = 1; i < path.length; i++) {
+    if (i === 5 && path[4] === "guidance" && Array.isArray(value)) return value.includes(path[i]);
+    if (value == null || !Object.hasOwn(value, path[i])) return undefined;
+    value = value[path[i]];
   }
-  /**
-   * 整体损坏时的修复写入值（设计 §4.8/§5.6）：继承层 settings（普通对象时）与
-   * 本次草稿合并出的完整对象。`unset` 回落到继承层同键值（有则保留），否则从
-   * 写入对象删除（schema 默认在解析时补齐）。宿主 `applyPathOp` 对数组先走
-   * 数组分支，逐字段 set 无法修复，故整次保存改写成**一次** `set ['settings']`。
-   */
-  function mergedCorruptSettings(snap, ops) {
-    var base = {};
-    var baseLayer = snap.base;
-    if (baseLayer !== null && typeof baseLayer === "object" && !Array.isArray(baseLayer)
-      && baseLayer.settings !== null && typeof baseLayer.settings === "object"
-      && !Array.isArray(baseLayer.settings)) {
-      for (var key in baseLayer.settings) {
-        if (Object.prototype.hasOwnProperty.call(baseLayer.settings, key)) {
-          base[key] = baseLayer.settings[key];
+  return value;
+}
+function applyLeaf(draft, path, value) {
+  if (!isLeaf(path)) return;
+  if (path.length === 3) { draft.enabled = value; return; }
+  var entry = guidanceToolEntryOf(draft, path[3]);
+  if (path[4] === "tools") entry.tools[path[5]] = value;
+  else entry.guidance = GUIDANCE_IDS.filter(function (id) { return id === path[5] ? value : entry.guidance.includes(id); });
+  draft.presets[path[3]] = entry;
+}
+function leafDefaultOf(path) {
+  if (pathKey(path) === pathKey(ENABLED_PATH)) return false;
+  if (path[4] === "tools" && path[5] === "schedule") return "none";
+  return false;
+}
+function needsPreview(item) { return item.nested || item.op?.op === "unset"; }
+function fieldAccess(view, path) {
+  var id = pathKey(path);
+  var known = view.fields?.find(function (field) { return pathKey(field.path) === id; });
+  if (known) return known;
+  if (path.length === 6 && view.newPreset) return { ...view.newPreset, path: path, custom: false, canUnset: false };
+  if (pathKey(PRESETS_PATH) === id) return { canUnset: view.canClearPresets, writeLayer: view.writeLayer };
+}
+function policyOf(state, path, issue) {
+  var runtime = state.runtime || {};
+  var access = fieldAccess(runtime, path);
+  var field = path[1] || "settings";
+  var result = { path: path, custom: path.length === 2 && !!state.userHas?.[field], source: runtime.sources?.[field],
+    writeLayer: runtime.writeLayer, ...access };
+  var id = pathKey(path);
+  var damage = issue || state.nestedIssues?.find(function (i) { return pathKey(i.path) === id; });
+  if (damage) Object.assign(result, { source: damage.source, canUnset: damage.canUnset,
+    custom: ["profile", "home"].includes(damage.source), unsetReason: damage.unsetReason });
+  // 整份 `settings` 的可清除性只看根层能否整体取消；损坏条目未必带 source，
+  // 不能因此把「清除自定义值：整份设置」藏掉（设计 3 E）。
+  if (path.length === 1) {
+    result.custom = !!state.canClearRoot || !!access?.custom;
+    result.canUnset = !!state.canClearRoot;
+    result.unsetReason = access?.unsetReason ?? result.unsetReason;
+    result.source = access?.source ?? result.source;
+  }
+  var batch = id === pathKey(PRESETS_PATH) && state.itemsByPath?.get(id)?.op?.op === "clearPresets";
+  var problem = state.saveFeedback?.errorIssues?.find(function (i) {
+    return (i.path ? pathKey(i.path) === id || batch && i.path[1] === "guidanceAndTools" && i.path[2] === "presets"
+      : path.length <= 2 && i.key === field)
+      && ["cross-layer", "position", "multiple", "restore", "unknown", "readonly", "overridden"].includes(i.kind);
+  });
+  if (problem) {
+    var operation = state.itemsByPath?.get(id)?.op?.op === "set" ? "Set" : "Unset";
+    result["can" + operation] = false;
+    result[operation.toLowerCase() + "Reason"] = problem.kind;
+    if (pathKey(path) === pathKey(PRESETS_PATH)) result.custom = true;
+    if (problem.source) result.source = problem.source;
+  }
+  return result;
+}
+function isRestricted(state, path) {
+  return !!state.restricted?.some(function (item) { return pathKey(item.path) === pathKey(path); });
+}
+function pathLabel(path, t, includeId) {
+  if (path.length === 1) return t("settingsWhole");
+  if (path[1] !== "guidanceAndTools") return t(FIELD_BY_KEY[path[1]].label);
+  if (path[2] === "enabled") return t("guidance.enabled");
+  var label = t("group.guidanceAndTools");
+  if (path[4] === "guidance") label = GUIDANCE_IDS.includes(path[5]) ? t("guidance." + path[5] + ".label") : t("guidance.sub.guidance");
+  if (path[4] === "tools") label = !GUIDANCE_TOOL_KEYS.includes(path[5]) ? t("guidance.sub.tools")
+    : t(path[5] === "schedule" ? "guidance.tool.schedule.title" : "guidance.tool." + path[5]);
+  return includeId && path.length > 3 && typeof path[3] === "string" && path[3] !== ""
+    ? label + " (" + path[3] + ")" : label;
+}
+function splitRestrictionInfo(state) {
+  var runtime = state?.runtime || {};
+  var restricted = false;
+  var general = false;
+  var fromError = false;
+  function consider(entry) {
+    if (entry === null || typeof entry !== "object") return;
+    if (entry.unsetReason === "cross-layer") restricted = true;
+    if (entry.setReason === "cross-layer") {
+      restricted = true;
+      general = true;
+    } else if (entry.setReason && entry.setReason !== "invalid") {
+      general = true;
+    }
+  }
+  for (var list of [runtime.fields, runtime.issues, runtime.nestedIssues]) {
+    if (Array.isArray(list)) for (var entry of list) consider(entry);
+  }
+  var issues = state?.saveFeedback?.errorIssues;
+  if (Array.isArray(issues)) {
+    for (var issue of issues) {
+      if (issue === null || typeof issue !== "object" || issue.kind !== "cross-layer") continue;
+      restricted = true;
+      fromError = true;
+      var item = Array.isArray(issue.path) && state?.itemsByPath
+        ? state.itemsByPath.get(pathKey(issue.path)) : undefined;
+      if (item?.op?.op === "set") general = true;
+    }
+  }
+  if (Array.isArray(state?.restricted)) {
+    for (var item of state.restricted) {
+      var policy = policyOf(state, item.path);
+      consider(policy);
+      if (policy.setReason === "cross-layer") general = true;
+    }
+  }
+  return { restricted: restricted, general: general, fromError: fromError };
+}
+function hasSplitRestriction(runtime) {
+  return !!runtime?.split && splitRestrictionInfo({ runtime: runtime }).restricted;
+}
+function SplitNotice({ runtime, t, general, keep }) {
+  var [open, setOpen] = React.useState(false);
+  var useGeneral = general !== undefined ? general === true
+    : splitRestrictionInfo({ runtime: runtime }).general;
+  var showKeep = keep !== undefined ? keep === true
+    : runtime.confirmed && !runtime.issues?.length && !runtime.nestedIssues?.length;
+  return React.createElement("section", { className: "ats-split", "aria-label": t("split.title") },
+    React.createElement("strong", null, P.IconInfoOutlineRegular ? React.createElement(P.IconInfoOutlineRegular, { size: 16 }) : null,
+      " ", t("split.title")), " ", React.createElement(P.Tag, { tone: "neutral" }, t("split.tag")),
+    React.createElement("p", null, t(useGeneral ? "split.summary" : "split.clearSummary"),
+      showKeep ? " " + t("split.keep") : ""),
+    React.createElement("button", { className: "ats-enum-reset", type: "button", "aria-expanded": open,
+      "aria-controls": "ats-split-details", onClick: function () { setOpen(!open); } }, t(open ? "split.collapse" : "split.expand")),
+    React.createElement("div", { id: "ats-split-details", hidden: !open },
+      React.createElement("strong", null, t("split.cause")), React.createElement("p", null, t("split.because")),
+      React.createElement("strong", null, t("split.advice")),
+      ["agent", "manage", "find"].map(function (key) { return React.createElement("p", { key: key }, t("split." + key)); })));
+}
+function restrictionKey(policy) {
+  var blocked = policy.custom && policy.canUnset === false;
+  return policy.canSet === false && policy.setReason !== "invalid" ? blocked ? "neither" : "noSet" : blocked ? "noClear" : null;
+}
+function locationLines(t, policy, copy) {
+  var lines = [];
+  for (var [slot, layer, variable] of [["from", policy.source, "来源"], ["target", policy.writeLayer, "保存位置"]]) {
+    if (layer === "profile" || layer === "home") lines.push(t("split." + slot).replace("{" + variable + "}", t("split." + layer)));
+    else if (!copy && slot === "from") lines.push(t("split.from").replace("{来源}", t("split.unsure")));
+  }
+  return lines;
+}
+// 剪贴板正文只从两语词典、固定业务键和两个位置枚举生成，不使用显示文本或原始诊断。
+function helpRequest(language, path, policy) {
+  var dict = DICTIONARIES[language];
+  var t = function (key) { return dict[key]; };
+  var label = pathLabel(path, t, false);
+  var limit = { noClear: "cannotClear", noSet: "cannotSet", neither: "cannotBoth" }[restrictionKey(policy)];
+  var limitLine = t("split." + limit);
+  if (policy.writeLayer === "home" && policy.canSet) limitLine += " " + t("split.affects");
+  var lines = [t("split.intro").replace("{名称}", label), "", limitLine];
+  var details = [];
+  if (path.length === 1 || (path.length === 2 && FIELD_KEYS.includes(path[1]))
+    || pathKey(path) === pathKey(ENABLED_PATH) || pathKey(path) === pathKey(PRESETS_PATH)) {
+    details.push(t("split.key").replace("{配置项}", path.join(".")));
+  }
+  details.push(...locationLines(t, policy, true));
+  if (details.length > 0) lines.push("", ...details);
+  lines.push("", t("split.request"), "", t("split.boundary"));
+  return lines.join("\n");
+}
+function CopyRequest({ t, policy, language }) {
+  var [status, setStatus] = React.useState(null);
+  var sequence = React.useRef(0);
+  var timer = React.useRef(null);
+  function clearTimer() {
+    if (timer.current !== null && typeof window.clearTimeout === "function") {
+      window.clearTimeout(timer.current);
+    }
+    timer.current = null;
+  }
+  React.useEffect(function () {
+    return function () {
+      sequence.current++;
+      clearTimer();
+    };
+  }, []);
+  var name = pathLabel(policy.path, t, false);
+  function finish(key, token, text) {
+    clearTimer();
+    if (sequence.current !== token) return;
+    sequence.current++;
+    setStatus(function (previous) {
+      return previous && previous.key === key && previous.text === text ? previous : { key: key, text: text };
+    });
+  }
+  function copy() {
+    var token = ++sequence.current;
+    var text = helpRequest(language, policy.path, policy);
+    clearTimer();
+    if (typeof window.setTimeout === "function") {
+      timer.current = window.setTimeout(function () {
+        timer.current = null;
+        finish("timeout", token, text);
+      }, 3000);
+    }
+    try {
+      var write = window.navigator.clipboard.writeText(text);
+      if (!write || typeof write.then !== "function") return finish("failed", token, text);
+      write.then(function () { finish("success", token, text); },
+        function () { finish("failed", token, text); });
+    } catch { finish("failed", token, text); }
+  }
+  return React.createElement("div", null,
+    React.createElement("button", { type: "button", className: "ats-enum-reset", onClick: copy,
+      "aria-label": t("split.copyName").replace("{名称}", name) }, t("split.copy")), " ", t("split.onlyText"),
+    React.createElement("p", { role: "status" }, status ? t("split." + status.key) : null),
+    status && status.key !== "success" ? React.createElement("textarea", { readOnly: true, rows: 8,
+      "aria-label": t("split.copyName").replace("{名称}", name), value: status.text }) : null);
+}
+function PolicyDetails({ t, state, policy, label }) {
+  var [open, setOpen] = React.useState(false);
+  // 修复行「查看原因」面板（WhyDetails）用 `<pathId>-why`；同一修复卡里既渲染
+  // 修复行又渲染受限项说明时，受限项面板必须另起 id，否则同一 `document` 内
+  // 出现重复 id、两个 `aria-controls` 指向同一个面板。
+  var id = pathId(policy.path) + "-policy-why";
+  var language = t("split.title") === DICTIONARIES.zh["split.title"] ? "zh" : "en";
+  var split = (state.runtime?.split === true || splitRestrictionInfo(state).fromError)
+    && (policy.unsetReason === "cross-layer" || policy.setReason === "cross-layer");
+  var unknown = policy.unsetReason === "unknown" || policy.setReason === "unknown";
+  var details = locationLines(t, policy, false);
+  if (split && policy.source !== policy.writeLayer) details.push(t("split.different"));
+  if (unknown) details.push(t("split.unknown").replace("{名称}", label));
+  var shownFiles = new Set();
+  for (var layer of new Set([policy.source, policy.writeLayer])) {
+    if (!["profile", "home"].includes(layer)) continue;
+    var location = state.fixLocations?.[layer + "Patch"];
+    if (location) {
+      shownFiles.add(location);
+      details.push(t("split.file").replace("{位置}", function () { return location; }));
+    }
+  }
+  if (unknown && state.fixLocations) {
+    for (var layer of ["profile", "home"]) {
+      var candidate = state.fixLocations?.[layer + "Patch"];
+      if (candidate && !shownFiles.has(candidate)) {
+        details.push(t("split.check").replace("{位置}", function () { return candidate; }));
+      }
+    }
+  }
+  if (state.fixLocations) details.push(t("split.key").replace("{配置项}", function () {
+    return policy.path.map(function (part, i) { return i === 3 ? "[" + JSON.stringify(part) + "]" : (i ? "." : "") + part; }).join("");
+  }));
+  for (var reason of new Set([policy.unsetReason, policy.setReason])) {
+    var explanation = restrictionReason(state, policy, reason, t);
+    if (explanation) details.push(explanation);
+    if (reason === "overridden") details.push(t("overriddenByConfig"));
+  }
+  return React.createElement(React.Fragment, null,
+    React.createElement("button", { type: "button", className: "ats-enum-reset", "aria-expanded": open, "aria-controls": id,
+      "aria-label": t("split.whyName").replace("{名称}", label), onClick: function () { setOpen(!open); } }, t("split.why")),
+    React.createElement("div", { id: id, hidden: !open }, open ? details.map(function (line, i) {
+      return React.createElement("div", { key: i }, line);
+    }) : null, open && split ? React.createElement(CopyRequest, { key: language + state.runtime.layerVersion,
+      language: language, t: t, policy: policy }) : null));
+}
+function restrictionReason(state, policy, reason, t) {
+  if (reason === "position") return t("restriction.position");
+  var item = state.itemsByPath?.get(pathKey(policy.path));
+  var pending = item?.op && item.op.op !== "set";
+  if (reason === "restore") return t(!pending ? "restriction.restore"
+    : state.saveFeedback?.previewOnly === false ? "restriction.restoreRejected" : "restriction.restorePending");
+  if (reason === "multiple" && !pending) return t("restriction.multipleBefore");
+  if (reason === "multiple") {
+    var combined = fieldAccess(state.runtime, policy.path)?.canUnset !== false
+      && state.restricted?.filter(function (entry) { return entry.op?.op !== "set"
+        && policyOf(state, entry.path).unsetReason === "multiple"; }).length > 1;
+    return t(combined ? "restriction.combined" : "restriction.multiple");
+  }
+}
+function itemControls(state, t, actions, path, label, issue, suppressShared, suppressId) {
+  var key = pathKey(path);
+  var policy = policyOf(state, path, issue);
+  var item = state.itemsByPath?.get(key);
+  var pending = item?.op && item.op.op !== "set";
+  var current = state.nestedIssues?.find(function (i) { return pathKey(i.path) === key; });
+  var inline = current && !issue && inlineIssue(state, current);
+  if (!issue && current) {
+    if (!inline) return null;
+    issue = current;
+  }
+  var restricted = isRestricted(state, path);
+  var limit = restrictionKey(policy);
+  var shared = !suppressShared && policy.writeLayer === "home" && (policy.canSet || policy.canUnset);
+  var whole = path.length === 1 && path[0] === "settings";
+  // 整份 `settings` 损坏的条目没有 path（设计 3 E）：它只能整份清除，不能走按路径
+  // 清理的 `clearInvalid`——`stageLeaf` 会拿 `issue.path` 调 `fieldAccess` 并因此崩。
+  var nested = path.length > 2 || (issue !== undefined && Array.isArray(issue.path));
+  var unbound = !!path[3] && !decodeBoundDraft(state.fields.boundPresets.text).includes(path[3]);
+  var undoChange = item?.op?.op === "set" && (restricted || unbound || state.saveFeedback?.errorIssues?.some(function (error) {
+    return error.toolStatus && pathKey(error.path) === key;
+  }));
+  var batchPending = path[2] === "presets" && state.itemsByPath?.get(pathKey(PRESETS_PATH))?.op?.op === "clearPresets";
+  var canClear = policy.custom && policy.canUnset !== false && (!unbound || !!issue) && !batchPending;
+  var id = pathId(path);
+  var note = limit === "noClear" && shared ? "sharedClear" : limit || (shared ? "shared" : null);
+  function toggle() {
+    if (pending) actions.undoField(item.nested ? key : path[1] || "settings");
+    else if (issue !== undefined && nested) actions.clearInvalid(issue);
+    else if (nested) actions.unsetLeaf(path);
+    else actions.resetField(path[1] || "settings");
+  }
+  var undo = !!pending;
+  var scopedLabel = path[3] && isLeaf(path) ? pathLabel(path, t, true) : label;
+  var mainSwitch = key === pathKey(ENABLED_PATH);
+  var buttonText = t(undo ? "split.undo" : mainSwitch ? "reset.mainSwitch" : "reset");
+  var buttonName = undo ? t("split.undoName").replace("{名称}", function () { return scopedLabel; })
+    : mainSwitch ? buttonText : buttonText + t("saveArea.labelSep") + label;
+  var lines = inline || whole ? repairLines(state, issue, path, label, t, actions, { id: id }) : null;
+  return React.createElement("div", { key: key, id: suppressId ? undefined : id, tabIndex: -1, className: "ats-policy" },
+    lines ? React.createElement("div", { className: "ats-repair-lines" }, lines) : null,
+    undoChange ? React.createElement("button", { type: "button", className: "ats-enum-reset",
+      disabled: state.shell.saving, onClick: function () { actions.undoField(item.nested ? key : path[1]); },
+      "aria-label": t("undo.changeName").replace("{名称}", function () { return scopedLabel; })
+    }, t("undo.change")) : null,
+    policy.custom ? React.createElement(P.Tag, { tone: "neutral" }, t("overridden")) : null,
+    item?.uncertainRemoval ? React.createElement("span", null,
+      t("restriction.changedEntry").replace("{名称}", function () { return scopedLabel; }))
+      : note ? React.createElement("span", null, t("split." + note)) : null,
+    limit ? React.createElement(PolicyDetails, { policy: policy, label: label, t: t, state: state }) : null,
+    pending && !restricted ? React.createElement("span", null, t("pendingRemoval")) : null,
+    pending || canClear ? React.createElement("button", { type: "button", className: "ats-enum-reset",
+      disabled: pending ? state.shell.saving : !state.shell.writable, onClick: toggle,
+      "aria-pressed": undo ? undefined : !!pending,
+      "aria-label": buttonName
+    }, buttonText) : null,
+    nested && item && !state.previewPending ? React.createElement("span", null,
+      t("readout.input").replace("{值}", function () { return leafText(state.nextValue, path, t); })) : null);
+}
+function leafText(settings, path, t) {
+  var value = readLeaf(settings, path);
+  if (value === undefined && settings?.guidanceAndTools && path[2] === "presets" && path.length > 3) {
+    value = readLeaf({ guidanceAndTools: { presets: { [path[3]]: guidanceToolEntryOf({ presets: {} }, path[3]) } } }, path);
+  }
+  if (typeof value === "boolean") return t(value ? "readout.on" : "readout.off");
+  if (path[5] === "schedule" && GUIDANCE_SCHEDULE_VALUES.includes(value)) return t("guidance.tool.schedule." + value);
+  return value === undefined ? t("readout.unknown") : rawDisplayText(value);
+}
+// 损坏原因按路径形状取词典键（设计 3 A）；已核实的容器形状按对象类型原文，
+// 其余形状不编造原因：返回 null，由调用处直接显示真实原始诊断（设计 13.1）。
+function nestedReasonKey(issue) {
+  if (!issue || !Array.isArray(issue.path)) return null;
+  var path = issue.path;
+  if (issue.invalidIndices?.length && Array.isArray(issue.raw)
+    && issue.raw.every(function (id) { return GUIDANCE_IDS.includes(id); })
+    && new Set(issue.raw).size < issue.raw.length) return "invalidGuidanceDuplicate";
+  if (issue.invalidIndices?.length || path[4] === "guidance" && path.length === 6 && !isLeaf(path)) return "invalidEnum";
+  if (isLeaf(path)) return path[5] === "schedule" ? "invalidEnum" : "invalidBoolean";
+  if (path[2] === "presets" && path.length === 4 && path[3] === "") return "invalidPresetId";
+  if (path[4] === "guidance" && path.length === 5) return "invalidGuidanceShape";
+  // 服务端会报的容器形状（lib/config.js 的 guidanceLayers）：guidanceAndTools 根、
+  // presets 容器、预设条目对象、tools 容器。其余形状留给原始诊断。
+  if (path[0] === "settings" && path[1] === "guidanceAndTools"
+    && (path.length === 2
+      || path.length === 3 && path[2] === "presets"
+      || path.length === 4 && path[2] === "presets" && typeof path[3] === "string" && path[3] !== ""
+      || path.length === 5 && path[2] === "presets" && path[4] === "tools")) return "invalidObject";
+  return null;
+}
+function reasonForKey(key, issue, t) {
+  if (key === "invalidEnum") {
+    var guidance = issue?.invalidIndices?.length || issue?.path?.[4] === "guidance";
+    return enumReason(t, guidance ? GUIDANCE_IDS : GUIDANCE_SCHEDULE_VALUES);
+  }
+  return t(key);
+}
+function nestedReason(issue, t) {
+  var key = nestedReasonKey(issue);
+  if (key === null) return issue.message;
+  return reasonForKey(key, issue, t);
+}
+function inlineIssue(state, issue) {
+  var path = issue.path;
+  if (!isLeaf(path)) return false;
+  if (path.length === 3) return true;
+  if (!decodeBoundDraft(state.fields.boundPresets.text).includes(path[3])) return false;
+  return path[4] !== "tools" || ["provided", "partial"].includes(guidanceToolStatusOf(state, path[3], path[5]));
+}
+function repairHeading(issue, t, catalog) {
+  var path = issue.path;
+  var parts = [t("group.guidanceAndTools")];
+  if (path[2] === "presets" && typeof path[3] === "string" && path[3] !== "") {
+    var id = path[3];
+    var preset = catalog?.items?.find(function (row) { return row.id === id; });
+    if (preset && typeof preset.name === "string" && preset.name !== "") {
+      parts.push(t("preset.nameWithId").replace("{名称}", preset.name).replace("{ID}", function () { return id; }));
+    } else {
+      parts.push(id);
+    }
+    if (path[4] === "guidance") {
+      parts.push(t("guidance.sub.guidance"));
+      if (path.length === 6 && GUIDANCE_IDS.includes(path[5])) parts.push(t("guidance." + path[5] + ".label"));
+    } else if (path[4] === "tools") {
+      parts.push(t("guidance.sub.tools"));
+      if (path.length === 6 && GUIDANCE_TOOL_KEYS.includes(path[5])) {
+        parts.push(t(path[5] === "schedule" ? "guidance.tool.schedule.title" : "guidance.tool." + path[5]));
+      }
+    }
+  }
+  return parts.join(" · ");
+}
+function repairNodes(state, t, actions, catalog) {
+  return state.nestedIssues.filter(function (issue) { return !inlineIssue(state, issue); }).map(function (issue) {
+    var path = issue.path;
+    var name = repairHeading(issue, t, catalog);
+    var id = pathId(path);
+    return React.createElement("section", { className: "ats-repair", key: issue.issueId, id: id, tabIndex: -1,
+      "aria-label": name },
+      React.createElement("strong", null, name),
+      React.createElement("div", { className: "ats-repair-lines" }, repairLines(state, issue, path, name, t, actions, { id: id })),
+      // 修复区 `<section id=pathId(path)>` 是保存区「转到第一个错误」的跳转目标；内层
+      // 控件容器不再带同一个 id（同一修复区内的 id 必须唯一）。
+      itemControls(state, t, actions, path, name, issue, undefined, true));
+  });
+}
+// 损坏项逐行显示（设计 3 B/D）：每个事实一个 <p>；能说清的原因用中文原文，
+// 原始诊断进「查看原因」，没有合适原文时直接显示真实原始诊断。
+function repairLines(state, issue, path, label, t, actions, options) {
+  var children = [];
+  var info = issue !== null && typeof issue === "object" ? issue : {};
+  var whole = Array.isArray(path) && path.length === 1 && path[0] === "settings";
+  var reasonKey = whole ? "invalidObject" : nestedReasonKey(info);
+  var message = typeof info.message === "string" && info.message !== "" ? info.message : "";
+  if (reasonKey !== null) {
+    children.push(React.createElement("p", { key: "reason" }, reasonForKey(reasonKey, info, t)));
+    if (message !== "") {
+      children.push(React.createElement(WhyDetails, {
+        controlsId: options?.id ?? pathId(path), label: t("repair.why"),
+        nameLabel: t("repair.whyName").replace("{名称}", function () { return label ?? pathLabel(path, t, true); }),
+        lines: [message]
+      }));
+    }
+  } else if (message !== "") {
+    // 没有合适原文时直接显示真实原始诊断（设计 13.1 第 863 行）。
+    children.push(React.createElement("p", { key: "reason" }, React.createElement("code", null, message)));
+  }
+  var hasRaw = Object.prototype.hasOwnProperty.call(info, "raw") && info.rawReadable !== false;
+  if (hasRaw) {
+    children.push(repairFactNode("raw", t("needsFixValue"), rawDisplayText(info.raw), t("repair.showRaw")));
+  } else {
+    children.push(React.createElement("p", { key: "raw" }, t("needsFixUnreadable")));
+  }
+  // 整份 `settings` 损坏时没有生效值可列（设计 3 E）：运行值按字段显示在各自控件上。
+  if (!whole) {
+    children.push(repairFactNode("effective", t("readout.effective"), leafText(state.effective, path, t), t("repair.showEffective")));
+  }
+  if (info.invalidIndices?.length) {
+    var readable = info.rawReadable && Array.isArray(info.raw);
+    info.invalidIndices.forEach(function (i) {
+      children.push(React.createElement("p", { key: "index-" + i }, "[" + i + "] ",
+        readable ? rawDisplayText(info.raw[i]) : t("readout.unknown")));
+    });
+  }
+  return children;
+}
+
+// 宿主负责编辑控件，适配层按明确操作生成预览和提交共用的差集。
+function createCardModel(ctx, settingsRuntime, saveRemoteOf, refreshHostSettings) {
+  var scope = ctx.configForms.get(ENTRY);
+  var specs = makeSpecs();
+  var byKey = Object.fromEntries(specs.map(function (spec) { return [spec.field, spec]; }));
+  var listeners = new Set();
+  var edits = new Map();
+  var baseline, preview, cached;
+  var reviewingLocation;
+  var epoch = 0;
+  var recovering;
+  var saving = false;
+  var disposed = false;
+  var feedback = {};
+  var runtime = settingsRuntime.store.getSnapshot();
+  function service() {
+    try { return saveRemoteOf ? saveRemoteOf() : ctx.remote[SETTINGS_NAMESPACE]; }
+    catch { return null; }
+  }
+  function layersReady(value) {
+    return typeof value?.layerVersion === "string" && value.layerVersion !== ""
+      && Number.isInteger(value.revision) && value.settings && value.user && value.sources && Array.isArray(value.issues);
+  }
+  function writable() {
+    var host = scope.getSnapshot();
+    return !disposed && ctx.remote?.$host?.isLoopback === true && host?.status === "ready"
+      && host.writable === true && runtime.writable === true && !!layersReady(runtime)
+      && runtime.revision === host.revision && typeof service()?.save === "function";
+  }
+  function publish() {
+    cached = undefined;
+    if (!disposed) listeners.forEach(function (listener) { listener(); });
+  }
+  function hasIssue(view, field) {
+    return view.issues.some(function (issue) { return issue.key === field; });
+  }
+  function editableValues(view) {
+    // 热重挂时普通运行值可能已发布，编辑文件中的下层版本却尚未生效。
+    // 对未确认的运行结果，控件展示文件值，生效读数另取已核实的运行值。
+    if (view.confirmed || !view.layerVersion) return view.settings;
+    var values = { ...view.settings, ...view.base, ...view.user };
+    values.guidanceAndTools = view.settings.guidanceAndTools;
+    for (var issue of view.issues) if (issue.key) values[issue.key] = view.settings[issue.key];
+    return values;
+  }
+  function usableRoot(view) {
+    return hasIssue(view, null) && fieldAccess(view, ["settings"])?.canUnset !== false && (view.writeLayer === "profile" || view.writeLayer === "home")
+      && view.sources?.settings === view.writeLayer;
+  }
+  var model = new P.SettingsFormModel({
+    getSnapshot: function () {
+      return { ...scope.getSnapshot(), value: editableValues(runtime), base: runtime.base, user: runtime.user };
+    },
+    subscribe: function (listener) { return scope.subscribe(listener); }
+  }, specs);
+  var hostActions = model.actions();
+  function plan(draft = edits, base = baseline) {
+    var items = [];
+    if (draft.has("settings")) items.push({ field: "settings", op: { op: "unset", path: ["settings"] } });
+    for (var [key, edit] of draft) {
+      if (key === "settings") continue;
+      if (edit.nested) { items.push({ ...edit, field: "guidanceAndTools" }); continue; }
+      var write = edit.reset ? { kind: "clear" } : byKey[key].parse(edit.text);
+      var op;
+      if (!write) { items.push({ field: key }); continue; }
+      if (write.kind === "clear") {
+        if (!Object.hasOwn(base.user, key)) continue;
+        op = { op: "unset", path: [key] };
+      } else {
+        if (!hasIssue(base, key) && !hasIssue(base, null)
+          && byKey[key].format(write.value) === byKey[key].format(editableValues(base)[key])) continue;
+        op = { op: "set", path: [key], value: write.value };
+      }
+      items.push({ field: key, op: op });
+    }
+    return items.map(function (item) {
+      item.path ??= item.field === "settings" ? ["settings"] : ["settings", item.field];
+      return item;
+    });
+  }
+  function submission(items, base = baseline) {
+    return { expectedRevision: base.revision, expectedLayerVersion: base.layerVersion,
+      ops: items.map(function (item) {
+        return item.nested ? item.op : { ...item.op, path: item.path };
+      }) };
+  }
+  function projected() {
+    if (cached) return cached;
+    var items = plan();
+    var state = projectCardState(model, runtime, items, preview, byKey, editableValues(runtime.settings ? runtime : baseline || runtime));
+    for (var [key, edit] of edits) {
+      if (!edit.nested && !edit.reset && key !== "settings" && edit.text.trim() === "") {
+        state.fields[key].text = edit.text;
+        state.fields[key].emptyInput = true;
+      }
+    }
+    var host = scope.getSnapshot();
+    state.readOnly = ctx.remote?.$host?.isLoopback === false || host?.writable === false || runtime.writable === false;
+    state.hostWritable = writable();
+    state.canClearRoot = state.hostWritable && usableRoot(runtime);
+    state.saveFeedback = feedback;
+    state.restricted = items.filter(function (item) {
+      if (uncertainRemoval(item, runtime) || (locationChanged() && item.op && item.op.op !== "set"
+        && policyOf(state, item.path).canUnset !== false)) {
+        item.uncertainRemoval = true;
+        return true;
+      }
+      if (!item.op) return false;
+      var access = policyOf(state, item.path);
+      return item.op.op === "set" ? access.canSet === false : access.canUnset === false;
+    });
+    state.savedNoteVisible = feedback.outcome === "saved" && !items.length;
+    if (locationChanged() && items.some(function (item) { return item.op?.op === "set"; })) {
+      state.newLocation = runtime.writeLayer;
+      state.canReviewLocation = state.hostWritable && !saving && reviewingLocation !== epoch
+        && !state.restricted.length && items.every(function (item) { return item.op?.op === "set"; });
+    }
+    state.shell = {
+      available: !!runtime.settings || edits.size > 0,
+      writable: state.hostWritable && !saving,
+      dirty: items.length > 0, saving: saving,
+      failed: feedback.outcome === "rejected" || feedback.outcome === "unconfirmed",
+      invalid: !state.hostWritable || !!state.newLocation || !!state.restricted.length || !!state.blockingKeys.length || state.previewPending
+        || (state.corrupt && !state.clearRoot) || !!preview?.issues.length
+    };
+    return cached = state;
+  }
+
+  function rebaseBindings(op, latest, bindingBase) {
+    function valid(ids) {
+      return Array.isArray(ids) && new Set(ids).size === ids.length
+        && ids.every(function (id) { return typeof id === "string" && id.length > 0; });
+    }
+    if (!valid(bindingBase) || !valid(latest)) return false;
+    if (op.op === "unset") return JSON.stringify(bindingBase) === JSON.stringify(latest);
+    // 保留他页新增的预设，不重新勾选他页取消的预设。
+    var base = new Set(bindingBase);
+    var draft = new Set(op.value);
+    var merged = new Set(latest.filter(function (id) { return !base.has(id) || draft.has(id); }));
+    for (var id of draft) if (!base.has(id)) merged.add(id);
+    op.value = Array.from(merged);
+    return true;
+  }
+
+  function setFailure(error, previewOnly) {
+    var known = error?.code === "remote-access/denied" || ["invalid", "conflict", "save-failed", "equal", "cross-layer", "overridden", "position", "multiple", "restore", "unknown", "readonly"]
+      .some(function (name) { return error?.code === "async-tools/settings-" + name; });
+    var rawIssues = error?.data?.issues ?? error?.details?.issues ?? error?.issues;
+    feedback = { outcome: known || previewOnly ? "rejected" : "unconfirmed", code: error?.code,
+      previewOnly: !!previewOnly, errorMessage: error?.message, errorIssues: Array.isArray(rawIssues) ? rawIssues : undefined };
+  }
+  function unwrap(response) {
+    if (response?.ok === false) throw response.error;
+    return response?.ok === true ? response.value : response;
+  }
+  // 同一文件较早的记录也可能有完全相同的值，不能据此把清除操作移到新记录。
+  function uncertainRemoval(item, latest) {
+    return item.op?.op === "unset" && item.path.length > 1 && baseline && layersReady(latest)
+      && latest.layerVersion !== baseline.layerVersion && (baseline.hasEarlierOverride || latest.hasEarlierOverride);
+  }
+  function locationChanged() {
+    return baseline && layersReady(runtime) && ["profile", "home"].includes(runtime.writeLayer)
+      && baseline.writeLayer !== runtime.writeLayer;
+  }
+  function rebuiltEdits(latest, reviewLocation) {
+    if (!layersReady(latest) || latest.revision !== scope.getSnapshot()?.revision
+      || (latest.revision === baseline.revision && latest.layerVersion === baseline.layerVersion)
+      || hasIssue(latest, null) || hasIssue(baseline, null)) return false;
+    var rebuilt = new Map();
+    for (var item of plan()) {
+      var key = item.field;
+      var op = item.op;
+      if (!op) return false;
+      if (latest.writeLayer !== baseline.writeLayer && !(reviewLocation && op.op === "set")) return false;
+      if (uncertainRemoval(item, latest)) return false;
+      if (item.nested) {
+        if (op.op !== "set" && op.op !== "unset") return false;
+        if (fieldAccess(baseline, item.path)?.source !== fieldAccess(latest, item.path)?.source
+          || readLeaf(editableValues(latest), item.path) !== readLeaf(editableValues(baseline), item.path)) return false;
+        rebuilt.set(pathKey(item.path), edits.get(pathKey(item.path)));
+        continue;
+      }
+      if (op.op === "unset" && (baseline.sources[key] !== latest.sources[key]
+        || !Object.hasOwn(latest.user, key) || stableJson(baseline.user[key]) !== stableJson(latest.user[key]))) return false;
+      if (key === "boundPresets") {
+        if (hasIssue(latest, key) || hasIssue(baseline, key)) return false;
+        if (!rebaseBindings(op, editableValues(latest)[key], editableValues(baseline)[key])) return false;
+        if (op.op === "set") { rebuilt.set(key, { text: byKey[key].format(op.value) }); continue; }
+      }
+      rebuilt.set(key, edits.get(key));
+    }
+    return rebuilt;
+  }
+  function rebuild(latest) {
+    var rebuilt = rebuiltEdits(latest, false);
+    if (!rebuilt) return false;
+    applyRebuild(latest, rebuilt);
+    return true;
+  }
+  function applyRebuild(latest, rebuilt) {
+    baseline = latest;
+    edits = rebuilt;
+    hostActions.discard();
+    for (var [field, edit] of edits) {
+      if (edit.nested) continue;
+      if (edit.reset) hostActions.resetField(field);
+      else hostActions.edit(field, edit.text);
+    }
+  }
+  async function reviewLocation(layer, version) {
+    if (!projected().canReviewLocation || runtime.writeLayer !== layer || runtime.layerVersion !== version || !writable()) return;
+    var latest = runtime;
+    var token = reviewingLocation = ++epoch;
+    feedback = {};
+    publish();
+    try {
+      var rebuilt = rebuiltEdits(latest, true);
+      if (!rebuilt) throw { code: "async-tools/settings-conflict" };
+      var items = plan(rebuilt, latest);
+      if (!items.length) { clear(); return; }
+      var next = unwrap(await service().preview(submission(items, latest)));
+      if (disposed || token !== epoch || runtime.layerVersion !== version || runtime.revision !== latest.revision || !writable()) return;
+      if (!next?.settings || !next.user || !next.sources || !Array.isArray(next.issues) || next.writeLayer !== layer) throw null;
+      applyRebuild(latest, rebuilt);
+      preview = next;
+    } catch (error) {
+      if (disposed || token !== epoch) return;
+      setFailure(error, true);
+      if (error?.code === "async-tools/settings-conflict") settingsRuntime.load();
+    } finally {
+      if (reviewingLocation === token) reviewingLocation = undefined;
+      if (!disposed) publish();
+    }
+  }
+  async function recover(error, token) {
+    if (error?.code !== "async-tools/settings-conflict") return false;
+    recovering = token;
+    try {
+      await refreshHostSettings?.();
+      if (disposed || token !== epoch) return false;
+      await settingsRuntime.reload();
+      return !disposed && token === epoch && rebuild(runtime);
+    } catch { return false; }
+    finally { if (recovering === token) recovering = undefined; }
+  }
+  async function requestPreview(allowRecovery) {
+    var token = ++epoch;
+    preview = undefined;
+    var items = plan();
+    publish();
+    if (locationChanged() || !items.some(needsPreview)
+      || items.some(function (item) { return !item.op || uncertainRemoval(item, runtime); }) || !writable()) return;
+    try {
+      var next = unwrap(await service().preview(submission(items)));
+      if (disposed || epoch !== token) return;
+      if (!next?.settings || !next.user || !next.sources || !Array.isArray(next.issues)) throw null;
+      preview = next;
+    } catch (error) {
+      if (disposed || epoch !== token) return;
+      if (allowRecovery && await recover(error, token)) {
+        setFailure(error);
+        return requestPreview(false);
+      }
+      if (disposed || epoch !== token) return;
+      setFailure(error, true);
+    }
+    publish();
+  }
+  function stageLeaf(path, op) {
+    if (saving || !writable()) return;
+    var id = pathKey(path);
+    var batch = pathKey(PRESETS_PATH);
+    var permission = fieldAccess(runtime, path);
+    if (op.op === "clearInvalid") {
+      var damaged = collectNestedIssues(runtime).find(function (i) { return i.issueId === op.issueId; });
+      if (!damaged || damaged.canUnset !== true) return;
+    } else if (op.op === "clearPresets") {
+      if (!runtime.canClearPresets || plan().some(function (item) { return item.nested && item.path[2] === "presets"; })) return;
+    } else {
+      if (!isLeaf(path) || (op.op === "unset" ? !permission?.canUnset : permission?.canSet !== true)) return;
+    }
+    if (path[2] === "presets" && edits.has(batch)) return;
+    baseline ??= runtime;
+    var prior = edits.get(id);
+    var priorValue = readLeaf(editableValues(baseline), path);
+    if (priorValue === undefined) priorValue = leafDefaultOf(path);
+    if (op.op === "set" && !baseline.issues.some(function (i) { return pathKey(i.path) === id; })
+      && priorValue === op.value) edits.delete(id);
+    else edits.set(id, { nested: true, path: path, op: op, before: op.op === "set" ? undefined : prior });
+    feedback = {};
+    if (!plan().length) clear();
+    requestPreview(true);
+  }
+  function undoField(key) {
+    if (saving || disposed || !edits.has(key)) return;
+    var removingStaleClear = plan().some(function (item) {
+      return (item.nested ? pathKey(item.path) : item.field) === key && uncertainRemoval(item, runtime);
+    });
+    var previous = edits.get(key).before;
+    if (previous) edits.set(key, previous);
+    else edits.delete(key);
+    hostActions.discard();
+    for (var [field, edit] of edits) {
+      if (field === "settings" || edit.nested) continue;
+      if (edit.reset) hostActions.resetField(field);
+      else hostActions.edit(field, edit.text);
+    }
+    if (!plan().length) clear();
+    else if (removingStaleClear) rebuild(runtime);
+    feedback = {};
+    requestPreview(true);
+  }
+  function stage(key, text, reset) {
+    if (saving || !writable()) return;
+    if (reset && plan().some(function (item) { return item.field === key && item.op?.op === "unset"; })) {
+      undoField(key);
+      return;
+    }
+    if (key === "settings") {
+      if (!reset || !usableRoot(runtime)) return;
+      edits.set(key, { reset: true });
+    } else {
+      if (!Object.hasOwn(byKey, key)) return;
+      if (key === "guidanceAndTools" && !reset) return;
+      var permission = fieldAccess(runtime, ["settings", key]);
+      if (reset ? permission?.canUnset === false : permission?.canSet === false) return;
+      if (reset) hostActions.resetField(key);
+      else hostActions.edit(key, text);
+      var previous = edits.get(key);
+      var clearing = reset || text.trim() === "";
+      edits.set(key, { text: text, reset: reset, before: clearing ? previous?.clearing ? previous.before : previous : undefined, clearing: clearing });
+    }
+    baseline ??= runtime;
+    feedback = {};
+    if (!plan().length && !(typeof text === "string" && text.trim() === "")) clear();
+    requestPreview(true);
+  }
+  function clear() {
+    epoch++;
+    preview = baseline = undefined;
+    edits.clear();
+    hostActions.discard();
+  }
+  async function save() {
+    var state = projected();
+    if (saving || !writable() || !state.shell.dirty || state.shell.invalid) return;
+    var token = ++epoch;
+    var request = submission(state.plan);
+    saving = true;
+    feedback = {};
+    publish();
+    try {
+      if (!writable()) return;
+      var result = unwrap(await service().save(request));
+      if (disposed || token !== epoch) return;
+      if (!layersReady(result) || !result.confirmed || result.issues.length) throw null;
+      // 同一文件的较早记录可能仍提供自定义值。核对本次删除回执与预演中的来源和取值。
+      function revealedEarlierEntry(path, layer) {
+        if (!preview || result.removedOverrideFrom !== request.expectedLayerVersion
+          || result.layerVersion === request.expectedLayerVersion || layer !== baseline.writeLayer) return false;
+        var predicted = fieldAccess(preview, path);
+        var value = readLeaf(preview.user, path);
+        var effective = readLeaf(preview.settings, path);
+        return predicted?.custom === true && predicted.source === layer && value !== undefined && effective !== undefined
+          && stableJson(value) === stableJson(readLeaf(result.user, path))
+          && stableJson(effective) === stableJson(readLeaf(result.settings, path));
+      }
+      var remaining = [];
+      for (var op of request.ops) {
+        if (!op.path) continue;
+        if (op.path.length > 2) {
+          var policy = fieldAccess(result, op.path);
+          if (op.op === "set" && (!policy?.custom || readLeaf(result.user, op.path) !== op.value
+            || readLeaf(result.settings, op.path) !== op.value)) throw null;
+          if (op.op === "unset" && policy?.custom) {
+            if (!policy.source || (policy.source === fieldAccess(baseline, op.path)?.source
+              && !revealedEarlierEntry(op.path, policy.source))) throw null;
+            remaining.push(op.path);
+          }
+          continue;
+        }
+        var key = op.path[1];
+        if (!key) { if (hasIssue(result, null)) throw null; continue; }
+        if (op.op === "set" && (!Object.hasOwn(result.user, key)
+          || byKey[key].format(result.user[key]) !== byKey[key].format(op.value)
+          || byKey[key].format(result.settings[key]) !== byKey[key].format(op.value))) throw null;
+        if (op.op === "unset" && Object.hasOwn(result.user, key)) {
+          if (!result.sources[key] || (result.sources[key] === baseline.sources[key]
+            && !revealedEarlierEntry(op.path, result.sources[key]))) throw null;
+          remaining.push(key);
         }
       }
+      clear();
+      feedback = { outcome: "saved", stillCustom: remaining };
+      settingsRuntime.accept(result);
+      try { await refreshHostSettings?.(); } catch { /* 已取得保存回执 */ }
+    } catch (error) {
+      if (disposed || token !== epoch) return;
+      setFailure(error);
+      if (await recover(error, token)) await requestPreview(false);
+      else settingsRuntime.load();
+    } finally {
+      saving = false;
+      publish();
     }
-    var merged = {};
-    for (var baseKey in base) {
-      if (Object.prototype.hasOwnProperty.call(base, baseKey)) merged[baseKey] = base[baseKey];
-    }
-    var list = ops || [];
-    for (var i = 0; i < list.length; i += 1) {
-      var op = list[i];
-      if (op === null || typeof op !== "object" || !Array.isArray(op.path) || op.path.length !== 1) continue;
-      var fieldKey = op.path[0];
-      if (op.op === "set") {
-        merged[fieldKey] = op.value;
-      } else if (op.op === "unset") {
-        if (Object.prototype.hasOwnProperty.call(base, fieldKey)) merged[fieldKey] = base[fieldKey];
-        else delete merged[fieldKey];
-      }
-    }
-    return merged;
   }
-  function noteOutcome(outcome, error) {
-    if (feedback !== null && feedback !== undefined) {
-      feedback.outcome = outcome;
-      feedback.seq += 1;
-      // 保存失败原因（设计 §5.6 第 8 条）：错误对象可能携带结构化 issues。本次
-      // 结局带不上错误对象（宿主只回布尔）时不显示原因行、不猜——并清掉上一次
-      // 失败留下的旧错误，不把旧原因挂到新结局上。
-      if (outcome === "saved") {
-        feedback.errorMessage = undefined;
-        feedback.errorIssues = undefined;
-      } else if (error !== undefined && error !== null) {
-        feedback.errorMessage = error instanceof Error ? error.message
-          : typeof error === "string" ? error : undefined;
-        feedback.errorIssues = Array.isArray(error.issues) ? error.issues : undefined;
-      } else {
-        feedback.errorMessage = undefined;
-        feedback.errorIssues = undefined;
-      }
-    }
-    // 结局落定即重读运行时状态（saved／rejected／unconfirmed 同判）。重读在
-    // ready 时保留旧值，不会闪「未知」；在途时由模型合并为一次补读。
-    if (typeof onOutcome === "function") onOutcome(outcome);
-  }
+  var actions = {
+    edit: function (key, text) { stage(key, text, false); },
+    resetField: function (key) { stage(key, undefined, true); },
+    undoField: undoField,
+    reviewLocation: reviewLocation,
+    setLeaf: function (path, value) { stageLeaf(path, { op: "set", path: path, value: value }); },
+    unsetLeaf: function (path) { stageLeaf(path, { op: "unset", path: path }); },
+    clearInvalid: function (issue) { stageLeaf(issue.path, { op: "clearInvalid", issueId: issue.issueId }); },
+    clearPresets: function () { stageLeaf(PRESETS_PATH, { op: "clearPresets" }); },
+    save: save,
+    discard: function () { if (!saving) { clear(); feedback = {}; publish(); } }
+  };
+  var offHost = scope.subscribe(function () {
+    if (runtime.revision !== scope.getSnapshot()?.revision) settingsRuntime.load();
+    publish();
+  });
+  var offRuntime = settingsRuntime.store.subscribe(function () {
+    var previous = runtime;
+    runtime = settingsRuntime.store.getSnapshot();
+    if (!saving && recovering !== epoch && baseline && (previous.layerVersion !== runtime.layerVersion || previous.revision !== runtime.revision)
+      && plan().some(function (item) { return needsPreview(item); })) {
+      requestPreview(true);
+    } else publish();
+  });
   return {
-    getSnapshot: flatSnapshot,
-    subscribe: function (listener) { return scope.subscribe(listener); },
-    mutate: function (ops, revision) {
-      var snap = scope.getSnapshot();
-      var prefixed;
-      if (snapshotCorrupt(snap)) {
-        prefixed = [{
-          op: "set",
-          path: ["settings"],
-          value: mergedCorruptSettings(snap, ops || [])
-        }];
-      } else {
-        prefixed = (ops || []).map(function (op) {
-          var next = { op: op.op, path: ["settings"].concat(op.path || []) };
-          // unset 不携带 value 键（官方 plan 的 op 形状按动作分档，适配层不改形状）。
-          if (op.value !== undefined) next.value = op.value;
-          return next;
-        });
-      }
-      var promise;
-      try {
-        promise = scope.mutate(prefixed, revision);
-      } catch (syncErr) {
-        // 同步抛出同样无结果可确认（受限环境/编程错误）——记录后原样上抛。
-        noteOutcome("unconfirmed", syncErr);
-        throw syncErr;
-      }
-      // 旁路观察（不改写返回值、不加结算跳数）：观察回调先于官方模型的 await
-      // 续体入队（观察在 mutate 调用时挂上，模型的 await 在其后）——结局在模型
-      // 本次通知之前写定，投影随同一次 publish 可见。
-      Promise.resolve(promise).then(function (accepted) {
-        noteOutcome(accepted === true ? "saved" : "rejected");
-      }, function (error) {
-        noteOutcome("unconfirmed", error);
-      });
-      return promise;
-    }
+    model: { actions: function () { return actions; } },
+    store: { getSnapshot: projected, subscribe: function (listener) {
+      listeners.add(listener);
+      return function () { listeners.delete(listener); };
+    } },
+    dispose: function () { disposed = true; epoch++; offHost(); offRuntime(); model.dispose(); listeners.clear(); }
   };
 }
 
-/**
- * 建卡片模型：控制器先经 `makeSettingsScopeView` 适配（嵌套根 → 官方模型的
- * 平铺寻址），再交给官方 `SettingsFormModel`，`bind` 只调一次，
- * 返回 `{model, store, dispose}`——`dispose` 解除模型对 scope 的订阅。
- *
- * @param {object} ctx - 客户端上下文（`configForms` 由 inject 声明）。
- * @param {object} [settingsRuntime] - 运行时设置状态模型（READOUT-01）；缺席＝
- *   中性 idle（读数显示未知，不伪造生效值）。
- * @returns {object} 卡片模型句柄。
- */
-function createCardModel(ctx, settingsRuntime) {
-  var scope = ctx.configForms.get(ENTRY);
-  // 保存结局记录（SETTINGS-FEEDBACK-01）：由 makeSettingsScopeView 的 mutate
-  // 拦截层写入（saved/rejected/unconfirmed），随模型通知投影进卡片状态。
-  var saveFeedback = { outcome: null, seq: 0 };
-  var view = makeSettingsScopeView(scope, saveFeedback, function () {
-    if (settingsRuntime !== undefined && settingsRuntime !== null
-      && typeof settingsRuntime.load === "function") settingsRuntime.load();
-  });
-  var model = new P.SettingsFormModel(view, makeSpecs());
-  /** 卡片投影：设置模型状态与运行时状态一起求值。 */
-  function project() {
-    var projected = projectCardState(model, scope,
-      settingsRuntime === undefined || settingsRuntime === null
-        ? undefined : settingsRuntime.store.getSnapshot());
-    // 保存结局投影（SETTINGS-FEEDBACK-01）：mutate 拦截层先于模型回调写定，
-    // 随本次模型通知一起可见；无保存史时 outcome=null（不显任何行）。
-    projected.saveFeedback = {
-      outcome: saveFeedback.outcome, seq: saveFeedback.seq,
-      errorMessage: saveFeedback.errorMessage, errorIssues: saveFeedback.errorIssues
-    };
-    // 组级「有未保存修改」改由官方 plan 条目判定（设计 §8.3）：键回基线的
-    // 文本不产生条目；按钮路径的文本可能等于基线，文本比较会漏标。
-    projected.fieldDirty = {};
-    for (var key in projected.planEntries) {
-      if (Object.prototype.hasOwnProperty.call(projected.planEntries, key)) {
-        projected.fieldDirty[key] = true;
-      }
-    }
-    return projected;
-  }
-  var modelStore = model.bind(project);
-  // 运行时状态（issues／fixLocations／降级读数）也是投影输入，而官方模型只在
-  // 自己通知时重投影——回执到达（保存后重读、重新连接）而控制器快照未变时，
-  // 字段的原值行与标记会滞留到下一次编辑。这里把运行时 store 并入订阅：
-  // 任一来源通知都作废缓存，下次取快照时重投影；两来源都没变时返回同一引用。
-  var runtimeStore = settingsRuntime !== undefined && settingsRuntime !== null
-    && settingsRuntime.store !== undefined && settingsRuntime.store !== null
-    && typeof settingsRuntime.store.subscribe === "function" ? settingsRuntime.store : null;
-  var cached;
-  var store = runtimeStore === null ? modelStore : {
-    getSnapshot: function () {
-      if (cached === undefined) cached = project();
-      return cached;
-    },
-    subscribe: function (listener) {
-      var invalidate = function () { cached = undefined; listener(); };
-      var offModel = modelStore.subscribe(invalidate);
-      var offRuntime = runtimeStore.subscribe(invalidate);
-      return function () { offModel(); offRuntime(); };
-    }
-  };
-  return {
-    model: model,
-    store: store,
-    dispose: function () { model.dispose(); }
-  };
-}
 
 /**
  * 预设目录模型（需求 9.4.2，独立于设置表单模型）：宿主预设列表的发现、状态与
@@ -2061,7 +2724,11 @@ function createPresetCatalog() {
   function applyResult(result) {
     if (result !== null && typeof result === "object" && result.ok === true
       && result.value !== null && typeof result.value === "object"
-      && Array.isArray(result.value.presets)) {
+      && Array.isArray(result.value.presets)
+      && result.value.presets.every(function (item) {
+        return item !== null && typeof item === "object" && typeof item.id === "string" && item.id !== ""
+          && (item.name === undefined || typeof item.name === "string");
+      })) {
       snapshot = { status: "ready", items: result.value.presets, error: undefined };
     } else if (result !== null && typeof result === "object" && result.ok !== true
       && result.error !== null && typeof result.error === "object") {
@@ -2072,9 +2739,7 @@ function createPresetCatalog() {
         unavailable: unavailable
       };
     } else {
-      // 读取成功但载荷形状无效（目录内容无效，不是服务缺席——UI-PRESET-DIAGNOSIS-01）：
-      // 归入一般的「无法读取预设列表」并保留稳定技术码作原因详情，维护者可据此
-      // 查到应检查目录内容；服务缺席另有 unavailable 档，不把未知错误归入此项。
+      // 目录格式无效时保留草稿，不依据残缺的目录标记预设缺席。
       snapshot = { status: "error", items: [], error: "preset-catalog/malformed", malformed: true };
     }
     publish();
@@ -2161,132 +2826,10 @@ function createPresetCatalog() {
 }
 
 /**
- * 目标继续授权状态模型（需求 5.7.4「无法确认当前目标继续授权」行，设计
- * §3.7.2 设置卡状态通道）：经宿主行 `async-tools-goal` 命名空间的单方法
- * `state()` 读取 `{state:'on'|'off'|'unknown', generation, revision}`。
+ * 从 `async-tools-settings/state` 一次读取运行值、降级诊断和 `goalConfirmed`。
+ * 目标继续的读数和未确认提示都取自这份快照，避免两次读取的结果互相覆盖。
  *
- * 与 `createPresetCatalog` 同款世代/序号纪律（§10.1）：服务代理经
- * `attach(service)` 注入（apply 的动态 inject 接线），回执应用前核验世代与
- * 序号，旧代理迟到回执零写入。展示只区分一件事：`ready 且 state ===
- * 'unknown'` → 目标继续组内常驻 `goal.authUnknown` 提示行；其余（on/off、
- * 尚未读到、读取失败）不显示——读取失败不是「授权未知」的证明，缺行胜过
- * 错报。on/off 的显示差异由开关字段自身承担，本模型不重复呈现。
- *
- * 重读触发（设计 §3.7.2）：注入即首读、`settings/document-updated`（本包
- * 宿主行的设置文档）、`connection/reset`；这些只是重读触发，不做本地推断。
- *
- * @returns {object} `{store, load, attach, detach}`——store 快照
- *   `{status:'idle'|'loading'|'ready'|'error', state:undefined|'on'|'off'|'unknown'}`。
- */
-function createGoalAuth() {
-  var listeners = [];
-  // 初始 idle：尚未发起读取时不显示提示行（不同于目录块——首读失败才有可
-  // 说的状态，idle 期间零呈现）。
-  var snapshot = { status: "idle", state: undefined };
-  var service = null;
-  var generation = 0;
-  var readSeq = 0;
-  var pendingReload = false;
-  function publish() {
-    for (var i = 0; i < listeners.length; i += 1) listeners[i]();
-  }
-  function applyResult(result) {
-    if (result !== null && typeof result === "object" && result.ok === true
-      && result.value !== null && typeof result.value === "object"
-      && (result.value.state === "on" || result.value.state === "off"
-        || result.value.state === "unknown")) {
-      snapshot = { status: "ready", state: result.value.state };
-    } else {
-      // 回执形状不成立＝读取失败（不是 unknown）：不显示提示行。只记错误码或
-      // 形状结论，不记载荷。
-      (window.console && window.console.error) && window.console.error(
-        "[dsh-async-tools] goal auth state read failed",
-        result !== null && typeof result === "object" && result.ok === false
-          ? (result.error !== null && typeof result.error === "object" ? result.error.code : "no error code")
-          : "result shape");
-      snapshot = { status: "error", state: undefined };
-    }
-    publish();
-  }
-  function startRead() {
-    // == null 双判（undefined ＝注入回调给了缺命名空间的 scope，如宿主行尚未
-    // 服务该命名空间的窗口）——按服务缺席处理，不抛错。
-    if (service == null || typeof service.state !== "function") {
-      // 两条静默路径各留一行取证（不进词典、不改呈现）：service 为 null＝
-      // 命名空间从未注入（挂载缺失或宿主未提供服务）；有对象无 state＝方法面缺席。
-      (window.console && window.console.error) && window.console.error(
-        "[dsh-async-tools] goal auth state unavailable",
-        service == null ? "service not attached" : "state is not a function");
-      snapshot = { status: "error", state: undefined };
-      publish();
-      return;
-    }
-    readSeq += 1;
-    var myGeneration = generation;
-    var mySeq = readSeq;
-    snapshot = { status: "loading", state: undefined };
-    publish();
-    Promise.resolve().then(function () { return service.state(); }).then(function (result) {
-      if (myGeneration !== generation || mySeq !== readSeq) return;
-      applyResult(result);
-      if (pendingReload) {
-        pendingReload = false;
-        load();
-      }
-    }, function (error) {
-      if (myGeneration !== generation || mySeq !== readSeq) return;
-      (window.console && window.console.error) && window.console.error(
-        "[dsh-async-tools] goal auth state read rejected", error);
-      snapshot = { status: "error", state: undefined };
-      publish();
-      if (pendingReload) {
-        pendingReload = false;
-        load();
-      }
-    });
-  }
-  function load() {
-    if (snapshot.status === "loading") {
-      pendingReload = true;
-      return;
-    }
-    startRead();
-  }
-  return {
-    store: {
-      subscribe: function (listener) {
-        listeners.push(listener);
-        return function () {
-          var index = listeners.indexOf(listener);
-          if (index !== -1) listeners.splice(index, 1);
-        };
-      },
-      getSnapshot: function () { return snapshot; }
-    },
-    load: load,
-    attach: function (remoteService) {
-      generation += 1;
-      service = remoteService;
-      pendingReload = false;
-      startRead();
-    },
-    detach: function () {
-      generation += 1;
-      service = null;
-      pendingReload = false;
-      snapshot = { status: "error", state: undefined };
-      publish();
-    }
-  };
-}
-
-/**
- * 运行时设置状态模型（READOUT-01，设计 §4.2）：经宿主行 `async-tools-settings`
- * 命名空间的单方法 `state()` 读取 `{settings, degraded}`——`settings` 是运行时
- * 实际采用的设置（启动降级时为出厂值、运行中拒绝时为上次合法值），`degraded`
- * ∈ `none|startup|runtime`。
- *
- * 与 `createGoalAuth` 同款世代／序号纪律，但**重读不清值**：已有 `ready` 快照时
+ * 重读不清值：已有 `ready` 快照时
  * `load()` 期间保持 ready 与上一份 settings／degraded，回执落定才整体替换（保存
  * 结局与文档事件会触发重读，闪「未知」会被读成读取故障）。只有首次读取前、
  * `detach()` 与读失败显示未知。并发：在途时 `load()` 只置待补读标记，不并发发
@@ -2297,7 +2840,7 @@ function createGoalAuth() {
  */
 function createSettingsRuntime() {
   var listeners = [];
-  var snapshot = { status: "idle", settings: null, degraded: null, issues: [] };
+  var snapshot = { status: "idle", settings: null, degraded: null, issues: [], goalConfirmed: false, toolStatus: {} };
   var service = null;
   var generation = 0;
   var readSeq = 0;
@@ -2363,7 +2906,18 @@ function createSettingsRuntime() {
     if (validValue && validDegraded && validSettings && issues !== null && fixLocations !== false) {
       snapshot = {
         status: "ready", settings: value.settings, degraded: value.degraded,
-        issues: issues, fixLocations: fixLocations
+        revision: value.revision, layerVersion: value.layerVersion, user: value.user,
+        base: value.base, sources: value.sources, writeLayer: value.writeLayer,
+        fields: Array.isArray(value.fields) ? value.fields : [], split: value.split === true,
+        canClearPresets: value.canClearPresets === true, newPreset: value.newPreset,
+        hasEarlierOverride: value.hasEarlierOverride === true,
+        confirmed: value.confirmed === true, ordinaryConfirmed: value.ordinaryConfirmed === true,
+        writable: value.writable === true,
+        issues: issues, fixLocations: fixLocations,
+        nestedIssues: Array.isArray(value.nestedIssues) ? value.nestedIssues : [],
+        goalConfirmed: value.goalConfirmed,
+        toolStatus: value.toolStatus !== null && typeof value.toolStatus === "object"
+          && !Array.isArray(value.toolStatus) ? value.toolStatus : {}
       };
     } else {
       // 回执形状不成立＝读取失败（不是降级）：只记错误码或形状结论，不记载荷。
@@ -2396,14 +2950,11 @@ function createSettingsRuntime() {
       snapshot = { status: "loading", settings: null, degraded: null, issues: [] };
       publish();
     }
-    Promise.resolve().then(function () { return service.state(); }).then(function (result) {
+    return Promise.resolve().then(function () { return service.state(); }).then(function (result) {
       if (myGeneration !== generation || mySeq !== readSeq) return;
       inFlight = false;
+      if (pendingReload) { pendingReload = false; return startRead(); }
       applyResult(result);
-      if (pendingReload) {
-        pendingReload = false;
-        load();
-      }
     }, function (error) {
       if (myGeneration !== generation || mySeq !== readSeq) return;
       inFlight = false;
@@ -2411,10 +2962,7 @@ function createSettingsRuntime() {
         "[dsh-async-tools] settings runtime state read failed", error);
       snapshot = { status: "error", settings: null, degraded: null, issues: [] };
       publish();
-      if (pendingReload) {
-        pendingReload = false;
-        load();
-      }
+      if (pendingReload) { pendingReload = false; return startRead(); }
     });
   }
   function load() {
@@ -2436,6 +2984,13 @@ function createSettingsRuntime() {
       getSnapshot: function () { return snapshot; }
     },
     load: load,
+    reload: function () { pendingReload = false; return startRead(); },
+    accept: function (value) {
+      readSeq++;
+      inFlight = false;
+      applyResult({ ok: true, value: value });
+      if (pendingReload) { pendingReload = false; load(); }
+    },
     attach: function (remoteService) {
       generation += 1;
       service = remoteService;
@@ -2454,223 +3009,9 @@ function createSettingsRuntime() {
   };
 }
 
-/**
- * Token 停用目录与应用状态模型（需求 3.6.2 反馈通道，设计 :1011；TOKEN-STOP-01）：
- * `createGoalAuth` 同款 generation/readSeq 纪律的只读 store。快照
- * `{status, presets, hostVersion}`——`presets[presetId] = {application, items,
- * inventoryAvailable}`（`async-tools-token-stop` RPC 的回值），`hostVersion`
- * 取 RPC 顶层（读不到为 null）；`status` ∈ idle/loading/ready/error，idle 零
- * 呈现、error 按「目录读取失败」原文呈现并保留草稿（已保存选择不因读取失败
- * 消失）。
- */
-function createTokenStopState() {
-  var listeners = [];
-  var snapshot = { status: "idle", presets: {} };
-  var service = null;
-  var generation = 0;
-  var readSeq = 0;
-  var pendingReload = false;
-  var retryBudget = 4;
-  var retryTimer = null;
-  var verifyTimer = null;
-  function publish() {
-    for (var i = 0; i < listeners.length; i += 1) listeners[i]();
-  }
-  function validPresets(value) {
-    if (value === null || typeof value !== "object"
-      || value.presets === null || typeof value.presets !== "object"
-      || Array.isArray(value.presets)) return null;
-    return value.presets;
-  }
-  function applyResult(result) {
-    var ok = result !== null && typeof result === "object" && result.ok === true;
-    var presets = ok ? validPresets(result.value) : null;
-    // 宿主版本在 RPC 顶层（lib/host.js:573-576），缺口明细的版本段取自快照；
-    // 读不到＝null，呈现侧按需求 5.7.2 省略该段，不冒称。
-    var hostVersion = ok
-      && result.value !== null && typeof result.value === "object"
-      && typeof result.value.hostVersion === "string"
-      && result.value.hostVersion !== ""
-      ? result.value.hostVersion : null;
-    if (presets !== null) {
-      snapshot = { status: "ready", presets: presets, hostVersion: hostVersion };
-    } else {
-      // 回执不成立＝读取失败：网关把传输层失败也包成 {ok:false,error}（不是
-      // 拒绝），这里只记错误码或形状结论，不记载荷。
-      (window.console && window.console.error) && window.console.error(
-        "[dsh-async-tools] token stop state read failed",
-        result !== null && typeof result === "object" && result.ok === false
-          ? (result.error !== null && typeof result.error === "object" ? result.error.code : "no error code")
-          : "result shape");
-      snapshot = { status: "error", presets: {} };
-    }
-    publish();
-    // 应用完成后的可靠补读（盲审 P1④）：保存→应用是宿主侧异步确认，设置
-    // 广播只会触发首读；读回仍是 unconfirmed（确认未落或进行中）时按有界
-    // 预算补读（每轮 attach 至多 4 次、间隔 5s——合计跨度 ≥ 宿主侧 15s 有界
-    // 确认窗口；ready 且无 unconfirmed 即归零）。
-    var unconfirmed = false;
-    if (presets !== null) {
-      for (var key in presets) {
-        if (!Object.prototype.hasOwnProperty.call(presets, key)) continue;
-        var app = presets[key] && presets[key].application;
-        if (app !== null && typeof app === "object"
-          && app.status === "unconfirmed" && (app.savedRevision ?? 0) > 0) {
-          unconfirmed = true;
-          break;
-        }
-      }
-    }
-    if (unconfirmed && retryBudget > 0 && retryTimer === null) {
-      retryBudget -= 1;
-      retryTimer = setTimeout(function () {
-        retryTimer = null;
-        load();
-      }, 5000);
-    } else if (!unconfirmed) {
-      retryBudget = 4;
-    }
-  }
-  function startRead() {
-    if (service == null || typeof service.state !== "function") {
-      // 两条静默路径各留一行取证（不进词典、不改呈现）：service 为 null＝
-      // 命名空间从未注入（挂载缺失或宿主未提供服务）；有对象无 state＝方法面缺席。
-      (window.console && window.console.error) && window.console.error(
-        "[dsh-async-tools] token stop state unavailable",
-        service == null ? "service not attached" : "state is not a function");
-      snapshot = { status: "error", presets: {} };
-      publish();
-      return;
-    }
-    readSeq += 1;
-    var myGeneration = generation;
-    var mySeq = readSeq;
-    snapshot = { status: "loading", presets: {} };
-    publish();
-    Promise.resolve().then(function () { return service.state(); }).then(function (result) {
-      if (myGeneration !== generation || mySeq !== readSeq) return;
-      applyResult(result);
-      if (pendingReload) {
-        pendingReload = false;
-        load();
-      }
-    }, function (error) {
-      if (myGeneration !== generation || mySeq !== readSeq) return;
-      (window.console && window.console.error) && window.console.error(
-        "[dsh-async-tools] token stop state read rejected", error);
-      snapshot = { status: "error", presets: {} };
-      publish();
-      if (pendingReload) {
-        pendingReload = false;
-        load();
-      }
-    });
-  }
-  function load() {
-    if (snapshot.status === "loading") {
-      pendingReload = true;
-      return;
-    }
-    startRead();
-  }
-  return {
-    store: {
-      subscribe: function (listener) {
-        listeners.push(listener);
-        return function () {
-          var index = listeners.indexOf(listener);
-          if (index !== -1) listeners.splice(index, 1);
-        };
-      },
-      getSnapshot: function () { return snapshot; }
-    },
-    load: load,
-    attach: function (remoteService) {
-      generation += 1;
-      service = remoteService;
-      pendingReload = false;
-      retryBudget = 4;
-      if (retryTimer !== null) {
-        clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-      startRead();
-      // 首读复核（盲审 P1④增量：旧 confirmed 首读不触发补读——快照可能来自
-      // 上一轮装载的陈旧 confirmed；attach 后固定延迟一次复核读，覆盖陈旧面）。
-      if (verifyTimer !== null) clearTimeout(verifyTimer);
-      verifyTimer = setTimeout(function () {
-        verifyTimer = null;
-        if (service === remoteService) load();
-      }, 1500);
-    },
-    detach: function () {
-      generation += 1;
-      service = null;
-      pendingReload = false;
-      retryBudget = 4;
-      if (retryTimer !== null) {
-        clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-      if (verifyTimer !== null) {
-        clearTimeout(verifyTimer);
-        verifyTimer = null;
-      }
-      snapshot = { status: "error", presets: {} };
-      publish();
-    }
-  };
-}
-
-/**
- * 中性停用状态 store（props.tokenStop 缺席时的降级读数）：恒 error——停用侧
- * 按「目录读取失败」原文呈现、草稿保留，与旧 TOKEN_STOP_SUPPLY 缺席形态的
- * 呈现语义一致（自建预设/装配降级不炸组件）。
- */
-function tokenStopNeutralStore() {
-  return {
-    store: {
-      subscribe: function () { return function () {}; },
-      getSnapshot: function () { return { status: "error", presets: {} }; }
-    },
-    load: function () {}
-  };
-}
-
-/**
- * 渲染预设功能绑定块（需求 9.4.2，表单末尾的独立块；不经 FieldShell——
- * 复选框组不是单值控件）。结构：
- * - 块头：组标题（词典键 `boundPresets`；不是单值控件的 label——条目组经
- *   `aria-labelledby` 指向它取得组名，RA-BIND-LABEL）＋带圈问号帮助
- *   （`help.boundPresets`，开合模式照 `FieldShell`）＋「刷新」按钮（只重读
- *   目录，不碰草稿/保存/mutate）；
- * - 生效值行：当前生效名单（value 层）＋覆盖徽标＋恢复默认按钮（走通用字段
- *   重置 → unset 只清用户覆盖；生效值按配置优先级重取——组合层仍配置时保持
- *   组合值，组合层与用户覆盖都不在时才是 schema 默认两预设）；
- * - 状态行：loading／目录空（与失败区分）／失败（带原因＋重试）；
- * - 条目行：目录项 = 原生 checkbox（键盘与辅助技术天然可操作）＋宿主显示名称
- *   （不由本包翻译）＋ID 小字；`broken` 项（truthy 即异常——宿主实测是诊断
- *   字符串，RA-BIND-BROKEN）已绑定可取消、未绑定禁选，注记显示异常标记并附
- *   诊断原因原文（布尔 true 无原因可附时只显标记）；已绑定但不在目录的 ID
- *   保留条目（注记「未在当前预设列表中发现」）、可取消——目录只用于发现与
- *   展示，不改变既有绑定；失败态下列表区退回已保存绑定（value 层）。
- * 草稿存于设置表单模型（JSON 串经 spec 往返），刷新期间未保存勾选原样。
- *
- * @param {object} props - `{state, model, t, catalog}`。
- * @returns {object} React 元素。
- */
-/** 预设展示行/候选合并（SETTINGS-PRESET-STATE-01，需求 5.4.1、8.4-4、§10.1
- * F04）：目录 ready 时＝目录项 ∪ 已保存但目录缺席的条目 ∪ 草稿中不在目录的
- * 已勾选 ID（缺席条目标 absent——保留展示、可取消）；loading/error 时＝已
- * 保存 ∪ 草稿的并集（不标 absent——目录未到场不是条目缺席，读取状态由状态
- * 行标注，preset.partial 说明行在场）。重复 ID 只出现一次；序＝目录序 →
- * 已保存序 → 草稿序。绑定块与 Token 优化块共用（Token 块只取 id 列）。
- * RA-BIND-BROKEN：宿主 agentPresets.list 的 broken 是**诊断字符串**（装载
- * 失败 = error.message，多行以 \n 连接；可用项缺省该键），按 truthy 判异常、
- * 原文透传（preset.viewDetails／preset.reason，需求 5.7.6）。 */
 function presetCandidateRows(catalogReady, catalogItems, savedIds, draftIds) {
   var rows = [];
-  var listed = {};
+  var listed = Object.create(null);
   var i;
   if (catalogReady === true && Array.isArray(catalogItems)) {
     for (i = 0; i < catalogItems.length; i += 1) {
@@ -2692,34 +3033,56 @@ function presetCandidateRows(catalogReady, catalogItems, savedIds, draftIds) {
   return rows;
 }
 
+// 与宿主 agent-preset-registry 的显示规则一致：只有未指定名称的内置项使用译名。
+var HOST_BUILTIN_PRESET_IDS = ["standard", "chat", "ptc", "minimal", "cordis"];
+
+function presetDisplayName(presetId, rosterName, t) {
+  var named = typeof rosterName === "string" && rosterName !== "";
+  if (OWN_PRESET_IDS.indexOf(presetId) !== -1) {
+    var ownKey = "preset.name." + presetId;
+    return !named || rosterName === presetId || rosterName === DICTIONARIES.zh[ownKey]
+      ? t(ownKey) : rosterName;
+  }
+  if (rosterName === undefined && HOST_BUILTIN_PRESET_IDS.indexOf(presetId) !== -1) {
+    return t("preset.name." + presetId);
+  }
+  return named ? rosterName : presetId;
+}
+
 /**
  * 范围摘要的预设名单文本（需求 5.7.6：`{预设列表}` 用真实显示名，缺名用 ID；需
- * 区分同名对象时同时显示 ID）。目录就绪时按 ID 取宿主目录里的显示名称——名称由
- * 宿主提供，本包不翻译；目录未就绪（尚未读取、读取中、失败）或 ID 不在目录
- * （自定义预设、目录缺席）时没有可用名称，显示 ID 原文。目录里有两个及以上
- * 条目同名时（无论是否都进了名单），名单中该名称的条目写成「显示名（ID）」，
- * 与 Token 块预设选择器的写法一致。
+ * 区分同名对象时同时显示 ID）。目录就绪时按 ID 取宿主目录里的显示名称——显示
+ * 名经 `presetDisplayName` 解析（本包预设与宿主内置预设按界面语言取名，其余
+ * 用名册名称）；目录未就绪（尚未读取、读取中、失败）或 ID 不在目录时没有名册
+ * 名称，这两类仍按固定名称显示，其他预设显示 ID 原文。显示名相同的条目有两
+ * 个及以上时（无论是否都进了名单），名单中该名称的条目写成「显示名（ID）」，
+ * 括号写法随界面语言（`preset.nameWithId`），与工作指引块预设选择器一致。
  * @param {object} catalogState - 目录快照（`{status, items}`）。
  * @param {string[]} ids - 预设 ID 名单，显示顺序与传入顺序一致。
+ * @param {Function} t - 文案函数。
  * @returns {string[]} 每个 ID 的显示文本。
  */
-function presetSummaryNames(catalogState, ids) {
-  var names = Object.create(null);
-  var sameName = Object.create(null);
+function presetSummaryNames(catalogState, ids, t) {
+  var rosterNames = Object.create(null);
+  var catalogIds = [];
   if (catalogState !== null && catalogState !== undefined && catalogState.status === "ready"
     && Array.isArray(catalogState.items)) {
     for (var i = 0; i < catalogState.items.length; i += 1) {
       var item = catalogState.items[i];
       if (item === null || typeof item !== "object" || typeof item.id !== "string") continue;
-      if (typeof item.name !== "string" || item.name === "" || item.name === item.id) continue;
-      names[item.id] = item.name;
-      sameName[item.name] = (sameName[item.name] || 0) + 1;
+      catalogIds.push(item.id);
+      rosterNames[item.id] = item.name;
     }
   }
+  var sameName = Object.create(null);
+  for (var c = 0; c < catalogIds.length; c += 1) {
+    var catalogName = presetDisplayName(catalogIds[c], rosterNames[catalogIds[c]], t);
+    sameName[catalogName] = (sameName[catalogName] || 0) + 1;
+  }
   return ids.map(function (presetId) {
-    var name = names[presetId];
-    if (name === undefined) return presetId;
-    return sameName[name] > 1 ? name + "（" + presetId + "）" : name;
+    var name = presetDisplayName(presetId, rosterNames[presetId], t);
+    return sameName[name] > 1
+      ? t("preset.nameWithId").replace("{名称}", name).replace("{ID}", presetId) : name;
   });
 }
 
@@ -2733,22 +3096,11 @@ function PresetBindingBlock(props) {
   var draft = decodeBoundDraft(fieldState.text);
   var effective = Array.isArray(state.effective.boundPresets)
     ? state.effective.boundPresets : [];
-  var helpOpenState = React.useState(false);
-  var helpOpen = helpOpenState[0];
-  var setHelpOpen = helpOpenState[1];
   var id = "plugin-config-boundPresets";
   var messageId = id + "-message";
-  var helpId = id + "-help";
-  // RA-BIND-LABEL：组标题语义。块头不是单值控件的 label（复选框各有自己的
-  // label for 绑定），标题元素带 id、由条目组的 aria-labelledby 指向——组名
-  // 即可见标题（不再另立 aria-label 文案，也不留指向不存在控件的 htmlFor）。
-  var titleId = id + "-title";
-  var label = t("boundPresets");
-  var help = resolveCopy(t, "help.boundPresets");
-  var helpA11y = help === undefined ? undefined
-    : t("help.a11yName").replace("{名称}", label);
+  var titleId = "ats-group-presets-title";
   var hint = resolveCopy(t, "hint.boundPresets");
-  var disabled = !state.shell.writable;
+  var disabled = !state.shell.writable || policyOf(state, ["settings", "boundPresets"]).canSet === false;
   var actions = model.actions();
   function toggle(idToToggle, checked) {
     var next = draft.filter(function (candidate) { return candidate !== idToToggle; });
@@ -2763,32 +3115,41 @@ function PresetBindingBlock(props) {
   // 状态由状态行标注——preset.loading／preset.unavailable／preset.failed，另
   // 附 preset.partial 说明行；已保存名单与草稿勾选分离表达：生效值行报已保存
   // 名单，复选框报草稿勾选，草稿与已保存名单不一致时加「保存后适用」摘要行。
+  // 条目名称经 `presetDisplayName` 解析：本包预设与宿主内置预设按界面语言取
+  // 固定名称，其余用名册名称、缺名用 ID（需求 5.4.1）。
   var rows = presetCandidateRows(
     catalogState.status === "ready",
     catalogState.status === "ready" ? catalogState.items : null,
-    effective, draft);
-  var draftIndex = {};
+    effective, draft.concat((state.plan || []).filter(function (item) {
+      return item.nested && item.op.op !== "clearInvalid" && item.path[2] === "presets" && item.path[3];
+    }).map(function (item) { return item.path[3]; })));
+  var rowNames = Object.create(null);
+  var draftIndex = Object.create(null);
   var i;
+  for (i = 0; i < rows.length; i += 1) {
+    rowNames[rows[i].id] = presetDisplayName(rows[i].id, rows[i].name, t);
+  }
+  var savedGuidance = normalizeGuidanceTools(state.effective.guidanceAndTools);
+  var guidanceField = state.fields.guidanceAndTools;
+  var draftGuidance = guidanceField !== undefined ? decodeGuidanceDraft(guidanceField.text) : savedGuidance;
+  var guidanceEnabled = savedGuidance.enabled === true;
   for (i = 0; i < draft.length; i += 1) draftIndex[draft[i]] = true;
   // 摘要行（需求 5.7.6）：已保存范围摘要常驻（当前适用／当前不应用）；草稿
   // 名单与已保存名单不一致时另起「保存后适用」行（空草稿名单用空名单档）——
-  // 未保存的勾选不冒充已保存。两行的 `{预设列表}` 都用目录显示名
+  // 未保存的勾选不冒充已保存。两行的 `{预设列表}` 都用显示名
   //（`presetSummaryNames`：缺名用 ID、同名附 ID）。
+  var draftId = id + "-draft";
   var sameSet = JSON.stringify(draft.slice().sort()) === JSON.stringify(effective.slice().sort());
-  var draftSummary = sameSet ? null : (draft.length > 0
-    ? t("presets.appliesTo").replace("{预设列表}", presetSummaryNames(catalogState, draft).join(", "))
-    : t("presets.appliesToNone"));
-  // 暂存清除（设计 §5.5；SETTINGS-PRESET-STATE-01 修正）：判据＝用户层覆盖在
-  // 场**且**字段的暂存写不再是 set——官方模型对「清除自定义值」（resetField
-  // 暂存 clear 档、文本回基线形态）与空文本编辑（parse 空串得 clear）都使
-  // field().overridden 变 false（非暂存时 overridden 恒等于用户层在场），保存
-  // 计划即 unset；草稿非法时保存被禁用，不预告移除。显式空名单（'[]'）是合法
-  // 用户覆盖（two-planes P20②、设计 §5.4.2 与 unset 区分）——overridden 仍为
-  // true，不标移除、照显「已自定义」与清除按钮，也不因已保存空名单常驻标记；
-  // 未保存的空名单草稿走上方「保存后适用（空名单档）」摘要行。
-  var pendingRemoval = state.userHas.boundPresets === true
-    && fieldState.overridden !== true
-    && fieldState.invalid !== true;
+  var draftSummary = sameSet || (state.previewPending && state.planEntries?.boundPresets !== "set")
+    || (!state.planEntries?.boundPresets && !state.clearRoot) ? null : (draft.length > 0
+    ? splitListCopy(t("presets.appliesTo")) : t("presets.appliesToNone"));
+  var effectiveText = !Array.isArray(state.effective.boundPresets)
+    ? t("readout.effective").replace("{值}", t("readout.unknown"))
+    : effective.length > 0
+      ? presetSummaryNames(catalogState, effective, t).join(t("list.sep"))
+      : t("preset.noneBound");
+  var draftNamesText = draft.length > 0 ? presetSummaryNames(catalogState, draft, t).join(t("list.sep")) : null;
+
   // 持久坏值标出（设计 §5.2/§5.3）：块级标记与保存区阻止清单同源——下一值
   // 仍不合法才 aria-invalid；「需修复的原值」行（批准原文）按服务端回执去留，
   // 保存前一直在。原因原文只在有批准类别时渲染（名单三类）。
@@ -2804,42 +3165,58 @@ function PresetBindingBlock(props) {
   // 块级定位入口（UI-PRESET-ERROR-FOCUS-022）：保存区的「转到第一个错误」按
   // `plugin-config-<字段键>` 取元素并 focus；名单字段没有单值控件，把可聚焦的
   // 组区域放在该 id 上，键盘从保存区直达本字段，组名与原因经 aria 关联读出。
-  var describedBy = messageId
+  // `aria-describedby` 两处（组容器与列表）：都同时引用摘要段和待保存段（有则引用）。
+  var summaryIds = draftSummary === null ? messageId : messageId + " " + draftId;
+  var describedBy = summaryIds
     + (needsFix === undefined ? "" : " " + factId)
     + (reason === undefined ? "" : " " + reasonId);
+  function rowNotices(rowId) {
+    var checked = draftIndex[rowId] === true;
+    var wasChecked = effective.indexOf(rowId) !== -1;
+    var notices = [];
+    var savedEntry = savedGuidance.presets !== undefined ? savedGuidance.presets[rowId] : undefined;
+    var savedChoice = guidanceToolEntryOf(savedGuidance, rowId);
+    var draftChoice = guidanceToolEntryOf(draftGuidance, rowId);
+    var edited = JSON.stringify(savedChoice) !== JSON.stringify(draftChoice);
+    var retained = draftChoice.guidance.length > 0 || draftChoice.tools.schedule !== "none"
+      || GUIDANCE_BOOL_TOOL_KEYS.some(function (key) { return draftChoice.tools[key]; });
+    if (!checked) {
+      if (wasChecked && savedEntry !== undefined && guidanceEnabled) {
+        var hasGuidance = Array.isArray(savedEntry.guidance) && savedEntry.guidance.length > 0;
+        var hasTools = savedEntry.tools !== undefined && (
+          savedEntry.tools.schedule !== "none" || savedEntry.tools.asyncWorkflow === true
+          || savedEntry.tools.workflow === true || savedEntry.tools.pluginManager === true
+          || savedEntry.tools.pluginMarket === true || savedEntry.tools.cordisInspect === true);
+        if (hasGuidance && hasTools) notices.push(t("preset.impact.both"));
+        else if (hasGuidance) notices.push(t("preset.impact.guidance"));
+        else if (hasTools) notices.push(t("preset.impact.tools"));
+      }
+      if (state.planEntries?.guidanceAndTools !== "unset") {
+        if (edited) notices.push(t("preset.retainEdits"));
+        else if (wasChecked && retained) notices.push(t("preset.retain"));
+      }
+    } else if (!wasChecked && retained && !edited && draftGuidance.enabled) {
+      notices.push(t("preset.reapply"), t("preset.reapplyHint"));
+    }
+    GUIDANCE_TOOL_STATUS_KEYS.forEach(function (key) {
+      notices.push(...operationNotices(state, rowId, key, t));
+    });
+    return notices;
+  }
   return React.createElement("div", {
     className: "ats-enum-field", key: "boundPresets",
     id: id, tabIndex: -1,
     role: "group",
     "aria-labelledby": titleId,
-    "aria-describedby": describedBy,
+    "aria-describedby": describedBy + " " + pathId(["settings", "boundPresets"]),
     "aria-invalid": blockInvalid ? true : undefined
   },
     React.createElement("div", { className: "ats-enum-head" },
-      React.createElement("span", { className: "ats-enum-labelGroup" },
-        React.createElement("span", { className: "ats-enum-label", id: titleId }, label),
-        help === undefined ? null : React.createElement("button", {
-          type: "button",
-          className: "ats-help-button",
-          "aria-label": helpA11y,
-          "aria-expanded": helpOpen,
-          "aria-controls": helpId,
-          onClick: function () { setHelpOpen(!helpOpen); }
-        }, React.createElement(P.IconQuestionOutlineRegular, { size: 14 }))),
-      React.createElement("span", { className: "ats-enum-badges" },
-        fieldState.overridden === true && !pendingRemoval
-          ? React.createElement(P.Tag, { tone: "neutral" }, t("overridden")) : null,
-        fieldState.overridden === true && !pendingRemoval
-          ? React.createElement("button", {
-            type: "button", className: "ats-enum-reset", disabled: disabled,
-            onClick: function () { actions.resetField("boundPresets"); }
-          }, t("reset")) : null,
-        pendingRemoval
-          ? React.createElement("span", { className: "ats-group-mark" }, t("pendingRemoval")) : null),
-      React.createElement("button", {
+      itemControls(state, t, actions, ["settings", "boundPresets"], t(FIELD_BY_KEY.boundPresets.label)),
+      catalogState.status === "error" ? null : React.createElement("button", {
         type: "button", className: "ats-enum-reset",
         disabled: catalogState.status === "loading",
-        onClick: function () { props.catalog.load(); }
+        onClick: props.refresh
       }, t("preset.refresh"))),
     // 生效值行（value 层的事实，与草稿分离——未保存的勾选不冒充生效）。
     needsFix === undefined ? null : React.createElement("p", {
@@ -2850,43 +3227,51 @@ function PresetBindingBlock(props) {
     reason === undefined ? null : React.createElement("p", {
       id: reasonId, className: "ats-enum-message"
     }, reason),
-    React.createElement("p", { id: messageId, className: "ats-enum-message" },
-      (hint !== undefined ? hint + "\n" : "")
-      + (effective.length > 0
-        ? t("preset.effectiveList").replace("{预设列表}", presetSummaryNames(catalogState, effective).join(", "))
-        : t("preset.noneBound")),
-      draftSummary === null ? null : React.createElement("br", null),
-      draftSummary === null ? null : React.createElement("span", { className: "ats-sec-input" }, draftSummary)),
+    // 说明与已保存范围各占一行（`ats-preset-summary`）：范围句是状态事实。待保存句
+    // 独立成段 `ats-preset-draft`（设计 5 C）：未保存修改单独一段，主文字色与摘要区分。
+    React.createElement("p", { id: messageId, className: "ats-enum-message ats-preset-summary" },
+      hint === undefined ? null : React.createElement("span", null, hint),
+      hint === undefined ? null : React.createElement("br", null),
+      Array.isArray(state.effective.boundPresets) && effective.length > 0
+        ? listCopyNode(splitListCopy(t("preset.effectiveList")), effectiveText)
+        : effectiveText),
+    draftSummary === null ? null : React.createElement("p", {
+      id: draftId, className: "ats-enum-message ats-preset-draft ats-sec-input"
+    }, typeof draftSummary === "string" ? draftSummary : listCopyNode(draftSummary, draftNamesText)),
     // 状态行（需求 5.7.6）：读取中/失败时条目区退回已存绑定∪草稿（§10.1，
     // F04），按读取状态标注——loading、失败（可重试）、目录空（与失败区分）、
     // 服务缺席（与普通失败区分）；读取中/失败且只显示已有项时加「当前只显示
     // 已有选择和未保存的修改」说明行。
     catalogState.status === "loading"
-      ? React.createElement("p", { className: "ats-enum-message" }, t("preset.loading"))
-      : catalogState.status === "ready" && rows.length === 0
-      ? React.createElement("p", { className: "ats-enum-message" }, t("preset.empty"))
+      ? React.createElement("p", { className: "ats-enum-message ats-preset-status" }, t("preset.loading"))
+      : catalogState.status === "ready" && catalogState.items.length === 0
+      ? React.createElement("p", { className: "ats-enum-message ats-preset-status" }, t("preset.empty"))
       : catalogState.status === "error"
       ? React.createElement(React.Fragment, null,
-        React.createElement("p", { className: "ats-enum-message", "aria-invalid": true },
-          catalogState.unavailable === true
+        React.createElement("p", { className: "ats-enum-message ats-preset-status", "aria-invalid": true },
+          catalogState.malformed === true
+            ? t("preset.malformed")
+            : catalogState.unavailable === true
             ? t("preset.unavailable")
             : t("preset.failed"),
           " ",
           React.createElement("button", {
             type: "button", className: "ats-enum-reset",
-            onClick: function () { props.catalog.load(); }
+            onClick: props.refresh
           }, t("preset.retry"))),
-        // 读取失败的原因详情（需求 5.4「读取失败说明原因」；UI-PRESET-DIAGNOSIS-01）：
-        // 一般失败与目录内容无效都给出原始原因或稳定技术码；确知服务缺席时上面
-        // 已有专属原文，不再重复原因行。
-        catalogState.unavailable === true
+        // 读取失败的原因详情（设计 2 B）：默认只显示失败原文与重试，原始诊断经
+        // 「查看详情」展开后以「原因：{原因}」显示（需求 5.7.6）。
+        catalogState.unavailable === true || catalogState.malformed === true
           || typeof catalogState.error !== "string" || catalogState.error === ""
           ? null
-          : React.createElement("p", { className: "ats-enum-message ats-preset-reason" },
-            t("preset.reason").replace("{原因}", catalogState.error)))
+          : React.createElement("div", { className: "ats-enum-message ats-preset-reason" },
+            React.createElement(WhyDetails, {
+              controlsId: id + "-catalog", label: t("preset.viewDetails"), nameLabel: t("preset.viewDetails"),
+              lines: [t("preset.reason").replace("{原因}", catalogState.error)]
+            })))
       : null,
     catalogState.status !== "ready" && rows.length > 0
-      ? React.createElement("p", { className: "ats-enum-message" }, t("preset.partial"))
+      ? React.createElement("p", { className: "ats-enum-message ats-preset-status" }, t("preset.partial"))
       : null,
     rows.length > 0 ? React.createElement("ul", {
       // UI-SETTINGS-AX + 需求 5.7.4「适用预设目录入口」：选择列表以目录入口
@@ -2894,9 +3279,10 @@ function PresetBindingBlock(props) {
       // describedby 常驻可达（需求 §5.4「常驻说明」对非字段控件同样成立）。
       className: "ats-preset-list", role: "group",
       "aria-label": t("preset.chooseEntry"),
-      "aria-describedby": needsFix === undefined ? messageId : messageId + " " + factId
+      "aria-describedby": describedBy
     }, rows.map(function (row) {
       var checked = draftIndex[row.id] === true;
+      var notices = rowNotices(row.id);
       // RA-BIND-BROKEN：异常项（broken 为 truthy——宿主实测是诊断字符串）未绑定
       // 禁止新增勾选；已绑定允许取消（绑定只取消、不新增，不给装不上的预设开口）。
       var rowDisabled = disabled || (row.broken !== undefined && !checked);
@@ -2909,9 +3295,12 @@ function PresetBindingBlock(props) {
           onChange: function (event) { toggle(row.id, event.target.checked); }
         }),
         React.createElement("label", { htmlFor: id + "-" + row.id },
-          row.name !== undefined ? row.name : row.id,
-          row.name !== undefined && row.name !== row.id
+          rowNames[row.id],
+          rowNames[row.id] !== row.id
             ? React.createElement("span", { className: "ats-preset-id" }, row.id) : null),
+        notices.length > 0 ? React.createElement(React.Fragment, null, notices.map(function (notice, index) {
+          return React.createElement("span", { key: index, className: "ats-preset-note" }, notice);
+        })) : null,
         row.absent === true
           ? React.createElement("span", { className: "ats-preset-note" }, t("preset.absent"))
           : row.broken !== undefined
@@ -2921,868 +3310,413 @@ function PresetBindingBlock(props) {
             //（RA-BIND-BROKEN，5.7.1 保留原样）；布尔 true（无诊断可给）只显标记。
             t("preset.broken"),
             typeof row.broken === "string" && row.broken !== ""
-              ? React.createElement(BrokenDetails, { reason: row.broken, t: t })
+              ? React.createElement(BrokenDetails, { reason: row.broken, t: t, controlsId: id + "-" + row.id + "-broken" })
               : null)
           : null);
-    })) : null,
+    })) : null);
+}
+
+/**
+ * 工作指引与工具块（需求 5.4.1/5.4.2/5.7.13）：
+ * 总开关、按已勾选预设选择的编辑对象、两个默认收起的子组（工作指引开关与
+ * 原文预览、关闭不常用的工具）。全部修改写入 guidanceAndTools 草稿，保存沿用
+ * 卡片统一保存出口。
+ */
+var GUIDANCE_TOOL_SPECS = [
+  { key: "asyncWorkflow", label: "guidance.tool.asyncWorkflow", note: "guidance.tool.workflowNote" },
+  { key: "workflow", label: "guidance.tool.workflow", note: "guidance.tool.workflowNote" },
+  { key: "pluginManager", label: "guidance.tool.pluginManager", note: "guidance.tool.pluginManagerNote" },
+  { key: "pluginMarket", label: "guidance.tool.pluginMarket", note: "guidance.tool.pluginMarketNote" },
+  { key: "cordisInspect", label: "guidance.tool.cordisInspect", note: "guidance.tool.cordisInspectNote" }
+];
+var GUIDANCE_TOOL_STATUS_KEYS = ["schedule", "asyncWorkflow", "workflow", "pluginManager", "pluginMarket", "cordisInspect"];
+
+function guidanceToolEntryOf(guidance, presetId) {
+  var presets = guidance !== null && typeof guidance === "object" && guidance.presets !== undefined ? guidance.presets : {};
+  var entry = Object.hasOwn(presets, presetId) ? presets[presetId] : undefined;
+  var empty = {
+    guidance: [],
+    tools: { schedule: "none", asyncWorkflow: false, workflow: false, pluginManager: false,
+      pluginMarket: false, cordisInspect: false }
+  };
+  if (entry === undefined || entry === null || typeof entry !== "object") return empty;
+  var tools = entry.tools !== null && typeof entry.tools === "object" && !Array.isArray(entry.tools) ? entry.tools : {};
+  return {
+    guidance: guidanceIdsFrom(entry.guidance),
+    tools: Object.assign({ ...empty.tools }, tools)
+  };
+}
+
+function operationNotices(state, presetId, key, t) {
+  var result = state.toolStatus?.[presetId]?.operations?.[key];
+  if (!result) return [];
+  var label = t(key === "schedule" ? "guidance.tool.schedule.title" : "guidance.tool." + key);
+  var entries = result.entries || { "": result };
+  var lines = [];
+  ["disable", "release"].forEach(function (direction) {
+    ["failed", "unknown"].forEach(function (outcome) {
+      var names = Object.keys(entries).filter(function (name) { return entries[name][direction] === outcome; });
+      if (!names.length) return;
+      var prefix = outcome === "failed" ? "guidance.tool.saveFailed" : "guidance.tool.saveUnknown";
+      var affected = names[0] && key === "schedule"
+        ? t("guidance.tool.affected").replace("{工具列表}", names.join(t("list.sep"))) : names[0];
+      lines.push([label, affected, t(prefix + (direction === "disable" ? "Off" : "On"))].filter(Boolean).join(" · "));
+    });
+  });
+  return lines;
+}
+
+function guidanceToolStatusOf(state, presetId, key) {
+  var issue = state?.saveFeedback?.errorIssues?.find(function (i) {
+    return i.toolStatus && pathKey(i.path) === pathKey(PRESETS_PATH.concat([presetId, "tools", key]));
+  });
+  if (issue) return issue.toolStatus;
+  var all = state !== null && state !== undefined && state.toolStatus !== null
+    && typeof state.toolStatus === "object" ? state.toolStatus : {};
+  var preset = all[presetId];
+  if (preset === null || typeof preset !== "object") return "unknown";
+  var value = preset[key];
+  return value === "provided" || value === "missing" || value === "conditional" || (key === "schedule" && value === "partial")
+    || value === "failed" ? value : "unknown";
+}
+
+function displayTextOfToolStatus(t, status) {
+  if (status === "failed") return t("guidance.tool.failed");
+  if (status === "missing") return t("guidance.tool.missing");
+  if (status === "conditional") return t("guidance.tool.conditional");
+  if (status === "unknown") return t("guidance.tool.unknown");
+  return null;
+}
+
+function GuidanceToolsBlock(props) {
+  var state = props.state;
+  var model = props.model;
+  var t = props.t;
+  var catalog = props.catalog;
+  var catalogState = React.useSyncExternalStore(
+    catalog.store.subscribe, catalog.store.getSnapshot);
+  var fieldState = state.fields.guidanceAndTools;
+  var draft = decodeGuidanceDraft(fieldState !== undefined ? fieldState.text : "");
+  var rawSaved = state.effective.guidanceAndTools;
+  var saved = normalizeGuidanceTools(rawSaved);
+  var dirty = state.fieldDirty !== undefined && state.fieldDirty.guidanceAndTools === true;
+  var actions = model.actions();
+  var disabled = !state.shell.writable;
+  var boundDraft = decodeBoundDraft(state.fields.boundPresets.text);
+  var boundIds = boundDraft.slice();
+  var selectionState = React.useState(boundIds.length > 0 ? boundIds[0] : null);
+  var selected = selectionState[0];
+  var setSelected = selectionState[1];
+  var effectiveSelected = selected !== null && boundIds.indexOf(selected) !== -1
+    ? selected : (boundIds.length > 0 ? boundIds[0] : null);
+  var guidanceOpenState = React.useState(false);
+  var guidanceOpen = guidanceOpenState[0];
+  var setGuidanceOpen = guidanceOpenState[1];
+  var toolsOpenState = React.useState(false);
+  var toolsOpen = toolsOpenState[0];
+  var setToolsOpen = toolsOpenState[1];
+  React.useEffect?.(function () {
+    var path = props.jump?.path;
+    if (!path?.[3] || !boundIds.includes(path[3])) return;
+    setSelected(path[3]);
+    if (path[4] === "tools") setToolsOpen(true);
+    if (path[4] === "guidance") setGuidanceOpen(true);
+  }, [props.jump]);
+  var entry = effectiveSelected === null ? guidanceToolEntryOf(draft, "")
+    : guidanceToolEntryOf(draft, effectiveSelected);
+  var savedEntry = effectiveSelected === null ? guidanceToolEntryOf(saved, "")
+    : guidanceToolEntryOf(saved, effectiveSelected);
+  function leafPath(kind, key) { return PRESETS_PATH.concat([effectiveSelected, kind, key]); }
+  function leafPending(kind, key) { return state.itemsByPath?.has(pathKey(leafPath(kind, key))); }
+  function leafDisabled(kind, key) {
+    return disabled || pendingClear || policyOf(state, leafPath(kind, key)).canSet === false;
+  }
+  var guidanceShared = state.runtime?.writeLayer === "home" && state.shell.writable === true;
+  function leafControls(kind, key) {
+    var path = leafPath(kind, key);
+    return itemControls(state, t, actions, path, pathLabel(path, t, false), undefined, guidanceShared);
+  }
+  function toggleMaster(checked) { actions.setLeaf(ENABLED_PATH, checked); }
+  function toggleGuidance(key, checked) { actions.setLeaf(leafPath("guidance", key), checked); }
+  function setToolBoolean(key, checked) { actions.setLeaf(leafPath("tools", key), checked); }
+  function setSchedule(value) { actions.setLeaf(leafPath("tools", "schedule"), value); }
+  var id = "plugin-config-guidanceAndTools";
+  var titleId = id + "-title";
+  var messageId = id + "-message";
+  var helpId = id + "-help";
+  var help = resolveCopy(t, "help.guidanceTools");
+  var helpA11y = help === undefined ? undefined
+    : t("help.a11yName").replace("{名称}", t("group.guidanceAndTools"));
+  var helpOpenState = React.useState(false);
+  var helpOpen = helpOpenState[0];
+  var setHelpOpen = helpOpenState[1];
+  var presetId = "plugin-config-guidance-preset";
+  var presetNames = Object.create(null);
+  for (var n = 0; n < boundIds.length; n += 1) {
+    presetNames[boundIds[n]] = presetSummaryNames(catalogState, [boundIds[n]], t)[0];
+  }
+  var hasSavedChoices = Object.keys(saved.presets).length > 0;
+  // 仅在已保存的总开关本就关闭时提示「暂不生效」；草稿刚关闭而尚未保存时，
+  // 当前设置仍然生效，由 turnOffWarning 说明保存后的影响。
+  var pendingClear = !!state.itemsByPath?.get(pathKey(PRESETS_PATH));
+  var presetsRestricted = pendingClear && isRestricted(state, PRESETS_PATH);
+  var presetsPolicy = pendingClear ? policyOf(state, PRESETS_PATH) : undefined;
+  var presetsLimit = presetsPolicy ? restrictionKey(presetsPolicy) : null;
+  var guidanceOverridden = state.runtime?.canClearPresets === true && !state.plan?.some(function (item) {
+    return item.nested && item.path[2] === "presets" && item.op.op !== "clearPresets";
+  });
+  var clearPrompt = React.useState(null);
+  var confirming = clearPrompt[0] !== null && clearPrompt[0] === fieldState.text;
+  var savedOffNote = !pendingClear && draft.enabled !== true && saved.enabled !== true && hasSavedChoices;
+  var turnOffWarning = !pendingClear && !confirming && saved.enabled === true && draft.enabled !== true;
+  var timingNote = draft.enabled === true && (saved.enabled !== true || dirty);
+  var toolFailure = Array.isArray(state.saveFeedback?.errorIssues)
+    && state.saveFeedback.errorIssues.some(function (item) {
+      return item && item.toolStatus && Array.isArray(item.path);
+    });
+  var guidanceInvalid = fieldState.invalid === true || persistentBlockedOf(state, "guidanceAndTools") || toolFailure;
+  var agentLangField = state.fields.agentLang;
+  var previewLang = "en";
+  if (agentLangField !== undefined && typeof agentLangField.text === "string") {
+    var langText = agentLangField.text.trim();
+    if (langText === "zh" || langText === "en") previewLang = langText;
+    else if (langText === "") previewLang = state.effective.agentLang === "zh" ? "zh" : "en";
+  } else {
+    previewLang = state.effective.agentLang === "zh" ? "zh" : "en";
+  }
+  var previewUnsavedLanguage = (agentLangField !== undefined
+    && typeof agentLangField.text === "string" && agentLangField.text.trim() !== ""
+    && state.fieldDirty !== undefined && state.fieldDirty.agentLang === true)
+    || (state.effective.agentLang !== "zh" && previewLang === "zh")
+    || (state.effective.agentLang === "zh" && previewLang !== "zh");
+  var hasCheckboxTools = false;
+  var shownTools = effectiveSelected !== null;
+  var toolRows = [];
+  if (shownTools) {
+    function addOperationNotices(key) {
+      operationNotices(state, effectiveSelected, key, t).forEach(function (line, index) {
+        toolRows.push(React.createElement("p", { key: key + "-outcome-" + index, role: "status", className: "ats-enum-message" }, line));
+      });
+    }
+    var scheduleStatus = guidanceToolStatusOf(state, effectiveSelected, "schedule");
+    var scheduleUndo = entry.tools.schedule !== "none";
+    var scheduleProvided = scheduleStatus === "provided";
+    var scheduleNote = displayTextOfToolStatus(t, scheduleStatus);
+    var partial = scheduleStatus === "partial";
+    var choices = scheduleProvided ? GUIDANCE_SCHEDULE_VALUES : partial
+      ? GUIDANCE_SCHEDULE_VALUES.filter(function (value) { return value !== "queries" || entry.tools.schedule === value; })
+      : scheduleUndo ? ["none", entry.tools.schedule] : ["none"];
+    if (scheduleProvided || partial || scheduleUndo || leafPending("tools", "schedule")) toolRows.push(React.createElement("fieldset", { key: "schedule", className: "ats-guidance-tool-group" },
+      React.createElement("legend", null, t("guidance.tool.schedule.title")),
+      choices.map(function (value) {
+        return React.createElement("label", { key: value, className: "ats-guidance-radio" },
+          React.createElement("input", {
+            type: "radio", name: id + "-schedule", value: value,
+            checked: (entry.tools.schedule || "none") === value,
+            "aria-describedby": pathId(leafPath("tools", "schedule")), disabled: leafDisabled("tools", "schedule") || (!scheduleProvided && value !== "none" && !(partial && value === "all")),
+            onChange: function () { setSchedule(value); }
+          }),
+          React.createElement("span", null, t("guidance.tool.schedule." + value)));
+      }),
+      leafControls("tools", "schedule"),
+      scheduleProvided && scheduleUndo ? React.createElement("p", { className: "ats-enum-message" },
+        t("guidance.tool.schedule." + entry.tools.schedule + "Note")) : null,
+      scheduleNote === null ? null : React.createElement("p", { className: "ats-enum-message" },
+        scheduleNote,
+        scheduleUndo && !leafDisabled("tools", "schedule") ? " " + t("guidance.tool.undo.radio") : "")));
+    addOperationNotices("schedule");
+    var visibleTools = GUIDANCE_TOOL_SPECS.filter(function (spec) {
+      return leafPending("tools", spec.key) || entry.tools[spec.key] || guidanceToolStatusOf(state, effectiveSelected, spec.key) === "provided";
+    });
+    hasCheckboxTools = visibleTools.length > 0;
+    visibleTools.forEach(function (spec, index) {
+      var status = guidanceToolStatusOf(state, effectiveSelected, spec.key);
+      var next = visibleTools[index + 1];
+      toolRows.push(React.createElement("div", { key: spec.key, className: "ats-guidance-tool-item" },
+        React.createElement("label", { className: "ats-guidance-check" },
+          React.createElement("input", {
+            type: "checkbox", id: controlId(leafPath("tools", spec.key)),
+            checked: entry.tools[spec.key], disabled: leafDisabled("tools", spec.key),
+            "aria-describedby": pathId(leafPath("tools", spec.key)),
+            onChange: function (event) { setToolBoolean(spec.key, event.target.checked); }
+          }),
+          React.createElement("span", null, t(spec.label))),
+        leafControls("tools", spec.key),
+        status !== "provided" ? React.createElement("p", { className: "ats-enum-message" },
+          displayTextOfToolStatus(t, status), leafDisabled("tools", spec.key) ? "" : " " + t("guidance.tool.undo.checkbox")) : null,
+        next && next.note === spec.note ? null
+          : React.createElement("p", { className: "ats-enum-message" }, t(spec.note))));
+      addOperationNotices(spec.key);
+    });
+    GUIDANCE_TOOL_SPECS.filter(function (spec) { return !visibleTools.includes(spec); })
+      .forEach(function (spec) { addOperationNotices(spec.key); });
+    if (!toolRows.length) {
+      var statuses = GUIDANCE_TOOL_STATUS_KEYS.map(function (key) {
+        return guidanceToolStatusOf(state, effectiveSelected, key);
+      });
+      var emptyMessage = statuses.includes("failed") ? "guidance.tool.failed"
+        : statuses.every(function (status) { return status === "missing"; })
+          ? "guidance.tools.none" : statuses.includes("unknown") ? "guidance.tool.unknown" : "guidance.tool.conditional";
+      toolRows.push(React.createElement("p", { key: "empty", className: "ats-enum-message" }, t(emptyMessage)));
+    }
+  }
+  // 顶层 guidanceAndTools 损坏（只有不带 path 的 issue 才进 issueByKey）：走与修复区
+  // 同一套 repairLines（原因、原值折叠、生效值、查看原因），不再把技术路径、整段
+  // 未折叠 JSON 和英文原始诊断拼进正文（设计 3 B/C）。
+  var issue = state.issueByKey?.guidanceAndTools;
+  var factId = id + "-fact";
+  return React.createElement("div", {
+    className: "ats-enum-field ats-guidance-block",
+    key: "guidanceAndTools", id: id, tabIndex: -1, role: "group",
+    "aria-labelledby": titleId,
+    "aria-describedby": messageId + (issue ? " " + factId : ""),
+    "aria-invalid": guidanceInvalid ? true : undefined
+  },
+    guidanceShared ? React.createElement("p", { className: "ats-group-note" }, t("split.sharedGroup")) : null,
+    issue ? itemControls(state, t, actions, ["settings", "guidanceAndTools"], t("group.guidanceAndTools"), undefined, guidanceShared) : null,
+    React.createElement("div", { className: "ats-enum-head" },
+      React.createElement("label", { className: "ats-guidance-master" },
+        React.createElement("input", {
+          type: "checkbox", id: controlId(ENABLED_PATH), checked: draft.enabled === true,
+          disabled: disabled || policyOf(state, ENABLED_PATH).canSet === false,
+          "aria-describedby": pathId(ENABLED_PATH),
+          onChange: function (event) { toggleMaster(event.target.checked); }
+        }),
+        React.createElement("span", { className: "ats-enum-label", id: titleId }, t("guidance.enabled"))),
+      itemControls(state, t, actions, ENABLED_PATH, t("guidance.enabled"), undefined, guidanceShared),
+      React.createElement("span", { className: "ats-enum-labelGroup" },
+        help === undefined ? null : (function () {
+          var toggle = helpToggle(helpOpen, setHelpOpen);
+          return React.createElement("button", {
+            type: "button", className: "ats-help-button",
+            "aria-label": helpA11y, "aria-expanded": helpOpen, "aria-controls": helpId,
+            onClick: toggle.onClick, onKeyDown: toggle.onKeyDown
+          }, React.createElement(P.IconQuestionOutlineRegular, { size: 14 }));
+        })()),
+      React.createElement("span", { className: "ats-enum-badges" },
+        pendingClear && !isRestricted(state, PRESETS_PATH) ? React.createElement("span", { className: "ats-group-mark" }, t("pendingRemoval")) : null,
+        guidanceOverridden || pendingClear ? React.createElement("button", {
+          type: "button", className: "ats-enum-reset", disabled: pendingClear ? state.shell.saving : disabled,
+          "aria-pressed": pendingClear,
+          "aria-expanded": pendingClear ? undefined : confirming,
+          "aria-controls": pendingClear ? undefined : id + "-clear",
+          id: pathId(PRESETS_PATH),
+          "aria-label": t(pendingClear ? "reset.undoAllPresets" : "reset.allPresets"),
+          onClick: function () {
+            if (pendingClear) actions.undoField(pathKey(PRESETS_PATH));
+            else clearPrompt[1](confirming ? null : fieldState.text);
+          }
+        }, t(pendingClear ? "split.undo" : "reset.allPresets")) : null)),
+    guidanceOverridden && !pendingClear ? React.createElement("div", {
+      id: id + "-clear", hidden: !confirming
+    }, confirming ? React.createElement(React.Fragment, null,
+      React.createElement("p", { id: id + "-scope", className: "ats-enum-message" }, t("guidance.clearAllWarning")),
+      React.createElement("button", {
+        type: "button", className: "ats-enum-reset", disabled: disabled,
+        "aria-describedby": id + "-scope",
+        "aria-label": t("reset.allPresetsConfirm"),
+        onClick: function () {
+          clearPrompt[1](null);
+          actions.clearPresets();
+        }
+      }, t("reset.allPresetsConfirm"))) : null) : null,
+    issue ? React.createElement("div", {
+      id: factId, className: "ats-repair-lines ats-field-fact"
+    }, repairLines(state, Object.assign({}, issue, { path: ["settings", "guidanceAndTools"] }),
+      ["settings", "guidanceAndTools"], t("group.guidanceAndTools"), t, actions, { id: factId })) : null,
+    React.createElement("p", { id: messageId, className: "ats-enum-message" }, t("hint.guidanceAndTools")),
+    savedOffNote ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.savedOff")) : null,
+    turnOffWarning ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.turnOffWarning")) : null,
+    pendingClear && !presetsRestricted ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.clearAllWarning")) : null,
+    presetsRestricted ? React.createElement("div", { className: "ats-policy" },
+      React.createElement("span", null, t("split.blocked").replace("{名称}", pathLabel(PRESETS_PATH, t, false))),
+      presetsLimit ? React.createElement(PolicyDetails, { policy: presetsPolicy, label: pathLabel(PRESETS_PATH, t, false), t: t, state: state }) : null) : null,
+    state.plan?.map(function (item) {
+      var path = item.path;
+      if (!item.nested || !path?.[3] || boundIds.includes(path[3])
+        || state.nestedIssues?.some(function (issue) { return pathKey(issue.path) === pathKey(path); })) return null;
+      var name = pathLabel(path, t, true);
+      return React.createElement("div", { key: pathKey(path) }, name,
+        itemControls(state, t, actions, path, name, undefined, guidanceShared));
+    }),
+    boundIds.length === 0
+      ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.needPreset"))
+      : React.createElement(React.Fragment, null,
+        React.createElement("p", { className: "ats-enum-message" }, t("guidance.selectorHint")),
+        React.createElement("label", { className: "ats-guidance-selector", htmlFor: presetId },
+          React.createElement("span", { className: "ats-enum-label" }, t("preset.chooseOne")),
+          React.createElement("select", {
+            id: presetId,
+            value: effectiveSelected === null ? "" : effectiveSelected,
+            onChange: function (event) { setSelected(event.target.value); }
+          }, boundIds.map(function (bid) {
+            var name = presetNames[bid] || bid;
+            return React.createElement("option", { key: bid, value: bid },
+              name === bid || name.endsWith("(" + bid + ")") || name.endsWith("（" + bid + "）")
+                ? name : t("preset.nameWithId").replace("{名称}", name).replace("{ID}", bid));
+          }))),
+        !disabled && state.planEntries?.boundPresets === "set" && Array.isArray(state.effective.boundPresets)
+          && !state.effective.boundPresets.includes(effectiveSelected)
+          ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.newPresetNote")) : null,
+        React.createElement("div", { className: "ats-guidance-sub" },
+          React.createElement("button", {
+            type: "button", className: "ats-subgroup-head",
+            "aria-expanded": guidanceOpen,
+            onClick: function () { setGuidanceOpen(!guidanceOpen); }
+          }, groupChevron(), React.createElement("span", { className: "ats-subgroup-title" }, t("guidance.sub.guidance"))),
+          guidanceOpen ? React.createElement("div", { className: "ats-guidance-guidance" },
+            GUIDANCE_IDS.map(function (guidanceId) {
+              return React.createElement("div", { key: guidanceId },
+                React.createElement("label", { className: "ats-guidance-check" },
+                React.createElement("input", {
+                  type: "checkbox", id: controlId(leafPath("guidance", guidanceId)),
+                  checked: entry.guidance.indexOf(guidanceId) !== -1,
+                  disabled: leafDisabled("guidance", guidanceId), "aria-describedby": pathId(leafPath("guidance", guidanceId)),
+                  onChange: function (event) { toggleGuidance(guidanceId, event.target.checked); }
+                }),
+                React.createElement("span", null, t("guidance." + guidanceId + ".label"))),
+                leafControls("guidance", guidanceId),
+                React.createElement("details", { className: "ats-guidance-preview" },
+                  React.createElement("summary", null, t("guidance.preview.open")),
+                  previewUnsavedLanguage ? React.createElement("p", { className: "ats-enum-message" },
+                    t("guidance.preview.unsavedLanguage")) : null,
+                  React.createElement("p", null, DICTIONARIES[previewLang]["guidance." + guidanceId + ".text"])));
+            }),
+            React.createElement("p", { className: "ats-enum-message" }, t("guidance.preview.note"))
+          ) : null),
+        React.createElement("div", { className: "ats-guidance-sub" },
+          React.createElement("button", {
+            type: "button", className: "ats-subgroup-head",
+            "aria-expanded": toolsOpen,
+            onClick: function () { setToolsOpen(!toolsOpen); }
+          }, groupChevron(), React.createElement("span", { className: "ats-subgroup-title" }, t("guidance.sub.tools"))),
+          toolsOpen ? React.createElement("div", { className: "ats-guidance-tools" },
+            !disabled && draft.enabled === true && hasCheckboxTools
+              ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.tools.checkNote")) : null,
+            toolRows
+          ) : null)),
+    timingNote ? React.createElement("p", { className: "ats-enum-message" }, t("guidance.timing")) : null,
     helpOpen && help !== undefined ? React.createElement("div", {
-      id: helpId,
-      role: "region",
-      "aria-label": helpA11y,
-      className: "ats-help-region"
+      id: helpId, role: "region", "aria-label": helpA11y, className: "ats-help-region"
     }, String(help).split("\n\n").map(function (paragraph, index) {
       return React.createElement("p", { key: index }, paragraph);
     })) : null);
 }
 
-/**
- * Token 优化的按预设选择块（需求 5.4.1/5.4.2/5.7.13，设计 §5.4.2/§5.5/§5.6）：
- * 头部＝编辑对象（预设选择器——「选择预设只是切换编辑对象」，批准原文
- * `preset.chooseEntry` 作入口名）＋已保存范围摘要行；两个默认收起的子组：
- * 「行为纪律」（16 条开关＋逐条原文预览——预览语言跟 `agentLang` 草稿、带
- * 「待保存的提示语言」横幅）与「工具与插件」（本轮只呈现「无法单独停用」
- * 缺口状态：版本／预设／条目／原因两语呈现，不做停用动作、不写
- * `tools.restrict`——设计 §3.8.2 本轮边界）。
- *
- * 总开关关闭不限制本块：已保存选择与原文预览照常可见、可改可保存（需求
- * 5.4.2）；开关只控制后续请求是否组稿注入（模型侧行为，设置页不重复状态）。
- * 停用候选按实际供应呈现：服务端目录就绪的预设列出逐条目供应态；读不到目录
- * 时（读取失败，或本包自有预设被服务端标 foreign）两栏按「无法读取此预设的
- * 工具与插件」呈现、已保存引用仍可撤销；第三方预设被标 foreign 时候选表不
- * 适用，按空名单句呈现。两栏都不留无文字的空列表（见 `stopRows`）。
- * 原文跨语言读取直查词典表（`token.guidance.{id}` 两语都在词典，测试互锚）。
- *
- * @param {object} props - `{state, model, t, catalog}`。
- * @returns {object} React 元素。
- */
-function TokenChoicesBlock(props) {
-  var state = props.state;
-  var model = props.model;
-  var t = props.t;
-  var catalogState = React.useSyncExternalStore(
-    props.catalog.store.subscribe, props.catalog.store.getSnapshot);
-  var fieldState = state.fields.tokenPresetChoices;
-  var draft = decodeTokenDraft(fieldState.text);
-  var draftOk = draft !== null && tokenChoicesProblem(draft) === null;
-  var effective = state.effective.tokenPresetChoices !== null
-    && typeof state.effective.tokenPresetChoices === "object"
-    && !Array.isArray(state.effective.tokenPresetChoices)
-    ? state.effective.tokenPresetChoices : {};
-  var disabled = !state.shell.writable;
-  var actions = model.actions();
-  var id = "plugin-config-tokenPresetChoices";
-  var messageId = id + "-message";
-  // 编辑对象（会话内保持、离开页面丢弃）：候选清单变化时保持仍有效的选择。
-  var editState = React.useState(undefined);
-  var editing = editState[0];
-  var setEditing = editState[1];
-  // 两个子组的开合与逐条预览的开合是组件局部 state（同字段帮助的状态隔离）。
-  var guidanceOpenState = React.useState(false);
-  var guidanceOpen = guidanceOpenState[0];
-  var setGuidanceOpen = guidanceOpenState[1];
-  var stopOpenState = React.useState(false);
-  var stopOpen = stopOpenState[0];
-  var setStopOpen = stopOpenState[1];
-  var previewState = React.useState({});
-  var previewOpen = previewState[0];
-  var setPreviewOpen = previewState[1];
-  // 预览语言（需求 5.7.13）：跟 agentLang 草稿（待保存的提示语言），草稿非法
-  // 或未动时用生效值；不一致时预览区加横幅（原文按该语言直查词典表）。
-  var langDraft = state.fields.agentLang.text;
-  var langEffective = state.effective.agentLang === "zh" ? "zh" : "en";
-  var previewLang = langDraft === "zh" || langDraft === "en" ? langDraft : langEffective;
-  var previewUnsaved = previewLang !== langEffective;
-  // 候选预设（presetCandidateRows，SETTINGS-PRESET-STATE-01）：ready 态＝目录
-  // 项 ∪ 已保存选择 ∪ 草稿键（目录缺席的已保存/草稿预设仍是合法编辑对象，
-  // 候选清单变化时保持仍有效的选择）；loading/error 态＝已保存选择 ∪ 草稿键
-  // 的并集（§5.4.1 同款：未保存的草稿条目不因读取失败消失，仍可见、可改、
-  // 可保存）。
-  var candidateIds = presetCandidateRows(
-    catalogState.status === "ready",
-    catalogState.status === "ready" ? catalogState.items : null,
-    Object.keys(effective),
-    draft === null ? [] : Object.keys(draft)
-  ).map(function (row) { return row.id; });
-  var current = editing !== undefined && candidateIds.indexOf(editing) !== -1
-    ? editing
-    : (candidateIds.length > 0 ? candidateIds[0] : "");
-  // 草稿的当前预设条目（宽容解码：非法草稿按无草稿处理，不在块内爆开）。
-  var draftEntry = draftOk && draft[current] !== undefined && draft[current] !== null
-    && typeof draft[current] === "object" && !Array.isArray(draft[current]) ? draft[current] : {};
-  var draftGuidance = Array.isArray(draftEntry.guidance)
-    ? draftEntry.guidance.filter(function (gid) { return typeof gid === "string" && gid.length > 0; })
-    : [];
-  var guidanceIndex = {};
-  for (var i = 0; i < draftGuidance.length; i += 1) guidanceIndex[draftGuidance[i]] = true;
-  function writeChoices(next) {
-    actions.edit("tokenPresetChoices", tokenChoicesJson(next));
-  }
-  function toggleDiscipline(gid, checked) {
-    var base = draftOk && draft !== null ? draft : {};
-    var entry = base[current] !== undefined && base[current] !== null
-      && typeof base[current] === "object" && !Array.isArray(base[current])
-      ? base[current] : {};
-    var guidance = Array.isArray(entry.guidance)
-      ? entry.guidance.filter(function (x) { return typeof x === "string"; }) : [];
-    var without = guidance.filter(function (x) { return x !== gid; });
-    if (checked) without.push(gid);
-    var next = {};
-    var presetIds = Object.keys(base);
-    for (var p = 0; p < presetIds.length; p += 1) {
-      if (presetIds[p] === current) continue;
-      next[presetIds[p]] = base[presetIds[p]];
-    }
-    var members = {};
-    if (without.length > 0) members.guidance = canonicalGuidanceIds(without);
-    if (Array.isArray(entry.disabledPlugins) && entry.disabledPlugins.length > 0) {
-      members.disabledPlugins = entry.disabledPlugins;
-    }
-    if (Array.isArray(entry.disabledTools) && entry.disabledTools.length > 0) {
-      members.disabledTools = entry.disabledTools;
-    }
-    if (Object.keys(members).length > 0) next[current] = members;
-    writeChoices(next);
-  }
-  // 已保存范围摘要（与绑定块同款分键：已保存「当前适用」常驻；草稿键集与
-  // 已保存不一致时另起「保存后适用」行——未保存的选择不冒充已保存）。两行的
-  // `{预设列表}` 都用目录显示名（`presetSummaryNames`：缺名用 ID、同名附 ID）。
-  var effectiveIds = Object.keys(effective).sort();
-  var draftIdsSorted = draftOk && draft !== null ? Object.keys(draft).sort() : effectiveIds;
-  var sameKeys = JSON.stringify(draftIdsSorted) === JSON.stringify(effectiveIds);
-  var hint = resolveCopy(t, "hint.tokenPresetChoices");
-  var draftSummary = sameKeys ? null : (draftIdsSorted.length > 0
-    ? t("presets.appliesTo").replace("{预设列表}", presetSummaryNames(catalogState, draftIdsSorted).join(", "))
-    : t("presets.appliesToNone"));
-  // 暂存清除（与 boundPresets 同判据，见该处注释）：显式空对象 '{}' 是合法用户
-  // 覆盖（设计 §5.4.2 与 unset 区分）——不标移除、照显徽标与清除按钮；真清除
-  // （resetField 的 clear 暂存或空文本编辑）＝ overridden 离开 true，保存计划
-  // unset。草稿非法时保存被禁用，不预告移除。
-  var pendingRemoval = state.userHas.tokenPresetChoices === true
-    && fieldState.overridden !== true
-    && fieldState.invalid !== true;
-  // 停用侧（TOKEN-STOP-01，需求 3.6.2/5.7.13；设计 §1.5/§2）：服务端目录驱动
-  // （`async-tools-token-stop` RPC → 基线×组合清单×已保存选择的逐条目供应态），
-  // 客户端不做静态供应断定。可停用条目＝勾选开关写 wire（disabledPlugins/
-  // disabledTools 的 RowRef/ToolRef，tokenChoicesJson 保存）；不可停用条目按
-  // 状态原文呈现（absent/已停用/父插件停用/无法单独停用），读取失败按
-  // readFailed 原文并保留草稿。present 在真机取证前按缺口呈现（不独立停用）。
-  // props.tokenStop 缺席（旧调用形态/装配降级）＝中性 error store（readFailed
-  // 呈现，草稿保留），不抛错。
-  var neutralStop = tokenStopNeutralStore();
-  var tokenStopModel = props.tokenStop !== undefined && props.tokenStop !== null
-    ? props.tokenStop : neutralStop;
-  var tokenStopState = React.useSyncExternalStore(
-    tokenStopModel.store.subscribe, tokenStopModel.store.getSnapshot);
-  var stopServer = tokenStopState.status === "ready"
-    && tokenStopState.presets[current] !== undefined && tokenStopState.presets[current] !== null
-    ? tokenStopState.presets[current] : null;
-  // 宿主版本（状态 RPC 顶层；解析不到＝null ⇒ 缺口明细省略版本段，不冒称）。
-  var hostVersion = tokenStopState.status === "ready"
-    && typeof tokenStopState.hostVersion === "string" && tokenStopState.hostVersion !== ""
-    ? tokenStopState.hostVersion : null;
-  var draftStopPlugins = draftOk && Array.isArray(draftEntry.disabledPlugins)
-    ? draftEntry.disabledPlugins : [];
-  var draftStopTools = draftOk && Array.isArray(draftEntry.disabledTools)
-    ? draftEntry.disabledTools : [];
-  var draftStopKeys = {};
-  for (var sp = 0; sp < draftStopPlugins.length; sp += 1) {
-    draftStopKeys[tokenRefSortKey(draftStopPlugins[sp])] = "plugin";
-  }
-  for (var st = 0; st < draftStopTools.length; st += 1) {
-    draftStopKeys[tokenRefSortKey(draftStopTools[st])] = "tool";
-  }
-  function toggleStop(itemId, checked) {
-    var anchor = TOKEN_STOP_REFS[itemId];
-    if (anchor === undefined) return;
-    var base = draftOk && draft !== null ? draft : {};
-    var entry = base[current] !== undefined && base[current] !== null
-      && typeof base[current] === "object" && !Array.isArray(base[current])
-      ? base[current] : {};
-    var isTool = anchor.tool !== undefined;
-    var list = isTool
-      ? (Array.isArray(entry.disabledTools) ? entry.disabledTools.slice() : [])
-      : (Array.isArray(entry.disabledPlugins) ? entry.disabledPlugins.slice() : []);
-    var key = tokenRefSortKey(anchor);
-    var kept = list.filter(function (ref) { return tokenRefSortKey(ref) !== key; });
-    if (checked) kept.push(isTool
-      ? { path: anchor.path.slice(), module: anchor.module, tool: anchor.tool }
-      : { path: anchor.path.slice(), module: anchor.module });
-    kept.sort(function (a, b) { return tokenRefSortKey(a) < tokenRefSortKey(b) ? -1 : 1; });
-    var next = {};
-    var presetIds = Object.keys(base);
-    for (var p = 0; p < presetIds.length; p += 1) {
-      if (presetIds[p] === current) continue;
-      next[presetIds[p]] = base[presetIds[p]];
-    }
-    var members = {};
-    if (Array.isArray(entry.guidance) && entry.guidance.length > 0) {
-      members.guidance = entry.guidance;
-    }
-    if (!isTool && kept.length > 0) members.disabledPlugins = kept;
-    if (isTool && kept.length > 0) members.disabledTools = kept;
-    if (Array.isArray(entry.disabledTools) && entry.disabledTools.length > 0 && !isTool) {
-      members.disabledTools = entry.disabledTools;
-    }
-    if (Array.isArray(entry.disabledPlugins) && entry.disabledPlugins.length > 0 && isTool) {
-      members.disabledPlugins = entry.disabledPlugins;
-    }
-    if (Object.keys(members).length > 0) next[current] = members;
-    writeChoices(next);
-  }
-  function serverItemOf(itemId) {
-    if (stopServer === null || !Array.isArray(stopServer.items)) return null;
-    for (var s = 0; s < stopServer.items.length; s += 1) {
-      if (stopServer.items[s] !== null && typeof stopServer.items[s] === "object"
-        && stopServer.items[s].id === itemId) {
-        return stopServer.items[s];
-      }
-    }
-    return null;
-  }
-  function stopItemState(itemId) {
-    if (stopServer === null || stopServer.inventoryAvailable !== true
-      || stopServer.healthy === false) return "unknown";
-    var found = serverItemOf(itemId);
-    return found === null || found.state === undefined ? "unknown" : found.state;
-  }
-  // 对账失败的逐条投影（服务端 restrictFailed.tools）：工具照常可见，行内按
-  // 「无法单独停用」呈现，不冒称已停（盲审 P1③/P1④）。
-  function restrictFailedSet() {
-    var failed = stopServer && stopServer.restrictFailed
-      && Array.isArray(stopServer.restrictFailed.tools) ? stopServer.restrictFailed.tools : [];
-    var set = {};
-    for (var f = 0; f < failed.length; f += 1) set[failed[f]] = true;
-    return set;
-  }
-  // 联动说明（需求 :1289／:656；设计 :994-:997）：停用/父停用态与已勾选待保存
-  // 行都按 `token.effect.*` **锁定词典键**呈现——「一并关闭：{工具列表}」与逐条
-  // 「仍可用」说明。**实际供应由服务端核对基线行后随条目下发**
-  // （item.affects／item.retained＝`[{id, supplied}]`）：客户端只列 supplied
-  // 为真的入口，不再查候选目录（联动入口多不在候选表里，旧查法恒 unknown）。
-  // 联动入口只在确有影响时列；已勾选但尚未应用的行同样在保存前列出将受影响的
-  // 入口（需求 :656「在保存前注明」，是预告不是生效声明），保留说明仍只随
-  // 服务端取证 stopped／parent-disabled 发。不新增词典原文。
-  function alsoTurnsOffOf(serverItem) {
-    if (serverItem === null || !Array.isArray(serverItem.affects)) return null;
-    var names = [];
-    for (var a = 0; a < serverItem.affects.length; a += 1) {
-      var row = serverItem.affects[a];
-      if (row === null || typeof row !== "object" || row.supplied !== true) continue;
-      var affectId = String(row.id);
-      names.push(DICTIONARIES[previewLang]["token.item." + affectId + ".label"] || affectId);
-    }
-    // 列表分隔符按预览语言取：中文用顿号，英文用逗号加空格（英文档不得出现「、」）。
-    var separator = previewLang === "zh" ? "、" : ", ";
-    return names.length > 0 ? t("token.effect.alsoTurnsOff").replace("{工具列表}", names.join(separator)) : null;
-  }
-  function effectNotesOf(item, state) {
-    if (state !== "stopped" && state !== "parent-disabled") return null;
-    var effects = item.effects;
-    var serverItem = serverItemOf(item.id);
-    if (effects === undefined || effects === null || serverItem === null) return null;
-    var notes = [];
-    var alsoNote = alsoTurnsOffOf(serverItem);
-    if (alsoNote !== null) notes.push(alsoNote);
-    var retained = Array.isArray(effects.retained) ? effects.retained : [];
-    var serverRetained = Array.isArray(serverItem.retained) ? serverItem.retained : [];
-    for (var r = 0; r < retained.length; r += 1) {
-      var rule = retained[r];
-      if (rule === null || typeof rule !== "object") continue;
-      if (typeof rule.requires === "string") {
-        var supplied = false;
-        for (var s = 0; s < serverRetained.length; s += 1) {
-          if (serverRetained[s] !== null && typeof serverRetained[s] === "object"
-            && serverRetained[s].id === rule.requires && serverRetained[s].supplied === true) {
-            supplied = true;
-            break;
-          }
-        }
-        if (!supplied) continue;
-      }
-      notes.push(t("token.effect." + rule.key));
-    }
-    return notes.length > 0 ? notes : null;
-  }
-  // 单条停用行构造：行内状态与开关闭包经**函数参数**逐条绑定——循环里的 var
-  // 是函数级作用域，循环完成后闭包会共享最后一项（sloppy 模式亦然）。
-  function stopRowOf(item) {
-    var state = stopItemState(item.id);
-    var anchor = TOKEN_STOP_REFS[item.id];
-    var serverItem = serverItemOf(item.id);
-    var checkedKey = tokenRefSortKey(anchor);
-    var checked = Object.prototype.hasOwnProperty.call(draftStopKeys, checkedKey);
-    var restrictFailed = restrictFailedSet();
-    var restrictFailedHit = restrictFailed[anchor.tool === undefined ? item.id : anchor.tool] === true;
-    // 可停用性由服务端目录决定（state×stoppable×清单在场）；pendingEvidence 与
-    // 对账失败条目一律不给动作（缺口呈现，选择保留）。**清单不可读或代不健康
-    // 不给新增动作**（盲审第三轮 P2③；四轮返修 P2②：healthy=false 时逐条
-    // unknown——已保存选择改走行内撤销开关）。
-    var actionable = anchor.pendingEvidence !== true
-      && stopServer !== null && stopServer.inventoryAvailable === true
-      && stopServer.healthy !== false
-      && serverItem !== null && serverItem.stoppable === true
-      && !restrictFailedHit;
-    var note = null;
-    var detail = null;
-    if (state === "stopped") {
-      // 已停用行明确标注（盲审 P2增量）——状态与动作分开：stopped 恒标注，
-      // 与开关是否可操作无关。九轮补充①（6ff825a6 八轮终审）：reason＝
-      // session-restriction-applied 的 stopped 只证会话层——不显示「已停用」，
-      // 按既有键如实说「已保存，尚未确认生效」（仅整组 confirmed 的 stopped
-      // 才是工具实际撤除）。
-      if (serverItem !== null && serverItem.reason === "session-restriction-applied") {
-        note = t("token.state.applicationUnknown");
-      } else {
-        note = t("token.state.disabled");
-        if (restrictFailedHit) {
-          note = t("token.state.notIndependentlySupported");
-        }
-      }
-    } else if (state === "scheduled") {
-      // restrict 条目的 deny 已登记、尚无 Agent 实际挂上（四轮返修 P2②：登记
-      // ≠ 已停）：用既有键如实说「已保存，尚未确认生效」，不冒称已停。
-      note = t("token.state.applicationUnknown");
-    } else if (!actionable) {
-      note = state === "native-off" ? t("token.state.disabled")
-        : state === "parent-disabled" ? t("token.state.parentDisabled")
-          : state === "absent" ? t("token.state.absent")
-            : state === "unknown" ? t("token.state.readFailed")
-              : t("token.state.notIndependentlySupported");
-    }
-    if (note !== null && note === t("token.state.notIndependentlySupported") && detail === null) {
-      // 「无法单独停用」的缺口明细（需求 :1288「须明确标明版本、预设和条目」
-      // ——版本取状态 RPC 的 hostVersion，解析不到则省略该段）；原因用稳定
-      // 短横码（pending-evidence/inventory-unavailable/restrict-failed）。本轮
-      // 仅把 pending-evidence 从普通文字移开原码——行内改用人读句，明细仍保留
-      // 版本、预设与条目；原始原因数据留在状态数据面。其余短横码照旧（不吞）。
-      var reason = serverItem !== null && serverItem.reason !== undefined
-        ? String(serverItem.reason) : null;
-      if (reason === null && restrictFailedHit) reason = "restrict-failed";
-      if (reason !== null) {
-        var detailParts = [];
-        if (hostVersion !== null) detailParts.push(hostVersion);
-        detailParts.push(current, item.id);
-        if (reason !== "pending-evidence") detailParts.push(reason);
-        detail = detailParts.join("·");
-        if (reason === "pending-evidence") note = t("token.state.pendingEvidenceUnverified");
-      }
-    }
-    var notes = effectNotesOf(item, state);
-    // 保存前预告（需求 :656）：已勾选、尚未经服务端取证生效的条目，也列出
-    // 保存后实际会一并关闭的入口；措辞沿用「一并关闭」锁定原文，不写生效声明。
-    if (notes === null && checked && (state !== "stopped" && state !== "parent-disabled")) {
-      var pendingThenOff = alsoTurnsOffOf(serverItem);
-      if (pendingThenOff !== null) notes = [pendingThenOff];
-    }
-    var isToolRef = anchor.tool !== undefined;
-    return React.createElement("li", { key: item.id, className: "ats-preset-item" },
-      actionable
-        ? React.createElement("button", {
-          type: "button", role: "switch",
-          id: id + "-stop-" + item.id,
-          className: "ats-switch",
-          "aria-checked": checked,
-          "aria-label": t("token.item." + item.id + ".label"),
-          disabled: disabled,
-          onClick: function () { toggleStop(item.id, !checked); }
-        }, React.createElement("span", { className: "ats-switch-thumb" }))
-        : checked
-          // 不可新增动作但已保存过停用引用 ⇒ 行内**撤销**开关（盲审第三轮
-          // P2③：清单不可读/缺口/对账失败不锁死已有选择）。
-          ? React.createElement("button", {
-            type: "button", role: "switch",
-            id: id + "-stop-revoke-" + item.id,
-            className: "ats-switch",
-            "aria-checked": true,
-            "aria-label": t("token.item." + item.id + ".label"),
-            disabled: disabled,
-            onClick: function () { removeStopRef(anchor, isToolRef); }
-          }, React.createElement("span", { className: "ats-switch-thumb" }))
-          : null,
-      // 无动作行没有可关联控件：label 无 for，用普通正文样式（不借 ID 小字）。
-      React.createElement("label", {
-        htmlFor: actionable || checked ? id + "-stop-" + (actionable ? item.id : "revoke-" + item.id) : undefined
-      }, t("token.item." + item.id + ".label")),
-      React.createElement("span", { className: "ats-preset-id" }, item.id),
-      React.createElement("span", { className: "ats-preset-note" },
-        t("token.item." + item.id + ".hint")),
-      note !== null
-        ? React.createElement("span", { className: "ats-preset-note" }, note) : null,
-      detail !== null
-        ? React.createElement("span", { className: "ats-preset-id" }, "(" + detail + ")") : null,
-      notes !== null
-        ? notes.map(function (line, at) {
-          return React.createElement("span", {
-            key: "fx" + String(at), className: "ats-preset-note"
-          }, line);
-        })
-        : null);
-  }
-  /** 按行身份撤销一条停用草稿（盲审 P2增量：目录读取失败/外预设时，已保存的
-   * 选择仍可**逐条**撤销——不整组笼统锁死；与 toggleStop 同款写整对象）。 */
-  function removeStopRef(ref, isTool) {
-    var base = draftOk && draft !== null ? draft : {};
-    var entry = base[current] !== undefined && base[current] !== null
-      && typeof base[current] === "object" && !Array.isArray(base[current])
-      ? base[current] : {};
-    var key = tokenRefSortKey(ref);
-    var plugins = (Array.isArray(entry.disabledPlugins) ? entry.disabledPlugins : [])
-      .filter(function (row) { return tokenRefSortKey(row) !== key; });
-    var tools = (Array.isArray(entry.disabledTools) ? entry.disabledTools : [])
-      .filter(function (row) { return tokenRefSortKey(row) !== key; });
-    if (isTool) plugins = Array.isArray(entry.disabledPlugins) ? entry.disabledPlugins : [];
-    else tools = Array.isArray(entry.disabledTools) ? entry.disabledTools : [];
-    var next = {};
-    var presetIds = Object.keys(base);
-    for (var p = 0; p < presetIds.length; p += 1) {
-      if (presetIds[p] === current) continue;
-      next[presetIds[p]] = base[presetIds[p]];
-    }
-    var members = {};
-    if (Array.isArray(entry.guidance) && entry.guidance.length > 0) {
-      members.guidance = entry.guidance;
-    }
-    if (plugins.length > 0) members.disabledPlugins = plugins;
-    if (tools.length > 0) members.disabledTools = tools;
-    if (Object.keys(members).length > 0) next[current] = members;
-    writeChoices(next);
-  }
-  /** 草稿停用引用的可撤销行（目录不可用/外预设/候选表外的已存引用时逐条保留
-   * 动作；按栏分流：plugin 栏只列 disabledPlugins 引用、tool 栏只列
-   * disabledTools 引用——盲审 P2增量：不整组笼统锁死，也不两栏重复。
-   * `excludeKeys`＝本栏已由候选行承载的引用键（正常分支避免同一引用两行）。 */
-  function revocableRefRows(noteText, kind, excludeKeys) {
-    var rows = [];
-    var skip = excludeKeys === undefined || excludeKeys === null ? {} : excludeKeys;
-    var knownRefKey = {};
-    for (var k = 0; k < TOKEN_STOP_ITEMS.length; k += 1) {
-      knownRefKey[tokenRefSortKey(TOKEN_STOP_REFS[TOKEN_STOP_ITEMS[k].id])] = TOKEN_STOP_ITEMS[k].id;
-    }
-    var addRef = function (ref, isTool, at) {
-      if (isTool !== (kind === "tool")) return;
-      var key = tokenRefSortKey(ref);
-      if (skip[key] === true) return;
-      var itemId = knownRefKey[key];
-      var label = itemId !== undefined
-        ? DICTIONARIES[previewLang]["token.item." + itemId + ".label"] || itemId : key;
-      rows.push(React.createElement("li", {
-        key: "revoke" + String(at), className: "ats-preset-item"
-      },
-      React.createElement("button", {
-        type: "button", role: "switch",
-        id: id + "-stop-revoke-" + String(at),
-        className: "ats-switch",
-        "aria-checked": true,
-        "aria-label": label,
-        disabled: disabled,
-        onClick: function () { removeStopRef(ref, isTool); }
-      }, React.createElement("span", { className: "ats-switch-thumb" })),
-      React.createElement("label", { htmlFor: id + "-stop-revoke-" + String(at) }, label),
-      React.createElement("span", { className: "ats-preset-id" }, itemId === undefined ? key : itemId),
-      noteText !== null
-        ? React.createElement("span", { className: "ats-preset-note" }, noteText) : null));
-    };
-    var at = 0;
-    for (var rp = 0; rp < draftStopPlugins.length; rp += 1) { addRef(draftStopPlugins[rp], false, at); at += 1; }
-    for (var rt = 0; rt < draftStopTools.length; rt += 1) { addRef(draftStopTools[rt], true, at); at += 1; }
-    return rows;
-  }
-  /** 一栏只有状态说明时的说明行（目录不可读／空名单）。 */
-  function stateLine(key, text) {
-    return React.createElement("li", { key: key, className: "ats-preset-item" },
-      React.createElement("span", { className: "ats-preset-note" }, text));
-  }
-  /** 目录不可读（读取失败，或本包自有预设被服务端标 foreign）时某一栏的行：
-   *  已保存的停用引用逐条可撤销、行内带说明；该栏没有引用时给出说明行本身
-   *  ——两栏都不留无文字的空列表（盲测 022 #4：原生工具栏曾是无文字的空列表）。 */
-  function catalogUnavailableRows(noteText, kind) {
-    var rows = revocableRefRows(noteText, kind);
-    if (rows.length === 0) rows.push(stateLine("unavailable", noteText));
-    return rows;
-  }
-  function stopRows(kind) {
-    if (tokenStopState.status === "loading") {
-      return [stateLine("loading", t("preset.loading"))];
-    }
-    if (stopServer !== null && stopServer.foreign === true) {
-      // 服务端把名册在场、本进程读不到候选目录的预设标 foreign，按两类呈现：
-      // - 本包自有预设（OWN_PRESET_IDS）：读不到它的目录按读取失败呈现，不是
-      //   「没有可停用项」（需求 5.7.13「目录读取失败，不显示为空名单」）。这是
-      //   按名册循环做的防御性分支，盲测里没有出现过（编辑对象为 dsh-async 的
-      //   读数都读得出；设计 9.5）。
-      // - 其余预设（宿主内置预设等）：候选表本就不适用于它，不冒充可停用，也不
-      //   断言读取失败。这是真机上见到的形态：没有编辑选择、也没有已保存的
-      //   Token 选择时，编辑对象取目录第一项（standard），盲测 022 #4 的「空名单
-      //   句＋空工具栏」都在它上面——修前工具栏是无文字的空列表。
-      // 两类都已保存的停用引用逐条可撤销。某一栏有引用时逐行列出（自有预设的
-      // 引用行内带说明），没有引用时给一行说明——不留无文字的空列表。清单不随
-      // 总开关隐藏（需求 5.4.2：关闭时仍可查看与保存选择）。
-      if (OWN_PRESET_IDS.indexOf(current) !== -1) {
-        return catalogUnavailableRows(t("token.state.readFailed"), kind);
-      }
-      var foreignRows = revocableRefRows(null, kind);
-      if (foreignRows.length === 0) foreignRows.push(stateLine("foreign-empty", t("token.state.empty")));
-      return foreignRows;
-    }
-    if (stopServer === null) {
-      // 服务缺席/读取失败：按原文呈现并保留草稿——已保存的停用引用**逐条可
-      // 撤销**（盲审 P2增量：不整组笼统锁死）。
-      return catalogUnavailableRows(t("token.state.readFailed"), kind);
-    }
-    var rows = [];
-    var listed = TOKEN_STOP_ITEMS.filter(function (item) { return item.kind === kind; });
-    // 候选行的成员资格按供应与选择分三类（需求 :423 3.6.2、5.7.13:1008/:1010）：
-    // 可停用候选恒列；`unknown`／读失败照列（:423「目录或运行状态不明时说明原
-    // 因，保留已有选择」）；`absent` 只在当前预设的草稿或已保存选择里有该停用引
-    // 用时列（:423 末段「已由本功能关闭的项仍可找到并撤销停用」＋:1008「先前选
-    // 择的项」）——从未选择且确证未供应的项没有列出依据（U04），不占行，也不与
-    // 可停用候选混排。整栏筛空由下方 `token.state.empty` 收口（:1006）。
-    // 供应态由服务端目录下发：`lib/token-stop.js` 的 `notSupplied` 是当前两预设
-    // 的基线常量（Codex／Claude 委派入口在本包两预设中从不注册）。将来宿主或预
-    // 设确实供应这两项时，须改为按基线行（`toolName` 匹配）判定——设计待办，显
-    // 示层不自行猜测供应，否则需求 :431 要求的能力不会出现。
-    // 「选择」只看当前草稿（`draftStopKeys` 不回退已保存值）：草稿非法或清空按
-    // 无草稿处理（与 `draftEntry` 同一策略），草稿为空对象时当前预设本就无停用
-    // 引用——此时已保存的 absent 行随之不列，是草稿层的呈现，不是已保存值被改
-    // 写；草稿恢复合法且含该引用后行即回来。
-    for (var r = 0; r < listed.length; r += 1) {
-      if (stopItemState(listed[r].id) === "absent"
-        && !Object.prototype.hasOwnProperty.call(
-          draftStopKeys, tokenRefSortKey(TOKEN_STOP_REFS[listed[r].id]))) {
-        continue;
-      }
-      rows.push(stopRowOf(listed[r]));
-    }
-    // 候选表之外的已存引用（旧版目录形态/程序化写入）也要能撤销（盲审第三轮
-    // P2③：撤销全覆盖——按栏排除候选行已承载的键后逐条补列）。
-    var carried = {};
-    for (var c = 0; c < listed.length; c += 1) {
-      carried[tokenRefSortKey(TOKEN_STOP_REFS[listed[c].id])] = true;
-    }
-    rows.push.apply(rows, revocableRefRows(null, kind, carried));
-    if (rows.length === 0) {
-      rows.push(React.createElement("li", { key: "empty", className: "ats-preset-item" },
-        React.createElement("span", { className: "ats-preset-note" }, t("token.state.empty"))));
-    }
-    return rows;
-  }
-  // 应用状态行（需求 5.7.13 表原文；盲审 P1④）：修订只随选择摘要实际变化递增
-  // （以服务端摘要变化为条件），无选择不出「已保存」提示；「旧会话保留旧代」只有
-  // 服务端判定查看者会话驻留旧代（generations.residentOldForViewer）才拼。
-  //
-  // 呈现分两层（TOKEN-REASON-CODE，需求 5.6「说明只出现一份」、5.7.13「提供已知
-  // 原因及可行处理」、5.7.1「不自行补句」）：
-  // - `applicationNotes`：人读事实句，只用需求 5.7.13 核准原文——应用状态（已确认
-  //   新会话／未确认／未能应用）、旧会话保留、会话归属不可确认，以及已核准的诊断
-  //   原因（`TOKEN_DIAGNOSIS_KEYS`）。未知原因不得写成失败，缺核准原文的状态不
-  //   自写补句（登记见设计 9.5 文案交接）。
-  // - `applicationDetails`：技术事实（状态标识与数据），用等宽小字与说明分开，
-  //   不作人读解释——未核准人读句的诊断代码（`[code]`）、无代码诊断的宿主原文、
-  //   `restore=<状态>`、逐会话证据 `applied-evidence`、失败会话计数
-  //   `applied-failed`。原码留作详情，不丢事实。
-  //
-  // 「待专项决定」阶段的暂拟文案**未批准前不渲染**（P2②：待批句冻结）：改用既有键
-  // token.state.applicationUnknown（已保存、尚未确认生效——如实）；
-  // PENDING_DECISION_COPY_APPROVED 置 true 才放开暂拟句（设计 9.5.3 文案交接）。
-  var PENDING_DECISION_COPY_APPROVED = false;
-  var PENDING_DECISION_NOTE = {
-    zh: "已保存并完成独立试装核对；正式切换等待绑定窗口专项决定。（待批文案）",
-    en: "Saved and independently trial-checked; the formal switch awaits the pending decision on the binding window. (wording pending approval)"
-  };
-  // 诊断代码 → 已核准人读句（需求 5.7.13 行「已保存且未确认应用，确实缺少可信试装
-  // 结果；保留原始诊断」）。只登记有核准原文的代码；其余代码按技术事实呈现。
-  var TOKEN_DIAGNOSIS_KEYS = {
-    "trial-evidence-missing": "token.state.trialEvidenceMissing"
-  };
-  // 诊断里的 ASCII 代码（`[a-z0-9-]`）：两语都保留的事实信息。
-  function diagnosticCodes(text) {
-    var codes = [];
-    var pattern = /\[([a-z0-9]+(?:-[a-z0-9]+)*)\]/g;
-    var match;
-    while ((match = pattern.exec(text)) !== null) {
-      if (codes.indexOf(match[1]) === -1) codes.push(match[1]);
-    }
-    return codes;
-  }
-  var applicationNotes = [];
-  var applicationDetails = [];
-  if (stopServer !== null && stopServer.application !== undefined
-    && typeof stopServer.application === "object"
-    && (stopServer.application.savedRevision ?? 0) > 0) {
-    var app = stopServer.application;
-    if (app.status === "confirmed" && app.appliedRevision !== undefined
-      && app.appliedRevision === app.savedRevision) {
-      // 十轮复审 P2（十一轮并入）：「新会话已应用」只在投影携带 appliedRevision
-      //（RPC 侧已按在册代校验——代不匹配的 confirmed 投影为 unconfirmed 且不带
-      // appliedRevision）时显示——求值序号≠在册代标记的混代回执不冒充已应用。
-      applicationNotes.push(t("token.state.newSessionsConfirmed"));
-      if (stopServer.generations !== null && typeof stopServer.generations === "object"
-        && stopServer.generations.residentOldForViewer === true) {
-        // 可信会话关联在场（服务端判定查看者会话驻留旧代）⇒ 有据显示
-        // 「此会话仍按原配置」（不冒认：总体 confirmed 不推断每个查看者）。
-        applicationNotes.push(t("token.state.oldSession"));
-      } else {
-        // TOKEN-STOP-VIEWER-022：rc.5 设置状态请求不带会话身份
-        //（RemoteInvocation 仅 peer.id／principal，设计 §9.5.1 查看者身份缺口；
-        // dsh-settings 无会话载体，022 线源码核实）——总体 confirmed 不推断查看
-        // 者会话已切换，明确标记会话归属不可确认（不再只靠「不显示」保守）。
-        applicationNotes.push(t("token.sessionUnconfirmed"));
-      }
-    } else if (app.status === "confirmed") {
-      applicationNotes.push(t("token.state.applicationUnknown"));
-    } else if (app.status === "failed") {
-      applicationNotes.push(t("token.state.applicationFailed"));
-    } else if (app.status === "pending-decision" && PENDING_DECISION_COPY_APPROVED) {
-      applicationNotes.push(t("token.state.disabled") === "已停用"
-        ? PENDING_DECISION_NOTE.zh : PENDING_DECISION_NOTE.en);
-    } else {
-      // 八轮P1①：session-restricted（deny 候选只证会话层——整组不可证）等其余
-      // 状态走本键（已保存、尚未确认生效——如实）；不出现「新会话将使用更新后
-      // 的工具与插件」（那行只在真实整组 confirmed 时拼）。
-      applicationNotes.push(t("token.state.applicationUnknown"));
-    }
-    var appDiagnostic = typeof app.diagnostic === "string" ? app.diagnostic : "";
-    // 待批冻结（五轮返修⑦完整冻结）：pending-decision 未批准期间，服务端诊断
-    // 的暂拟两语原文**两种界面都不追加**——改用上方既有键；诊断代码作为技术事实
-    // 照常保留失败/恢复标识。
-    var diagnosticFrozen = app.status === "pending-decision" && !PENDING_DECISION_COPY_APPROVED;
-    var diagnosticHasCjk = /[\u4e00-\u9fff]/.test(appDiagnostic);
-    var uiIsZh = t("token.state.disabled") === "已停用";
-    var diagnosticCodeList = diagnosticCodes(appDiagnostic);
-    var unmappedCodes = [];
-    for (var codeIndex = 0; codeIndex < diagnosticCodeList.length; codeIndex += 1) {
-      var diagnosisKey = TOKEN_DIAGNOSIS_KEYS[diagnosticCodeList[codeIndex]];
-      if (diagnosisKey === undefined || diagnosticFrozen) {
-        unmappedCodes.push(diagnosticCodeList[codeIndex]);
-      } else {
-        // 多状态并存时逐条给已核准事实句（同句去重）；不再把混着别的状态的原始
-        // 诊断整段塞进普通文字。
-        var diagnosisText = t(diagnosisKey);
-        if (applicationNotes.indexOf(diagnosisText) === -1) applicationNotes.push(diagnosisText);
-      }
-    }
-    if (unmappedCodes.length > 0) {
-      applicationDetails.push(unmappedCodes.map(function (code) {
-        return "[" + code + "]";
-      }).join(" "));
-    } else if (appDiagnostic !== "" && diagnosticCodeList.length === 0) {
-      // 无代码诊断：宿主原文按原始数据保留（单行化）；含 CJK 的原文不进英文界面
-      // （与既有口径一致——两语界面混排同一份原文不可控）。
-      if (!diagnosticHasCjk || uiIsZh) {
-        applicationDetails.push(appDiagnostic.replace(/\s+/g, " "));
-      }
-    }
-    if (app.restore !== null && typeof app.restore === "object"
-      && typeof app.restore.status === "string" && app.restore.status !== "restored") {
-      // 恢复未确认/失败：词典没有人读原文（待批），以结构状态作技术事实。
-      applicationDetails.push("restore=" + app.restore.status);
-    }
-  }
-  // 六轮③：逐会话运行证据消费（appliedEvidence——服务端按会话归属下发的
-  // 「该会话限制已挂」证据）：技术事实行（词典冻结——不新增人读键，两语一致），
-  // 只列实际挂上的会话与工具，不冒充「整组已生效」。
-  if (stopServer !== null && Array.isArray(stopServer.appliedEvidence)
-    && stopServer.appliedEvidence.length > 0) {
-    var evidenceParts = [];
-    for (var evIndex = 0; evIndex < stopServer.appliedEvidence.length; evIndex += 1) {
-      var evidence = stopServer.appliedEvidence[evIndex];
-      if (evidence === null || typeof evidence !== "object" || !Array.isArray(evidence.applied)) continue;
-      evidenceParts.push((typeof evidence.sessionId === "string" && evidence.sessionId !== ""
-        ? evidence.sessionId : "unknown-session") + ":" + evidence.applied.join(","));
-    }
-    if (evidenceParts.length > 0) {
-      applicationDetails.push("applied-evidence " + evidenceParts.join(" | "));
-    }
-  }
-  // 七轮②：绑定 Agent 失败计数（restrictFailedSessions——任一失败 ⇒ 预设级不
-  // 冒充 stopped）：技术事实行（词典冻结），呈现失败会话数；人读句待需求核准
-  // （设计 9.5 文案交接），行级结论留部分/未知由服务端口径承担。
-  if (stopServer !== null && typeof stopServer.restrictFailedSessions === "number"
-    && stopServer.restrictFailedSessions > 0) {
-    applicationDetails.push("applied-failed " + stopServer.restrictFailedSessions);
-  }
-  // 持久坏值标出（设计 §5.2/§5.3）：Token 形状无批准原因原文，只给原值行与
-  // 块级 aria-invalid（不借用其他原因句）；块级标记与保存区阻止清单同源——
-  // 下一值仍不合法才标出，原值行按服务端回执去留。
-  var tokenIssue = state.issueByKey !== undefined ? state.issueByKey.tokenPresetChoices : undefined;
-  var tokenNeedsFix = tokenIssue === undefined ? undefined
-    : tokenIssue.rawReadable === false ? t("needsFixUnreadable")
-      : t("needsFixValue").replace("{原值}", rawDisplayText(tokenIssue.raw));
-  var tokenFactId = id + "-fact";
-  var tokenBlockInvalid = fieldState.invalid === true
-    || persistentBlockedOf(state, "tokenPresetChoices")
-    || corruptFieldMark(state, "tokenPresetChoices");
-  return React.createElement("div", {
-    className: "ats-enum-field", key: "tokenPresetChoices",
-    id: id, tabIndex: -1,
-    role: "group",
-    "aria-label": t("preset.chooseEntry"),
-    "aria-describedby": tokenNeedsFix === undefined ? messageId : tokenFactId + " " + messageId,
-    "aria-invalid": tokenBlockInvalid ? true : undefined
-  },
-    React.createElement("div", { className: "ats-enum-head" },
-      React.createElement("span", { className: "ats-enum-labelGroup" },
-        React.createElement("label", {
-          className: "ats-enum-label", htmlFor: id + "-preset"
-        }, t("preset.chooseEntry"))),
-      React.createElement("span", { className: "ats-enum-badges" },
-        fieldState.overridden === true && !pendingRemoval
-          ? React.createElement(P.Tag, { tone: "neutral" }, t("overridden")) : null,
-        fieldState.overridden === true && !pendingRemoval
-          ? React.createElement("button", {
-            type: "button", className: "ats-enum-reset", disabled: disabled,
-            onClick: function () { actions.resetField("tokenPresetChoices"); }
-          }, t("reset")) : null,
-        pendingRemoval
-          ? React.createElement("span", { className: "ats-group-mark" }, t("pendingRemoval")) : null),
-      React.createElement("button", {
-        type: "button", className: "ats-enum-reset",
-        disabled: catalogState.status === "loading",
-        onClick: function () { props.catalog.load(); }
-      }, t("preset.refresh"))),
-    tokenNeedsFix === undefined ? null : React.createElement("p", {
-      id: tokenFactId, className: "ats-enum-message ats-field-fact"
-    }, tokenNeedsFix),
-    React.createElement("select", {
-      id: id + "-preset",
-      className: "ats-enum-select",
-      "aria-describedby": tokenNeedsFix === undefined ? messageId : tokenFactId + " " + messageId,
-      value: current,
-      disabled: disabled || candidateIds.length === 0,
-      onChange: function (event) { setEditing(event.target.value); }
-    }, candidateIds.map(function (presetId) {
-      var name;
-      if (catalogState.status === "ready") {
-        for (var c = 0; c < catalogState.items.length; c += 1) {
-          if (catalogState.items[c].id === presetId) name = catalogState.items[c].name;
-        }
-      }
-      return React.createElement("option", { key: presetId, value: presetId },
-        name !== undefined && name !== presetId ? name + "（" + presetId + "）" : presetId);
-    })),
-    React.createElement("p", { id: messageId, className: "ats-enum-message" },
-      (hint !== undefined ? hint + "\n" : "")
-      + (effectiveIds.length > 0
-        ? t("preset.effectiveList").replace("{预设列表}", presetSummaryNames(catalogState, effectiveIds).join(", "))
-        : t("preset.noneBound")),
-      draftSummary === null ? null : React.createElement("br", null),
-      draftSummary === null ? null : React.createElement("span", { className: "ats-sec-input" }, draftSummary)),
-    candidateIds.length === 0
-      ? React.createElement("p", { className: "ats-enum-message" }, t("preset.empty"))
-      : React.createElement("div", { className: "ats-group" },
-        React.createElement("button", {
-          type: "button", className: "ats-subgroup-head",
-          "aria-expanded": guidanceOpen ? "true" : "false",
-          "aria-controls": id + "-guidance",
-          onClick: function () { setGuidanceOpen(!guidanceOpen); }
-        },
-          groupChevron(),
-          React.createElement("span", { className: "ats-subgroup-title" }, t("token.group.guidance"))),
-        guidanceOpen ? React.createElement("div", { id: id + "-guidance", className: "ats-group-region" },
-          React.createElement("ul", { className: "ats-preset-list" }, TOKEN_GUIDANCE_IDS.map(function (gid) {
-            var rowId = id + "-" + gid;
-            var checked = guidanceIndex[gid] === true;
-            var open = previewOpen[gid] === true;
-            var label = t("token.guidance." + gid + ".label");
-            var original = DICTIONARIES[previewLang]["token.guidance." + gid];
-            return React.createElement("li", { key: gid, className: "ats-preset-item" },
-              React.createElement("button", {
-                type: "button", role: "switch", id: rowId,
-                className: "ats-switch",
-                "aria-checked": checked,
-                "aria-label": label,
-                disabled: disabled,
-                onClick: function () { toggleDiscipline(gid, !checked); }
-              }, React.createElement("span", { className: "ats-switch-thumb" })),
-              React.createElement("label", { htmlFor: rowId }, label),
-              React.createElement("button", {
-                type: "button", className: "ats-enum-reset",
-                "aria-expanded": open,
-                "aria-controls": rowId + "-preview",
-                onClick: function () {
-                  var next = {}; next[gid] = !open; setPreviewOpen(next);
-                }
-              }, t("token.preview.open")),
-              open ? React.createElement("div", {
-                id: rowId + "-preview", className: "ats-preset-note"
-              },
-                React.createElement("p", null, t("token.preview.hint")),
-                previewUnsaved ? React.createElement("p", {
-                  className: "ats-group-mark"
-                }, t("token.preview.unsavedLanguage")) : null,
-                React.createElement("p", null, original)) : null);
-          }))) : null,
-        React.createElement("button", {
-          type: "button", className: "ats-subgroup-head",
-          "aria-expanded": stopOpen ? "true" : "false",
-          "aria-controls": id + "-stop",
-          onClick: function () { setStopOpen(!stopOpen); }
-        },
-          groupChevron(),
-          React.createElement("span", { className: "ats-subgroup-title" }, t("token.group.toolsAndPlugins"))),
-        stopOpen ? React.createElement("div", { id: id + "-stop", className: "ats-group-region" },
-          // 人读事实句（需求 5.7.13 核准原文）逐段呈现；技术事实（原码/状态
-          // 标识/数据）另用等宽小字，不与说明混成一段（TOKEN-REASON-CODE）。
-          // `concat` 让两段列表展开为同一层子节点（不嵌套数组）。
-          [].concat(
-            applicationNotes.map(function (note, noteIndex) {
-              return React.createElement("p", {
-                key: "app-note-" + noteIndex, className: "ats-preset-note"
-              }, note);
-            }),
-            applicationDetails.map(function (detail, detailIndex) {
-              return React.createElement("p", {
-                key: "app-detail-" + detailIndex, className: "ats-preset-id"
-              }, detail);
-            }),
-            [
-              React.createElement("p", {
-                key: "plug-head", className: "ats-enum-label"
-              }, t("token.group.nativePlugins")),
-              React.createElement("ul", {
-                key: "plug-list", className: "ats-preset-list"
-              }, stopRows("plugin")),
-              React.createElement("p", {
-                key: "tool-head", className: "ats-enum-label"
-              }, t("token.group.nativeTools")),
-              React.createElement("ul", {
-                key: "tool-list", className: "ats-preset-list"
-              }, stopRows("tool")),
-              React.createElement("button", {
-                key: "stop-refresh", type: "button", className: "ats-enum-reset",
-                disabled: tokenStopState.status === "loading",
-                onClick: function () { tokenStopModel.load(); }
-              }, t("preset.refresh"))
-            ])) : null));
-}
-
-/**
- * 异常预设条目的诊断详情（需求 5.7.6「查看详情」行）：默认只显装载失败标记，
- * 展开后「原因：{原因}」原样透传宿主诊断（不空填、不改写）。开合是组件局部
- * state（与字段帮助同款状态隔离）。
- *
- * @param {object} props - `{reason, t}`。
- * @returns {object} React 元素。
- */
 function BrokenDetails(props) {
   var t = props.t;
-  var openState = React.useState(false);
-  var open = openState[0];
-  var setOpen = openState[1];
-  return React.createElement(React.Fragment, null,
-    " ",
-    React.createElement("button", {
-      type: "button", className: "ats-enum-reset",
-      "aria-expanded": open,
-      onClick: function () { setOpen(!open); }
-    }, t("preset.viewDetails")),
-    open ? React.createElement("span", { className: "ats-preset-note" },
-      " ", t("preset.reason").replace("{原因}", props.reason)) : null);
+  return React.createElement(React.Fragment, null, " ",
+    React.createElement(WhyDetails, {
+      controlsId: props.controlsId ?? "ats-broken",
+      label: t("preset.viewDetails"), nameLabel: t("preset.viewDetails"),
+      regionClassName: "ats-preset-note",
+      lines: [t("preset.reason").replace("{原因}", props.reason)]
+    }));
 }
 
 /**
  * 渲染一个单值字段的 `FieldShell` 节点（原 makeFieldNodes 的逐字段体抽出，
- * 供七组装配与保存区清单复用——设计 §5.5）。`id = "plugin-config-" + key`；
+ * 供八组装配与保存区清单复用——设计 §5.5）。`id = "plugin-config-" + key`；
  * 毫秒字段的说明行带秒数读数（读数与说明文字解耦，见 composeHint）。帮助与
  * 说明走缺键回退（`resolveCopy`）：缺席/裸键名时按钮/说明文字退场（毫秒读数
  * 不退场）。徽标位新增「暂存清除」形态：用户层覆盖在场且官方 plan 含该字段
@@ -3795,34 +3729,51 @@ function BrokenDetails(props) {
  * @param {object} field - FIELDS 表项。
  * @returns {object} FieldShell 元素。
  */
-function fieldNodeOf(state, model, t, field) {
+function fieldNodeOf(state, model, t, field, suppressShared) {
   var actions = model.actions();
   var fieldState = state.fields[field.key];
   var id = "plugin-config-" + field.key;
   // 生效段只取运行时快照（READOUT-01／需求 5.4 行 632）：非 ready 或 settings
   // 缺席时传 undefined，由 composeHint 显示「未知」；不读 describe 持久值。
-  // 降级期**全部**字段都渲染生效读数，非降级期只有毫秒字段（与既有读数面一致）。
+  // 降级期**全部**字段都渲染生效读数；非降级期毫秒字段与 `maxResultChars`
+  // 常显（需求 5.4 第 635 行「平时显示一个生效值」——数值输入框一旦有草稿，
+  // 框内文字就不再是生效值，须由读数行补上）；开关、枚举与文本字段只在有
+  // 草稿时显示（没有草稿时控件本身就是生效值）。
   var runtime = state.runtime;
   var runtimeReady = runtime !== undefined && runtime !== null && runtime.status === "ready"
     && runtime.settings !== null && typeof runtime.settings === "object";
-  var showEffective = runtimeReady && runtime.degraded !== null
-    && runtime.degraded !== undefined && runtime.degraded !== "none";
-  var runtimeValue = runtimeReady ? runtime.settings[field.key] : undefined;
-  var effectiveValue = field.ms === true || showEffective ? runtimeValue : undefined;
-  // 有草稿 ≡ 官方 plan 含该字段条目（set／unset／无 op 的非法条目）。
-  var hasDraft = state.planEntries !== undefined
-    && Object.prototype.hasOwnProperty.call(state.planEntries, field.key);
-  var hint = composeHint(t, field, effectiveValue, fieldState.text, hasDraft, showEffective);
+  var runtimeValue = runtimeReady ? state.effective[field.key] : undefined;
+  var showEffective = fieldState.emptyInput || runtimeValue === undefined || !runtime.confirmed || (runtimeReady && runtime.degraded !== null
+    && runtime.degraded !== undefined && runtime.degraded !== "none");
+  var inherited = state.planEntries[field.key] === "unset" || (state.clearRoot && !state.planEntries[field.key]);
+  var hasDraft = inherited ? !state.previewPending : !!state.planEntries[field.key];
+  var effectiveValue = field.ms === true || field.key === "maxResultChars" || showEffective
+    || (hasDraft && isPlainValueField(field)) ? runtimeValue : undefined;
+  // 覆盖徽标只认用户层字段是否存在（需求 5.4 第 634 行「覆盖依据是用户层是否保存了
+  // 该字段，不按值是否恰好等于默认判断」）：官方 `field().overridden` 在草稿阶段就会
+  // 变化，按它渲染会让未保存草稿或改回原值后的字段冒出自定义标记。`userHas`
+  // 来自快照的 user 层键集，保存前不受草稿影响。
+  var overridden = state.userHas[field.key] === true;
+  var displayText = fieldState.text;
+  var readout = inherited && hasDraft ? String(state.nextValue[field.key] ?? "") : displayText;
+  var hint = composeHint(t, field, effectiveValue, readout, hasDraft, showEffective);
+  // 留空说明（设计 6.7）：文本与数值框留空、没有暂存任何修改时，在说明行之后加
+  // 「此项没有自定义值，留空不会保存修改。」——交给 FieldShell 的 extraHint 单独成段，
+  // 不并入读数段；有暂存清除（planEntries 含该键）时不加。开关、枚举没有留空状态。
+  var blankable = field.options === undefined && !field.flag
+    && (field.ms === true || field.key === "maxResultChars" || isPlainValueField(field));
+  var extraHint = blankable && fieldState.emptyInput === true
+    && (state.planEntries === undefined || state.planEntries[field.key] === undefined)
+    ? t("blankNoChange") : null;
   var label = t(field.label);
   var help = resolveCopy(t, "help." + field.key);
+  if (field.key === "jobKind" && policyOf(state, ["settings", field.key]).canUnset === false) help = t("help.jobKind.noClear");
   var helpA11y = help === undefined ? undefined
     : t("help.a11yName").replace("{名称}", label);
   // 暂存清除（设计 §4.6／§8.3）：用户层覆盖在场（userHas）且官方 plan 含该字段
   // 的 unset 条目——两条清除路径（resetField 按钮／键入空文本）都产生 unset；
   // 开关/枚举点按钮同样产生（5.7.4 不限字段类型）。
-  var pendingRemoval = state.userHas[field.key] === true
-    && state.planEntries !== undefined
-    && state.planEntries[field.key] === "unset";
+  var pendingRemoval = state.planEntries[field.key] === "unset";
   // 持久坏值标出（设计 §5.2/§5.3）：issue 标记与保存区阻止清单同源——下一值
   // 仍不合法时控件 aria-invalid、原因行按批准原文渲染（没有原文的类别不渲染
   // 原因行）；用户改成合法草稿后两者退场，草稿非法走草稿错误。「需修复的原值」
@@ -3837,11 +3788,15 @@ function fieldNodeOf(state, model, t, field) {
   // 整体损坏的显示标记（设计 §5.2）：持久层不可用，没有草稿的字段统一标出；
   // 合法草稿同样让位。
   var corruptMark = corruptFieldMark(state, field.key);
+  var path = ["settings", field.key];
+  var policy = policyOf(state, path);
   return React.createElement(FieldShell, {
     key: field.key,
     fieldKey: field.key, id: id, label: label,
-    hint: hint, help: help, helpA11y: helpA11y,
-    overridden: fieldState.overridden, overriddenLabel: t("overridden"),
+    controls: itemControls(state, t, actions, path, label, undefined, suppressShared),
+    policyId: pathId(path),
+    hint: hint, extraHint: extraHint, help: help, helpA11y: helpA11y,
+    overridden: overridden, overriddenLabel: t("overridden"),
     pendingRemoval: pendingRemoval, pendingRemovalLabel: t("pendingRemoval"),
     resetLabel: t("reset"),
     invalid: fieldState.invalid === true || chainHitOf(state, field.key) !== null
@@ -3854,7 +3809,8 @@ function fieldNodeOf(state, model, t, field) {
     options: field.options,
     optionLabel: field.options === undefined ? undefined
       : function (option) { return t("opt." + field.key + "." + option); },
-    disabled: !state.shell.writable, text: fieldState.text,
+    disabled: !state.shell.writable || policy.canSet === false,
+    text: displayText,
     onEdit: function (text) { actions.edit(field.key, text); },
     onReset: function () { actions.resetField(field.key); }
   });
@@ -3884,11 +3840,11 @@ function listReasonOf(t, kind) {
  * 字段的非法原因（设计 §5.2）：只返回**有批准原文**的类别，其余返回 undefined
  * ——调用方不渲染空原因行、也不拿原值行冒充原因。三段优先序（与保存区阻止
  * 清单同源）：
- * - 草稿非法：数值按整数性／越上界／低于下界／非数字；名单与 Token 无批准原文；
+ * - 草稿非法：数值按整数性／越上界／低于下界／非数字；名单与工作指引无批准原文；
  * - 持久坏值且下一值仍不合法：条目取服务端回执的 issue（启动明细带 `raw`／
  *   `peers`），RPC 未就绪时取页面侧下一值的同名条目——`range` 按原值落界并带
  *   单位，`type` 数值按整数性／非数字，枚举／布尔／provider／jobKind 非字符串
- *   与 Token 形状无原文；`conflict` 给 `invalidPair.<左字段>`；`jobKindEmpty`
+ *   与工作指引形状无原文；`conflict` 给 `invalidPair.<左字段>`；`jobKindEmpty`
  *   与名单三类各有原文。用户改成合法草稿后下一值合法，本段不成立（原因行退场）；
  * - 草稿链式违例（左值字段命中）给 `invalidPair.<键>`；都不命中返回 undefined。
  * @param {object} state - 投影状态。
@@ -3902,18 +3858,24 @@ function reasonOf(state, t, field) {
   var pairHit = chainHitOf(state, field.key);
   if (fieldState !== undefined && fieldState.invalid === true) {
     if (!isNumericField(field)) return undefined;
-    if (INTEGER_FIELDS[field.key] === true) return t("invalidInteger");
     var draftNum = draftNumber(state, field.key);
-    if (draftNum !== null && draftNum > FIELD_MAX[field.key]) {
+    var intOnly = INTEGER_FIELDS[field.key] === true;
+    // 非数字草稿给「请输入有效数字」；整数字段的非整数草稿优先给正整数原因
+    // （5.7.4 两档并存时按草稿形态取更具体的一档）；能解析成数字的草稿先判
+    // 上下界——1000001 是整数，给「不能大于 1000000」而不是「请输入正整数」。
+    if (draftNum === null) return t("invalidNumber");
+    if (intOnly && !Number.isInteger(draftNum)) return t("invalidInteger");
+    if (draftNum > FIELD_MAX[field.key]) {
       return t("invalidRange").replace("{最大值}", boundTextOf(t, field, FIELD_MAX[field.key]));
     }
-    if (draftNum !== null && FIELD_MIN[field.key] !== undefined && draftNum < FIELD_MIN[field.key]) {
+    if (FIELD_MIN[field.key] !== undefined && draftNum < FIELD_MIN[field.key]) {
       return t("invalidBelow").replace("{最小值}", boundTextOf(t, field, FIELD_MIN[field.key]));
     }
-    return t("invalidNumber");
+    return intOnly ? t("invalidInteger") : t("invalidNumber");
   }
   if (persistentBlockedOf(state, field.key)) {
-    var source = issue !== undefined ? issue : nextIssueOf(state, field.key);
+    var source = state.clearRoot || state.planEntries?.[field.key] || issue?.kind === "conflict"
+      ? nextIssueOf(state, field.key) : issue ?? nextIssueOf(state, field.key);
     if (source !== undefined) return issueReasonText(t, field, source);
   }
   if (pairHit !== null) {
@@ -3936,10 +3898,11 @@ function issueReasonText(t, field, issue) {
   if (issue === null || typeof issue !== "object") return undefined;
   if (issue.kind === "conflict") {
     var peer = Array.isArray(issue.peers) && issue.peers.length > 0 ? issue.peers[0] : undefined;
-    if (peer === undefined) return undefined;
-    return t("invalidPair." + field.key)
-      .replace("{较小字段}", t(field.label))
-      .replace("{较大字段}", t(peer));
+    var pair = CHAIN_PAIRS.find(function (keys) { return keys.includes(field.key) && keys.includes(peer); });
+    if (!pair) return undefined;
+    return t("invalidPair." + pair[0])
+      .replace("{较小字段}", t(FIELD_BY_KEY[pair[0]].label))
+      .replace("{较大字段}", t(FIELD_BY_KEY[pair[1]].label));
   }
   if (issue.kind === "range") {
     if (typeof issue.raw === "number" && issue.raw > FIELD_MAX[field.key]) {
@@ -3951,15 +3914,27 @@ function issueReasonText(t, field, issue) {
     }
     return isNumericField(field) ? t("invalidNumber") : undefined;
   }
+  if (field.guidance) {
+    return (issue.rawReadable !== false && guidanceToolsProblem(issue.raw, t)) || t("group.invalid");
+  }
   if (issue.kind === "type") {
-    if (!isNumericField(field)) return undefined;
-    return INTEGER_FIELDS[field.key] === true ? t("invalidInteger") : t("invalidNumber");
+    if (field.options) return enumReason(t, field.options);
+    if (field.flag) return t("invalidBoolean");
+    if (field.key === "jobKind") return t("invalidNonempty");
+    if (field.key === "subagentProvider") return t("invalidText");
+    if (!isNumericField(field)) return t("group.invalid");
+    return INTEGER_FIELDS[field.key] === true && typeof issue.raw === "number"
+      ? t("invalidInteger") : t("invalidNumber");
   }
   if (issue.kind === "jobKindEmpty") return t("invalidJobKindEmpty");
   if (issue.kind === "list" || issue.kind === "emptyId" || issue.kind === "duplicateId") {
     return listReasonOf(t, issue.kind);
   }
-  return undefined;
+  return t("group.invalid");
+}
+
+function enumReason(t, options) {
+  return t("invalidEnum").replace("{可选值}", options.join(", "));
 }
 
 /** 组（含子组与绑定块）的字段键集——组级标记与「转到第一个错误」的映射源。 */
@@ -3967,7 +3942,7 @@ function groupFieldKeys(group) {
   var keys = group.fields === undefined ? [] : group.fields.slice();
   if (group.sub !== undefined) keys = keys.concat(group.sub.fields);
   if (group.binding === true) keys.push("boundPresets");
-  if (group.token === true) keys.push("tokenPresetChoices");
+  if (group.key === "guidanceAndTools") keys.push("guidanceAndTools");
   return keys;
 }
 
@@ -3993,15 +3968,16 @@ var FIELD_SUBGROUP_OF = {};
  * 组级标记（设计 §5.5）：「有未保存修改」（组内任一字段有合法或非法草稿——
  * 按卡片层的已接受基线比对，见 createCardModel）与「有设置需要修正」（组内
  * 任一字段 invalid 或链式违例叠加）。标记是文本徽标，不依赖颜色单独可辨，
- * 展开时常驻标题行、收起时是唯一的组内状态入口。两枚标记用宿主 `P.Tag`
- *（`neutral`／`warning`）——自绘 pill 的底色与展开态/hover 组头底色同值，
- * 五个默认展开组里会互相吞掉；字段级的「保存后将移除自定义值」标记仍用
- * 自绘 `.ats-group-mark`。
+ * 展开时常驻标题行、收起时是唯一的组内状态入口。「有未保存修改」用宿主
+ * `P.Tag`（`neutral`）；「有设置需要修正」自绘 `.ats-group-invalid`（浅色底上
+ * 宿主 `warning` 色调对比不足，见样式表注释）——自绘 pill 的底色与展开态/hover
+ * 组头底色同值，五个默认展开组里会互相吞掉，故两者都不复用字段级的
+ * `.ats-group-mark`；「保存后将移除自定义值」仍用该自绘标记。
  */
 function groupStatus(state, keys) {
   var unsaved = false;
   var invalid = false;
-  if (state.corrupt === true) invalid = true;
+  if (state.corrupt === true && !state.clearRoot && keys.some(function (key) { return corruptFieldMark(state, key); })) invalid = true;
   for (var i = 0; i < keys.length; i += 1) {
     var key = keys[i];
     if (state.fieldDirty !== undefined && state.fieldDirty[key] === true) unsaved = true;
@@ -4010,7 +3986,7 @@ function groupStatus(state, keys) {
     if (chainHitOf(state, key) !== null) invalid = true;
     // 组级「有设置需要修正」也覆盖持久坏值（设计 §5.2）：与保存区阻止清单同源
     // ——下一值仍不合法才亮，用户改成合法草稿后随之退场。
-    if (persistentBlockedOf(state, key)) invalid = true;
+    if (persistentBlockedOf(state, key) || state.restricted?.some(function (item) { return item.field === key; })) invalid = true;
   }
   return { unsaved: unsaved, invalid: invalid };
 }
@@ -4019,7 +3995,7 @@ function groupStatus(state, keys) {
  * 的 12px 用法，冻结模块表未导出该图标时保留手写 SVG）。旋转只由 CSS 按
  * `aria-expanded` 驱动：收起 -90°（朝右）、展开 0°（朝下）——与宿主设置组一致；
  * `prefers-reduced-motion` 下不做旋转过渡；箭头 `aria-hidden`，开合语义由按钮的
- * `aria-expanded` 承担。组头、子组头与 Token 块内折叠行共用。 */
+ * `aria-expanded` 承担。组头、子组头与工作指引块内折叠行共用。 */
 function groupChevron() {
   return React.createElement("span", {
     className: "ats-group-chevron", "aria-hidden": "true"
@@ -4032,7 +4008,7 @@ function groupChevron() {
 }
 
 /**
- * 七组渐进披露的组壳（设计 §5.5）：组标题行＝折叠按钮（`type="button"`、
+ * 八组渐进披露的组壳（设计 §5.5）：组标题行＝折叠按钮（`type="button"`、
  * `aria-expanded`、`aria-controls` 关联组 region、可访问名称＝组标题词典键）
  * ＋组级标记＋展开指示箭头；组级帮助（`groupHelp`——命令与等待组 `help.commands`
  * 默认展开、发送给 Agent 的内容组 `help.agentContent` 默认收起；带圈问号、开合
@@ -4070,22 +4046,26 @@ function GroupShell(props) {
         onClick: props.onToggle
       },
         groupChevron(),
-        React.createElement("span", { className: "ats-group-title" }, groupTitle),
+        React.createElement("span", { className: "ats-group-title", id: regionId + "-title" }, groupTitle),
         props.status.unsaved === true || props.status.invalid === true
           ? React.createElement("span", { className: "ats-group-marks" },
             props.status.unsaved === true
               ? React.createElement(P.Tag, { tone: "neutral" }, t("group.unsaved")) : null,
             props.status.invalid === true
-              ? React.createElement(P.Tag, { tone: "warning" }, t("group.invalid")) : null)
+              ? React.createElement("span", { className: "ats-group-invalid" }, t("group.invalid")) : null)
           : null),
-      groupHelp === undefined ? null : React.createElement("button", {
-        type: "button",
-        className: "ats-help-button",
-        "aria-label": helpA11y,
-        "aria-expanded": helpOpen,
-        "aria-controls": helpId,
-        onClick: function () { setHelpOpen(!helpOpen); }
-      }, React.createElement(P.IconQuestionOutlineRegular, { size: 14 }))),
+      groupHelp === undefined ? null : (function () {
+        var toggle = helpToggle(helpOpen, setHelpOpen);
+        return React.createElement("button", {
+          type: "button",
+          className: "ats-help-button",
+          "aria-label": helpA11y,
+          "aria-expanded": helpOpen,
+          "aria-controls": helpId,
+          onClick: toggle.onClick,
+          onKeyDown: toggle.onKeyDown
+        }, React.createElement(P.IconQuestionOutlineRegular, { size: 14 }));
+      })()),
     helpOpen && groupHelp !== undefined ? React.createElement("div", {
       id: helpId, role: "region", "aria-label": helpA11y,
       className: "ats-help-region ats-group-help"
@@ -4124,48 +4104,65 @@ function SubgroupShell(props) {
 
 /**
  * 按八组装配表单主体（设计 §5.5：makeFieldNodes 平铺列表改为按组装配）。
- * 绑定组的内容是 `PresetBindingBlock` 整块；Token 优化组是开关字段序列加
- * `TokenChoicesBlock` 整块；目标继续组是开关字段加授权未知提示行
+ * 绑定组的内容是 `PresetBindingBlock` 整块；工作指引与工具组是
+ * `GuidanceToolsBlock` 整块；目标继续组是开关字段加授权未知提示行
  * （`goal.authUnknown`，按状态快照现值）；其余组为 `FieldShell` 字段序列，
  * 待答组尾部嵌「等待与加时」子组。
  *
  * @param {object} state - 投影状态。
  * @param {object} model - 模型实例。
  * @param {Function} t - 文案函数。
- * @param {object} ui - `{isOpen, onToggle, catalog, goalAuthState}`——开合态
- *   读取/翻转、目录模型与目标继续授权状态快照。
+ * @param {object} ui - 分组开合、预设目录、刷新和跳转操作。
  * @returns {object[]} 八个组元素（顺序 = FIELD_GROUPS = 需求 5.5 顺序）。
  */
+function sharedSettingsFields(state, keys) {
+  if (!Array.isArray(keys) || keys.length < 2) return [];
+  var shared = keys.filter(function (key) {
+    var policy = policyOf(state, ["settings", key]);
+    return policy.writeLayer === "home" && (policy.canSet || policy.canUnset);
+  });
+  return shared.length === keys.length ? shared : [];
+}
 function makeGroupNodes(state, model, t, ui) {
   return FIELD_GROUPS.map(function (group) {
     var status = groupStatus(state, groupFieldKeys(group));
     var children;
     if (group.binding === true) {
       children = React.createElement(PresetBindingBlock, {
-        key: "boundPresets", state: state, model: model, t: t, catalog: ui.catalog
+        key: "boundPresets", state: state, model: model, t: t, catalog: ui.catalog, refresh: ui.refresh
       });
     } else {
-      children = group.fields.map(function (key) {
-        return fieldNodeOf(state, model, t, FIELD_BY_KEY[key]);
-      });
-      if (group.token === true) {
-        children.push(React.createElement(TokenChoicesBlock, {
-          key: "tokenPresetChoices", state: state, model: model, t: t, catalog: ui.catalog,
-          tokenStop: ui.tokenStop
+      var groupShared = sharedSettingsFields(state, group.fields);
+      children = groupShared.length > 0
+        ? [React.createElement("p", { key: "shared-group", className: "ats-group-note" }, t("split.sharedGroup"))]
+        : [];
+      for (var gi = 0; gi < group.fields.length; gi += 1) {
+        children.push(fieldNodeOf(state, model, t, FIELD_BY_KEY[group.fields[gi]], groupShared.length > 0));
+      }
+      if (group.key === "guidanceAndTools") {
+        children.push(React.createElement(GuidanceToolsBlock, {
+          key: "guidanceAndTools", state: state, model: model, t: t, catalog: ui.catalog, jump: ui.jump
         }));
       }
-      if (group.goal === true) {
-        var goalNote = makeGoalAuthNoteNode(t, ui.goalAuthState);
-        if (goalNote !== null) children.push(goalNote);
+      // 读取失败不代表服务端已判定开关未知。
+      if (group.goal && state.runtime?.status === "ready" && state.runtime.goalConfirmed === false) {
+        children.push(React.createElement("p", {
+          key: "goal-auth-unknown", className: "ats-group-note", role: "status"
+        }, t("goal.authUnknown")));
       }
       if (group.sub !== undefined) {
+        var subShared = sharedSettingsFields(state, group.sub.fields);
+        var subChildren = subShared.length > 0
+          ? [React.createElement("p", { key: "shared-group-sub", className: "ats-group-note" }, t("split.sharedGroup"))]
+          : [];
+        for (var si = 0; si < group.sub.fields.length; si += 1) {
+          subChildren.push(fieldNodeOf(state, model, t, FIELD_BY_KEY[group.sub.fields[si]], subShared.length > 0));
+        }
         children.push(React.createElement(SubgroupShell, {
           key: group.sub.key, sub: group.sub, t: t,
           open: ui.isOpen(group.sub.key, group.sub.open),
           onToggle: function () { ui.onToggle(group.sub.key, group.sub.open); }
-        }, group.sub.fields.map(function (key) {
-          return fieldNodeOf(state, model, t, FIELD_BY_KEY[key]);
-        })));
+        }, subChildren));
       }
     }
     return React.createElement(GroupShell, {
@@ -4178,29 +4175,11 @@ function makeGroupNodes(state, model, t, ui) {
 }
 
 /**
- * 目标继续授权未知提示行（需求 5.7.4，设计 §3.7.2）：只在状态快照 ready 且
- * `state === 'unknown'` 时显示——「暂时无法确认」是运行时事实，不是读取失败
- * 的回退文案；on/off、idle、loading、error 都不显示（缺行胜过错报）。
- *
- * @param {Function} t - 文案函数。
- * @param {object} goalAuthState - `createGoalAuth` 的 store 快照。
- * @returns {object|null} React 元素；不显示时 null。
- */
-function makeGoalAuthNoteNode(t, goalAuthState) {
-  if (goalAuthState === undefined || goalAuthState.status !== "ready"
-    || goalAuthState.state !== "unknown") return null;
-  return React.createElement("p", {
-    key: "goal-auth-unknown", className: "ats-group-note", role: "status"
-  }, t("goal.authUnknown"));
-}
-
-/**
  * 全局降级说明行（READOUT-01／CFG-STARTUP-RECOVERY-022，设计 §5.1）：在卸载风险
  * 提示之后、第一个分组之前显示批准原文。
  * - `runtime` ready ＋ `startup`：可写 → `factoryDefaults`（原值保留供修复）；
  *   不可写 → `degradedReadOnly` 替换上句。
- * - `runtime` ready ＋ `runtime`：`runtimeRejected`，**不随可写性变化**（运行中
- *   拒绝仍用上次合法值，「不可写即替换」只对出厂值成立）。
+ * - 运行中拒绝更新并沿用旧值时显示 `runtimeRejected`。目标继续开关未知时只在组内说明。
  * - `describe` ready 但 `runtime` 未 ready、且页面侧检测到坏值：无法核实生效值 →
  *   `factoryDefaultsUnknown`（022 新增原文）。读取失败／未 ready 本身不是降级的
  *   证明，不显示。
@@ -4219,15 +4198,37 @@ function makeRuntimeDegradedNoteNode(t, runtimeState, writable, describeReady, p
     if (describeReady === true && hasPageIssues) text = t("factoryDefaultsUnknown");
     else return null;
   } else if (runtimeState.degraded === "startup") {
-    text = writable === true ? t("factoryDefaults") : t("degradedReadOnly");
+    text = runtimeState.settings == null ? t("factoryDefaultsUnknown")
+      : writable === true ? t("factoryDefaults") : t("degradedReadOnly");
   } else if (runtimeState.degraded === "runtime") {
+    // 目标继续设置未知时，不能声称仍按旧开关执行。组内另有专门提示。
+    if (runtimeState.goalConfirmed === false) return null;
     text = t("runtimeRejected");
   } else {
     return null;
   }
+  var partial = runtimeState?.settings && FIELDS.some(function (field) {
+    return stableJson(runtimeState.settings[field.key]) !== stableJson(fieldDefaultOf(field.key));
+  });
+  var repairs = new Set();
+  if (!writable && runtimeState?.degraded !== "runtime") {
+    if (!hasPageIssues) repairs.add(t("repairUnknown"));
+    for (var issue of pageIssues || []) {
+      var key = issue.key ?? "settings";
+      var source = issue.source || runtimeState?.sources?.[key];
+      var path = source === "profile" || source === "home" ? runtimeState.fixLocations?.[source + "Patch"] : null;
+      repairs.add(path && runtimeState.confirmed === true ? t("repairAt")
+        .replace("{名称}", FIELD_BY_KEY[key] ? t(FIELD_BY_KEY[key].label) : key)
+        .replace("{位置}", function () { return path; }) : t("repairUnknown"));
+    }
+    if (!partial && runtimeState?.degraded === "startup" && runtimeState.confirmed === true && runtimeState.settings != null &&
+        Array.from(repairs).some(line => line !== t("repairUnknown"))) repairs.add(t("repairDefaults"));
+  }
   return React.createElement("p", {
     key: "runtime-degraded", className: "ats-group-note", role: "status"
-  }, text);
+  }, text, Array.from(repairs, function (line, i) {
+    return React.createElement("span", { key: i }, " ", line);
+  }));
 }
 
 /**
@@ -4320,114 +4321,169 @@ function makeSaveBlock(t, blocking, onGoToFirst) {
   return React.createElement("div", { className: "ats-save-block", key: "save-block" },
     t("saveArea.fixFirst"),
     React.createElement("ul", null, blocking.map(function (entry) {
-      // 无批准原因原文的类别只列字段名（不拼「字段：」空原因）。
-      return React.createElement("li", { key: entry.key },
-        entry.reason === undefined ? entry.label : entry.label + "：" + entry.reason);
+      // 无批准原因原文的类别只列字段名（不拼「字段：」空原因）；字段名与原因
+      // 之间的分隔随界面语言（`saveArea.labelSep`，需求 5.7.4 的标点规则）。
+      return React.createElement("li", { key: entry.target || entry.key },
+        entry.reason === undefined ? entry.label
+          : entry.label + t("saveArea.labelSep") + entry.reason);
     })),
     React.createElement("button", { type: "button", onClick: onGoToFirst },
       t("saveArea.goToFirstError")));
 }
 
 /**
- * 保存失败详情（设计 §5.6 第 8 条／§5.8）：确认拒绝或未确认时，在保存区之后
- * 显示宿主拒绝原文（原样透传）、结构化原因（错误对象带 `issues` 时按批准原文
- * 映射）与 `fixLocations` 的实际路径（code 元素承载、技术键名作前导，不写解释
- * 句）。取不到原因或路径时对应行缺席，不猜、不编造。
- *
- * 结构分两段：说明行在前（人读——宿主原文、结构化原因；保存被更高优先级补丁
- * 层挡回时的用户可读说明行核准后也落在这里，核准前不自写，见设计 §9.5），其后
- * 是成组的修复位置行（`ats-save-detail`）——技术路径不先于说明。
- * @param {Function} t - 文案函数。
- * @param {object} state - 投影状态。
- * @returns {object|null} React 元素或 null。
+ * 两个 RC 的配置编辑器以相同原文报告配置优先级冲突。仅凭路径不作推断，
+ * 也不把运行值读取失败当成断线。
  */
+function isOverriddenByConfig(feedback) {
+  return feedback.outcome === "rejected" && (feedback.code === "async-tools/settings-overridden"
+    || feedback.errorMessage === 'Configuration for "' + ENTRY + '" is overridden by a home patch or command-line overlay');
+}
+
+function saveFailureLabel(t, state) {
+  var feedback = state.saveFeedback;
+  if (feedback.outcome !== "unconfirmed") {
+    return t("saveFailed") + (isOverriddenByConfig(feedback) ? " " + t("overriddenByConfig") : "");
+  }
+  if (window.navigator?.onLine === false) return t("saveUnconfirmedOffline");
+  return state.runtime.status === "ready" && state.runtime.settings != null
+    ? t("saveUnconfirmed") : t("saveUnconfirmedUnknown");
+}
+
 function makeSaveFailureNode(t, state) {
   var feedback = state.saveFeedback;
-  if (feedback === null || feedback === undefined) return null;
+  if (!state.shell.failed || !feedback || (feedback.previewOnly && state.restricted?.length)) return null;
   if (feedback.outcome !== "rejected" && feedback.outcome !== "unconfirmed") return null;
   var notes = [];
-  if (typeof feedback.errorMessage === "string" && feedback.errorMessage !== "") {
-    notes.push(React.createElement("p", {
-      key: "save-error", className: "ats-group-note"
-    }, feedback.errorMessage));
+  var fieldFailures = feedback.errorIssues?.some(function (issue) { return Array.isArray(issue.path); });
+  var overridden = isOverriddenByConfig(feedback);
+  // 第一段：说明与下一步（设计 2 A.1）。unconfirmed 用 saveFailureLabel 的三档；
+  // rejected 用 saveFailed 加可核实的一行下一步。技术串只进「查看原因」。
+  if (feedback.outcome === "unconfirmed") {
+    notes.push(React.createElement("p", { key: "save-summary", className: "ats-group-note" }, saveFailureLabel(t, state)));
+  } else {
+    notes.push(React.createElement("p", { key: "save-summary", className: "ats-group-note" }, t("saveFailed")));
+    var nextLine = null;
+    if (feedback.code === "async-tools/settings-save-failed") nextLine = t("saveFailure.notWritten");
+    else if (feedback.code === "async-tools/settings-conflict" && !state.restricted?.some(function (item) { return item.uncertainRemoval; })) nextLine = t("saveFailure.changed");
+    else if (overridden) nextLine = t("overriddenByConfig");
+    if (nextLine !== null) notes.push(React.createElement("p", { key: "save-next", className: "ats-group-note" }, nextLine));
   }
   if (Array.isArray(feedback.errorIssues)) {
     for (var i = 0; i < feedback.errorIssues.length; i += 1) {
       var issue = feedback.errorIssues[i];
       if (issue === null || typeof issue !== "object" || typeof issue.key !== "string") continue;
+      if (issue.toolStatus && issue.path) {
+        notes.push(React.createElement("p", { key: "tool-" + i, className: "ats-group-note" },
+          pathLabel(issue.path, t, true), t("saveArea.labelSep"), displayTextOfToolStatus(t, issue.toolStatus) || t("split.noSet")));
+        continue;
+      }
+      if (issue.path) continue;
       var field = FIELD_BY_KEY[issue.key];
       if (field === undefined) continue;
       var reason = issueReasonText(t, field, issue);
       notes.push(React.createElement("p", {
         key: "save-issue-" + i, className: "ats-group-note"
-      }, reason === undefined ? t(field.label) : t(field.label) + "：" + reason));
+      }, reason === undefined ? t(field.label)
+        : t(field.label) + t("saveArea.labelSep") + reason));
     }
   }
-  var details = [];
-  var fix = state.fixLocations;
-  if (fix !== null && fix !== undefined && typeof fix === "object") {
-    var singleKeys = ["profilePatch", "homePatch"];
-    for (var si = 0; si < singleKeys.length; si += 1) {
-      var single = fix[singleKeys[si]];
-      if (typeof single !== "string" || single === "") continue;
-      details.push(React.createElement("p", {
-        key: "fix-" + singleKeys[si], className: "ats-group-note"
-      }, React.createElement("code", null, singleKeys[si] + ": " + single)));
-    }
-    if (Array.isArray(fix.cliPatches)) {
-      for (var ci = 0; ci < fix.cliPatches.length; ci += 1) {
-        var cliPath = fix.cliPatches[ci];
-        if (typeof cliPath !== "string" || cliPath === "") continue;
-        details.push(React.createElement("p", {
-          key: "fix-cli-" + ci, className: "ats-group-note"
-        }, React.createElement("code", null, "cliPatches: " + cliPath)));
-      }
-    }
-  }
-  if (notes.length === 0 && details.length === 0) return null;
-  var children = notes.slice();
-  if (details.length > 0) {
-    children.push(React.createElement("div", { key: "save-failure-locations", className: "ats-save-detail" },
-      details));
-  }
+  // 修复位置行只在页面可写且没有字段级条目时给出；位置键名属于原始诊断，
+  // 与错误码、原始消息一起进「查看原因」（设计 2 A.2/A.3）。
+  var fix = !fieldFailures && state.hostWritable ? state.fixLocations : null;
+  var locationNodes = repairLocationNodes(fix, t);
+  var rawLines = [];
+  if (typeof feedback.code === "string" && feedback.code !== "") rawLines.push(feedback.code);
+  if (typeof feedback.errorMessage === "string" && feedback.errorMessage !== "") rawLines.push(feedback.errorMessage);
+  rawLines = rawLines.concat(repairLocationKeyLines(fix));
+  var whyNode = rawLines.length > 0
+    ? React.createElement(WhyDetails, {
+      controlsId: "ats-save-failure", label: t("saveFailure.why"), nameLabel: t("saveFailure.whyName"),
+      lines: rawLines
+    })
+    : null;
+  if (notes.length === 0 && locationNodes.length === 0 && whyNode === null) return null;
+  // 三段固定顺序：说明与下一步 →「查看原因」展开入口 → 修复位置行。
   return React.createElement("div", {
-    key: "save-failure", className: "ats-save-block"
-  }, children);
+    key: "save-failure", className: "ats-save-block", role: "status"
+  }, notes, whyNode, locationNodes);
+}
+
+function repairLocationKeyLines(fix) {
+  var lines = [];
+  if (fix === null || fix === undefined || typeof fix !== "object") return lines;
+  ["profilePatch", "homePatch"].forEach(function (key) {
+    var value = fix[key];
+    if (typeof value === "string" && value !== "") lines.push(key + ": " + value);
+  });
+  if (Array.isArray(fix.cliPatches)) {
+    fix.cliPatches.forEach(function (value) {
+      if (typeof value === "string" && value !== "") lines.push("cliPatches: " + value);
+    });
+  }
+  return lines;
+}
+
+function repairLocationNodes(fix, t) {
+  var details = [];
+  function locationNode(key, location) {
+    var parts = splitTemplatePlaceholder(t("split.file"));
+    return React.createElement("p", { key: key, className: "ats-group-note" },
+      parts.prefix, React.createElement("code", null, location), parts.suffix);
+  }
+  if (fix === null || fix === undefined || typeof fix !== "object") return details;
+  ["profilePatch", "homePatch"].forEach(function (key) {
+    var single = fix[key];
+    if (typeof single !== "string" || single === "") return;
+    details.push(locationNode("fix-" + key, single));
+  });
+  if (Array.isArray(fix.cliPatches)) {
+    fix.cliPatches.forEach(function (cliPath, index) {
+      if (typeof cliPath !== "string" || cliPath === "") return;
+      details.push(locationNode("fix-cli-" + index, cliPath));
+    });
+  }
+  return details;
+}
+
+function subscribePresetChanges(ctx, refresh) {
+  var disposers = [
+    ctx.remote.$on("settings/document-updated", function (ns) {
+      if (ns === "agent-preset-registry") refresh();
+    }),
+    ctx.remote.$on("plugin-manager/changed", refresh),
+    ctx.on("connection/reset", refresh)
+  ];
+  return function () {
+    for (var i = 0; i < disposers.length; i += 1) disposers[i]();
+  };
+}
+
+function refreshSettingsStatus(catalog, runtime) {
+  catalog.load();
+  if (typeof runtime.load === "function") runtime.load();
 }
 
 /**
  * 插件页卡片工厂：模型每挂载建一次、卸载时 `dispose`；重渲染走
  * `useSyncExternalStore(card.store.subscribe, card.store.getSnapshot)`。
  * `SettingsForm` 的 `onDiscard` 接模型的 `discard`——卸载丢弃草稿由它承担。
- * 本轮（设计 §5.5）：表单主体改为八组装配（`makeGroupNodes`），组开合态在
- * 卡片层持有；表单尾新增保存区定位块与离开丢弃提示；卸载风险块按目录快照
- * 两行判定；目标继续组按授权状态快照常驻 `goal.authUnknown` 提示行。
  *
  * @param {object} ctx - 客户端上下文（`configForms` 由 inject 声明）。
  * @param {object} catalog - 预设目录模型（`createPresetCatalog` 产物）。
- * @param {object} goalAuth - 目标继续授权状态模型（`createGoalAuth` 产物）。
- * @param {object} [tokenStop] - Token 停用目录模型（`createTokenStopState` 产物；
- *   缺省＝中性 error store，停用侧按「目录读取失败」原文呈现、草稿保留）。
  * @param {object} [settingsRuntime] - 运行时设置状态模型（`createSettingsRuntime`
  *   产物；缺省＝中性 idle store，毫秒读数显示未知、不伪造生效值）。
  * @returns {Function} 槽位组件。
  */
-function makeBundleCard(ctx, catalog, goalAuth, tokenStop, settingsRuntime) {
-  // goalAuth 缺省安全（两参历史调用形态/装配降级）：恒不显示提示行的中性
-  // 快照（idle），订阅为 no-op——卡片其余部分照常渲染。
-  var auth = goalAuth !== undefined && goalAuth !== null
-    ? goalAuth
-    : { store: { subscribe: function () { return function () {}; },
-      getSnapshot: function () { return { status: "idle", state: undefined }; } } };
-  var stops = tokenStop !== undefined && tokenStop !== null
-    ? tokenStop : tokenStopNeutralStore();
+function makeBundleCard(ctx, catalog, settingsRuntime, saveRemoteOf, refreshHostSettings) {
   var runtime = settingsRuntime !== undefined && settingsRuntime !== null
     ? settingsRuntime
     : { store: { subscribe: function () { return function () {}; },
       getSnapshot: function () { return { status: "idle", settings: null, degraded: null }; } } };
+  function refresh() { refreshSettingsStatus(catalog, runtime); }
   return function AsyncToolsBundleCard(props) {
     var modelRef = React.useRef(null);
-    if (modelRef.current === null) modelRef.current = createCardModel(ctx, runtime);
+    if (modelRef.current === null) modelRef.current = createCardModel(ctx, runtime, saveRemoteOf, refreshHostSettings);
     var card = modelRef.current;
     var state = React.useSyncExternalStore(card.store.subscribe, card.store.getSnapshot);
     // 运行时状态是独立 store，卡片另订阅一次并合并进投影状态的 `runtime`（供
@@ -4441,18 +4497,24 @@ function makeBundleCard(ctx, catalog, goalAuth, tokenStop, settingsRuntime) {
         modelRef.current = null;
       };
     }, [card]);
-    if (props.view !== "page") return props.t("summary");
+    React.useEffect(function () {
+      if (props.view === "page") refresh();
+    }, [props.view]);
+    React.useEffect(function () {
+      if (props.view !== "page" || typeof runtime.load !== "function") return;
+      var rows = Object.values(runtimeState.toolStatus || {});
+      if (!rows.some(function (row) { return row?.pending === true; })) return;
+      var timer = setTimeout(runtime.load, 1500);
+      return function () { clearTimeout(timer); };
+    }, [props.view, runtimeState, runtime]);
+    if (props.view !== "page") return props.t("title");
     var t = makeTranslator(state.uiLang, props.t);
     var actions = card.model.actions();
     var catalogState = React.useSyncExternalStore(
       catalog.store.subscribe, catalog.store.getSnapshot);
-    // 目标继续授权快照（goal.authUnknown 提示行的判定输入）：与目录同款
-    // useSyncExternalStore 订阅；idle/error/loading 与 on/off 都不显示提示行。
-    var goalAuthState = React.useSyncExternalStore(
-      auth.store.subscribe, auth.store.getSnapshot);
     // 八组开合态（设计 §5.5 开合语义）：纯显示，卡片组件存活期间保持、卸载
     // （离开页面）丢弃；上提到卡片层是因为「转到第一个错误」要能展开目标组。
-    // Token 块内部的两个子组开合属组件局部 state（同字段帮助的状态隔离），
+    // 工作指引块内部的两个子组开合属组件局部 state（同字段帮助的状态隔离），
     // 不进这张表。
     var groupOpenState = React.useState({});
     var groupOpen = groupOpenState[0];
@@ -4470,12 +4532,63 @@ function makeBundleCard(ctx, catalog, goalAuth, tokenStop, settingsRuntime) {
     }
     // 阻止保存清单（顺序 = FIELDS，设计 §5.6）：草稿非法字段 ∪ 持久坏值中
     // `nextValue` 仍不合法的键。原因只取有批准原文的类别（缺省不拼空原因）。
+    var [jump, setJump] = React.useState(null);
     var blocking = [];
+    if (state.corrupt && !state.clearRoot) blocking.push({ key: "settings", label: t("settingsWhole"), target: pathId(["settings"]), reason: t("invalidObject") });
+    for (var problem of state.nestedIssues) {
+      if (!state.clientIssues.some(function (issue) { return issue.issueId === problem.issueId; })) continue;
+      var problemInline = inlineIssue(state, problem);
+      var problemTarget = problemInline && policyOf(state, problem.path).canSet !== false
+        && !(problem.path[4] === "tools" && problem.path[5] === "schedule")
+        ? controlId(problem.path) : pathId(problem.path);
+      blocking.push({ key: problemInline ? "guidanceAndTools" : problem.issueId, target: problemTarget, path: problem.path,
+        label: pathLabel(problem.path, t, true), reason: nestedReason(problem, t) });
+    }
+    for (var blocked of state.restricted) {
+      var name = pathLabel(blocked.path, t, true);
+      var blockedPolicy = policyOf(state, blocked.path);
+      var blockedReason = blocked.uncertainRemoval ? t("restriction.changedEntry").replace("{名称}", function () { return name; })
+        : restrictionReason(state, blockedPolicy, blocked.op.op === "set" ? blockedPolicy.setReason : blockedPolicy.unsetReason, t);
+      blocking.push({ key: blocked.field, label: name,
+        path: blocked.path, target: pathId(blocked.path),
+        reason: blockedReason || (blocked.op.op === "set" ? t("split.noSet") : t("split.blocked").replace("{名称}", function () { return name; })) });
+    }
+    var seenToolBlock = new Set();
+    var feedbackIssues = Array.isArray(state.saveFeedback?.errorIssues) ? state.saveFeedback.errorIssues : [];
+    for (var fi = 0; fi < feedbackIssues.length; fi += 1) {
+      var feedbackIssue = feedbackIssues[fi];
+      if (!feedbackIssue || !feedbackIssue.toolStatus || !Array.isArray(feedbackIssue.path)) continue;
+      var toolBlockKey = pathKey(feedbackIssue.path);
+      if (seenToolBlock.has(toolBlockKey)) continue;
+      seenToolBlock.add(toolBlockKey);
+      blocking.push({
+        key: "guidanceAndTools", label: pathLabel(feedbackIssue.path, t, true),
+        path: feedbackIssue.path, target: pathId(feedbackIssue.path),
+        reason: displayTextOfToolStatus(t, feedbackIssue.toolStatus) || t("split.noSet")
+      });
+    }
     var blockingKeys = Array.isArray(state.blockingKeys) ? state.blockingKeys : [];
     for (var bi = 0; bi < blockingKeys.length; bi += 1) {
       var bKey = blockingKeys[bi];
       var bField = FIELD_BY_KEY[bKey];
       if (bField === undefined) continue;
+      if (state.restricted.some(function (item) { return item.field === bKey; })) continue;
+      if (bKey === "guidanceAndTools" && state.nestedIssues.length) continue;
+      // 一对跨字段冲突只列左值字段一行（设计 6.5）：右值字段的冲突条目不重复列出；
+      // 句子本身写明两个字段，修法通常是改左值字段，「转到第一个错误」随即落到它。
+      // 这里只压制冲突这一条：右值字段自己还可能有区间／类型等非冲突原因（超上限
+      // 且小于左值时两者并存），不能因首条是冲突就把它的整条原因一起吞掉。
+      var bIssue = nextIssueOf(state, bKey);
+      if (bIssue !== undefined && bIssue.kind === "conflict" && Array.isArray(bIssue.peers)
+        && CHAIN_PAIRS.some(function (pair) { return pair[1] === bKey && bIssue.peers[0] === pair[0]; })) {
+        var ownIssue = state.clientIssues.find(function (issue) {
+          return issue !== null && typeof issue === "object"
+            && issue.key === bKey && issue.kind !== "conflict";
+        });
+        if (ownIssue === undefined) continue;
+        blocking.push({ key: bKey, label: t(bField.label), reason: issueReasonText(t, bField, ownIssue) });
+        continue;
+      }
       blocking.push({
         key: bKey, label: t(bField.label), reason: reasonOf(state, t, bField)
       });
@@ -4483,7 +4596,8 @@ function makeBundleCard(ctx, catalog, goalAuth, tokenStop, settingsRuntime) {
     function goToFirstError() {
       if (blocking.length === 0) return;
       var first = blocking[0];
-      var groupKey = FIELD_GROUP_OF[first.key];
+      setJump(first);
+      var groupKey = first.key === "guidanceAndTools" ? first.key : FIELD_GROUP_OF[first.key];
       var subKey = FIELD_SUBGROUP_OF[first.key];
       setGroupOpen(function (prev) {
         var next = Object.assign({}, prev);
@@ -4497,9 +4611,11 @@ function makeBundleCard(ctx, catalog, goalAuth, tokenStop, settingsRuntime) {
         var schedule = typeof requestAnimationFrame === "function"
           ? requestAnimationFrame
           : function (fn) { window.setTimeout(fn, 0); };
-        schedule(function () {
-          var el = document.getElementById("plugin-config-" + first.key);
-          if (el === null || el === undefined) return;
+        var tries = 0;
+        schedule(function focusTarget() {
+          var el = document.getElementById(first.target || "plugin-config-" + first.key);
+          if (!el && ++tries < 4) return schedule(focusTarget);
+          if (!el) return;
           if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center" });
           if (typeof el.focus === "function") el.focus();
         });
@@ -4513,31 +4629,46 @@ function makeBundleCard(ctx, catalog, goalAuth, tokenStop, settingsRuntime) {
       return false;
     })();
     var children = [];
+    var splitInfo = splitRestrictionInfo(state);
+    if (splitInfo.restricted && (state.runtime?.split === true || splitInfo.fromError)) {
+      children.push(React.createElement(SplitNotice, { key: "split", t: t, runtime: state.runtime,
+        general: splitInfo.general,
+        keep: state.runtime?.confirmed === true && !state.runtime.issues?.length && !state.runtime.nestedIssues?.length }));
+    }
     var riskNode = makeUninstallRiskNode(t, uninstallRiskModeOf(catalogState));
     if (riskNode !== null) children.push(riskNode);
     // 全局降级说明行（设计 §4.5）：卸载风险提示之后、第一个分组之前；不进
     // 可折叠组，也不进任何字段的 aria-describedby（字段自身由 -invalid 行标）。
     var degradedNode = makeRuntimeDegradedNoteNode(t, state.runtime,
-      state.shell.writable === true, state.shell.available === true, state.issues);
+      state.hostWritable === true && (!state.corrupt || state.canClearRoot), state.shell.available === true, state.issues);
     if (degradedNode !== null) children.push(degradedNode);
+    children.push(...repairNodes(state, t, actions, catalogState));
+
     // 整体损坏的卡级原值行（设计 §5.3）：全局提示之后、第一个分组之前；原值
     // 为整份 settings 原文（批准原文「需修复的原值：{原值}」）。
     if (state.corrupt === true) {
+      var corrupt = [];
       var corruptIssue;
       for (var ci = 0; ci < state.issues.length; ci += 1) {
         if (state.issues[ci] !== null && typeof state.issues[ci] === "object"
           && state.issues[ci].key === null) { corruptIssue = state.issues[ci]; break; }
       }
-      var corruptText = corruptIssue === undefined || corruptIssue.rawReadable === false
-        ? t("needsFixUnreadable")
-        : t("needsFixValue").replace("{原值}", rawDisplayText(corruptIssue.raw));
-      children.push(React.createElement("p", {
-        key: "corrupt-raw", className: "ats-group-note ats-card-fact"
-      }, corruptText));
+      corrupt.push(React.createElement("div", { key: "corrupt-line", className: "ats-policy" },
+        React.createElement("strong", null, t("settingsWhole")),
+        itemControls(state, t, actions, ["settings"], t("settingsWhole"),
+          corruptIssue === undefined ? { key: null, kind: "corrupt", rawReadable: false, message: "" } : corruptIssue)));
+      if (corrupt.length > 0) children.push(React.createElement(React.Fragment, { key: "corrupt" }, corrupt));
+    }
+    if (!state.previewPending && (state.clearRoot || state.planEntries.agentManageGoal === "unset")
+      && state.nextValue.agentManageGoal === true) {
+      children.push(React.createElement("p", { key: "goal-preview", role: "status", className: "ats-group-note" },
+        t("agentManageGoal"), t("saveArea.labelSep"), t("readout.input").replace("{值}", t("readout.on")),
+
+        React.createElement("br"), t("hint.agentManageGoal.limit")));
     }
     var groups = makeGroupNodes(state, card.model, t, {
-      isOpen: isOpen, onToggle: onToggle, catalog: catalog,
-      goalAuthState: goalAuthState, tokenStop: stops
+      jump: jump,
+      isOpen: isOpen, onToggle: onToggle, catalog: catalog, refresh: refresh
     });
     for (var gi = 0; gi < groups.length; gi += 1) children.push(groups[gi]);
     // 表单尾（设计 §5.5 保存区）：离开丢弃提示（有未保存修改时）＋定位块。
@@ -4545,202 +4676,307 @@ function makeBundleCard(ctx, catalog, goalAuth, tokenStop, settingsRuntime) {
       children.push(React.createElement(
         "p", { key: "leave-discards", className: "ats-group-note" }, t("saveArea.leaveDiscards")));
     }
+    if (state.newLocation) {
+      children.push(React.createElement("div", { key: "new-location", className: "ats-repair", role: "status" },
+        React.createElement("p", null, t("location.changed").replace("{位置}", t("split." + state.newLocation))),
+        state.newLocation === "home" ? React.createElement("p", null, t("split.sharedGroup")) : null,
+        React.createElement("ul", null, state.plan.filter(function (item) { return item.op?.op === "set"; }).map(function (item) {
+          return React.createElement("li", { key: pathKey(item.path) }, pathLabel(item.path, t, true));
+        })),
+        React.createElement("button", { type: "button", className: "ats-enum-reset", disabled: !state.canReviewLocation,
+          onClick: function () { return actions.reviewLocation(state.newLocation, state.runtime.layerVersion); }
+        }, t("location.review"))));
+    }
     var saveBlock = makeSaveBlock(t, blocking, goToFirstError);
     if (saveBlock !== null) children.push(saveBlock);
     var saveFailure = makeSaveFailureNode(t, state);
     if (saveFailure !== null) children.push(saveFailure);
     // 保存成功确认行（SETTINGS-FEEDBACK-01，需求 5.7.4）：结局＝saved 且当前
-    // 无未保存修改时短暂在场（再次编辑即脏→本行让位；role=status 温和播报）。
-    if (state.saveFeedback?.outcome === "saved" && !anyDirty) {
+    // 无未保存修改时在场（role=status 温和播报）；显示后只要页面再出现未保存
+    // 修改就让位，草稿改回原值也不回来（`savedNoteVisible`，判定见 project）。
+    if (state.savedNoteVisible === true) {
       children.push(React.createElement("p",
-        { key: "saved-note", className: "ats-group-note", role: "status" }, t("saved")));
+        { key: "saved-note", className: "ats-saved-note", role: "status" }, t("saved")));
+      for (var key of state.saveFeedback.stillCustom || []) {
+        children.push(React.createElement("p", {
+          key: "still-custom-" + key, role: "status", className: "ats-group-note"
+        }, t("stillCustom").replace("{名称}", function () { return Array.isArray(key) ? pathLabel(key, t, true) : t(FIELD_BY_KEY[key].label); })));
+      }
     }
-    return React.createElement(P.SettingsForm, {
-      labels: {
-        unavailable: t("unavailable"),
-        readOnly: t("readOnly"),
-        // 失败文案按结局分档（SETTINGS-FEEDBACK-01，需求 5.7.4 行 707/708）：
-        // 无可确认结果（断连/同步抛）换「无法确认是否保存」行，确认拒绝或写
-        // 入失败用默认 saveFailed 行——按渲染时最新结局取文，保存史跟随模型
-        // 通知刷新。官方 SettingsForm 的失败横幅文本由此供给。
-        saveFailed: t(state.saveFeedback?.outcome === "unconfirmed"
-          ? "saveUnconfirmed" : "saveFailed"),
-        save: t("save"),
-        saving: t("saving")
-      },
-      // 跨字段链式违例叠加在传给 SettingsForm 的
-      // `state.invalid` 上——宿主保存禁用只认这条链（`blocked = !dirty ||
-      // state.invalid || saving`）；不包 save（save 仍是官方模型的动作）。
-      state: { ...state.shell,
-        invalid: state.shell.invalid === true || pairViolated(state) || blocking.length > 0 },
-      onSave: actions.save,
-      onDiscard: actions.discard
-    }, children);
+    // 区标题（需求 5.7.4「异步工具设置」）：宿主把配置槽渲染在不带标题的分区里
+    //（`section[data-plugin-config]`），标题由本包给出，与宿主各分区标题同级（h4）。
+    return React.createElement("div", { className: "ats-settings-form" },
+      React.createElement("h4", { className: "ats-settings-title" }, t("title")),
+      React.createElement(P.SettingsForm, {
+        labels: {
+          unavailable: t("unavailable"),
+          readOnly: t(state.readOnly ? "readOnly" : "unavailable"),
+          // 设计 2 A：页脚的失败标签留空，避免与红框里的同一句说明上下重复；
+          // 红框（role="status"）承担说明与播报。失败文案改由 makeSaveFailureNode 供给。
+          saveFailed: "",
+          save: t("save"),
+          saving: t("saving")
+        },
+        // 宿主页脚只按 dirty、invalid 和 saving 判断能否保存。
+        state: { ...state.shell, writable: state.hostWritable,
+          invalid: state.shell.invalid === true || pairViolated(state) || blocking.length > 0 },
+        onSave: actions.save,
+        onDiscard: actions.discard
+      }, children));
   };
 }
 
-/** 词典：字段键即标签键、`hint.<键>` 为字段说明、`opt.<键>.<选项>` 为枚举选项文案；
- *  zh 为主，en 对照（`ctx.locale.register`；两语言键集必须一致）。 */
 var DICTIONARIES = {
-  zh: {
-    title: "异步工具设置",
-    summary: "async_run / async_wait / async_agent 的预算与后端",
-    unavailable: "暂时无法读取设置。",
-    unsynced: "设置尚未同步。插件暂时使用备用值。",
-    readOnly: "此处只能查看设置。",
-    factoryDefaults: "已保存的设置有误。插件暂时使用出厂默认值。请修正标出的设置后保存。",
-    factoryDefaultsUnknown: "已保存的设置有误。暂时无法确认生效值。",
-    needsFixValue: "需修复的原值：{原值}",
-    needsFixUnreadable: "无法读取需修复的原值。",
-    invalidListShape: "此设置需要一份预设 ID 列表。",
-    invalidListEmptyId: "预设 ID 不能为空。",
-    invalidListDuplicateId: "预设 ID 不能重复。",
-    degradedReadOnly: "部分设置无效，插件暂时使用默认值。此处只能查看设置。",
-    runtimeRejected: "新设置无效，插件仍在使用上次生效的值。",
-    save: "保存",
-    saving: "正在保存…",
-    saveFailed: "没有保存设置。修改仍保留在此页。",
-    saveUnconfirmed: "无法确认是否保存。修改仍在，请先查看生效值再决定是否重试。",
-    saved: "设置已保存。",
-    overridden: "已自定义",
-    reset: "清除自定义值",
-    pendingRemoval: "保存后将移除自定义值",
-    invalidNumber: "请输入有效数字。",
-    invalidInteger: "请输入正整数。",
-    invalidRange: "不能大于 {最大值}。",
-    invalidBelow: "不能小于 {最小值}。",
+  "zh": {
+    "split.noClear": "无法在此处清除自定义值。",
+    "split.noSet": "无法在此处修改设置。",
+    "split.neither": "无法在此处修改或清除自定义值。",
+    "split.shared": "修改此项可能影响其他配置方案。",
+    "split.sharedGroup": "修改以下设置可能影响其他配置方案。",
+    "split.sharedClear": "无法在此处清除自定义值。修改此项可能影响其他配置方案。",
+    "split.why": "查看原因",
+    "split.whyName": "查看「{名称}」受限的原因",
+    "split.from": "设置来源：{来源}",
+    "split.target": "本页保存位置：{保存位置}",
+    "split.different": "这项设置保存在另一个文件中。",
+    "location.changed": "保存位置已改为{位置}。请核对这些修改是否适用于新位置。",
+    "location.review": "按新位置核对修改",
+    "split.profile": "当前配置方案",
+    "split.home": "DSH 用户配置",
+    "split.unsure": "尚未确认",
+    "split.file": "配置文件：{位置}",
+    "split.key": "配置项：{配置项}",
+    "split.unknown": "暂时无法确认「{名称}」来自哪份配置。请先保留当前值，不要删除文件中的设置。",
+    "split.check": "请核对：{位置}",
+    "split.undo": "撤销清除",
+    "split.undoName": "撤销清除「{名称}」的自定义值",
+    "split.blocked": "「{名称}」无法在此处清除。请先撤销这项清除操作。",
+    "split.title": "设置分散保存",
+    "split.tag": "已知限制",
+    "split.clearSummary": "本插件的设置分别保存在当前配置方案和 DSH 用户配置中。本页一次只能写入其中一个文件，因此部分自定义值无法在此处清除。",
+    "split.summary": "本插件的设置分别保存在当前配置方案和 DSH 用户配置中。本页一次只能写入其中一个文件。请查看各项旁的提示，了解哪些操作受限。",
+    "split.keep": "您可以继续使用当前设置，无需立即修改配置文件。",
+    "split.expand": "查看原因和处理方法",
+    "split.collapse": "收起说明",
+    "split.cause": "为什么会这样？",
+    "split.advice": "怎么处理？",
+    "split.because": "当前配置方案（Profile）中的设置只对这个方案生效。多个方案可以共用同一份 DSH 用户配置（DSH HOME）。DSH 为本插件选择一个文件来保存本次修改，无法同时删除另一个文件里的自定义值。",
+    "split.agent": "不熟悉配置文件？在受影响的设置旁点「查看原因」，再点「复制处理说明」，就能把问题粘贴给 Agent。",
+    "split.manage": "如果想集中管理，可以把适用范围相同的设置放在同一个文件里。只供当前方案使用的设置留在当前方案中，需要共用的才放入 DSH 用户配置。改文件前请先备份。",
+    "split.steps": "查看详细操作步骤",
+    "split.find": "请在本版本的《用户参考》中查找「设置分散保存」。",
+    "split.copy": "复制处理说明",
+    "split.copyName": "复制「{名称}」的处理说明",
+    "split.onlyText": "只复制文字，不会发送消息或修改设置。",
+    "split.success": "已复制。请核对内容后再发送给 Agent。",
+    "split.failed": "未能复制。请选中下方文字手动复制。",
+    "split.timeout": "无法确认是否已复制。您可以选中下方文字手动复制。",
+    "split.intro": "我在 DSH 的异步工具插件中遇到了「设置分散保存」的限制。受影响的设置是「{名称}」。",
+    "split.cannotClear": "我无法在设置页清除这项自定义值。",
+    "split.cannotSet": "我无法在设置页修改这一项。",
+    "split.cannotBoth": "我无法在设置页修改或清除这项自定义值。",
+    "split.affects": "修改这一项可能影响其他配置方案。",
+    "split.request": "请先帮我确认这项设置来自哪里、清除后会使用什么值、会影响哪些配置方案，以及能否不改文件就解决。如果无法确认，请告诉我需要核对什么。",
+    "split.boundary": "请先说明建议，不要直接改动。如果需要修改文件，请说明具体步骤、备份和恢复方法，等我确认后再操作。",
+    "title": "异步工具设置",
+    "unavailable": "暂时无法读取设置。",
+    "unsynced": "设置尚未同步。插件暂时使用备用值。",
+    "readOnly": "此处只能查看设置。",
+    "factoryDefaults": "插件暂时用默认值替代无效的设置项。请修正标出的设置后保存。",
+    "factoryDefaultsUnknown": "已保存的设置有误。暂时无法确认插件正在使用哪些设置。",
+    "needsFixValue": "需要修正的原值：{原值}",
+    "needsFixUnreadable": "无法读取需要修正的原值。",
+    "blankNoChange": "此项没有自定义值，留空不会保存修改。",
+    "invalidListShape": "此设置需要一份预设 ID 列表。",
+    "invalidListEmptyId": "预设 ID 不能为空。",
+    "invalidListDuplicateId": "预设 ID 不能重复。",
+    "degradedReadOnly": "插件暂时用默认值替代无效的设置项。此处只能查看设置。",
+    "runtimeRejected": "有误的设置项仍使用上次的有效值。其他修改可能已生效，请逐项核对。",
+    "save": "保存",
+    "saving": "正在保存…",
+    "saveFailed": "设置未保存。修改仍保留在此页。",
+    "saveFailure.why": "查看原因",
+    "saveFailure.whyName": "查看这次保存失败的原因",
+    "saveFailure.notWritten": "DSH 没有写入这次的修改。请确认 DSH 可以写入当前配置，再点「保存」重试。",
+    "saveFailure.changed": "设置已在别处被修改。请核对页面上的当前设置，重新修改后再保存。",
+    "saveUnconfirmed": "暂时无法确认设置是否已保存。修改仍保留在此页，请先核对当前设置，再决定是否重试。",
+    "saved": "设置已保存。",
+    "overridden": "已自定义",
+    "reset": "清除自定义值",
+    "undo.change": "撤销修改",
+    "undo.changeName": "撤销对『{名称}』的修改",
+    "reset.mainSwitch": "清除总开关的自定义值",
+    "reset.allPresets": "清除所有预设的指引和工具设置",
+    "reset.allPresetsConfirm": "确认清除所有预设的指引和工具设置",
+    "reset.undoAllPresets": "撤销清除所有预设的指引和工具设置",
+    "invalidGuidanceShape": "工作指引应按项填写 true 或 false，也可以填写指引 ID 列表。",
+    "invalidGuidanceDuplicate": "同一条工作指引只能选一次。",
+    "invalidPresetId": "预设 ID 不能为空。",
+    "restriction.changedEntry": "无法确认『{名称}』还是原来要清除的那一项。请先撤销这项清除操作，再核对当前值。",
+    "restriction.multipleBefore": "这样清除还会删除其他设置。",
+    "restriction.multiple": "这样清除还会删除其他设置。请先撤销这项清除操作。",
+    "restriction.combined": "一起清除这些值还会删除其他设置。请先撤销其中一项，再核对其余修改。",
+    "restriction.restoreRejected": "清除后，较早保存的其他设置也会生效。为避免意外更改，本次未保存。请撤销这项清除操作。",
+    "restriction.position": "DSH 会把修改写到另一条配置中，原来的设置仍会保留。请先核对标出的配置。",
+    "guidance.tool.conditional": "这个预设只在满足特定条件时提供此工具。",
+    "restriction.restorePending": "清除后，较早保存的其他设置也会生效。请撤销这项清除操作。",
+    "restriction.restore": "清除后，较早保存的其他设置也会生效。",
+    "pendingRemoval": "保存后将移除自定义值",
+    "repairAt": "请在{位置}修正「{名称}」并保存。",
+    "repairDefaults": "暂时无法修改时，可先使用默认值。",
+    "repairUnknown": "请先核对标出的设置来自哪份配置。无法确认时，先不要改动文件。",
+    "invalidEnum": "此设置只接受以下值：{可选值}。",
+    "invalidBoolean": "此设置只能填 true 或 false。",
+    "invalidText": "此设置需要文本。",
+    "invalidNonempty": "此设置需要非空文本。",
+    "invalidObject": "此处需要一个配置对象，请按设置名称和对应的值填写。",
+    "repair.why": "查看原因",
+    "repair.whyName": "查看「{名称}」需要修正的原因",
+    "repair.showRaw": "查看完整原值",
+    "repair.showEffective": "查看完整生效值",
+    "settingsWhole": "整份设置",
+    "invalidNumber": "请输入有效数字。",
+    "invalidInteger": "请输入正整数。",
+    "invalidRange": "不能大于 {最大值}。",
+    "invalidBelow": "不能小于 {最小值}。",
     "invalidPair.minYieldMs": "「{较小字段}」不能大于「{较大字段}」。",
     "invalidPair.defaultYieldMs": "「{较小字段}」不能大于「{较大字段}」。",
     "invalidPair.minWaitMs": "「{较小字段}」不能大于「{较大字段}」。",
     "invalidPair.defaultWaitMs": "「{较小字段}」不能大于「{较大字段}」。",
     "invalidPair.pollIntervalMs": "「{较小字段}」不能大于「{较大字段}」。",
-    invalidJobKindEmpty: "命令作业的类型标识不能为空。",
-    uninstallRisk: "停用或卸载前，请先在 DSH 设置里更换默认预设，否则可能无法新建会话。",
-    uninstallRiskUnconfirmed: "如果 DSH 默认预设来自此插件，请先在 DSH 设置里更换默认预设，再停用或卸载。",
-    // 目标继续授权未知（需求 5.7.4）：运行时无法确认授权、本包继续调用被拒时
-    // 的专用提示行——不是设置服务不可用的通用文案，也不表示开关已保存为关闭。
-    "goal.authUnknown": "暂时无法确认目标继续设置。现在准备的模型请求不能使用本插件继续目标。DSH 原有权限不变。",
-    defaultYieldMs: "默认首次等待（毫秒）",
-    minYieldMs: "首次等待下限（毫秒）",
-    maxYieldMs: "首次等待上限（毫秒）",
-    defaultWaitMs: "等待示例中的时长（毫秒）",
-    minWaitMs: "单次等待下限（毫秒）",
-    maxWaitMs: "单次等待上限（毫秒）",
-    pollIntervalMs: "子代理状态检查间隔（毫秒）",
-    maxResultChars: "结果字符上限",
-    jobKind: "命令作业类型标识",
-    subagentProvider: "子代理创建后端",
-    uiLang: "插件界面语言",
-    agentLang: "发给 Agent 的提示语言",
-    silentFailureGuard: "提醒检查没有输出的命令",
-    workflowProgressLog: "向 Agent 发送工作流进度",
-    fullCommandEcho: "向 Agent 附上命令和脚本原文",
-    askTakeover: "启用异步提问",
-    askTimeoutMs: "Agent 等待回答的时长（毫秒）",
-    askExtendMs: "每次加时（毫秒）",
-    agentManageGoal: "允许 Agent 继续已暂停的目标",
-    "hint.defaultYieldMs": "命令和工作流默认先等多久。到时没完成，就返回作业编号，任务在后台继续。",
-    "hint.defaultWaitMs": "只改示例。每次调用 async_wait 仍须填写 wait_ms。",
-    "hint.pollIntervalMs": "收不到子代理的状态更新时，按这个间隔再次检查。",
-    "hint.maxResultChars": "限制同一次送给 Agent 的结果内容总量。多项结果共用上限；太长时会标明哪些内容被省略。",
+    "invalidJobKindEmpty": "命令作业的类型标识不能为空。",
+    "uninstallRisk": "停用或卸载前，请先在 DSH 设置里更换默认预设，否则可能无法新建会话。",
+    "uninstallRiskUnconfirmed": "如果 DSH 默认预设来自此插件，请先在 DSH 设置里更换默认预设，再停用或卸载。",
+    "goal.authUnknown": "暂时无法确认是否允许 Agent 继续已暂停的目标。在确认前，Agent 不能通过本插件发起新的目标继续请求。DSH 原有的权限不变。",
+    "defaultYieldMs": "默认首次等待（毫秒）",
+    "minYieldMs": "首次等待下限（毫秒）",
+    "maxYieldMs": "首次等待上限（毫秒）",
+    "defaultWaitMs": "等待示例中的时长（毫秒）",
+    "minWaitMs": "单次等待下限（毫秒）",
+    "maxWaitMs": "单次等待上限（毫秒）",
+    "pollIntervalMs": "子代理状态检查间隔（毫秒）",
+    "maxResultChars": "结果字符上限",
+    "jobKind": "命令作业类型标识",
+    "subagentProvider": "子代理创建后端",
+    "uiLang": "插件界面语言",
+    "agentLang": "发给 Agent 的提示语言",
+    "silentFailureGuard": "提醒检查没有输出的命令",
+    "workflowProgressLog": "向 Agent 发送工作流进度",
+    "fullCommandEcho": "向 Agent 附上命令和脚本原文",
+    "askTakeover": "启用异步提问",
+    "askTimeoutMs": "初始等待时间（毫秒）",
+    "askExtendMs": "每次手动加时（毫秒）",
+    "agentManageGoal": "允许 Agent 继续已暂停的目标",
+    "hint.defaultYieldMs": "这项设置决定 Agent 启动命令或工作流后先等多久。如果任务还没完成，Agent 会先收到作业编号，任务继续在后台运行。",
+    "hint.defaultWaitMs": "这项设置只影响示例。Agent 每次调用 `async_wait` 时仍须填写 `wait_ms`。",
+    "hint.pollIntervalMs": "如果没有收到子代理的状态更新，插件会按这个间隔重新检查。",
+    "hint.maxResultChars": "一次发给 Agent 的所有结果共用这个字符上限。超出时，插件会标明省略了哪些内容。",
     "hint.jobKind": "用于在作业列表和日志中识别命令作业。",
-    "hint.subagentProvider": "选择由哪项服务创建子代理。此处不选模型。",
+    "hint.subagentProvider": "选择用哪个服务创建子代理。这里不指定模型。",
     "hint.uiLang": "用于本插件的设置、待答面板和其他由插件控制的界面文字。",
     "hint.agentLang": "用于发给 Agent 的工具说明、参数说明、错误和提示。",
-    "hint.silentFailureGuard": "在已选预设中，如果命令没有输出且有迹象表明它可能没运行，会提示 Agent 先检查。",
-    "hint.workflowProgressLog": "开启后，后台工作流可把阶段进度和结果一起发给 Agent。首次等待内完成的工作流不附进度。界面仍能看原记录。",
-    "hint.fullCommandEcho": "开启后，交付后台结果时可附上命令或脚本原文；原文和结果共用字符上限。",
-    "hint.askTakeover": "开启后，在问题所属会话的输入栏上方回答普通提问。需要审批时，请先关闭此总开关，或用未加入「适用预设」的预设。审批仍用 DSH 原有入口。",
-    "hint.askTimeoutMs": "同批问题共享时限。到期后 Agent 可以继续，留在面板里的问题仍可作答。新时限用于后续提问。",
-    "hint.askExtendMs": "点击「增加等待时间」时，给该会话中尚未到期的问题加时。",
-    "hint.agentManageGoal": "这个功能默认关闭。打开后，Agent 可以在原来的会话里接着做已经暂停的目标，不用再请用户确认。打开开关不会自动启动任务，已经用掉的轮次也不会清零。Agent 不能用这个功能继续被 DSH 标为「受阻」的目标。",
-    "hint.agentManageGoal.limit": "已知限制：即使是用户手动暂停的，开启这个功能后 Agent 也能继续。",
+    "hint.silentFailureGuard": "如果命令没有输出，又有迹象表明命令可能没有执行，插件会提醒 Agent 先检查。此功能只对「适用预设」中勾选的预设生效。",
+    "hint.workflowProgressLog": "开启后，插件可以把后台工作流的阶段进度随结果发给 Agent。工作流在首次等待结束前完成时，结果不附进度。界面上仍可查看原始记录。",
+    "hint.fullCommandEcho": "开启后，插件可以把命令或脚本原文和后台结果一起发给 Agent。原文和结果共用字符上限。",
+    "hint.askTakeover": "您写消息时，新问题只在输入框上方提醒。您可以继续编辑、排队发送，再展开提问面板作答。此设置不改变审批方式。看不到审批详情时，请勿批准。",
+    "hint.askTimeoutMs": "同一批问题共用一个截止时间。时间一到，Agent 就可以继续工作。您仍可回答标有「可补答」的问题。修改时长只影响新问题。",
+    "hint.askExtendMs": "每次点击「增加等待时间」，插件都会给本会话中所有还没到期的问题加时。",
+    "hint.agentManageGoal": "默认关闭。开启后，Agent 可以在原会话中继续已暂停的目标，无需再次确认。开启此功能不会自动启动任务，也不会重置已用轮次。DSH 标为「受阻」的目标不能通过此功能继续。",
+    "hint.agentManageGoal.limit": "请注意：即使是您手动暂停的目标，Agent 也能继续。",
     "help.a11yName": "{名称}的说明",
-    // 字段帮助正文逐字取需求 5.7.5 展开行；不附配置键或值类型行（需求 5.6：
-    // 普通说明与问号帮助不显示配置键，键名只留在手动配置参考）。
-    "help.defaultYieldMs": "例如，首次等待设为 20 秒。命令在 20 秒内完成，就直接拿到结果；没完成就先拿到作业编号，结果随后送达。插话或取消等待也可提前结束等待，后台任务继续运行。",
+    "help.defaultYieldMs": "例如，首次等待时间为 20 秒。如果命令运行了 20 秒还没结束，Agent 会先收到作业编号，稍后再收到结果。即使您中途插话或取消等待，任务也会继续运行。",
     "help.defaultWaitMs": "示例中的时间必须在「单次等待下限」和「单次等待上限」之间。要修改下限或上限，请先确认这个示例值仍在范围内。",
     "help.pollIntervalMs": "此间隔不能超过「单次等待上限」。有状态更新时，不必等到下次检查。",
-    "help.maxResultChars": "例如，两份结果同时到达会共用上限。如果某份被截短，先按结果提示续取，不必改设置。请填正整数；这里数的是字符，不是 token。\n\n超出上限时可能只收到首尾，或稍后再收到剩余内容。按结果提示找回；作业状态与必要诊断另计。这里按字符计数，不是 token 上限。",
-    "help.jobKind": "如果留空再保存，会清除自定义值。这个设置不改变命令怎样运行。",
+    "help.maxResultChars": "例如，两份结果一起发送时共用这个上限。若提示还有内容可读，可以在原会话请 Agent 继续读取。调高上限不能找回已经丢失的内容。请输入正整数。",
+    "help.jobKind": "如果留空并保存成功，会清除自定义值。这个设置不改变命令怎样运行。",
+    "help.jobKind.noClear": "这个设置不改变命令怎样运行。",
     "help.subagentProvider": "留空使用默认后端。自选服务必须已安装，并支持之后向同一子代理发消息。若服务不支持本次所需的模型选项，创建时会说明原因。",
     "help.uiLang": "「跟随 DSH」使用 DSH 的界面语言。这项不改变发给 Agent 的提示语言。",
-    "help.agentLang": "这项只管插件发给 Agent 的内容。命令、问题正文和用户输入保持原样。",
+    "help.agentLang": "这项设置只影响插件发给 Agent 的文字，不改变命令、问题和用户输入的内容。",
     "help.silentFailureGuard": "提示出现时，先查退出信息和预期变化。仍不能确定命令是否运行时，再用一条无副作用的命令检查，不要直接重跑。",
     "help.workflowProgressLog": "阶段进度也占用结果字符数。想让 Agent 少读一些，但仍能查看界面里的进度，可保持关闭。",
-    "help.fullCommandEcho": "结果先占用字符数；有余量时才附上命令或脚本。要查看没附上或被截短的原文，请打开界面的调用记录。",
-    "help.askTakeover": "打开问题所属的会话，在输入栏上方作答。如果列表里没看到「待回答」，也可以直接打开原会话检查。没看到提交确认时，先核对原会话，再决定是否重试。",
-    "help.askTimeoutMs": "在输入栏上方仍标为「可补答」的题可以晚些回答；Agent 不会为此继续等待。重启或题目已消失后，想补充答案时请在原会话回复。",
-    "help.askExtendMs": "加时加在原截止时间之后，不会重新打开已到期的题。没有收到确认时，先核对截止时间，不要再点一次。",
-    // 命令与等待组的组级帮助（需求 5.5：问号默认展开、显示在组标题下方、独立
-    // 收起；说明只出现一份）。三段逐字取需求 5.7.5「命令与等待组的问号帮助」
-    // 三行（首次等待 → 任务启动后的每次等待 → 上下限与示例）；「首次等待的
-    // 展开帮助：示例值不取当前设置」是 defaultYieldMs 的字段级帮助
-    //（`help.defaultYieldMs`），不在组帮助重复。
-    "help.commands": "启动命令或工作流时，Agent 会先等一段时间。如果任务先完成，Agent 就直接收到结果；如果等到时间用完，Agent 会先收到作业编号，任务在后台继续。\n\n任务启动后，Agent 再来查询时，可以指定这一次最多等多久。填 0 就立即查看当前状态和已有结果，不等待。\n\n两种等待各有上下限。首次等待请求超出范围时，插件按相应的下限或上限等待；任务启动后的查询只对大于 0 的等待时间应用上下限。默认首次等待和等待示例都须在各自的范围内，子代理状态检查间隔不能超过单次等待上限。",
-    // 发送给 Agent 的内容组的组级帮助（需求 5.7.5「展开：两个附加内容设置合用」）：
-    // 组与帮助默认收起；两个附加内容开关共用一段，不在各自字段重复。
-    "help.agentContent": "附加文字也占用结果字符上限。关闭工作流进度或原文，不会隐藏命令输出、最终结果或必要诊断。",
+    "help.fullCommandEcho": "插件会优先发送结果。如果还有剩余的字符额度，插件才会附上命令或脚本。要查看完整原文，请打开界面上的调用记录。",
+    "help.askTakeover": "在原会话中点「提问」查看问题。收起后仍会计时，新题不会自动展开。超时后仍可回答的问题会标为「可补答」。排队消息留到下一轮，不会提交答案。没看到提交确认时，请先核对原会话。\n\nDSH 显示审批时可能暂时隐藏输入框。输入框恢复后，可在上方查看仍能回答的问题。",
+    "help.agentManageGoal": "关闭前已获许可的那次请求仍可继续目标。DSH 在同一步重试时，Agent 可能仍会看到旧的工具说明，但不能沿用原请求的许可。",
+    "help.askTimeoutMs": "只要问题还标着「可补答」，就可以稍后回答。Agent 不会一直等待。重启后或问题消失后，可直接在原会话补充答案。",
+    "help.askExtendMs": "问题到期后，手动加时也不会让 Agent 重新等待。如果还不确定是否已加时，请不要重复点击。",
+    "help.commands": "命令或工作流启动后，Agent 会先等一段时间。任务在这段时间内完成，Agent 就会直接收到结果。否则，Agent 会先收到作业编号，任务继续在后台运行。\n\n任务启动后，Agent 每次查询都可以指定最长等待时间。填 0 表示只查当前状态和已有结果，不等待。\n\n两种等待各有上下限。首次等待请求超出范围时，插件按相应的下限或上限等待；任务启动后的查询只对大于 0 的等待时间应用上下限。默认首次等待和等待示例都须在各自的范围内，子代理状态检查间隔不能超过单次等待上限。",
+    "help.agentContent": "结果太长时，Agent 可能只收到开头和结尾，也可能分几次收到。能否查看其余内容，请看结果中的提示。作业状态和必要的诊断信息另计。这里按字符计数，不是按 Token 计数。\n\n附加文字也占用结果字符上限。关闭工作流进度或原文，不会隐藏命令输出、最终结果或必要诊断。",
+    "ask.firstDeadline": "最早一批还剩 {时间}",
+    "ask.timedProgram": "如果发起提问的程序先结束，提问可能会提前取消。加时只能延长答题时间。",
+    "ask.cancelled": "这批提问已取消。Agent 没有收到这批题的回答，也没有收到您选择不答的通知。",
+    "ask.batchUnknown": "暂时无法确认 Agent 是否收到了这批题的回答或不答通知。",
+    "ask.stop": "停止当前回合",
+    "ask.stopEffect": "停止后，当前仍在等待的整批提问会取消。已提交的回答和不答决定可能不会送达。消息草稿和排队消息会保留，后台作业不会因此停止。",
     "ask.title": "提问",
-    // 面板标题行（需求 5.7.7）：可操作标题展开收起都在场；摘要只显正数、两类
-    // 并存分别呈现；英文单复数经 *One 变体键（zh 同值注册保持两档键集相等）。
     "ask.toggle.expand": "展开提问面板",
     "ask.toggle.collapse": "收起提问面板",
     "ask.summary.waiting": "{题数} 题待回答",
     "ask.summary.waitingOne": "1 题待回答",
     "ask.summary.late": "{题数} 题可补答",
     "ask.summary.lateOne": "1 题可补答",
-    // 空态收尾（需求 5.7.7）：仅当时已打开面板的收尾提示，不保留入口。
     "ask.empty": "没有待答问题",
-    "ask.loading": "正在读取问题…",
-    "ask.countUnknown": "待答题数未知",
+    "ask.loading": "正在加载问题…",
+    "ask.countUnknown": "暂时无法确认有多少题待回答",
     "ask.countStale": "正在显示上次读取的问题。",
     "ask.stateFailed": "暂时无法刷新待答问题。",
+    "ask.offline": "与 DSH 的连接已断开。",
+    "ask.offlineDetail": "连接恢复前，暂时不能在这里提交回答、选择不答、加时或停止当前回合。倒计时不会暂停。",
+    "ask.reconnected": "连接已恢复。",
+    "ask.rechecking": "正在核对题目和操作结果。",
+    "ask.storageFailed": "刷新后可能找不回答题草稿或未确认的操作。请先另存答案，核对操作结果后再刷新。",
+    "ask.draft": "答题草稿",
+    "ask.unsentDraft": "未提交的答题草稿",
+    "ask.unsentNote": "这份草稿没有提交。如仍需回答，请在原会话回复。",
+    "ask.deleteDraft": "删除草稿",
+    "ask.confirmDelete": "确认删除草稿",
+    "ask.cancelDelete": "取消",
+    "ask.draftNote": "以下是操作时的选择和草稿，不代表 Agent 已收到。",
+    "ask.draftSelection": "选中的选项：{序号列表}",
+    "ask.draftOn": "自定义回答（已选）",
+    "ask.draftOff": "自定义回答（未选）",
     "ask.stateRetrying": "正在自动重试。",
     "ask.submitBlocked": "暂时无法提交回答。",
-    // 新题播报（需求 5.7.7）：只播实际新增数量、不读题干；单复数变体键同上。
+    "ask.moreBelow": "下方还有 {题数} 题",
+    "ask.feedback.time": "操作时间：{时间}",
     "ask.announce": "新增 {题数} 个待答问题",
     "ask.announceOne": "新增 1 个待答问题",
-    // 倒计时与截止（需求 5.7.7）：{时间} 取真实剩余时长、{截止时间} 取当前批次
-    // 实际截止时间，缺值不填 0；last＝只有上次确认期限，unknown＝尚无可靠期限。
     "ask.deadline": "还剩 {时间}",
-    "ask.deadlineAt": "截止时间：{截止时间}",
     "ask.deadline.last": "上次确认的截止时间：{截止时间}",
     "ask.deadline.unknown": "截止时间未确认",
     "ask.item.late": "可补答",
-    "ask.item.lateNote": "等待已结束，仍可作答。",
+    "ask.item.lateNote": "Agent 已结束等待，您仍可回答这道题。",
+    "ask.transcriptExpired": "未作答（等待已结束）",
+    "ask.transcriptSkipped": "用户选择不答",
     "ask.extend": "增加等待时间",
     "ask.extendRejected": "未能增加等待时间。",
     "ask.extendRejectedRefresh": "请查看刷新后的剩余时间。",
-    "ask.extendFailed": "无法确认是否已加时。",
-    "ask.extendNoWaiting": "本会话没有还在等待回答的问题。",
-    "ask.extendLateOnly": "仍可回答面板中已超时的问题。",
+    "ask.extendFailed": "暂时无法确认是否已加时。",
+    "ask.extendNoWaiting": "当前会话中没有可以加时的问题。",
+    "ask.extendLateOnly": "面板上标为「可补答」的问题仍可作答。",
     "ask.customAnswer": "自定义回答",
     "ask.customPlaceholder": "输入回答",
     "ask.choiceSingle": "单选",
     "ask.choiceMulti": "多选",
     "ask.answer": "提交",
     "ask.ignore": "不答",
-    "ask.submitted": "回答已提交。",
-    "ask.skipped": "已标记为不答。",
-    "ask.needAnswer": "请选择一个选项，或填写自定义回答。",
-    "ask.needAnswerMulti": "请选择一个或多个选项，或填写自定义回答。",
-    "ask.needCustom": "请填写自定义回答，或取消选择这一项。",
+    "ask.submitted": "这道题的回答已提交。",
+    "ask.skipped": "您已选择不回答这道题。",
+    "ask.needAnswer": "请选择一项，或填写自定义回答。",
+    "ask.needAnswerMulti": "可以选择多项，也可以同时填写自定义回答。",
+    "ask.needCustom": "请填写自定义回答，或取消选择「自定义回答」。",
     "ask.composing": "请先确认输入法候选文字，再提交。",
-    // 面板顶报错按失败动作分键（需求 §4.4 的失败三分）：①明确拒绝（RPC 已达
-    // 宿主、宿主回 ok:false——可断定未执行）②未收到确认（RPC 拒绝——执行与否
-    // 未知，不得断定"未送达"）③状态读取失败（轮询自动重试）；丢失答案＝这一次
-    // 投递失败（服务端把题回滚为 open、保持可再投，重交＝重新投递——设计 §4.3），
-    // 面板不自动代用户重交，允许手动消除。追加句（*Refresh／*ReplySession 等）
-    // 只在对应条件成立时拼接（需求 5.7.7 出现条件列）。
-    "ask.answerRejected": "回答未提交。",
-    "ask.ignoreRejected": "没有标记为不答。",
+    "ask.noPresetNeedAnswer": "请填写回答后再提交。",
+    "ask.noPresetNeedSelect": "要提交这段文字，请选中「自定义回答」。",
+    "ask.noPresetRejected": "请确认已填写回答并选中「自定义回答」。",
+    "ask.answerRejected": "未能提交回答。",
+    "ask.ignoreRejected": "未能将这道题标记为「不答」。",
     "ask.rejectUnknownOption": "所选项不在题目中，请重新选择。",
     "ask.rejectSingleMultiple": "单选题只能选择一项。",
     "ask.rejectBlankCustom": "请填写自定义回答，或取消选择这一项。",
     "ask.rejectNothing": "请选择选项，或填写自定义回答。",
-    "ask.callFailed": "无法确认回答是否送达。",
-    "ask.ignoreFailed": "无法确认是否已标记为不答。",
+    "ask.callFailed": "暂时无法确认回答是否已送达。",
+    "ask.ignoreFailed": "暂时无法确认这道题是否已标记为「不答」。",
     "ask.notSent.answer": "提交回答的请求未发出。",
     "ask.notSent.ignore": "「不答」请求未发出。",
     "ask.notSent.extend": "加时请求未发出。",
@@ -4754,9 +4990,10 @@ var DICTIONARIES = {
     "ask.lostReplySkip": "可以在原会话说明不作答。",
     "ask.gone": "这道题已无法在面板里处理。",
     "ask.goneReply": "如仍需回答，请在原会话回复。",
-    "ask.unavailable": "异步提问暂不可用。",
-    "ask.unavailableNative": "请在本会话使用 DSH 的原生提问入口。",
+    "ask.unavailable": "暂时无法使用异步提问。",
+    "ask.unavailableNative": "请在当前会话的 DSH 提问面板中作答。",
     "ask.dismissLost": "知道了",
+    "ask.dismissDone": "关闭",
     "readout.effective": "生效：{值}",
     "readout.input": "待保存：{值}",
     "readout.unknown": "未知",
@@ -4768,198 +5005,335 @@ var DICTIONARIES = {
     "opt.uiLang.en": "English",
     "opt.agentLang.en": "English（默认）",
     "opt.agentLang.zh": "中文",
-    // 预设功能绑定（需求 9.4）：标签/hint/help 三前缀随 FIELDS 入表受 T18c
-    // 在场断言守护；preset.* 系列两语成对由词典键集相等断言守护。
     "boundPresets": "适用预设",
-    "hint.boundPresets": "勾选后，使用该预设的会话会收到异步工具的使用指引。勾选不安装工具；异步提问和命令诊断各自有开关。",
-    "help.boundPresets": "默认选中本插件的两个预设。已选的预设暂时找不到时，也能取消勾选。「刷新」只重新读取名单，不保存修改。\n\n取消全部勾选并保存后，这些功能将不再应用于任何预设。已启动的任务和已经出现在面板里的问题不受影响。",
+    "hint.boundPresets": "勾选并保存后，Agent 会收到异步工具的使用指引。「工作指引与工具」只列出这里勾选的预设。异步提问和命令诊断需要分别开启。",
+    "help.boundPresets": "默认勾选本插件的两个预设。勾选不会安装工具。即使暂时找不到某个预设，也可以取消勾选。「刷新」只更新列表，不会保存修改。\n\n取消全部勾选并保存后，插件不再接管新提问或提醒 Agent 检查命令。从下一步起，插件不再添加指引，也会解除这里的工具限制。后台作业会继续运行，面板里的问题仍可回答。",
     "preset.refresh": "刷新",
     "preset.retry": "重试",
-    // 目录入口（需求 5.7.4）：选择列表的可及名称——组标题管分组、本键管选择入口。
     "preset.chooseEntry": "选择预设",
     "preset.loading": "正在读取预设…",
     "preset.empty": "没有可供选择的预设。",
     "preset.failed": "无法读取预设列表。",
     "preset.partial": "当前只显示已有选择和未保存的修改。",
     "preset.unavailable": "预设列表服务暂不可用。",
-    "preset.noneBound": "当前不应用于任何预设",
+    "preset.noneBound": "尚未选择适用预设",
     "preset.effectiveList": "当前适用：{预设列表}",
     "presets.appliesTo": "保存后适用：{预设列表}",
-    "presets.appliesToNone": "保存后不应用于任何预设",
+    "presets.appliesToNone": "保存后将没有适用预设",
     "preset.broken": "此预设未能加载。",
-    // RA-BIND-BROKEN：宿主诊断字符串（list() 的 broken）经「查看详情」展开、
-    // 随「原因：」原样透传（5.7.6/5.7.1 保留原样，不空填）。
     "preset.viewDetails": "查看详情",
     "preset.reason": "原因：{原因}",
     "preset.absent": "当前列表中没有此预设。",
-    // 八组渐进披露（设计 §5.5，需求 5.7.4/5.7.5）。
+    "preset.chooseOne": "选择预设",
+    "preset.nameWithId": "{名称}（{ID}）",
+    "preset.name.standard": "标准模式",
+    "preset.name.chat": "聊天模式",
+    "preset.name.ptc": "PTC 模式",
+    "preset.name.minimal": "极简模式",
+    "preset.name.cordis": "创造模式",
+    "preset.name.dsh-async": "异步模式",
+    "preset.name.dsh-async-create": "异步创造模式",
     "group.presets": "适用预设",
     "group.ask": "待答问题",
     "group.askTimed": "等待与加时",
     "group.commands": "命令与等待",
     "group.agentContent": "发送给 Agent 的内容",
-    "group.tokenOptimization": "Token 优化",
     "group.goalManagement": "目标继续",
     "group.advanced": "高级设置",
     "group.language": "语言",
-    "group.unsaved": "有未保存修改",
+    "group.unsaved": "有未保存的修改",
     "group.invalid": "有设置需要修正",
     "saveArea.fixFirst": "请先修正这些设置。",
     "saveArea.goToFirstError": "转到第一个错误",
     "saveArea.leaveDiscards": "离开此页会丢弃未保存的修改。",
-    // 四「—」共用组说明字段（minYieldMs/maxYieldMs 与 minWaitMs/maxWaitMs）无
-    // 字段级 hint/help（残留即红——two-planes 反向断言）；共用说明由命令与等待组
-    // 的组级帮助 `help.commands` 承载（需求 5.5 说明只出现一份、5.7.5 共用组说明），
-    // 不再另设常驻组说明键。
-    // ── Token 优化组（需求 5.4.2/5.7.13，设计 §5.6.1）。标签/说明逐字取需求
-    // 5.7.13 表；`tokenOptimization` 的 hint 是总开关行说明「；」后的整段。
-    // tokenPresetChoices 的字段标签无单独核准原文——共用组标题原文（保存区
-    // 清单与无障碍名用；块内可见标题走 preset.chooseEntry 入口键）。
-    "tokenOptimization": "Token 优化",
-    "hint.tokenOptimization": "开启后可为各预设添加工作指引。停用工具或插件的选择需要另行确认，保存不等于停用。关闭后保留选择，后续请求不再添加可选指引；工具是否恢复请查看下方状态。",
-    "tokenPresetChoices": "Token 优化",
-    "hint.tokenPresetChoices": "选择要修改的预设。切换预设不会保存修改。",
-    "group.tokenOptimization": "Token 优化",
-    "token.group.guidance": "行为纪律",
-    "token.group.toolsAndPlugins": "工具与插件",
-    "token.group.nativeTools": "原生工具",
-    "token.group.nativePlugins": "原生插件",
-    "token.preview.open": "查看发给 Agent 的原文",
-    "token.preview.hint": "这是所选提示语言的原文。启用且适用于当前请求的条目才会发送。",
-    "token.preview.unsavedLanguage": "预览：待保存的提示语言",
-    "token.state.empty": "此预设没有可在这里停用的项目。",
-    "token.state.disabled": "已停用",
-    "token.state.parentDisabled": "所属插件已停用",
-    "token.state.absent": "当前预设未提供此项。",
-    "token.state.readFailed": "无法读取此预设的工具与插件。",
-    "token.state.notIndependentlySupported": "此项目前无法单独停用。",
-    "token.state.pendingEvidenceUnverified": "尚未验证能否单独停用此项。",
-    "token.state.trialEvidenceMissing": "还没有可信的试装结果。重复保存不会停用这些工具或插件。",
-    "token.state.newSessionsConfirmed": "新会话将使用更新后的工具与插件。",
-    "token.state.oldSession": "此会话的工具与插件仍按原配置运行。",
-    "token.sessionUnconfirmed": "无法确认已打开的会话是否使用了新设置。需要用新设置时，请新建会话。",
-    "token.state.applicationUnknown": "选择已保存，但还不能确认工具与插件已按选择停用或恢复。",
-    "token.state.applicationFailed": "已保存，但未能应用工具与插件设置。",
-    "token.state.guidanceCurrent": "行为纪律在后续请求中生效。",
-    "token.effect.alsoTurnsOff": "一并关闭：{工具列表}",
-    "token.effect.ptcRetained": "普通 PTC 工具调用仍可使用。",
-    "token.effect.delegationRetained": "仍可单独委派子代理。",
-    "token.effect.scheduleListRetained": "Agent 仍可从定时任务列表查找。",
-    // 停用候选就近说明（需求 5.7.13 停用项表——label/hint 逐字）。
-    "token.item.workflow-ptc.label": "工作流引擎",
-    "token.item.workflow-ptc.hint": "用脚本编排多项任务。停用后，依赖此引擎的编排入口也将关闭。",
-    "token.item.tool-schedule.label": "Agent 定时工具",
-    "token.item.tool-schedule.hint": "让 Agent 创建和管理定时任务。停用后，已有任务照常运行，仍可在 DSH 界面管理。",
-    "token.item.time-context.label": "时间上下文",
-    "token.item.time-context.hint": "向 Agent 提供当前时间、浏览器时区和经过时长。停用后，涉及日期或时区的任务可以直接注明时间和时区。",
-    "token.item.tool-office.label": "Agent Office 工具",
-    "token.item.tool-office.hint": "让 Agent 渲染 Office 页面、转换格式和重算公式。停用后，这些工具不可用，DSH 的 Office 预览仍可使用。",
-    "token.item.subagent_codex.label": "Codex 子代理",
-    "token.item.subagent_codex.hint": "通过 Codex 委派任务。关闭后，Agent 无法从此入口新建 Codex 子代理；正在运行的子代理仍可继续。",
-    "token.item.subagent_claude_code.label": "Claude Code 子代理",
-    "token.item.subagent_claude_code.hint": "通过 Claude Code 委派任务。关闭后，Agent 无法从此入口新建 Claude Code 子代理；正在运行的子代理仍可继续。",
-    "token.item.schedule_view.label": "定时任务详情",
-    "token.item.schedule_view.hint": "按 ID 查看定时任务。关闭后，Agent 无法按 ID 直接查看。",
-    "token.item.office_convert.label": "Office 格式转换",
-    "token.item.office_convert.hint": "将 Office 文件转换为其他格式。关闭后，Agent 无法使用此工具转换文件；其他已启用的 Office 工具仍可用。",
-    "token.item.office_recalculate.label": "工作簿重算",
-    "token.item.office_recalculate.hint": "刷新工作簿中的公式结果。关闭后，Agent 无法使用此工具重算；其他已启用的 Office 工具仍可用。",
-    "token.item.present.label": "文件交付卡",
-    "token.item.present.hint": "为新交付的文件提供预览或打开入口。关闭后，Agent 仍可在正文发文件链接。",
-    // 停用原因两键已撤（无核准原文的自写句——需求 5.7.1 开发不自行补句；
-    // 缺口行原因两语待需求核准，核准前停用侧只呈现「无法单独停用」＋条目身份）。
-    // 16 条纪律的原文与标签（需求 5.7.13 表逐字；与 lib/text.js 的
-    // token.guidance.* 运行副本三方互锚——two-planes 测试锁定）。
-    "token.guidance.reassessEffort": "优先完成决定交付结果的步骤；投入明显超出预估时，根据已有结果重新安排下一步。",
-    "token.guidance.reassessEffort.label": "重新安排投入",
-    "token.guidance.checkKeyFact": "下一步取决于尚未确认的事实时，先做一个低成本检查，确认最影响判断的事实。",
-    "token.guidance.checkKeyFact.label": "先查关键事实",
-    "token.guidance.deliverableFirst": "先做出满足交付条件的最小可用版本，再按实际收益完善。",
-    "token.guidance.deliverableFirst.label": "先完成可交付版本",
-    "token.guidance.verifyBeforeDelivery": "交付前围绕验收条件集中检查，并说明验证结果。",
-    "token.guidance.verifyBeforeDelivery.label": "集中验证",
-    "token.guidance.reuseVerification": "复用仍适用于当前成果的验证结果，把复测集中在受改动影响的部分。",
-    "token.guidance.reuseVerification.label": "复用验证结果",
-    "token.guidance.inspectFiles": "用 `glob` 找文件、`grep` 定位内容、`read` 查看相关段落。",
-    "token.guidance.inspectFiles.label": "用专用工具查看文件",
-    "token.guidance.groupIndependent": "把同一工作步骤中彼此独立的调用合在一起。",
-    "token.guidance.groupIndependent.label": "合并独立调用",
-    "token.guidance.focusLongResults": "结果很长时，筛出当前判断所需的内容，保留关键结果和诊断。",
-    "token.guidance.focusLongResults.label": "筛选长结果",
-    "token.guidance.groupPtc": "在 PTC 模式下，把同一步骤中适合合批的调用放进同一个 `run_code` 程序。",
-    "token.guidance.groupPtc.label": "合并 PTC 调用",
-    "token.guidance.reuseMaterial": "已有材料足以支持当前判断时，直接复用；需要补充时，只读取相关的新内容。",
-    "token.guidance.reuseMaterial.label": "复用已读内容",
-    "token.guidance.recordEvidence": "记录后续步骤会用到的事实和证据位置。",
-    "token.guidance.recordEvidence.label": "记录后续要用的证据",
-    "token.guidance.targetedEdits": "修改已有文件时，用 `edit` 更新需要变动的部分。",
-    "token.guidance.targetedEdits.label": "定点修改",
-    "token.guidance.replyLanguage": "用用户要求的语言回复。",
-    "token.guidance.replyLanguage.label": "按用户要求选择回复语言",
-    "token.guidance.stayInScope": "围绕用户指定的目标和范围取材、推进。",
-    "token.guidance.stayInScope.label": "围绕任务范围推进",
-    "token.guidance.delegateClearly": "委派时，明确子代理的任务和交付物。",
-    "token.guidance.delegateClearly.label": "明确委派任务",
-    "token.guidance.tryDifferentApproach": "当前方法反复失败时，换一种方法尝试。",
-    "token.guidance.tryDifferentApproach.label": "换一种方法"
+    "saveArea.labelSep": "：",
+    "list.sep": "、",
+    "overriddenByConfig": "另一份配置决定了这项设置的值。在此重复保存也不会生效，请先核对设置来源。",
+    "saveUnconfirmedUnknown": "暂时无法确认设置是否已保存。修改仍保留在此页。",
+    "saveUnconfirmedOffline": "暂时无法确认设置是否已保存。修改仍保留在此页。请等连接恢复后再核对设置。",
+    "stillCustom": "「{名称}」仍使用自定义值。即使其他配置中的值发生变化，这里也不会跟着变。",
+    "readout.on": "开",
+    "readout.off": "关",
+    "group.guidanceAndTools": "工作指引与工具",
+    "askAutoExtendMs": "作答时自动加时（毫秒）",
+    "hint.askAutoExtendMs": "首次把焦点移入作答区或开始编辑答案时，插件会自动延长这批问题的等待时间。用键盘进入、点选选项、打开或输入自定义回答都算。每批只自动加时一次，之后不再触发。",
+    "help.askAutoExtendMs": "自动加时后，倒计时会继续。同一批问题中，换题或再次进入作答区都不会重复加时。需要更多时间时，仍可手动加时。",
+    "preset.malformed": "预设列表格式有误，无法显示。请重试。已有选择和未保存的修改都会保留。",
+    "preset.impact.guidance": "保存后，插件将不再为该预设添加工作指引。",
+    "preset.impact.tools": "保存后，插件将解除对该预设的工具限制。",
+    "preset.impact.both": "保存后，插件将不再为该预设添加工作指引，也会解除相应的工具限制。",
+    "preset.retain": "插件会保留这个预设的设置。",
+    "preset.retainEdits": "插件会一并保存对这个预设的修改，但这些修改暂不生效。",
+    "preset.reapply": "保存后，插件会重新应用这个预设上次保存的工作指引和工具设置。",
+    "preset.reapplyHint": "您可以先在「工作指引与工具」中查看或修改。",
+    "guidance.enabled": "应用所选设置",
+    "hint.guidanceAndTools": "开启后，插件会按预设添加您选择的工作指引，并关闭您勾选的工具。",
+    "guidance.savedOff": "已保存选择。总开关已关闭，这些设置暂不生效。",
+    "guidance.turnOffWarning": "关闭后，插件会保留您的选择，但不再为任何预设应用这些设置。保存后从 Agent 的下一步起生效。",
+    "guidance.selectorHint": "这里只列出您在「适用预设」中勾选的预设。切换时不会自动保存修改。",
+    "guidance.needPreset": "请先在「适用预设」中勾选一个或多个预设。",
+    "guidance.newPresetNote": "您可以先选好指引和工具，再一起保存。",
+    "guidance.clearAllWarning": "保存后，插件会清除所有预设的自定义指引和工具设置，包括目前未勾选的预设。",
+    "guidance.sub.guidance": "工作指引",
+    "guidance.sub.tools": "关闭不常用的工具",
+    "guidance.preview.open": "查看发给 Agent 的原文",
+    "guidance.preview.note": "这里显示的是所选语言的指引原文。插件只发送已勾选且适用于本次请求的指引。",
+    "guidance.preview.unsavedLanguage": "预览使用的是尚未保存的提示语言。",
+    "guidance.tools.checkNote": "勾选并保存后，Agent 将无法调用所选工具。取消勾选并保存即可解除限制。",
+    "guidance.timing": "保存后，Agent 会在原会话的下一步使用新设置。本步的工具调用仍按原设置执行。",
+    "help.guidanceTools": "这里可以关闭预设原本提供的工具。解除限制后，Agent 可以按预设原有的设置使用这些工具。关闭工具不会中断已经开始的任务，也不会停用插件或改变权限。\n\n每一步开始时，DSH 都会确定 Agent 这一步能用哪些工具。即使本步的调用还没开始或需要重试，也沿用原设置。\n\n关闭不常用的工具可以减少工具说明占用的 Token。DSH 可能会保留历史消息中的工具说明，实际用量取决于模型和缓存。",
+    "guidance.tools.none": "这个预设没有可在这里关闭的工具。",
+    "guidance.tool.missing": "当前预设不提供这个工具。",
+    "guidance.tool.unknown": "暂时无法确认当前预设是否提供这个工具。",
+    "guidance.tool.failed": "无法读取此预设的工具清单。",
+    "guidance.tool.undo.checkbox": "要撤销之前的选择，请取消勾选并保存。",
+    "guidance.tool.undo.radio": "要撤销之前的选择，请选「不关闭」并保存。",
+    "guidance.tool.saveUnknownOff": "设置已保存，但暂时无法确认工具是否已关闭。",
+    "guidance.tool.saveUnknownOn": "设置已保存，但暂时无法确认插件是否已解除限制。",
+    "guidance.tool.saveFailedOff": "设置已保存，但插件未能关闭这个工具。",
+    "guidance.tool.saveFailedOn": "设置已保存，但插件未能解除对这个工具的限制。",
+    "guidance.tool.lifted": "已取消对这个工具的限制。",
+    "guidance.tool.affected": "涉及的工具：{工具列表}",
+    "guidance.tool.schedule.title": "定时任务工具",
+    "guidance.tool.schedule.none": "不关闭",
+    "guidance.tool.schedule.queries": "关闭创建和管理，仅保留查询",
+    "guidance.tool.schedule.queriesNote": "Agent 不能创建、修改、暂停、恢复或删除定时任务。",
+    "guidance.tool.schedule.all": "全部关闭",
+    "guidance.tool.schedule.allNote": "Agent 不能查询或管理定时任务。已有任务会照常运行，您仍可在 DSH 中管理这些任务。",
+    "guidance.tool.asyncWorkflow": "关闭异步工作流",
+    "guidance.tool.workflow": "关闭原生工作流",
+    "guidance.tool.workflowNote": "关闭后，Agent 不能再用这个工具启动工作流。已启动的工作流会继续运行。",
+    "guidance.tool.pluginManager": "关闭插件管理工具",
+    "guidance.tool.pluginManagerNote": "Agent 不能再用这个工具查看、安装、启用、停用或卸载插件，也不能管理版本豁免。您仍可在 DSH 中管理插件。",
+    "guidance.tool.pluginMarket": "关闭插件市场查询工具",
+    "guidance.tool.pluginMarketNote": "Agent 不能再用这个工具查询插件市场的来源、插件或版本。",
+    "guidance.tool.cordisInspect": "关闭 Cordis 接口查询工具",
+    "guidance.tool.cordisInspectNote": "Agent 不能再用这个工具查看 DSH 当前提供的服务和客户端接口。",
+    "guidance.tool.pluginDisabled": "「{插件名称}」已停用。请在 DSH 的插件管理页面启用该插件。",
+    "guidance.tool.settingOn": "要使用这个工具，请在「{位置}」中开启「{设置名称}」。",
+    "guidance.tool.settingOnReadonly": "使用这个工具需要开启「{位置}」中的「{设置名称}」。",
+    "guidance.tool.pluginDisabledReadonly": "「{插件名称}」已停用。使用这个工具需要先启用该插件。",
+    "guidance.reassessEffort.label": "重新安排投入",
+    "guidance.reassessEffort.text": "优先完成决定交付结果的步骤；投入明显超出预估时，根据已有结果重新安排下一步。",
+    "guidance.checkKeyFact.label": "先查关键事实",
+    "guidance.checkKeyFact.text": "下一步取决于尚未确认的事实时，先做一个低成本检查，确认最影响判断的事实。",
+    "guidance.deliverableFirst.label": "先完成可交付版本",
+    "guidance.deliverableFirst.text": "先做出满足交付条件的最小可用版本，再按实际收益完善。",
+    "guidance.verifyBeforeDelivery.label": "集中验证",
+    "guidance.verifyBeforeDelivery.text": "交付前围绕验收条件集中检查，并说明验证结果。",
+    "guidance.reuseVerification.label": "复用验证结果",
+    "guidance.reuseVerification.text": "复用仍适用于当前成果的验证结果，把复测集中在受改动影响的部分。",
+    "guidance.inspectFiles.label": "用专用工具查看文件",
+    "guidance.inspectFiles.text": "用 `glob` 找文件、`grep` 定位内容、`read` 查看相关段落。",
+    "guidance.groupIndependent.label": "合并独立调用",
+    "guidance.groupIndependent.text": "把同一工作步骤中彼此独立的调用合在一起。",
+    "guidance.focusLongResults.label": "筛选长结果",
+    "guidance.focusLongResults.text": "结果很长时，筛出当前判断所需的内容，保留关键结果和诊断。",
+    "guidance.groupPtc.label": "合并 PTC 调用",
+    "guidance.groupPtc.text": "在 PTC 模式下，把同一步骤中适合合批的调用放进同一个 `run_code` 程序。",
+    "guidance.reuseMaterial.label": "复用已读内容",
+    "guidance.reuseMaterial.text": "已有材料足以支持当前判断时，直接复用；需要补充时，只读取相关的新内容。",
+    "guidance.recordEvidence.label": "记录后续要用的证据",
+    "guidance.recordEvidence.text": "记录后续步骤会用到的事实和证据位置。",
+    "guidance.targetedEdits.label": "定点修改",
+    "guidance.targetedEdits.text": "修改已有文件时，用 `edit` 更新需要变动的部分。",
+    "guidance.replyLanguage.label": "按用户要求选择回复语言",
+    "guidance.replyLanguage.text": "用用户要求的语言回复。",
+    "guidance.stayInScope.label": "围绕任务范围推进",
+    "guidance.stayInScope.text": "围绕用户指定的目标和范围取材、推进。",
+    "guidance.delegateClearly.label": "明确委派任务",
+    "guidance.delegateClearly.text": "委派时，明确子代理的任务和交付物。",
+    "guidance.tryDifferentApproach.label": "换一种方法",
+    "guidance.tryDifferentApproach.text": "当前方法反复失败时，换一种方法尝试。",
+    "ask.late.title": "收到补答 · 问题 {题号}",
+    "ask.late.skipTitle": "用户选择不答 · 问题 {题号}",
+    "ask.late.after": "提问后 {秒数} 秒",
+    "ask.notice.pendingAnswer": "补答正在等待处理",
+    "ask.notice.pendingSkip": "用户选择了不答，相关通知正在等待处理",
+    "ask.notice.pendingUpdate": "有新的提问通知待查看",
+    "ask.record.title": "提问记录：共 {总题数} 题，已答 {已答题数} 题",
+    "ask.record.incomplete": "提问记录不完整，暂时无法核对回答原文。",
+    "ask.record.summary": "DSH 摘要只统计收到的答案。每道题的作答情况见这份记录。",
+    "ask.record.skipped": "用户选择不答",
+    "ask.record.expired": "未作答（等待已结束）",
+    "ask.record.duplicate": "DSH 可能把同名选项都标为已选。请按这份记录中的序号和说明核对答案。",
+    "ask.record.question": "问题：{题目}",
+    "ask.record.options": "可选项：",
+    "ask.record.selected": "已选答案：",
+    "ask.record.custom": "自定义回答：{回答}",
+    "ask.record.timeoutNote": "只要问题还标着「可补答」，就可以在原会话回答。插件会另行通知 Agent。下一批问题到来时，插件才会清除到期已超过 24 小时的记录。",
+    "ask.openSession": "打开会话",
+    "ask.openSessionNamed": "打开会话：{会话}",
+    "msg.result": "作业结果：{作业}",
+    "msg.results": "{数量} 份作业结果",
+    "msg.pending": "作业结果待领取",
+    "msg.update": "作业结果更新",
+    "msg.job": "作业 {作业编号}：{状态}",
+    "workflow.title": "工作流：{名称}",
+    "workflow.agentStart": "子代理 {序号} 已启动。",
+    "workflow.agentStartNamed": "子代理 {序号}（{名称}）已启动。",
+    "workflow.agentEnd": "子代理 {序号}：{状态}",
+    "workflow.completedOne": "工作流已完成，启动了 1 个子代理。",
+    "workflow.completed": "工作流已完成，启动了 {数量} 个子代理。",
+    "workflow.failed": "工作流失败。",
+    "workflow.finished": "工作流已完成。",
+    "workflow.originalError": "查看原始错误",
+    "workflow.agentLimit": "同时运行的子代理数已达上限，工作流没能启动所有子任务。请先核对已启动的任务及其结果，再决定是否重试。",
+    "workflow.noValue": "脚本没有返回值。请用 `return` 返回可转换为 JSON 的值。如果要返回空值，请写 `return null`。",
+    "workflow.unserializable": "脚本返回值无法转换为 JSON。",
+    "workflow.unknownStop": "工作流异常结束。状态：{状态码}",
+    "workflow.stopRequested": "已请求停止工作流。",
+    "workflow.stopped": "工作流已停止。",
+    "workflow.replayWarning": "工作流仍可运行，但本次回放记录可能不完整。",
+    "status.running": "正在运行",
+    "status.stopping": "正在停止",
+    "status.completed": "已结束",
+    "status.killed": "已终止",
+    "status.failed": "失败",
+    "status.unknown": "状态未确认"
   },
-  en: {
-    title: "Async tool settings",
-    summary: "Budgets and backends for async_run / async_wait / async_agent",
-    unavailable: "Settings are temporarily unavailable.",
-    unsynced: "Settings haven’t synced. The plugin is using fallback values for now.",
-    readOnly: "Settings are read-only here.",
-    factoryDefaults: "Saved settings are invalid. The plugin is using factory defaults for now. Fix the marked settings and save.",
-    factoryDefaultsUnknown: "Saved settings are invalid. The current values couldn’t be verified.",
-    needsFixValue: "Saved value to fix: {原值}",
-    needsFixUnreadable: "The saved value that needs fixing couldn’t be read.",
-    invalidListShape: "This setting requires a list of preset IDs.",
-    invalidListEmptyId: "A preset ID can’t be empty.",
-    invalidListDuplicateId: "Preset IDs can’t be repeated.",
-    degradedReadOnly: "Some settings are invalid, so the plugin is using defaults for now. Settings are read-only here.",
-    runtimeRejected: "The new settings are invalid. The plugin is still using the last valid values.",
-    save: "Save",
-    saving: "Saving…",
-    saveFailed: "Settings weren’t saved. Your edits are still on this page.",
-    saveUnconfirmed: "Couldn’t confirm the save. Your edits are still here. Check the current values before trying again.",
-    saved: "Settings saved.",
-    overridden: "Customized",
-    reset: "Clear custom value",
-    pendingRemoval: "Saving will remove the custom value",
-    invalidNumber: "Enter a valid number.",
-    invalidInteger: "Enter a positive whole number.",
-    invalidRange: "Enter no more than {最大值}.",
-    invalidBelow: "Enter at least {最小值}.",
+  "en": {
+    "split.noClear": "You can’t clear the custom value here.",
+    "split.noSet": "You can’t change this setting here.",
+    "split.neither": "You can’t change or clear the custom value here.",
+    "split.shared": "Changes to this setting may affect other profiles.",
+    "split.sharedGroup": "Changes to the following settings may affect other profiles.",
+    "split.sharedClear": "You can’t clear the custom value here. Changes to this setting may affect other profiles.",
+    "split.why": "See why",
+    "split.whyName": "See why “{名称}” is restricted",
+    "split.from": "Setting comes from: {来源}",
+    "split.target": "This page saves to: {保存位置}",
+    "split.different": "This setting is stored in a different file.",
+    "location.changed": "The save location changed to {位置}. Check that these edits belong there.",
+    "location.review": "Review edits for the new location",
+    "split.profile": "Current profile",
+    "split.home": "DSH user configuration",
+    "split.unsure": "Not yet confirmed",
+    "split.file": "Configuration file: {位置}",
+    "split.key": "Setting key: {配置项}",
+    "split.unknown": "We can’t tell which configuration sets “{名称}”. Keep the current value for now and don’t remove any settings from the files.",
+    "split.check": "Check: {位置}",
+    "split.undo": "Undo clear",
+    "split.undoName": "Undo clearing the custom value for “{名称}”",
+    "split.blocked": "You can’t clear “{名称}” here. Undo this change before saving.",
+    "split.title": "Settings stored in multiple files",
+    "split.tag": "Known limitation",
+    "split.clearSummary": "This plugin has settings in both the current profile and the DSH user configuration. This page can write to only one of these files at a time, so some custom values can’t be cleared here.",
+    "split.summary": "This plugin has settings in both the current profile and the DSH user configuration. This page can write to only one of these files at a time. Check the notes beside each setting to see which actions are affected.",
+    "split.keep": "You can keep using your current settings without editing any files now.",
+    "split.expand": "Why this happens and what to do",
+    "split.collapse": "Hide details",
+    "split.cause": "Why does this happen?",
+    "split.advice": "What can I do?",
+    "split.because": "Settings in the current profile apply only to that profile. Several profiles can share the same DSH user configuration (DSH HOME). DSH chooses one file for this plugin’s changes and can’t remove a custom value from the other file in the same save.",
+    "split.agent": "Not familiar with configuration files? Select “See why” beside a setting, then “Copy help request”. You can paste the request into a conversation with an agent.",
+    "split.manage": "To manage settings together, group only those that apply to the same profiles. Keep profile-specific settings in the current profile. Use the DSH user configuration only for shared settings. Back up each file before editing it.",
+    "split.steps": "View step-by-step instructions",
+    "split.find": "Look for “Settings stored in multiple files” in the User reference for this version.",
+    "split.copy": "Copy help request",
+    "split.copyName": "Copy a help request for “{名称}”",
+    "split.onlyText": "This only copies text. It won’t send a message or change any settings.",
+    "split.success": "Copied. Review the text before sending it to an agent.",
+    "split.failed": "Couldn’t copy the text. Select the text below to copy it manually.",
+    "split.timeout": "We couldn’t confirm that the text was copied. Select the text below to copy it manually.",
+    "split.intro": "I’m using the Async tools plugin in DSH. My settings are stored in multiple files, and this affects “{名称}”.",
+    "split.cannotClear": "I can’t clear this custom value on the settings page.",
+    "split.cannotSet": "I can’t change this setting on the settings page.",
+    "split.cannotBoth": "I can’t change or clear this custom value on the settings page.",
+    "split.affects": "Changing this setting may affect other profiles.",
+    "split.request": "Please help me check where this setting comes from, what value would apply if I cleared it, which profiles would be affected, and whether I can resolve this without editing files. If you can’t verify something, tell me what to check.",
+    "split.boundary": "Give me advice first. Don’t make any changes yet. If a file needs editing, explain the steps, including how to back it up and restore it, and wait for my confirmation before proceeding.",
+    "title": "Async tool settings",
+    "unavailable": "Settings are temporarily unavailable.",
+    "unsynced": "Settings haven’t synced. The plugin is using fallback values for now.",
+    "readOnly": "Settings are read-only here.",
+    "factoryDefaults": "The plugin is using defaults for invalid settings. Fix the marked settings and save.",
+    "factoryDefaultsUnknown": "Saved settings are invalid. The current values couldn’t be verified.",
+    "needsFixValue": "Saved value to fix: {原值}",
+    "needsFixUnreadable": "The saved value that needs fixing couldn’t be read.",
+    "blankNoChange": "This setting has no custom value, so leaving it blank saves no change.",
+    "invalidListShape": "This setting requires a list of preset IDs.",
+    "invalidListEmptyId": "A preset ID can’t be empty.",
+    "invalidListDuplicateId": "Preset IDs can’t be repeated.",
+    "degradedReadOnly": "The plugin is using defaults for invalid settings. Settings are read-only here.",
+    "runtimeRejected": "Invalid settings keep their last valid values. Other changes may have taken effect. Check each setting.",
+    "save": "Save",
+    "saving": "Saving…",
+    "saveFailed": "Settings weren’t saved. Your edits are still on this page.",
+    "saveFailure.why": "See why",
+    "saveFailure.whyName": "See why this save failed",
+    "saveFailure.notWritten": "DSH didn’t write this change. Make sure DSH can write the current configuration, then select Save to try again.",
+    "saveFailure.changed": "These settings changed elsewhere. Check the current settings on this page, make your changes again, and save.",
+    "saveUnconfirmed": "We couldn’t confirm whether the settings were saved. Your edits are still here. Check the current settings before trying again.",
+    "saved": "Settings saved.",
+    "overridden": "Customized",
+    "reset": "Clear custom value",
+    "undo.change": "Undo change",
+    "undo.changeName": "Undo the change to “{名称}”",
+    "reset.mainSwitch": "Clear the main switch’s custom value",
+    "reset.allPresets": "Clear guidance and tool settings for all presets",
+    "reset.allPresetsConfirm": "Confirm clearing guidance and tool settings for all presets",
+    "reset.undoAllPresets": "Undo clearing guidance and tool settings for all presets",
+    "invalidGuidanceShape": "Set each guidance item to true or false, or supply a list of guidance IDs.",
+    "invalidGuidanceDuplicate": "Select each guidance item only once.",
+    "invalidPresetId": "A preset ID can’t be empty.",
+    "restriction.changedEntry": "We can’t confirm that “{名称}” is still the entry you chose to clear. Undo this change and check the current value.",
+    "restriction.multipleBefore": "Clearing this value would also delete other settings.",
+    "restriction.multiple": "Clearing this value would also delete other settings. Undo this change first.",
+    "restriction.combined": "Clearing these values together would also delete other settings. Undo one of the changes and review the rest.",
+    "restriction.restoreRejected": "Clearing this value would also restore other settings from an earlier entry. Nothing was saved. Undo this change to keep those settings intact.",
+    "restriction.position": "DSH would write to a different entry and leave the original setting in place. Check the marked entries first.",
+    "guidance.tool.conditional": "This preset provides this tool only under certain conditions.",
+    "restriction.restorePending": "Clearing this value would also restore other settings from an earlier entry. Undo this change to keep those settings intact.",
+    "restriction.restore": "Clearing this value would also restore other settings from an earlier entry.",
+    "pendingRemoval": "Saving will remove the custom value",
+    "repairAt": "Correct “{名称}” in {位置} and save the change.",
+    "repairDefaults": "If you can’t edit it now, you can keep using the defaults.",
+    "repairUnknown": "Check which configuration supplies the marked settings. If you’re not sure, leave the files unchanged.",
+    "invalidEnum": "This setting accepts only these values: {可选值}.",
+    "invalidBoolean": "Use true or false for this setting.",
+    "invalidText": "This setting requires text.",
+    "invalidNonempty": "This setting requires nonempty text.",
+    "invalidObject": "This must be a configuration object with setting names and their values.",
+    "repair.why": "See why",
+    "repair.whyName": "See why “{名称}” needs fixing",
+    "repair.showRaw": "View the full saved value",
+    "repair.showEffective": "View the full current value",
+    "settingsWhole": "All settings",
+    "invalidNumber": "Enter a valid number.",
+    "invalidInteger": "Enter a positive whole number.",
+    "invalidRange": "Enter no more than {最大值}.",
+    "invalidBelow": "Enter at least {最小值}.",
     "invalidPair.minYieldMs": "“{较小字段}” can’t be greater than “{较大字段}”.",
     "invalidPair.defaultYieldMs": "“{较小字段}” can’t be greater than “{较大字段}”.",
     "invalidPair.minWaitMs": "“{较小字段}” can’t be greater than “{较大字段}”.",
     "invalidPair.defaultWaitMs": "“{较小字段}” can’t be greater than “{较大字段}”.",
     "invalidPair.pollIntervalMs": "“{较小字段}” can’t be greater than “{较大字段}”.",
-    invalidJobKindEmpty: "A saved command job type can’t be empty.",
-    uninstallRisk: "Before disabling or uninstalling this plugin, change the default preset in DSH settings. Otherwise, new sessions may not open.",
-    uninstallRiskUnconfirmed: "If your DSH default preset comes from this plugin, change it in DSH settings before disabling or uninstalling.",
+    "invalidJobKindEmpty": "A saved command job type can’t be empty.",
+    "uninstallRisk": "Before disabling or uninstalling this plugin, change the default preset in DSH settings. Otherwise, new sessions may not open.",
+    "uninstallRiskUnconfirmed": "If your DSH default preset comes from this plugin, change it in DSH settings before disabling or uninstalling.",
     "goal.authUnknown": "The goal continuation setting couldn’t be verified. Model requests prepared now can’t use this plugin to resume a goal. Existing DSH permissions are unchanged.",
-    defaultYieldMs: "Default first wait (ms)",
-    minYieldMs: "Minimum first wait (ms)",
-    maxYieldMs: "Maximum first wait (ms)",
-    defaultWaitMs: "Duration shown in wait examples (ms)",
-    minWaitMs: "Minimum wait per call (ms)",
-    maxWaitMs: "Maximum wait per call (ms)",
-    pollIntervalMs: "Subagent status check interval (ms)",
-    maxResultChars: "Result character limit",
-    jobKind: "Command job type",
-    subagentProvider: "Subagent backend",
-    uiLang: "Plugin interface language",
-    agentLang: "Language for agent instructions",
-    silentFailureGuard: "Warn when a command may not have run",
-    workflowProgressLog: "Send workflow progress to the agent",
-    fullCommandEcho: "Attach the original command or script for the agent",
-    askTakeover: "Enable async questions",
-    askTimeoutMs: "Time to answer before the agent continues (ms)",
-    askExtendMs: "Time added per extension (ms)",
-    agentManageGoal: "Let the agent resume a paused goal",
+    "defaultYieldMs": "Default first wait (ms)",
+    "minYieldMs": "Minimum first wait (ms)",
+    "maxYieldMs": "Maximum first wait (ms)",
+    "defaultWaitMs": "Duration shown in wait examples (ms)",
+    "minWaitMs": "Minimum wait per call (ms)",
+    "maxWaitMs": "Maximum wait per call (ms)",
+    "pollIntervalMs": "Subagent status check interval (ms)",
+    "maxResultChars": "Result character limit",
+    "jobKind": "Command job type",
+    "subagentProvider": "Subagent backend",
+    "uiLang": "Plugin interface language",
+    "agentLang": "Language for agent instructions",
+    "silentFailureGuard": "Warn when a command may not have run",
+    "workflowProgressLog": "Send workflow progress to the agent",
+    "fullCommandEcho": "Attach the original command or script for the agent",
+    "askTakeover": "Enable async questions",
+    "askTimeoutMs": "Initial wait for answers (ms)",
+    "askExtendMs": "Time added per manual extension (ms)",
+    "agentManageGoal": "Let the agent resume a paused goal",
     "hint.defaultYieldMs": "How long to wait when a command or workflow first starts. If it hasn’t finished when time is up, it keeps running in the background and the agent gets a job ID.",
-    "hint.defaultWaitMs": "Changes the examples only. Each async_wait call still needs a wait_ms value.",
+    "hint.defaultWaitMs": "Changes the examples only. Each `async_wait` call still needs a `wait_ms` value.",
     "hint.pollIntervalMs": "If no status update arrives from a subagent, check again at this interval.",
     "hint.maxResultChars": "Limits how much result text is sent to the agent at once. Results delivered together share the limit, and shortened results show what was omitted.",
     "hint.jobKind": "Identifies command jobs in job lists and logs.",
@@ -4969,68 +5343,76 @@ var DICTIONARIES = {
     "hint.silentFailureGuard": "For selected presets, tell the agent to check when a command has no output and may not have run.",
     "hint.workflowProgressLog": "When on, background workflows can send progress along with their results. A workflow that finishes within the initial wait doesn’t attach progress. You can still see the original records in the interface.",
     "hint.fullCommandEcho": "Include the original command or script with background results. It shares the same character limit as the result text.",
-    "hint.askTakeover": "When on, answer ordinary questions above the message box in the session that asked. For work that needs approvals, turn off this plugin-wide switch first or use a preset not selected under Presets. Approvals still use DSH’s built-in controls.",
+    "hint.askTakeover": "While you’re typing, new questions appear as a notice above the message box. You can keep typing and queue your message before opening the panel to answer. This setting doesn’t change how approvals work. Don’t approve a request if you can’t see its details.",
     "hint.askTimeoutMs": "Questions asked together share a deadline. When time is up, the agent can continue, and questions still in the panel can be answered later. Changes apply to new questions.",
-    "hint.askExtendMs": "“Extend wait” adds this much time to questions in that session whose deadlines haven’t passed.",
+    "hint.askExtendMs": "Each time you select “Extend wait”, this much time is added to every batch still waiting in this session.",
     "hint.agentManageGoal": "This feature is off by default. When enabled, the agent can resume a paused goal in the original session without asking for confirmation again. Turning it on doesn’t start work or reset the rounds already used. The agent can’t use this feature to resume a goal that DSH marks as blocked.",
-    "hint.agentManageGoal.limit": "Known limitation: With this feature on, the agent can resume a goal even if you paused it yourself.",
+    "hint.agentManageGoal.limit": "Important: The agent can resume a goal even if you paused it yourself.",
     "help.a11yName": "Help for {名称}",
-    "help.defaultYieldMs": "For example, with a 20-second first wait, a command that finishes in time returns its result right away. Otherwise, the job ID comes first and the result follows later. If you interrupt the conversation or cancel the wait, the job keeps running.",
+    "help.defaultYieldMs": "For example, if the first wait is 20 seconds and the command takes longer, the agent gets a job ID first and the result later. Interrupting the conversation or cancelling the wait doesn’t stop the job.",
     "help.defaultWaitMs": "The example must be between Minimum wait per call and Maximum wait per call. If you change either limit, check that the example still fits.",
     "help.pollIntervalMs": "This interval can’t exceed Maximum wait per call. An incoming state update doesn’t have to wait for the next check.",
-    "help.maxResultChars": "For example, two results delivered together share the limit. If one is shortened, follow the result’s instructions to read more without changing the setting. Enter a positive whole number. The limit counts characters, not tokens.\n\nResults over the limit may show only the start and end, or arrive in parts. Use the directions shown with the result to recover what’s available. Job status and essential diagnostics are counted separately. This is a character limit, not a token limit.",
-    "help.jobKind": "Leaving the field blank and saving clears the custom value. It doesn’t change how the command runs.",
+    "help.maxResultChars": "For example, two results sent together share this limit. If more is available, ask the agent in the original session to read it. Raising the limit can’t recover lost content. Enter a positive whole number.",
+    "help.jobKind": "Leaving the field blank clears the custom value once the change is saved. This setting doesn’t change how the command runs.",
+    "help.jobKind.noClear": "This setting doesn’t change how the command runs.",
     "help.subagentProvider": "Leave this blank to use the default. A custom service must be installed and let you send a follow-up to the same subagent. If it doesn’t support the model options you request, the creation attempt explains why.",
     "help.uiLang": "Follow DSH uses DSH’s interface language. This setting doesn’t change the language of instructions sent to the agent.",
     "help.agentLang": "This affects text the plugin sends to the agent. Commands, question text, and user input stay as written.",
     "help.silentFailureGuard": "If this warning appears, first check the exit information and expected changes. If it’s still unclear whether the command ran, use a separate harmless check instead of immediately rerunning it.",
     "help.workflowProgressLog": "Progress updates count toward the result character limit. Leave this off to send less text to the agent while keeping progress visible in the interface.",
     "help.fullCommandEcho": "The result uses the allowance first. The command or script is attached only if there’s room. For missing or shortened original text, open the tool call record in the interface.",
-    "help.askTakeover": "Open the session that asked and answer above the message box. If the session list shows no waiting indicator, check the session directly. If submission isn’t confirmed, check the original session before trying again.",
+    "help.askTakeover": "Select Questions in the original session. Collapsing the panel keeps the timer running and stops new questions from opening it. Look for “Can still answer” after time runs out. Queued messages go to the next turn and don’t submit an answer. If submission isn’t confirmed, check the original session first.\n\nDSH may temporarily hide the message box during approval. When it returns, check above it for questions you can still answer.",
+    "help.agentManageGoal": "A request authorized before you turned this off can still resume the goal. If DSH retries the same step, the agent may still see the old tool instructions, but the retry can’t reuse that permission.",
     "help.askTimeoutMs": "You can answer later while a question above the message box is marked “Can still answer”. The agent won’t keep waiting. After a restart, or if the question disappears, reply in the original session to add an answer.",
-    "help.askExtendMs": "Extra time is added to the original deadline. It doesn’t reopen expired questions. If there’s no confirmation, check the deadline before clicking again.",
-    // Group help for Commands and waits (req. 5.5: expanded by default under the
-    // group title, toggled independently, one copy only). Verbatim from req.
-    // 5.7.5's three "命令与等待组的问号帮助" rows; the first-wait example row is
-    // the defaultYieldMs field help, so it is not repeated here.
+    "help.askExtendMs": "A manual extension moves the current deadline back. It won’t reopen expired questions. Don’t click again while the extension is unconfirmed.",
     "help.commands": "When a command or workflow starts, the agent waits for a set amount of time. If the work finishes first, the agent gets the result right away. If the wait ends first, the agent gets a job ID and the work keeps running in the background.\n\nAfter work has started, the agent can choose how long to wait each time it checks. Use 0 to see the current status and available results without waiting.\n\nThe two waits have separate limits. If a first-wait request is outside its range, the plugin uses the corresponding limit. For later checks, the limits apply only to waits greater than 0. The default first wait and the example duration must each be within its own range. The subagent status check interval can’t exceed the maximum wait per call.",
-    // Group help for "Content sent to the agent" (req. 5.7.5 "展开：两个附加内容
-    // 设置合用"): group and help start collapsed; both attached-content switches
-    // share one paragraph instead of repeating it in each field help.
-    "help.agentContent": "Extra text also counts toward the result character limit. Turning off progress updates or original text does not hide command output, final results, or essential diagnostics.",
+    "help.agentContent": "Results over the limit may show only the start and end, or arrive in parts. Use the directions shown with the result to recover what’s available. Job status and essential diagnostics are counted separately. This is a character limit, not a token limit.\n\nExtra text also counts toward the result character limit. Turning off progress updates or original text does not hide command output, final results, or essential diagnostics.",
+    "ask.firstDeadline": "Next deadline in {时间}",
+    "ask.timedProgram": "If the program that asked ends first, the question may be cancelled early. Extending the wait doesn’t extend the program’s time limit.",
+    "ask.cancelled": "This set of questions was cancelled. The agent received neither the answers nor any notices about questions you chose to skip.",
+    "ask.batchUnknown": "We can’t confirm whether the agent received the answers or skip notices for this set of questions.",
+    "ask.stop": "Stop current turn",
+    "ask.stopEffect": "Stopping cancels the entire set of questions still awaiting a response. Answers and skip notices already submitted may not reach the agent. Your message draft and queued messages are kept. Background jobs aren’t stopped.",
     "ask.title": "Questions",
-    // Panel title row (req. 5.7.7): the actionable title stays in both states;
-    // summaries show positive counts only, both classes side by side; English
-    // singular/plural via the *One variant keys (zh registers same-value keys
-    // so the two dictionaries keep identical key sets).
     "ask.toggle.expand": "Expand question panel",
     "ask.toggle.collapse": "Collapse question panel",
     "ask.summary.waiting": "{题数} questions waiting for answers",
     "ask.summary.waitingOne": "1 question waiting for an answer",
     "ask.summary.late": "{题数} questions can still be answered",
     "ask.summary.lateOne": "1 question can still be answered",
-    // Empty-state finish (req. 5.7.7): only for a panel the user had open; the
-    // entry point itself is not kept.
     "ask.empty": "No pending questions",
     "ask.loading": "Loading questions…",
     "ask.countUnknown": "Pending question count unknown",
     "ask.countStale": "Showing questions from the last successful refresh.",
     "ask.stateFailed": "Couldn’t refresh pending questions.",
+    "ask.offline": "Connection to DSH is lost.",
+    "ask.offlineDetail": "You can’t submit, skip, extend the wait or stop the turn here while disconnected. The countdown continues.",
+    "ask.reconnected": "Connection restored.",
+    "ask.rechecking": "Checking questions and pending actions.",
+    "ask.storageFailed": "Your draft or pending actions may be lost if you refresh. Save a copy of your answer and check pending actions before refreshing.",
+    "ask.draft": "Answer draft",
+    "ask.unsentDraft": "Unsubmitted answer draft",
+    "ask.unsentNote": "This draft wasn’t submitted. If you still need to answer, reply in the original session.",
+    "ask.deleteDraft": "Delete draft",
+    "ask.confirmDelete": "Confirm deletion",
+    "ask.cancelDelete": "Cancel",
+    "ask.draftNote": "These were your choices and draft at the time of the action. They don’t confirm delivery to the agent.",
+    "ask.draftSelection": "Selected options: {序号列表}",
+    "ask.draftOn": "Custom answer (selected)",
+    "ask.draftOff": "Custom answer (not selected)",
     "ask.stateRetrying": "Retrying automatically.",
     "ask.submitBlocked": "Answers can’t be submitted right now.",
-    // New-question announcement (req. 5.7.7): count only, never the question
-    // text; singular/plural variant keys as above.
+    "ask.moreBelow": "{题数} more below",
+    "ask.feedback.time": "Action time: {时间}",
     "ask.announce": "{题数} new questions",
     "ask.announceOne": "1 new question",
-    // Countdown and deadline (req. 5.7.7): {时间} is the real remaining time,
-    // {截止时间} the batch's actual deadline — never filled with 0;
-    // last = only the last confirmed deadline, unknown = none confirmed.
     "ask.deadline": "{时间} remaining",
-    "ask.deadlineAt": "Deadline: {截止时间}",
     "ask.deadline.last": "Last confirmed deadline: {截止时间}",
     "ask.deadline.unknown": "Deadline not confirmed",
     "ask.item.late": "Can still answer",
     "ask.item.lateNote": "The wait has ended. You can still answer.",
+    "ask.transcriptExpired": "No answer before the wait ended",
+    "ask.transcriptSkipped": "Skipped by the user",
     "ask.extend": "Extend wait",
     "ask.extendRejected": "No time was added.",
     "ask.extendRejectedRefresh": "Check the remaining time after the panel refreshes.",
@@ -5043,22 +5425,15 @@ var DICTIONARIES = {
     "ask.choiceMulti": "Choose one or more",
     "ask.answer": "Submit",
     "ask.ignore": "Skip",
-    "ask.submitted": "Answer submitted.",
+    "ask.submitted": "Answer submitted for this question.",
     "ask.skipped": "Question marked as skipped.",
     "ask.needAnswer": "Choose one option or enter a custom answer.",
-    "ask.needAnswerMulti": "Choose one or more options or enter a custom answer.",
+    "ask.needAnswerMulti": "Choose one or more options, enter a custom answer, or do both.",
     "ask.needCustom": "Enter a custom answer or deselect it.",
     "ask.composing": "Finish composing your text before submitting.",
-    // Panel-top failures keyed by the failing action (req. 4.4's three-way
-    // split): ① explicit refusal (RPC reached the host, host answered ok:false
-    // — provably not executed) ② no confirmation (RPC rejected — outcome
-    // unknown, must not be called "undelivered") ③ state read failure (the
-    // poll retries automatically); lost answer = this one delivery attempt
-    // failed (the server rolls the question back to open and it stays
-    // answerable — resubmitting re-delivers, design §4.3); the panel never
-    // auto-resubmits for the user and allows manual dismissal. Appended
-    // sentences (*Refresh, *ReplySession, …) join only when their condition
-    // holds (req. 5.7.7 occurrence column).
+    "ask.noPresetNeedAnswer": "Enter an answer before submitting.",
+    "ask.noPresetNeedSelect": "Select “Custom answer” to submit this text.",
+    "ask.noPresetRejected": "Check that “Custom answer” is selected and contains an answer.",
     "ask.answerRejected": "Answer wasn’t submitted.",
     "ask.ignoreRejected": "Question wasn’t skipped.",
     "ask.rejectUnknownOption": "The selected option isn’t available. Choose again.",
@@ -5083,6 +5458,7 @@ var DICTIONARIES = {
     "ask.unavailable": "Async questions are unavailable.",
     "ask.unavailableNative": "Use the standard DSH question panel in this session.",
     "ask.dismissLost": "Dismiss",
+    "ask.dismissDone": "Close",
     "readout.effective": "Current: {值}",
     "readout.input": "Unsaved: {值}",
     "readout.unknown": "Unknown",
@@ -5094,15 +5470,11 @@ var DICTIONARIES = {
     "opt.uiLang.en": "English",
     "opt.agentLang.en": "English (default)",
     "opt.agentLang.zh": "中文",
-    // Preset binding (req. 9.4): label/hint/help prefixes guarded by the T18c
-    // presence assertion via FIELDS; the preset.* series is guarded by the
-    // dictionary key-set equality assertion (zh/en must stay paired).
     "boundPresets": "Presets",
-    "hint.boundPresets": "Sessions using a selected preset get guidance on using async tools. Selecting a preset doesn’t install tools. Async questions and command diagnostics have separate switches.",
-    "help.boundPresets": "The two bundled presets are selected by default. You can uncheck a saved preset even if it no longer appears in the list. Refresh reloads the list without saving edits.\n\nClear all selections and save to apply these features to no presets. Running jobs and questions already in the panel are not affected.",
+    "hint.boundPresets": "The agent gets instructions for using async tools with the presets you select. Only selected presets are available under Guidance and tools. Async questions and command diagnostics have separate switches.",
+    "help.boundPresets": "The two bundled presets are selected by default. Selecting a preset doesn’t install tools. You can uncheck a preset even if it’s missing. Refresh reloads the list without saving changes.\n\nIf you clear all presets and save, the plugin stops handling new questions and flagging commands for review. Starting with the next step, it stops adding guidance and lifts the tool restrictions set here. Background jobs keep running and you can still answer questions in the panel.",
     "preset.refresh": "Refresh",
     "preset.retry": "Retry",
-    // Directory entry (req. 5.7.4): the accessible name of the choose list.
     "preset.chooseEntry": "Choose presets",
     "preset.loading": "Loading presets…",
     "preset.empty": "There are no presets to choose from.",
@@ -5114,18 +5486,23 @@ var DICTIONARIES = {
     "presets.appliesTo": "After saving: {预设列表}",
     "presets.appliesToNone": "After saving: no presets",
     "preset.broken": "This preset couldn’t load.",
-    // RA-BIND-BROKEN: the host diagnostic string (broken from list()) is shown
-    // behind "View details" and passed through "Reason:" verbatim (5.7.6/5.7.1).
     "preset.viewDetails": "View details",
     "preset.reason": "Reason: {原因}",
     "preset.absent": "This preset isn’t in the current list.",
-    // Eight progressive-disclosure groups (design §5.5, req. 5.7.4/5.7.5).
+    "preset.chooseOne": "Choose a preset",
+    "preset.nameWithId": "{名称} ({ID})",
+    "preset.name.standard": "Standard mode",
+    "preset.name.chat": "Chat mode",
+    "preset.name.ptc": "PTC mode",
+    "preset.name.minimal": "Minimal mode",
+    "preset.name.cordis": "Creator mode",
+    "preset.name.dsh-async": "Async mode",
+    "preset.name.dsh-async-create": "Async creator mode",
     "group.presets": "Presets",
     "group.ask": "Pending questions",
     "group.askTimed": "Time limits and extensions",
     "group.commands": "Commands and waits",
     "group.agentContent": "What the agent receives",
-    "group.tokenOptimization": "Token optimization",
     "group.goalManagement": "Goal continuation",
     "group.advanced": "Advanced settings",
     "group.language": "Language",
@@ -5134,145 +5511,162 @@ var DICTIONARIES = {
     "saveArea.fixFirst": "Fix these settings before saving.",
     "saveArea.goToFirstError": "Go to first error",
     "saveArea.leaveDiscards": "Leaving this page discards unsaved changes.",
-    // The four "—" shared-note fields (minYieldMs/maxYieldMs and minWaitMs/maxWaitMs)
-    // have no field-level hint/help (residue is red — two-planes reverse
-    // assertions); their shared explanation lives in the Commands-and-waits group
-    // help `help.commands` (req. 5.5: one copy only; req. 5.7.5 shared group note).
-    // ── Token optimization group (req. 5.4.2/5.7.13, design §5.6.1). Labels and
-    // hints verbatim from the 5.7.13 tables; see the zh block note for the shared
-    // group-title wording of the tokenPresetChoices field label.
-    "tokenOptimization": "Token optimization",
-    "hint.tokenOptimization": "Turn this on to add optional instructions for each preset. Turning off tools or plugins needs separate confirmation; saving alone doesn’t turn them off. Turning this off keeps your choices and stops sending optional instructions. Check the status below to see whether tools were restored.",
-    "tokenPresetChoices": "Token optimization",
-    "hint.tokenPresetChoices": "Choose the preset you want to edit. Switching presets doesn’t save changes.",
-    "token.group.guidance": "Agent guidance",
-    "token.group.toolsAndPlugins": "Tools and plugins",
-    "token.group.nativeTools": "Built-in tools",
-    "token.group.nativePlugins": "Built-in plugins",
-    "token.preview.open": "View text sent to the agent",
-    "token.preview.hint": "This is the text for the selected instruction language. Only enabled entries that apply to the current request are sent.",
-    "token.preview.unsavedLanguage": "Preview: unsaved instruction language",
-    "token.state.empty": "This preset has no items that can be turned off here.",
-    "token.state.disabled": "Turned off",
-    "token.state.parentDisabled": "Parent plugin is turned off",
-    "token.state.absent": "This preset does not currently provide this item.",
-    "token.state.readFailed": "Couldn’t load the tools and plugins for this preset.",
-    "token.state.notIndependentlySupported": "This item can’t be turned off separately here.",
-    "token.state.pendingEvidenceUnverified": "Turning off this item on its own hasn’t been verified.",
-    "token.state.trialEvidenceMissing": "There’s no trusted trial result yet. Saving again won’t turn off these tools or plugins.",
-    "token.state.newSessionsConfirmed": "New sessions will use the updated tools and plugins.",
-    "token.state.oldSession": "This session still uses its previous tool and plugin configuration.",
-    "token.sessionUnconfirmed": "It’s not clear whether an open session uses the new settings. Start a new session to use them.",
-    "token.state.applicationUnknown": "Your choices were saved. It’s not confirmed that the tools and plugins have been turned off or restored as selected.",
-    "token.state.applicationFailed": "Saved, but the tool and plugin changes couldn’t be applied.",
-    "token.state.guidanceCurrent": "Agent guidance takes effect on subsequent requests.",
-    "token.effect.alsoTurnsOff": "Also turns off: {工具列表}",
-    "token.effect.ptcRetained": "Regular PTC tool calls remain available.",
-    "token.effect.delegationRetained": "Individual subagent delegation remains available.",
-    "token.effect.scheduleListRetained": "The agent can still find tasks in the schedule list.",
-    "token.item.workflow-ptc.label": "Workflow engine",
-    "token.item.workflow-ptc.hint": "Orchestrate multiple tasks with a script. Turning this off also removes any workflow tools that rely on this engine.",
-    "token.item.tool-schedule.label": "Agent scheduling tools",
-    "token.item.tool-schedule.hint": "Let the agent create and manage scheduled tasks. Existing tasks still run and can be managed in DSH after this is turned off.",
-    "token.item.time-context.label": "Time context",
-    "token.item.time-context.hint": "Give the agent the current time, browser time zone, and elapsed time. With this off, specify the time and time zone in tasks that need them.",
-    "token.item.tool-office.label": "Agent Office tools",
-    "token.item.tool-office.hint": "Let the agent render Office pages, convert files, and recalculate formulas. Turning this off removes those tools while keeping DSH’s Office preview.",
-    "token.item.subagent_codex.label": "Codex subagent",
-    "token.item.subagent_codex.hint": "Delegate tasks through Codex. With this off, the agent can’t start new Codex subagents through this tool. Running subagents can continue.",
-    "token.item.subagent_claude_code.label": "Claude Code subagent",
-    "token.item.subagent_claude_code.hint": "Delegate tasks through Claude Code. With this off, the agent can’t start new Claude Code subagents through this tool. Running subagents can continue.",
-    "token.item.schedule_view.label": "Scheduled task details",
-    "token.item.schedule_view.hint": "Look up a scheduled task by ID. Turning this off removes direct lookup by ID.",
-    "token.item.office_convert.label": "Office file conversion",
-    "token.item.office_convert.hint": "Convert Office files to a different format. Turning this off removes this conversion tool. Other enabled Office tools remain available.",
-    "token.item.office_recalculate.label": "Spreadsheet recalculation",
-    "token.item.office_recalculate.hint": "Recalculate formulas in a spreadsheet. Turning this off removes this recalculation tool. Other enabled Office tools remain available.",
-    "token.item.present.label": "File delivery cards",
-    "token.item.present.hint": "Add a preview or open action for newly delivered files. With this off, the agent can still share file links in replies.",
-    // Stop-reason keys removed (unapproved self-written copy — see the zh block note).
-    "token.guidance.reassessEffort": "Prioritize the steps that determine the outcome. When the work takes substantially more effort than expected, use what you’ve learned to decide what to do next.",
-    "token.guidance.reassessEffort.label": "Reassess effort",
-    "token.guidance.checkKeyFact": "If the next step depends on an unconfirmed fact, start with a low-cost check of the fact that matters most to the decision.",
-    "token.guidance.checkKeyFact.label": "Check the key fact first",
-    "token.guidance.deliverableFirst": "Start with the smallest usable version that meets the delivery requirements, then refine it where that adds value.",
-    "token.guidance.deliverableFirst.label": "Start with a deliverable version",
-    "token.guidance.verifyBeforeDelivery": "Before delivery, check the result against the acceptance criteria and report what the checks showed.",
-    "token.guidance.verifyBeforeDelivery.label": "Verify before delivery",
-    "token.guidance.reuseVerification": "Reuse verification results that still apply, and focus retesting on what changed or was affected.",
-    "token.guidance.reuseVerification.label": "Reuse verification results",
-    "token.guidance.inspectFiles": "Use `glob` to find files, `grep` to locate content, and `read` to inspect the relevant sections.",
-    "token.guidance.inspectFiles.label": "Use file inspection tools",
-    "token.guidance.groupIndependent": "Group independent calls that belong to the same step.",
-    "token.guidance.groupIndependent.label": "Group independent calls",
-    "token.guidance.focusLongResults": "For long results, keep what the current decision needs, including key findings and diagnostics.",
-    "token.guidance.focusLongResults.label": "Focus long results",
-    "token.guidance.groupPtc": "In PTC mode, put calls from the same step that can be grouped into one `run_code` program.",
-    "token.guidance.groupPtc.label": "Group PTC calls",
-    "token.guidance.reuseMaterial": "Use material you’ve already read when it’s enough for your current decision. If you need more, read only the relevant new material.",
-    "token.guidance.reuseMaterial.label": "Reuse material already read",
-    "token.guidance.recordEvidence": "Record the facts and evidence locations that later steps will need.",
-    "token.guidance.recordEvidence.label": "Record evidence for later steps",
-    "token.guidance.targetedEdits": "Use `edit` to update the parts of an existing file that need to change.",
-    "token.guidance.targetedEdits.label": "Make targeted edits",
-    "token.guidance.replyLanguage": "Reply in the language the user requests.",
-    "token.guidance.replyLanguage.label": "Follow the requested language",
-    "token.guidance.stayInScope": "Use sources and take steps that serve the user’s stated objective and scope.",
-    "token.guidance.stayInScope.label": "Work within the requested scope",
-    "token.guidance.delegateClearly": "When delegating, give subagents a clear task and deliverable.",
-    "token.guidance.delegateClearly.label": "Give subagents well-defined work",
-    "token.guidance.tryDifferentApproach": "If the current approach keeps failing, try a different one.",
-    "token.guidance.tryDifferentApproach.label": "Try a different approach"
+    "saveArea.labelSep": ": ",
+    "list.sep": ", ",
+    "overriddenByConfig": "Another configuration controls this setting. Saving here again won’t change it. Check where the value comes from first.",
+    "saveUnconfirmedUnknown": "We couldn’t confirm whether the settings were saved. Your edits are still here.",
+    "saveUnconfirmedOffline": "We couldn’t confirm whether the settings were saved. Your edits are still here. Check the settings when the connection is restored.",
+    "stillCustom": "“{名称}” still has a custom value and won’t follow changes to the underlying configuration.",
+    "readout.on": "On",
+    "readout.off": "Off",
+    "group.guidanceAndTools": "Guidance and tools",
+    "askAutoExtendMs": "Time added when you start answering (ms)",
+    "hint.askAutoExtendMs": "When you first focus an answer field or start editing, the plugin extends the wait for this batch once. Moving in by keyboard, choosing an option, opening or typing in the custom answer all count. Each batch gets one extension.",
+    "help.askAutoExtendMs": "The countdown keeps running. Switching questions in the same batch or returning to an answer field won’t add time again. You can still extend the wait manually.",
+    "preset.malformed": "The preset list can’t be displayed because its format is invalid. Try again. Your selections and unsaved changes are kept.",
+    "preset.impact.guidance": "Saving will stop the plugin from adding guidance for this preset.",
+    "preset.impact.tools": "Saving will lift the tool restrictions set here for this preset.",
+    "preset.impact.both": "Saving will stop the plugin from adding guidance for this preset and lift the tool restrictions set here.",
+    "preset.retain": "The plugin will keep this preset’s settings.",
+    "preset.retainEdits": "Your edits will be saved with the other changes but won’t take effect yet.",
+    "preset.reapply": "Saving will reapply this preset’s previous settings.",
+    "preset.reapplyHint": "Review or change them under Guidance and tools.",
+    "guidance.enabled": "Apply selected settings",
+    "hint.guidanceAndTools": "When on, the plugin adds the guidance and disables the tools you select for each preset.",
+    "guidance.savedOff": "Your choices are saved but won’t apply while this setting is off.",
+    "guidance.turnOffWarning": "After you save, these settings will stop applying to all selected presets on each agent’s next step. Your choices will be kept.",
+    "guidance.selectorHint": "Only presets checked under Presets appear here. Switching presets doesn’t save changes.",
+    "guidance.needPreset": "First select one or more presets under Presets.",
+    "guidance.newPresetNote": "You can configure this preset now and save all changes together.",
+    "guidance.clearAllWarning": "Saving clears custom guidance and tool settings for all presets, including those not currently selected.",
+    "guidance.sub.guidance": "Agent guidance",
+    "guidance.sub.tools": "Disable rarely used tools",
+    "guidance.preview.open": "View text sent to the agent",
+    "guidance.preview.note": "This is the text for the selected instruction language. Only enabled entries that apply to the current request are sent.",
+    "guidance.preview.unsavedLanguage": "Preview: unsaved instruction language",
+    "guidance.tools.checkNote": "Check the tools you want to disable and save. The agent won’t be able to call them. To lift a restriction, uncheck the tool and save.",
+    "guidance.timing": "Changes take effect on the agent’s next step in this session. All tool calls for the current step still use the previous settings.",
+    "help.guidanceTools": "You can disable tools that the preset provides. Lifting a restriction returns the tool to the preset’s usual settings. Disabling a tool doesn’t interrupt work in progress, disable plugins, or change permissions.\n\nDSH determines which tools the agent can use at the start of each step. Calls that haven’t started yet and retries within that step still use its original settings.\n\nDisabling rarely used tools can reduce the tokens spent on tool definitions. DSH may keep earlier definitions in the conversation history. Usage depends on the model and caching.",
+    "guidance.tools.none": "This preset has no tools you can disable here.",
+    "guidance.tool.missing": "This preset doesn’t currently provide this tool.",
+    "guidance.tool.unknown": "Couldn’t confirm whether this preset provides this tool.",
+    "guidance.tool.failed": "Couldn’t load the tool list for this preset.",
+    "guidance.tool.undo.checkbox": "To undo your previous choice, uncheck the tool and save.",
+    "guidance.tool.undo.radio": "To undo your previous choice, select “Don’t disable any” and save.",
+    "guidance.tool.saveUnknownOff": "Settings saved. We couldn’t confirm whether the tool was disabled.",
+    "guidance.tool.saveUnknownOn": "Settings saved. We couldn’t confirm whether the plugin lifted the restriction.",
+    "guidance.tool.saveFailedOff": "Settings saved, but the plugin couldn’t disable this tool.",
+    "guidance.tool.saveFailedOn": "Settings saved, but the plugin couldn’t lift the restriction on this tool.",
+    "guidance.tool.lifted": "The restriction on this tool has been lifted.",
+    "guidance.tool.affected": "Affected tools: {工具列表}",
+    "guidance.tool.schedule.title": "Scheduling tools",
+    "guidance.tool.schedule.none": "Don’t disable any",
+    "guidance.tool.schedule.queries": "Disable creation and management, keep queries only",
+    "guidance.tool.schedule.queriesNote": "The agent can’t create, edit, pause, resume, or delete scheduled tasks.",
+    "guidance.tool.schedule.all": "Disable all scheduling tools",
+    "guidance.tool.schedule.allNote": "The agent can’t view or manage scheduled tasks. Existing tasks still run and can be managed in DSH.",
+    "guidance.tool.asyncWorkflow": "Disable async workflows",
+    "guidance.tool.workflow": "Disable built-in workflows",
+    "guidance.tool.workflowNote": "Disabling a tool prevents new workflows from starting through it. Existing workflows are unaffected.",
+    "guidance.tool.pluginManager": "Disable the plugin management tool",
+    "guidance.tool.pluginManagerNote": "The agent can’t use this tool to list, install, enable, disable, or remove plugins or manage version exemptions. You can still manage plugins in DSH.",
+    "guidance.tool.pluginMarket": "Disable the plugin market search tool",
+    "guidance.tool.pluginMarketNote": "The agent can’t use this tool to look up market indexes, plugins, or versions.",
+    "guidance.tool.cordisInspect": "Disable the Cordis API inspection tool",
+    "guidance.tool.cordisInspectNote": "The agent can’t use this tool to inspect live DSH services or client APIs.",
+    "guidance.tool.pluginDisabled": "“{插件名称}” is disabled. Enable it on the Plugins page in DSH.",
+    "guidance.tool.settingOn": "To use this tool, turn on “{设置名称}” under “{位置}”.",
+    "guidance.tool.settingOnReadonly": "This tool requires “{设置名称}” to be on under “{位置}”.",
+    "guidance.tool.pluginDisabledReadonly": "This tool requires the “{插件名称}” plugin, which is currently disabled.",
+    "guidance.reassessEffort.label": "Reassess effort",
+    "guidance.reassessEffort.text": "Prioritize the steps that determine the outcome. When the work takes substantially more effort than expected, use what you’ve learned to decide what to do next.",
+    "guidance.checkKeyFact.label": "Check the key fact first",
+    "guidance.checkKeyFact.text": "If the next step depends on an unconfirmed fact, start with a low-cost check of the fact that matters most to the decision.",
+    "guidance.deliverableFirst.label": "Start with a deliverable version",
+    "guidance.deliverableFirst.text": "Start with the smallest usable version that meets the delivery requirements, then refine it where that adds value.",
+    "guidance.verifyBeforeDelivery.label": "Verify before delivery",
+    "guidance.verifyBeforeDelivery.text": "Before delivery, check the result against the acceptance criteria and report what the checks showed.",
+    "guidance.reuseVerification.label": "Reuse verification results",
+    "guidance.reuseVerification.text": "Reuse verification results that still apply, and focus retesting on what changed or was affected.",
+    "guidance.inspectFiles.label": "Use file inspection tools",
+    "guidance.inspectFiles.text": "Use `glob` to find files, `grep` to locate content, and `read` to inspect the relevant sections.",
+    "guidance.groupIndependent.label": "Group independent calls",
+    "guidance.groupIndependent.text": "Group independent calls that belong to the same step.",
+    "guidance.focusLongResults.label": "Focus long results",
+    "guidance.focusLongResults.text": "For long results, keep what the current decision needs, including key findings and diagnostics.",
+    "guidance.groupPtc.label": "Group PTC calls",
+    "guidance.groupPtc.text": "In PTC mode, put calls from the same step that can be grouped into one `run_code` program.",
+    "guidance.reuseMaterial.label": "Reuse material already read",
+    "guidance.reuseMaterial.text": "Use material you’ve already read when it’s enough for the current decision. If you need more, read only the relevant new material.",
+    "guidance.recordEvidence.label": "Record evidence for later steps",
+    "guidance.recordEvidence.text": "Record the facts and evidence locations that later steps will need.",
+    "guidance.targetedEdits.label": "Make targeted edits",
+    "guidance.targetedEdits.text": "Use `edit` to update the parts of an existing file that need to change.",
+    "guidance.replyLanguage.label": "Follow the requested language",
+    "guidance.replyLanguage.text": "Reply in the language the user requests.",
+    "guidance.stayInScope.label": "Work within the requested scope",
+    "guidance.stayInScope.text": "Use sources and take steps that serve the user’s stated objective and scope.",
+    "guidance.delegateClearly.label": "Give subagents well-defined work",
+    "guidance.delegateClearly.text": "When delegating, give subagents a clear task and deliverable.",
+    "guidance.tryDifferentApproach.label": "Try a different approach",
+    "guidance.tryDifferentApproach.text": "If the current approach keeps failing, try a different one.",
+    "ask.late.title": "Late answer · Question {题号}",
+    "ask.late.skipTitle": "Skipped after time ran out · Question {题号}",
+    "ask.late.after": "{秒数} s after the question was asked",
+    "ask.notice.pendingAnswer": "A late answer is waiting to be processed",
+    "ask.notice.pendingSkip": "A skip notice is waiting to be processed",
+    "ask.notice.pendingUpdate": "A question update is waiting to be viewed",
+    "ask.record.title": "Question record: {已答题数} of {总题数} answered",
+    "ask.record.incomplete": "The question record is incomplete. The original answer can’t be verified.",
+    "ask.record.summary": "The DSH summary counts only the answers received. This record shows what happened to each question.",
+    "ask.record.skipped": "Skipped by the user",
+    "ask.record.expired": "No answer before the wait ended",
+    "ask.record.duplicate": "DSH may mark all options with the same label as selected. Check the option numbers and descriptions in this record.",
+    "ask.record.question": "Question: {题目}",
+    "ask.record.options": "Options:",
+    "ask.record.selected": "Selected answers:",
+    "ask.record.custom": "Custom answer: {回答}",
+    "ask.record.timeoutNote": "You can still answer in the original session while the question is marked “Can still answer”. The agent gets a separate notice. Records more than 24 hours past the deadline are cleared only when the plugin handles a new batch of questions.",
+    "ask.openSession": "Open session",
+    "ask.openSessionNamed": "Open session: {会话}",
+    "msg.result": "Job result: {作业}",
+    "msg.results": "{数量} job results",
+    "msg.pending": "Job result pending",
+    "msg.update": "Job result update",
+    "msg.job": "Job {作业编号}: {状态}",
+    "workflow.title": "Workflow: {名称}",
+    "workflow.agentStart": "Subagent {序号} started.",
+    "workflow.agentStartNamed": "Subagent {序号} ({名称}) started.",
+    "workflow.agentEnd": "Subagent {序号}: {状态}",
+    "workflow.completedOne": "Workflow finished. It started 1 subagent.",
+    "workflow.completed": "Workflow finished. It started {数量} subagents.",
+    "workflow.failed": "Workflow failed.",
+    "workflow.finished": "Workflow finished.",
+    "workflow.originalError": "View original error",
+    "workflow.agentLimit": "The active subagent limit prevented the workflow from starting all its tasks. Check which tasks started and what they did before retrying.",
+    "workflow.noValue": "The script returned no value. Use `return` to return a JSON-serializable value, or `return null` for a null result.",
+    "workflow.unserializable": "The script returned a value that can’t be converted to JSON.",
+    "workflow.unknownStop": "The workflow ended unexpectedly. Status: {状态码}",
+    "workflow.stopRequested": "Stop requested for the workflow.",
+    "workflow.stopped": "Workflow stopped.",
+    "workflow.replayWarning": "The workflow can continue, but its replay may be incomplete.",
+    "status.running": "Running",
+    "status.stopping": "Stopping",
+    "status.completed": "Finished",
+    "status.killed": "Stopped",
+    "status.failed": "Failed",
+    "status.unknown": "Status unknown"
   }
 };
 
-// ── 提问接管的待答界面（需求 §4.2/设计 §4.3）────────────────────────────
-//
-// 通道：状态 = 轮询自有 typert remote 命名空间（1000 ms，模块 dispose 清除）；
-// 作答/忽略/延长 = `answer`/`ignore`/`extend` 直调（载荷**裸传**，客户端按 wire 名
-// 组装位置参数；answer 的 `selected` 为选项序号数组——RA-OPTION-IDENTITY，见
-// AskItem 与 ASK_REMOTE 注释）；回执 `{ok,value|error}`（voice-input 同款判法）。
-// 总开关关 → 模型停轮询、载体全撤、会话面板随 entry 落选而卸载——零行为。
-//
-// 新题温和提醒（ASK-ANNOUNCE-01，需求 §4.2 新题提醒行）：状态读取的成功路径在
-// 读取代数检查（弃置旧代与乱序旧回执）之后按复合键（batchId/questionId）算集合差识别新题，按会话分组
-// 合并计数冻结成 `state.announceBySession[sessionId]`（语言取播报时刻的生效
-// uiLang，切换语言不重写已冻结文本；连续同文按播报序号奇偶交替追加零宽空格）；
-// 播报走各会话面板内的视觉隐藏 live region（AskAnnouncer，随面板挂载）。
-// 首查播报当时该会话全部待答数；读取失败不清已播集合；关闭清空。提醒是纯只读
-// 投影——不发 RPC、不改题目、期限或答案状态。
-//
-// 组合期提交限制（ASK-IME-SUBMIT-01＋ASK-COMPOSITION-GESTURE，需求 §4.2.4 组合
-// 期行）：输入法组合期间整题禁提交——平台层原生 disabled 拦住全部用户入口，
-// submit 入口再复查当前组合位（承接程序化残余）与手势组合位（拦「组合期按下提交
-// 按钮、失焦结束组合后同一手势抬起的 click」的迟到提交）；被拒动作当场终结、不
-// 排队补发；组合结束按有效性恢复，等待新的明确提交。见 AskItem。
-
-/** 轮询间隔（待答状态的轮询周期；1000 ms，与 host 侧 state() 的轮询预期一致）。 */
-var ASK_STATE_POLL_MS = 1000;
-/** 发现读取的退避参数（设计 §4.3，ASK-SESSION-DISCOVERY-022）：连续失败满
- *  ASK_DISCOVER_FAILURES_ENTER 次后，改为自首次失败起每满 ASK_DISCOVER_BACKOFF_CYCLES
- *  个轮询周期发一次；任一成功即恢复每周期一次。 */
-var ASK_DISCOVER_FAILURES_ENTER = 3;
-var ASK_DISCOVER_BACKOFF_CYCLES = 10;
-/** 命名空间与服务键（设计 §4.3；与宿主 `lib/ask-takeover.js` 同串，对账锚点）。 */
 var ASK_NAMESPACE = "async-tools-ask";
 var ASK_SERVICE_KEY = "asyncToolsAsk";
-/** 目标继续状态与 Token 停用状态的命名空间／服务键（与 lib/goal.js:219、
- * lib/host.js:264 的 `super(ctx, 服务键, { namespace })` 三同串，对账锚点）。 */
+/** 保留目标继续状态的兼容接口；设置卡只读普通设置服务。 */
 var GOAL_NAMESPACE = "async-tools-goal";
 var GOAL_SERVICE_KEY = "asyncToolsGoal";
-var TOKEN_STOP_NAMESPACE = "async-tools-token-stop";
-var TOKEN_STOP_SERVICE_KEY = "asyncToolsTokenStop";
 /** 运行时设置状态命名空间／服务键（与 lib/settings.js 的 super 三同串，对账锚）。 */
 var SETTINGS_NAMESPACE = "async-tools-settings";
 var SETTINGS_SERVICE_KEY = "asyncToolsSettings";
-// 只翻译本包作答校验的五个稳定原因键；未知原因保留回执原文。
-/** 作答回执的已知原因键 → 词典键映射（需求 5.7.7）：服务端五个稳定原因键
- *（lib/ask-takeover.js validateAnswer）映射到需求 5.7.7 的四句拒绝文案——
- * singleBoth（单选同时选了预设项与自定义）并入「单选题只能选择一项。」句
- *（同义归并，不再单列一句，见本轮偏差登记）；面板按 uiLang 显示映射句，
- * 未知键保留 agentLang 原文。 */
 var ASK_ANSWER_REJECTION_KEYS = {
   "ask.rejectUnknownOption": "ask.rejectUnknownOption",
   "ask.rejectSingleMultiple": "ask.rejectSingleMultiple",
@@ -5301,68 +5695,17 @@ function passthroughCodec(typeSymbol) {
   };
 }
 
-/**
- * 手写 strict descriptors（voice-input 同款形态）。`wire` 与宿主服务方法的
- * **参数名**逐字一致（`submission`）——双断言：参数名一致 + 假 RPC 载荷单层包裹。
- * answer 的 `submission.selected` 是选项序号数组（number[]，指向题目选项数组的
- * 下标；题目选项在服务端接管时冻结，序号即身份——RA-OPTION-IDENTITY），不是
- * 标签数组。四方法统一 envelope 契约（ASK-STALE-STATE-01，设计 §4.3）：共同
- * 字段 {action, sessionId, operationId, generation}（state 的 operationId/
- * generation 可选，携时附带回执重查）。codec 双侧透传（invoke 期无 decode），
- * 序号合法性由服务端 validateAnswer 统一拒绝并可读。discover（ASK-SESSION-
- * DISCOVERY-022）的载荷只有 {action:'discover'}：只回计数，客户端据此把从未打开
- * 的会话并入观察集（设计 §4.3），wire 名与其余四条同为 `submission`。
- * 表还承载本包另三个宿主侧命名空间，各一条无参只读方法 `state()`：
- * `async-tools-goal`（lib/goal.js GoalStateService）、`async-tools-token-stop`
- * （lib/host.js TokenStopStateService）与 `async-tools-settings`
- * （lib/settings-state.js SettingsStateService）。客户端的 `remote.<命名空间>` 服务
- * 只由 `$mount` 贡献创建，而 typert-registry 按包名拒绝第二次登记（「Remote
- * package … is already registered」），四个命名空间必须在同一份贡献里；trial
- * 不挂——客户端不调用（验收侧试装工具直接走网关）。
- */
 var ASK_REMOTE = {
   package: PACKAGE_NAME,
   descriptors: [
-    {
-      id: "dsh-async-tools#async-tools-ask/state",
-      service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method: "state",
-      invocation: { kind: "direct" },
-      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }],
-      result: passthroughCodec("dsh-async-tools#async-tools-ask/state:result"),
-      sourceLocation: { file: "lib/ask-takeover.js" }
-    },
-    {
-      id: "dsh-async-tools#async-tools-ask/answer",
-      service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method: "answer",
-      invocation: { kind: "direct" },
-      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }],
-      result: passthroughCodec("dsh-async-tools#async-tools-ask/answer:result"),
-      sourceLocation: { file: "lib/ask-takeover.js" }
-    },
-    {
-      id: "dsh-async-tools#async-tools-ask/ignore",
-      service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method: "ignore",
-      invocation: { kind: "direct" },
-      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }],
-      result: passthroughCodec("dsh-async-tools#async-tools-ask/ignore:result"),
-      sourceLocation: { file: "lib/ask-takeover.js" }
-    },
-    {
-      id: "dsh-async-tools#async-tools-ask/extend",
-      service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method: "extend",
-      invocation: { kind: "direct" },
-      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-submission") }],
-      result: passthroughCodec("dsh-async-tools#async-tools-ask/extend:result"),
-      sourceLocation: { file: "lib/ask-takeover.js" }
-    },
-    {
-      id: "dsh-async-tools#async-tools-ask/discover",
-      service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method: "discover",
-      invocation: { kind: "direct" },
-      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#ask-discover") }],
-      result: passthroughCodec("dsh-async-tools#async-tools-ask/discover:result"),
-      sourceLocation: { file: "lib/ask-takeover.js" }
-    },
+    ...['state','follow','receipt','record','answer','ignore','extend','autoExtend','discover'].map(method => ({
+      id: PACKAGE_NAME + '#' + ASK_NAMESPACE + '/' + method,
+      service: ASK_SERVICE_KEY, namespace: ASK_NAMESPACE, method, invocation: { kind: 'direct' },
+      ...(['follow','discover'].includes(method) && { mode: 'stream', cancellation: { parameter: 'signal' } }),
+      parameters: [{ name: 'submission', wire: 'submission', source: 'json', codec: passthroughCodec('dsh-async-tools#ask-submission') }],
+      result: passthroughCodec(PACKAGE_NAME + '#' + ASK_NAMESPACE + '/' + method + ':result'),
+      sourceLocation: { file: 'lib/ask-takeover.js' }
+    })),
     {
       id: "dsh-async-tools#async-tools-goal/state",
       service: GOAL_SERVICE_KEY, namespace: GOAL_NAMESPACE, method: "state",
@@ -5372,2776 +5715,896 @@ var ASK_REMOTE = {
       sourceLocation: { file: "lib/goal.js" }
     },
     {
-      id: "dsh-async-tools#async-tools-token-stop/state",
-      service: TOKEN_STOP_SERVICE_KEY, namespace: TOKEN_STOP_NAMESPACE, method: "state",
-      invocation: { kind: "direct" },
-      parameters: [],
-      result: passthroughCodec("dsh-async-tools#async-tools-token-stop/state:result"),
-      sourceLocation: { file: "lib/host.js" }
-    },
-    {
       id: "dsh-async-tools#async-tools-settings/state",
       service: SETTINGS_SERVICE_KEY, namespace: SETTINGS_NAMESPACE, method: "state",
       invocation: { kind: "direct" },
       parameters: [],
       result: passthroughCodec("dsh-async-tools#async-tools-settings/state:result"),
       sourceLocation: { file: "lib/settings-state.js" }
+    },
+    {
+      id: "dsh-async-tools#async-tools-settings/preview",
+      service: SETTINGS_SERVICE_KEY, namespace: SETTINGS_NAMESPACE, method: "preview",
+      invocation: { kind: "direct" },
+      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#settings-preview") }],
+      result: passthroughCodec("dsh-async-tools#async-tools-settings/preview:result"),
+      sourceLocation: { file: "lib/settings-state.js" }
+    },
+    {
+      id: "dsh-async-tools#async-tools-settings/save",
+      service: SETTINGS_SERVICE_KEY, namespace: SETTINGS_NAMESPACE, method: "save",
+      invocation: { kind: "direct" },
+      parameters: [{ name: "submission", wire: "submission", source: "json", codec: passthroughCodec("dsh-async-tools#settings-save") }],
+      result: passthroughCodec("dsh-async-tools#async-tools-settings/save:result"),
+      sourceLocation: { file: "lib/settings-state.js" }
     }
   ]
 };
+const ASK_WAIT_ICON_MS = 300, ASK_UNCONFIRMED_HINT_MS = 5000,
+  // 恢复说明自恢复起至少显示这么久：首帧核对常常不到一秒，否则用户看不到它。
+  ASK_RECONNECTED_MIN_MS = 6000;
 
-/**
- * 待答模型：订阅设置 scope 读 `askTakeover`/`uiLang`（生效值 = 用户层
- * ?? 组合层 ?? 默认；askUiSeat 已退役——readConfig 不再产 seat，防御回退一并
- * 删除，设计 §4.3/§5.1），（重新）开启即发起首查并按间隔轮询 `state()`。`visibilitychange
- * → visible` 与每次 answer/ignore 动作后立即补一次轮询；后台标签页由浏览器节流，轮询
- * 不以可见性为前提（设计 §4.3：页面恢复可见及每次提交后立即刷新；后台页节流不当作
- * 服务端停止计时）。状态回执统一经读取代数检查（设计 §4.3）：旧代（关闭／重开／卸载
- * 后到达）与乱序的较旧回执丢弃，较旧响应不回退新题目、计数与期限。
- *
- * 失败不静默（失败三分）：动作故障住在 `actionFaults` 列表（按会话／动作／题
- * 身份键入，设计 §4.5），kind ∈ 'rejected'（宿主明确拒绝——请求已送达、被拒，
- * 未执行可断定；直接拒绝带 reasonKey／reasonText，面板按 uiLang 翻译已知原因
- * 键、未知原因显示服务端原文；重查拒绝不带原因）｜'unconfirmed'（RPC 拒绝／
- * 回执不明／转档——**没有确认**，执行与否未知，不断定「未送达」；在途期由在途
- * 行说明，转档后才显示「无法确认……」＋刷新句）｜'not-sent'（调用同步抛错、请求
- * 从未发出；按需求 5.7.7 行 852／853 显示未发出事实句，可安全重试时附重试句并带
- * 「知道了」消除，见 AskPanel）｜'no-waiting'（加时回执 extended:0）。
- * 加时的两条失败路径都立即 poll() 复查真实期限（重试前先看刷新后的剩余时间
- * ——每次点击继续累加，不伪幂等）；
-  * 宿主回执 `outcome:'gone'`（这道题本次提交没有记入，是可靠结果——需求 4.2.5
-  * 「得到可靠结果即更新」）→ 'undelivered' 记入未送达名单：带 `undelivered:true` 是
-  * 批次或题记录缺席（清扫、结清出列、交还，需求 §4.4），不带是题已在他处落定
-  *（另一页签已答或已标不答）。两者对用户是同一件事：面板出「这道题已无法在面板里
-  * 处理。」行并播报，不登记成功确认行（他处的结算不归给本操作）。名单与
-  * lostAnswers 同款逐条「知道了」消除、计入座位渲染条件——条目随轮询清空后行仍在
-  * 场，同一道题后来成功时由成功结果替换；
- * 宿主回执 `outcome:'failed'`（迟到注入 followup/inject 抛错；服务端已把本题状态
- * 回滚为 open——题保持可再投、重交＝重新投递，设计 §4.3 ASK-LATE-FAILED-RETRY）
- * → 记入 `lostAnswers`（面板顶逐条列出报错——那一条答案这一次没有送达；面板不
- * 自动代用户重交，可修改后再交或到所属会话直接回复，需求 §4.4；与动作故障分开
- * 报）。竞态补醒失败（设计 §4.3）经 `state().lost` 名单随轮询并入——
- * 两个时点共用同一复合键去重与「知道了」消除（消除后服务端名单不回弹）。
- *
- * 新题温和提醒（ASK-ANNOUNCE-01）：每个会话的成功读取在代数检查后按复合键
- * batchId/questionId 算「本帧 − 该会话已播集合」的集合差，差集非空才生成一次
- * `state.announceBySession[sessionId]`（{text, seq}——text 在播报时刻按生效
- * uiLang 冻结，语言切换不重写已冻结文本；播报区随会话 entry 挂载，只播所属会话
- * 的新增数），随后该会话已播集合**裁剪到当前集合**（条目只出不进：batchId 每次
- * 接管唯一生成，同键不复现，裁剪有界；重开新批带新键照播）。该会话首查（页面
- * 重载、重新开启、面板首次挂载）播报当时该会话全部待答题数；读取失败不动该
- * 会话已播集合、不播报（重连恢复后只播断线期间新增）；关闭清空已播集合并置
- * announceBySession={}。倒计时走秒、同帧重复轮询与 phase 变化都不触发播报
- *（集合差为空 → 引用不变 → DOM 文本不变，读屏只读变化）。
- *
- * 全局轮询＋每会话面板＋按会话分册（设计 §4.3／§4.4）：每个观察会话各发一路
- * 会话域 `state()`，全部到齐后逐会话落账——一个会话的成功或失败只改写该会话
- * 自己的分册（条目、时钟基准、失败标志、已见、已播、收起快照），合并视图
- * `state.items` 供各会话面板按 sessionId 过滤渲染；同一份轮询喂所有会话视图，
- * 不为每会话另建轮询。发布/撤下 uiSession 待回答载体（AtsAskInteraction）只由
- * **该会话最新一次成功 state 读取**驱动的面貌计算（有在等题 → waiting 载体；
- * 无在等题但仍有可补答、lost/undelivered 名单 → 不发布载体、late 面板经 dock 槽
- * 直接可达；全清 → 撤下——当时已打开的面板延迟撤下以显示空态收尾，窗口在途时
- * 保持到定时器到期、不按上一帧重判）；读取失败的会话不发布新载体、既有载体
- * **立即撤下**（不走延迟窗口）。收起状态存 sessionStorage（按 batchId，跨刷新/
- * 重连/切换会话恢复、新批次不继承）；自动展开只对「该会话上次成功读取后新出现
- * 的批次」解除收起（差集合并一次、不抢焦点；该会话首查只播种自己的已见集合、
- * 不解除任何收起——刷新读到同一批题仍收起）。
- *
- * 发现读取（ASK-SESSION-DISCOVERY-022，设计 §4.3）：观察集有三个来源——面板挂载
- * 过的会话（粘性）、页签记录里在途登记所属的会话、发现帧列出的会话。每个轮询
- * 周期先发一次 `async-tools-ask/discover`，把有在等题或未送达名单的会话并入观察
- * 集；从此从未打开过的会话也得到会话域读取，「待回答」载体照旧只由它自己的
- * 成功读取发布。发现路径不碰收起状态、焦点、输入框与导航，也不写任何会话分册。
- * 发现帧不再列出的会话（且不属于前两个来源）在下一次会话帧落账后移出观察集；
- * 发现读取失败只计退避，不移出任何会话。播报只对本生命周期挂载过面板的会话
- * 结算，面板从未挂载的会话进入时按首查口径播报一次。
- *
- * @param {object} ctx - 客户端上下文（configForms 由 inject 声明）。
- * @param {object} remote - ask 命名空间代理（`ctx.inject(['remote.async-tools-ask'])`
- *   拿到的——自 mount 的命名空间**不能**直接读 `ctx.remote[ns]`，运行时要求先 inject，
- *   否则 "cannot get property without inject" 每秒炸一次轮询）。
- * @returns {{store: object, actions: object, dispose: Function}} 快照存储 + 动作 + 处置。
- */
-/** 空态收尾的延迟撤下窗口（设计 §4.3）：会话全清且面板当时打开时，载体延迟
- * 这么久再撤——「没有待答问题」的空态在此窗口内可见（仅用作当时已打开面板的
- * 收尾提示，需求 5.7.7），随后面板卸载；面板收起的全清不延迟。 */
-var ASK_EMPTY_LINGER_MS = 1200;
-
-/** 在途登记的转档时限（设计 §4.5）：与 lib/ask-takeover.js 的 OPERATION_ACCEPT_WINDOW_MS
- * 同值——重查回 unconfirmed 且登记已超此时长才转「无法确认」档；此时服务端必不再
- * 受理该 ID，用户重试的新 ID 不会被去重吞掉。未超时只计时、不转档。 */
-var ASK_RECEIPT_TIMEOUT_MS = 5 * 60 * 1000;
-
-/** 等待反馈的两个显示时点与确认行停留（需求 4.2.5；ASK-ACTION-FEEDBACK-01）：在途
- *  不足 ASK_WAIT_ICON_MS 时按钮外观与可用态相同，满此后按钮内出等待图标；满
- *  ASK_UNCONFIRMED_HINT_MS 仍没有可靠结果才出中性的「正在核对结果。」行。
- *  ASK_WAIT_ICON_MS 取 3 × 六组里最大的端到端 p99（不答热路径的 133.1 毫秒，3 倍取整
- *  为 399；本线隔离实例上六组各 100 个有效样本，测量条件与分组见设计 4.3 的校准条）
- *  ——让绝大多数真实结果先于图标到达，图标不闪现。另两个值仍是试用值、没有测量
- *  依据。成功后的确认行停留 ASK_RESULT_NOTE_MS。三者导出供静态断言与校准探针读取。 */
-var ASK_WAIT_ICON_MS = 399;
-var ASK_UNCONFIRMED_HINT_MS = 7000;
-var ASK_RESULT_NOTE_MS = 5000;
-
-/** 单次加时最多携带的批次身份数（设计 §4.9）：与 lib/ask-constants.mjs 的
- * ASK_EXTEND_BATCH_LIMIT 同值（two-planes 的 T23c 对账两端相等）。超出时按排序后
- * 前 N 个身份延长，其余批次本次不延、不额外提示（无批准文案）。 */
-var ASK_EXTEND_BATCH_LIMIT = 64;
-
-/** 收起记忆的 sessionStorage 键（设计 §4.3）：batchId 数组（JSON）。会话与
- * 标签页存活期间保持；新批次不在集合里＝不继承收起。 */
-var ASK_STATE_STORAGE_KEY = "dsh-async-tools:ask:v1";
-
-/** 草稿身份键：会话 ID＋批次 ID＋题 ID（设计 §4.3 ASK-COLLAPSE-DRAFT-01——
- * 草稿、选中项按三段身份隔离，同题号不同批各自独立）。 */
-function draftKeyOf(sessionId, batchId, questionId) {
-  return sessionId + "\u0000" + batchId + "\u0000" + questionId;
-}
-
-/** 题干文本上限（设计 §4.2）：登记与读取恢复同一上限——超过 200 字符截到 200
- * 并以「…」标记（201 字符）；不是新文案，只是截断标记。非字符串/空串返回 null
- * （条目仍保留，孤儿行不拼题干）。 */
-var ASK_QUESTION_MAX_CHARS = 200;
-function clipAskQuestion(text) {
-  if (typeof text !== "string" || text === "") return null;
-  return text.length > ASK_QUESTION_MAX_CHARS
-    ? text.slice(0, ASK_QUESTION_MAX_CHARS) + "…" : text;
-}
-/** 动作名合法集（记录恢复校验与故障键入共用口径）。 */
-var ASK_ACTION_NAMES = { answer: true, ignore: true, extend: true };
-
-/** 读回页签级待答状态记录；无 sessionStorage（无头测试/受限壳）、内容损坏或
- * 版本不符时返回 null（丢弃，不猜）。记录形：
- * `{v:1, generation, seen:{会话:[batchId]}, collapsed:[batchId],
- *   drafts:{ 会话\u0000批次\u0000题 三段身份键: {selected:[序号], custom:bool, draft:"文"} },
- *   pending:{ operationId: {action, sessionId, batchId?, questionId?, question?, at, generation} },
- *   faults:[ {sessionId, action, batchId, questionId, kind:"unconfirmed", operationId} ]}`
- * ——值带服务启动代与会话、批次、题身份；新服务代或已证不再可答的批题在模型
- * 侧修剪（见 createAskModel），损坏记录在这里整体丢弃。已见批次按会话分册
- * （设计 §4.4，ASK-STALE-STATE-01）：旧记录的扁平数组 `seen:[batchId]` 没有会话
- * 归属，读入时整体丢弃、不播种到任何会话（该会话的首次成功读取自行播种），
- * 记录其余部分照常恢复。
- *
- * `pending`／`faults` 是设计 §4.2 的持久化面：容器形状不合按空字段处理（不丢
- * 整条记录）；在场时逐条校验，不合形的条目单独丢弃。`pending` 必须是**非数组的
- * 普通对象**（数组会被 Object.keys 当编号 opId），条目须动作合法、sessionId 与
- * 题身份非空、`at` 为有限正数且不超过当前时刻一个受理窗（未来的 at 会让
- * `Date.now() - at` 恒负、一条伪在途永久锁题）；`generation` 非字串按 null 保留
- * 条目（丢掉未确认登记违反需求行 470，保留成 null 只让该条不参与代变化转档）。
- * `faults` 只收 `kind:"unconfirmed"`；sessionId 非字串的条目丢弃（否则恢复进
- * 内存后会被 `inSession` 当「全局」），同一四元组保留最后一条（避免同一
- * `askFaultDomId` 的重复行）。`faults` 里 operationId 命中 `pending` 键的条目丢弃
- * ——在途是活的态，转档会在恢复后由重查重新发生。 */
-function loadAskStateRecord() {
-  try {
-    // window 通道（受限壳/无头测试可注入替身；浏览器恒真）。
-    if (typeof window === "undefined" || window === null
-      || window.sessionStorage === undefined || window.sessionStorage === null) return null;
-    var raw = window.sessionStorage.getItem(ASK_STATE_STORAGE_KEY);
-    if (!raw) return null;
-    var parsed = JSON.parse(raw);
-    if (parsed === null || typeof parsed !== "object" || parsed.v !== 1) return null;
-    var stringsOf = function (list) {
-      return Array.isArray(list) && list.every(function (id) { return typeof id === "string"; })
-        ? list : null;
-    };
-    var collapsed = stringsOf(parsed.collapsed);
-    if (collapsed === null) return null;
-    // 已见批次：按会话映射 {sid:[batchId]}；缺席视同空；旧形状（扁平数组）丢弃
-    // 为空映射；其他形状（字符串等）＝损坏，整体丢弃。
-    var seen = {};
-    if (parsed.seen !== undefined && parsed.seen !== null) {
-      if (Array.isArray(parsed.seen)) {
-        seen = {};
-      } else if (typeof parsed.seen === "object") {
-        for (var seenSid of Object.keys(parsed.seen)) {
-          var list = stringsOf(parsed.seen[seenSid]);
-          if (list === null) return null;
-          seen[seenSid] = list;
-        }
-      } else {
-        return null;
-      }
-    }
-    var drafts = {};
-    if (parsed.drafts !== null && typeof parsed.drafts === "object") {
-      for (var key of Object.keys(parsed.drafts)) {
-        var entry = parsed.drafts[key];
-        if (entry === null || typeof entry !== "object") return null;
-        var selected = Array.isArray(entry.selected)
-          && entry.selected.every(function (n) {
-            return typeof n === "number" && Number.isInteger(n) && n >= 0;
-          }) ? entry.selected : null;
-        if (selected === null || typeof entry.custom !== "boolean" || typeof entry.draft !== "string") {
-          return null;
-        }
-        drafts[key] = { selected: selected, custom: entry.custom, draft: entry.draft };
-      }
-    }
-    // 在途登记（设计 §4.2）：容器形状不合按空；条目逐条校验。
-    var pending = {};
-    if (parsed.pending !== undefined && parsed.pending !== null
-      && typeof parsed.pending === "object" && !Array.isArray(parsed.pending)) {
-      var now = Date.now();
-      for (var opId of Object.keys(parsed.pending)) {
-        var rawEntry = parsed.pending[opId];
-        if (opId === "" || rawEntry === null || typeof rawEntry !== "object"
-          || Array.isArray(rawEntry)) continue;
-        if (ASK_ACTION_NAMES[rawEntry.action] !== true) continue;
-        if (typeof rawEntry.sessionId !== "string" || rawEntry.sessionId === "") continue;
-        if (typeof rawEntry.at !== "number" || !Number.isFinite(rawEntry.at) || rawEntry.at <= 0) continue;
-        // 未来 at 超过一个受理窗＝写坏或大幅前拨：丢弃（否则永不转档、永久锁题）。
-        if (rawEntry.at > now + ASK_RECEIPT_TIMEOUT_MS) continue;
-        var pendingEntry = {
-          action: rawEntry.action, sessionId: rawEntry.sessionId, at: rawEntry.at,
-          generation: typeof rawEntry.generation === "string" ? rawEntry.generation : null
-        };
-        if (rawEntry.action !== "extend") {
-          if (typeof rawEntry.batchId !== "string" || rawEntry.batchId === "") continue;
-          if (typeof rawEntry.questionId !== "string" || rawEntry.questionId === "") continue;
-          pendingEntry.batchId = rawEntry.batchId;
-          pendingEntry.questionId = rawEntry.questionId;
-          var question = clipAskQuestion(rawEntry.question);
-          if (question !== null) pendingEntry.question = question;
-        } else if (Array.isArray(rawEntry.batchIds)
-          && rawEntry.batchIds.every(function (id) { return typeof id === "string"; })) {
-          pendingEntry.batchIds = rawEntry.batchIds;
-        }
-        pending[opId] = pendingEntry;
-      }
-    }
-    // 已转档的未确认故障（设计 §4.2）：只收 unconfirmed；同四元组留最后一条；
-    // operationId 命中在途键的条目丢弃（以 pending 为准）。
-    var faults = [];
-    if (Array.isArray(parsed.faults)) {
-      var faultIndex = new Map();
-      parsed.faults.forEach(function (rawFault) {
-        if (rawFault === null || typeof rawFault !== "object" || Array.isArray(rawFault)) return;
-        if (rawFault.kind !== "unconfirmed") return;
-        if (ASK_ACTION_NAMES[rawFault.action] !== true) return;
-        if (typeof rawFault.sessionId !== "string" || rawFault.sessionId === "") return;
-        if (typeof rawFault.operationId !== "string" || rawFault.operationId === "") return;
-        if (pending[rawFault.operationId] !== undefined) return;
-        var faultBatchId = rawFault.action === "extend" ? null : rawFault.batchId;
-        var faultQuestionId = rawFault.action === "extend" ? null : rawFault.questionId;
-        if (rawFault.action !== "extend") {
-          if (typeof faultBatchId !== "string" || faultBatchId === "") return;
-          if (typeof faultQuestionId !== "string" || faultQuestionId === "") return;
-        }
-        var faultKey = rawFault.sessionId + "\u0000" + rawFault.action + "\u0000"
-          + (faultBatchId ?? "") + "\u0000" + (faultQuestionId ?? "");
-        var nextFault = {
-          sessionId: rawFault.sessionId, action: rawFault.action,
-          batchId: faultBatchId, questionId: faultQuestionId,
-          kind: "unconfirmed", operationId: rawFault.operationId
-        };
-        if (rawFault.locked === true) {
-          // 转档时保持锁定的未确认故障（设计 §3.4）：锁定与题干随记录恢复——题已
-          // 离场时行靠题干辨认本题；加时没有题干（question 为 null），锁定按会话恢复。
-          nextFault.locked = true;
-          nextFault.question = typeof rawFault.question === "string" ? clipAskQuestion(rawFault.question) : null;
-          // 加时锁的两个附随字段（ASK-ACTION-RECEIPT-022）：提示行被「知道了」收起
-          // 后锁继续生效（hidden），锁定针对的点击时批次集合（lockBatchIds）。
-          if (rawFault.action === "extend") {
-            if (rawFault.hidden === true) nextFault.hidden = true;
-            if (Array.isArray(rawFault.lockBatchIds)
-              && rawFault.lockBatchIds.every(function (id) { return typeof id === "string"; })) {
-              nextFault.lockBatchIds = rawFault.lockBatchIds;
-            }
-          }
-        }
-        var existing = faultIndex.get(faultKey);
-        if (existing === undefined) { faultIndex.set(faultKey, faults.length); faults.push(nextFault); }
-        else faults[existing] = nextFault;
-      });
-    }
-    return {
-      v: 1,
-      generation: typeof parsed.generation === "string" ? parsed.generation : null,
-      seen: seen,
-      collapsed: collapsed,
-      drafts: drafts,
-      pending: pending,
-      faults: faults
-    };
-  } catch (err) {
-    return null;
-  }
-}
-
-/** 写回页签级待答状态记录；损坏环境（隐私模式/配额/序列化异常）静默降级——
- * 同一页面会话模型仍在，跨页不承诺（设计 §4.3）。禁止跨设备同步或重启后的
- * 同名题复用：记录只进本页签 sessionStorage。`pending`／`faults` 由调用方投影
- * （设计 §4.2：pending 七个字段、faults 六个字段，不给未用字段）。 */
-function persistAskStateRecord(record) {
-  try {
-    if (typeof window === "undefined" || window === null
-      || window.sessionStorage === undefined || window.sessionStorage === null) return;
-    window.sessionStorage.setItem(ASK_STATE_STORAGE_KEY, JSON.stringify({
-      v: 1,
-      generation: record.generation,
-      seen: seenToObject(record.seen),
-      collapsed: Array.from(record.collapsed),
-      drafts: record.drafts,
-      pending: record.pending,
-      faults: record.faults
-    }));
-  } catch (err) { /* 隐私模式/配额：内存态仍生效 */ }
-}
-
-/** 已见批次映射（会话 → 该会话的 batchId 集合）→ 记录形状（会话 → 数组）。 */
-function seenToObject(seenBySession) {
-  var out = {};
-  if (!(seenBySession instanceof Map)) return out;
-  seenBySession.forEach(function (set, sid) { out[sid] = Array.from(set); });
-  return out;
-}
-
-/** 生成操作 ID（ASK-STALE-STATE-01，设计 §4.3「操作 ID 带服务代及创建时刻」）：
- * 格式 `op.【代标签】.【epochMs 的 base36】.【随机】`——代标签取当前协商服务代的前
- * 8 位字母数字（未协商时用 x），服务端按创建时刻受理（5 分钟窗）并按 ID 去重。 */
-function newOperationId(generation) {
-  var tag = String(generation === null || generation === undefined ? "x" : generation)
-    .replace(/[^0-9a-zA-Z]/g, "").slice(0, 8) || "x";
-  return "op." + tag + "." + Date.now().toString(36) + "." + Math.random().toString(36).slice(2, 10);
-}
-
-/**
- * uiSession 待回答域的本包载体（设计 §4.3，ASK-APPROVAL-VISIBILITY-01）：key 按
- * 会话命名空间化（同域同键去重——面貌变化＝先撤后发同键新实例）；kind 恒为
- * `'question'`（有在等题），优先级固定 -1——低于原生审批 0、普通原生提问 1、
- * 计划评审 2（宿主取较大值），原生交互不被本包载体夺走。可补答/报错形态不发布
- * 载体（「待回答」不反映它们）；面板本体在 conversation.input.dock 独立槽渲染，
- * 不依赖聚合赢家。sessionId 随载体携带。
- *
- * @class
- * @param {string} sessionId - 会话 id。
- * @param {string} kind - 恒为 `'question'`（保留参数位以与宿主载体形状一致）。
- */
-function AtsAskInteraction(sessionId, kind) {
-  this.key = "dsh-async-tools-ask:" + sessionId;
-  this.kind = kind;
+const askPath = method => ASK_NAMESPACE + '/' + method;
+const askKey = item => JSON.stringify([item.batchId, item.questionId, item.generation]);
+const askStorage = id => PACKAGE_NAME + ':ask:v4:' + id;
+const askWriteActions = ['answer', 'ignore', 'extend', 'autoExtend'];
+const askIsExtension = op => op.action === 'extend' || op.action === 'autoExtend';
+const askServerTime = frame => frame.serverNow + performance.now() - frame.received;
+const askWaiting = (frame, item) => item.phase !== 'expired' && item.phase !== 'settling' && item.expiresAt > askServerTime(frame);
+function AtsAskInteraction(sessionId) {
+  this.key = PACKAGE_NAME + ':ask:' + sessionId;
+  this.kind = 'question';
+  this.questions = Object.freeze([]);
   this.sessionId = sessionId;
+  Object.freeze(this);
 }
 
-function createAskModel(ctx, remote) {
-  var scope = ctx.configForms.get(ENTRY);
-  var listeners = new Set();
-  var timer = null;
-  var seq = 0;
-  // 状态读取代际（设计 §4.3）：读取序号每次发起单调递增；生命周期代在
-  // 关闭、重新开启、卸载时推进。回执只有在代数与当前一致、且序号大于已
-  // 应用最高序号时才写回——旧代迟到回执与同代乱序的较旧回执一律丢弃，
-  // 较旧响应不回退已取得的新题目、计数与期限。
-  var lifecycle = 0;
-  var readSeq = 0;
-  var appliedReadSeq = 0;
-  // 点击时观察到的加时时长（ASK-EXTEND-TARGET-TIME-022）：随设置快照更新（applyConfig），
-  // 加时请求把它随载荷带到服务端——服务端采用点击时刻的值，而不是处理时刻的
-  // 生效快照；null＝无可采用的值（请求不带该字段，服务端按旧客户端口径现读）。
-  var observedExtendMs = null;
-  // 新题已播集合与播报序号（ASK-ANNOUNCE-01）：复合键 batchId/questionId——与
-  // lostAnswers/undelivered 的去重键、AskItem 的渲染键同一体系。按会话分册
-  // （设计 §4.4）：集合只在**该会话自己的**成功读取路径（代数检查通过后）变更：
-  // 差集非空 → 播报并整体裁剪到该会话当前集合（有界）；该会话读取失败时集合
-  // 不动、差集不算；关闭 → 清空。
-  var announcedKeysBySession = new Map();
-  var announceSeq = 0;
-  // 页签级待答状态记录（ASK-COLLAPSE-DRAFT-01，设计 §4.3）：已见批次、收起批次
-  // 与草稿/选中项同住 `dsh-async-tools:ask:v1`（值带服务启动代与会话、批次、题
-  // 身份）。构造时读回；首个成功读取证实服务代更替时整体丢弃（新服务代不复活
-  // 旧代的草稿与收起），损坏记录在读取层已丢弃。无 sessionStorage 的环境（无头
-  // 测试/受限壳）降级为内存态。
-  var askStateRecord = loadAskStateRecord();
-  // 记录的服务代（设计 §4.2「首读前的落盘」）：构造期从记录读入独立变量。首读前
-  // 用户可能点标题或「知道了」触发落盘，此时 `state.generation` 仍为 null——落盘
-  // 必须保留记录代，否则首个带新代的读取会误以为记录无代、跳过草稿/已见/收起
-  // 重置。首个带代成功读取后按本变量比较一次并置 `generationChecked`，随后写新代。
-  var recordGeneration = askStateRecord === null ? null : askStateRecord.generation;
-  var generationChecked = false;
-  // 已见批次集合（自动展开判据，设计 §4.3／§4.4）：按会话分册（会话 id → 该会话
-  // 已见 batchId 的集合）——「本会话已经见过、因此不再自动展开的批次」。该会话首次成功
-  // 读取（本生命周期）只播种该会话的批次、不解除任何收起（刷新/重连读到同一批
-  // 题仍收起，需求 §4.2 恢复行）；此后该会话新出现的批次解除收起（新批次不继
-  // 承，§4.2）。失败帧不改变任何会话的集合与播种标志。记录恢复时已见映射随记
-  // 录回来：有记录的会话视为已播种（刷新不把旧批当新批重新展开）。
-  var seenBatchesBySession = new Map();
-  var seenBatchesSeededBySession = new Set();
-  if (askStateRecord !== null) {
-    for (var seenSid of Object.keys(askStateRecord.seen)) {
-      seenBatchesBySession.set(seenSid, new Set(askStateRecord.seen[seenSid]));
-      seenBatchesSeededBySession.add(seenSid);
-    }
-  }
-  // 收起状态（设计 §4.3）：被用户收起的 batchId 集合（按 batchId——跨刷新/
-  // 重连/切换会话恢复；新批次不在集合里＝不继承收起）。
-  var collapsedBatches = new Set(askStateRecord === null ? [] : askStateRecord.collapsed);
-  // 草稿/选中项（设计 §4.3）：三段身份键 → {selected, custom, draft}。收起卸
-  // 载子树、切换会话或刷新后由模型还原（AskItem 初始化读这里、每次变化写回；
-  // IME 组合临时态不恢复为待提交——组合位是 AskItem 局部态，不进记录）。
-  var draftsByIdentity = new Map();
-  if (askStateRecord !== null) {
-    for (var recordKey of Object.keys(askStateRecord.drafts)) {
-      draftsByIdentity.set(recordKey, askStateRecord.drafts[recordKey]);
-    }
-  }
-  // 记录整体写回（seen/collapsed/drafts/pending/faults 同一次落盘）：在途登记投影
-  // 七个字段、未确认故障投影六个字段（保持锁定的多写锁定与题干；设计 §4.2，不
-  // 给未用字段）；`generation` 用
-  // 当前协商值，首读前（为 null）保留记录代（见 recordGeneration 注释）。
-  function persistAskState() {
-    var drafts = {};
-    draftsByIdentity.forEach(function (entry, key) { drafts[key] = entry; });
-    var pending = {};
-    pendingReceipts.forEach(function (entry, opId) {
-      var projected = {
-        action: entry.action, sessionId: entry.sessionId,
-        at: entry.at, generation: entry.generation ?? null
-      };
-      if (entry.action !== "extend") {
-        projected.batchId = entry.batchId ?? null;
-        projected.questionId = entry.questionId ?? null;
-        if (typeof entry.question === "string" && entry.question !== "") {
-          projected.question = clipAskQuestion(entry.question);
-        }
-      } else if (Array.isArray(entry.batchIds)) {
-        // 加时在途的点击时目标集合（ASK-ACTION-RECEIPT-022）：转档后的锁按它判
-        // 「同一批批次仍在等待」；没有可证集合时不写（与旧记录同形）。
-        projected.batchIds = entry.batchIds;
+// 断开后重新取全量。已排入微任务的旧帧也要检查所属订阅。
+function askStream(open, accept, failed) {
+  const controller = new AbortController();
+  const signal = controller.signal;
+  let retry;
+  async function run() {
+    if (signal.aborted) return;
+    try {
+      // 首帧是本次订阅的全量响应，只有它能用建流往返时间校准服务端时钟。
+      let baseline = { start: performance.now(), wall: Date.now() };
+      for await (const frame of open(signal)) {
+        if (signal.aborted) return;
+        accept(frame, baseline && { ...baseline, end: performance.now() });
+        baseline = undefined;
       }
-      pending[opId] = projected;
-    });
-    var faults = (Array.isArray(state.actionFaults) ? state.actionFaults : [])
-      .filter(function (fault) { return fault.kind === "unconfirmed"; })
-      .map(function (fault) {
-        return {
-          sessionId: fault.sessionId, action: fault.action,
-          batchId: fault.batchId ?? null, questionId: fault.questionId ?? null,
-          kind: "unconfirmed", operationId: fault.operationId ?? null,
-          ...(fault.locked === true
-            ? {
-              locked: true, question: fault.question ?? null,
-              ...(fault.hidden === true ? { hidden: true } : {}),
-              ...(Array.isArray(fault.lockBatchIds) ? { lockBatchIds: fault.lockBatchIds } : {})
-            }
-            : {})
-        };
-      });
-    persistAskStateRecord({
-      generation: state.generation !== null ? state.generation : recordGeneration,
-      seen: seenBatchesBySession,
-      collapsed: collapsedBatches,
-      drafts: drafts,
-      pending: pending,
-      faults: faults
-    });
-  }
-  // 每会话最新成功帧的条目分册（设计 §4.4「合并规则」）：sid → { items（该会话
-  // 自己最近一次 ok:true 帧的条目，原对象沿用）、 stale（该会话此后是否读取
-  // 失败）、 view（并集视图用的条目：fresh 时即 items，stale 时为带 stale:true
-  // 的浅拷贝——只在 stale 翻转时重算，条目引用跨帧不变，React 不重挂、草稿与
-  // attempted 不丢）。全局 state.items ＝ 各册 view 的并集（按复合键去重）。
-  var ledgers = new Map();
-  function rebuildItems() {
-    var items = [];
-    var itemKeys = new Set();
-    ledgers.forEach(function (entry) {
-      entry.view.forEach(function (it) {
-        var key = (typeof it.sessionId === "string" ? it.sessionId : "") + "\u0000"
-          + (typeof it.batchId === "string" ? it.batchId : "") + "\u0000"
-          + (typeof it.questionId === "string" ? it.questionId : "");
-        if (itemKeys.has(key)) return;
-        itemKeys.add(key);
-        items.push(it);
-      });
-    });
-    state.items = items;
-  }
-  function ledgerView(items, stale) {
-    return stale ? items.map(function (it) { return { ...it, stale: true }; }) : items;
-  }
-  // uiSession 待回答域（设计 §4.3）：bindDomain 后由 wireAskPanel 注入
-  //（publish(interaction, delegate) → unpublish）；缺席时（uiSession 服务不在
-  // 本客户端）载体同步静默降级。
-  var askDomain = null;
-  // 每会话在册载体：sessionId → { carrier, unpublish }。换载体＝先撤后发同键
-  // 新实例（同域同键重复 publish 抛错）；全清的撤下按「面板当时是否打开」分
-  // 档（打开 → 延迟撤下显示空态收尾；收起 → 立即撤下）。
-  var carriers = new Map();
-  // 全清延迟撤下的定时器：sessionId → timer id（新读取改判面貌时取消）。
-  var withdrawTimers = new Map();
-  // 会话观察集（设计 §4.3「客户端共用每秒一次的状态读取」+ 会话域 state；来源三个，
-  // ASK-SESSION-DISCOVERY-022）：面板挂载过的会话、页签记录里在途登记所属的会话、
-  // 发现帧列出的会话进入集合；每 tick 共享同一定时器，对每个观察会话各发一次会话域
-  // state 读取。面板卸载后会话保持观察（粘性）——曾见题目或名单的会话继续轮询，
-  // 徽标与迟到面貌不因切换视图丢失。发现会话不粘性：发现帧不再列出、且不属于前
-  // 两个来源的会话，在下一次会话帧落账后移出（退回「从未打开」的状态，下次被发现
-  // 再进来）。
-  var watchSessions = new Set();
-  // 观察集来源一：本生命周期挂载过面板的会话（幂等、只增不减，面板卸载不移出）。
-  // 移出规则与播报结算都以它为准——从未挂载面板的会话不结算播报。
-  var panelSessions = new Set();
-  // 观察集来源二：在途登记所属的会话（reindexPending 随登记增删重算，并同步并入观察
-  // 集）——页签记录恢复的在途操作，其会话即使从未打开也要读取，读取才能携带原
-  // operationId 只读核对（设计 §4.3）。在途登记全部撤销后，该会话若不在
-  // panelSessions 内，视同发现会话来源：去留由下一次成功发现帧决定。
-  var receiptSessions = new Set();
-  // 发现读取的退避（设计 §4.3）：discoverPolls 是本模型发过的轮询周期数（退避计时
-  // 的刻度）；discoverFailures 是连续失败次数，discoverStreakStart 记本次连续失败的
-  // 首次尝试落在第几个周期。连续失败满 3 次后只在「自首次失败起每满 10 个周期」
-  // 发一次，任一成功即恢复每周期一次；重新开启接管时失败计数清零。
-  var discoverPolls = 0;
-  var discoverFailures = 0;
-  var discoverStreakStart = 0;
-  // 延后执行的移出（设计 §4.3）：发现帧判定要移出的会话先入这里，等本周期的会话
-  // 帧落账、载体同步之后再执行——发现回执可能先于同周期的会话帧到达，立即移出
-  // 会让那一帧重新写回分册并再发布载体。每次成功发现帧整体重算；关闭与卸载清空。
-  var retireAfterRead = new Set();
-  // 在途操作回执（ASK-STALE-STATE-01 客户端半边；ASK-ACTION-RECEIPT-022）：
-  // operationId → {action, sessionId, batchId, questionId, question, at, generation}
-  //（answer／ignore 记目标题身份与题干，extend 只记会话）。动作回执不明（空回执／
-  // 传输拒绝）时保留：期间同题的提交／不答、同会话的加时按模型派生的在途索引
-  // 上锁（pendingByQuestion／pendingExtendBySession，设计 §4.5），下一次 state 读取
-  // 携带核对（绝不自动重发）；终局到达、重查回 unconfirmed 且登记已超受理窗、或
-  // 调用同步抛错时移除。**持久化到页签记录（设计 §4.2）**：刷新/重挂由记录恢复，
-  // 恢复后的首次读取携带原 operationId 只读核对；`at` 随记录恢复、刷新不重置计时。
-  // 不跨其他会话恢复、不自动重发。
-  var pendingReceipts = new Map();
-  // 已成功、题卡离场前保持锁定的登记（ASK-ACTION-FEEDBACK-01 设计 §3.4）：
-  // operationId → 在途条目；只留内存，题目离场或组件卸载时回收。
-  var settledReceipts = new Map();
-  // 结果播报的上一轮行集（设计 §3.6）：会话＋行键 → 文本；构造期为 null，首轮只记不播。
-  var resultSeen = null;
-  if (askStateRecord !== null) {
-    Object.keys(askStateRecord.pending).forEach(function (opId) {
-      pendingReceipts.set(opId, askStateRecord.pending[opId]);
-    });
-  }
-  // 每会话回执核对游标（设计 §4.5「每会话多条回执」）：state 的 operationId 只容
-  // 一条，每次轮询按在途登记的插入序轮转取一条、游标前进一位。
-  var receiptCursorBySession = new Map();
-  // 可证写前拒绝的已知码集（RPC-SHAPE/R-02·返修八）：本包服务端**在 envelope
-  // 校验／操作登记（零副作用）阶段**抛出的明确码——这些拒绝到达时本次操作必未
-  // 执行（answer-rejected 为纯校验拒绝，先于任何写）。rc.5 网关把方法体派发后
-  // 的任意异常（含执行/收尾异常）也包成同形 ok:false+`gateway/internal` 回执
-  //（index.js:949-958/:1704-1721）——执行后异常不能证未执行 ⇒ 不入此集；
-  // cancel／未知码／无码对象（含 {}／[]）同判。
-  var ASK_PROVABLE_REJECT_CODES = {
-    "async-tools/bad-envelope": true,
-    "async-tools/stale-generation": true,
-    "async-tools/operation-conflict": true,
-    "async-tools/operation-expired": true,
-    "async-tools/operation-capacity": true,
-    "async-tools/answer-rejected": true
-  };
-  /** 回执封套判读（§4.3 封套与载荷先于业务判读；021 同口径，RPC-SHAPE/R-02·
-   * 返修八）：'ok'＝合法成功（ok:true 且 value 为对象——**载荷形状**另由各动作
-   * 按自有枚举核）；'rejected'＝可证写前拒绝（ok:false 且 error 为对象且
-   * code ∈ 已知零副作用码集）；其余（回执不可读、缺 ok、ok 非布尔、ok:true 无
-   * 对象 value、ok:false 无对象 error、无码/未知码 error——含 gateway/internal
-   * 与空对象 error）一律 'unconfirmed'——不断定执行与否，不读缺席字段。 */
-  function readAskReceipt(result) {
-    if (result === undefined || result === null || typeof result !== "object") return "unconfirmed";
-    if (result.ok === true) {
-      return result.value !== undefined && result.value !== null && typeof result.value === "object"
-        ? "ok" : "unconfirmed";
-    }
-    if (result.ok === false) {
-      return result.error !== undefined && result.error !== null && typeof result.error === "object"
-        && typeof result.error.code === "string"
-        && ASK_PROVABLE_REJECT_CODES[result.error.code] === true
-        ? "rejected" : "unconfirmed";
-    }
-    return "unconfirmed";
-  }
-  var state = {
-    enabled: false, uiLang: "auto",
-    // 读取状态按会话分册（设计 §4.4，ASK-STALE-STATE-01）——不再有全局的
-    // serverNow／fetchedAt／callFailed 单槽：
-    // - items：全局合并视图（渲染按会话过滤），来源为各会话最新成功帧的并集，
-    //   失败会话的条目保留并带 stale:true；
-    // - readBySession：sid → {fetchedAt, serverNow}（该会话自己最近一次成功帧的
-    //   时钟基准；失败时沿用）；
-    // - readFailedBySession：sid → true（该会话最近一帧失败；该会话下一次 ok 帧
-    //   清除；服务缺席档整体清空——与 ask.unavailable 互斥）；
-    // - retryArmedBySession：sid → true（该会话失败落账且轮询定时器在册——面板
-    //   据此追加 ask.stateRetrying；该会话下一次 ok 帧清除）。
-    items: [],
-    readBySession: {}, readFailedBySession: {}, retryArmedBySession: {},
-    lostAnswers: [], undelivered: [], announceBySession: {},
-    panelCollapsedBySession: {},
-    // 动作故障列表（ASK-ACTION-RECEIPT-022，设计 §4.5「故障键入」）：每条
-    // {sessionId, action, batchId, questionId, kind, reasonKey?, reasonText?}，按四元组
-    //（会话、动作、批次、题；extend 无题级身份）去重——kind ∈ 'rejected'（宿主明确
-    // 拒绝）｜'unconfirmed'（RPC 拒绝／回执不明／转档）｜'not-sent'（调用同步抛错、
-    // 请求未发出）｜'no-waiting'（加时回执 extended:0，按会话键入，设计 §4.5）。
-    // reasonKey／reasonText 只来自直接 ok:false 拒绝；重查 rejected 不带。只有同
-    // 键的下一次成功或终局落账才清。未确认故障转档时带 operationId（持久化恢复用）；
-    // 从记录恢复的故障在此进场（设计 §4.2）。
-    actionFaults: askStateRecord === null ? [] : askStateRecord.faults.slice(),
-    // 在途索引（设计 §4.5；每次在途登记变更重算，随下一次 notify 发布）：
-    // pendingByQuestion 按草稿同款三段身份键 → {action, operationId}；
-    // pendingExtendBySession 按会话 → operationId。面板据此锁按钮、现在途行。
-    pendingByQuestion: {}, pendingExtendBySession: {},
-    // 在途登记的入账时刻按操作编号列出（ASK-ACTION-FEEDBACK-01）：加时在途的阶段
-    // 按它判定；题级在途的时刻随 pendingByQuestion 的条目发布。
-    pendingAtByOp: {},
-    // 锁定索引（设计 §3.4）：byQuestion 按草稿同款三段身份键、bySession 按会话键 →
-    // 操作编号，只收转档后保持锁定的未确认故障；「知道了」清掉故障即解锁。在途（含
-    // 成功后题卡离场前的保持）由 pendingByQuestion／pendingExtendBySession 表达，不在
-    // 这里重复。面板只读本索引，不自行推断。
-    askLocks: { byQuestion: {}, bySession: {} },
-    // 成功确认行（设计 §3.2）：{action, sessionId, batchId, questionId, question,
-    // operationId, at}，只留内存，停留 ASK_RESULT_NOTE_MS 后由显示定时器清掉。
-    askConfirmations: [],
-    // 结果播报（设计 §3.6）：sessionId → { text, seq }，面板结果播报区按它出整句。
-    resultAnnounce: {},
-    // 延迟撤下窗口（ASK-PANEL-EMPTY-01，设计 §4.3）：sessionId → true，仅在「曾有在等
-    // 载体 → 新帧全清 → 面板当时打开」的 1200 ms 窗口内置位（syncCarriers 排定时器时
-    // 置位、定时器到期或被取消时清位）。面板据此在窗口内继续渲染空态收尾行，窗口
-    // 过后只剩播报区——从未有在等题的会话不进此表，无题即不渲染面板。
-    lingerBySession: {},
-    // 服务启动代（ASK-STALE-STATE-01，设计 §4.3）：由 state 读取协商所得；动作
-    // envelope 携带，服务换代后按 stale-generation 拒绝并经下一次读取重新协商。
-    generation: null,
-    // 面板装配不可用（设计 §4.3 ask.unavailable 触发段之一）：uiSession 服务或
-    // conversation.input.dock 槽在本客户端缺席（装配路径探测/注入证实）。
-    assemblyUnavailable: false,
-    // 服务缺席档（设计 §4.3 ask.unavailable 触发段之二）：state 读取回执证实
-    // 服务缺席（gateway/invocation-unavailable 类）——面板已装配但服务不在。
-    serviceGone: false,
-    // ask.unavailable 第二句前置之一：上次成功读取证实题在场（确认接手）。
-    takeoverConfirmed: false
-  };
-
-  // 恢复在途索引（设计 §4.3 第 3 步）：构造期 state 已就绪、尚无订阅者，不 notify。
-  // 此时 items 为空，所有题级在途都是孤儿，面板首次渲染即显示面板级在途行。
-  reindexPending();
-  // 首个快照即与故障一致：随记录恢复的保持锁定故障从构造起就在锁定索引里。
-  pruneResultNotes();
-  // 构造期已在场的结果行（随记录恢复的登记与故障）只记入已知行集，不补播。
-  resultSeen = syncResultAnnounce(state, resultSeen, true, localeService);
-
-  function notify() {
-    seq += 1;
-    pruneResultNotes();
-    resultSeen = syncResultAnnounce(state, resultSeen, false, localeService);
-    armDisplayTimer();
-    state = { ...state }; // 引用稳定到下一次变更（useSyncExternalStore 的口径）
-    listeners.forEach(function (listener) { listener(); });
-  }
-
-  // 结果行的内存簿记（ASK-ACTION-FEEDBACK-01 设计 §3.2–§3.4）：到期的确认行清掉；
-  // 锁定索引只收保持锁定的未确认故障（题级按题、加时按会话）；在途登记的入账时刻
-  // 按操作编号发布。每次通知前执行，面板读到的索引与行派生一致。
-  function pruneResultNotes() {
-    var now = Date.now();
-    var kept = state.askConfirmations.filter(function (confirmation) {
-      return now - confirmation.at < ASK_RESULT_NOTE_MS;
-    });
-    if (kept.length !== state.askConfirmations.length) state.askConfirmations = kept;
-    // 锁定索引：在途（含成功后题卡离场前的保持）由公开快照 pendingByQuestion／
-    // pendingExtendBySession 表达，面板直接读它们；这里只投影转档后保持锁定的故障
-    // ——题级按草稿同款三段身份键、加时按会话键，值为操作编号。
-    var byQuestion = {};
-    var bySession = {};
-    var atByOp = {};
-    pendingReceipts.forEach(function (entry, opId) {
-      atByOp[opId] = entry.at;
-    });
-    state.actionFaults.forEach(function (fault) {
-      if (fault.locked !== true) return;
-      if (fault.action === "extend") {
-        var sid = typeof fault.sessionId === "string" ? fault.sessionId : "";
-        if (bySession[sid] === undefined) bySession[sid] = fault.operationId ?? null;
-        return;
-      }
-      var key = draftKeyOf(typeof fault.sessionId === "string" ? fault.sessionId : "",
-        fault.batchId ?? "", fault.questionId ?? "");
-      if (byQuestion[key] === undefined) byQuestion[key] = fault.operationId ?? null;
-    });
-    state.askLocks = { byQuestion: byQuestion, bySession: bySession };
-    state.pendingAtByOp = atByOp;
-  }
-
-  // 显示定时器（设计 §3.3、§3.5）：对准最近的显示时点——在途登记的等待图标时点、
-  // 提示行时点，或确认行的到期。到点的一次通知让行派生与播报按新阶段重算；页签
-  // 隐藏时不排（浏览器会挂起页面定时器），恢复可见时由 onVisibility 重新排定。
-  var displayTimer = null;
-  // 最近一帧的在场批次（供显示定时器到点时重算载体）。
-  var lastCarrierFrames = null;
-  function clearDisplayTimer() {
-    if (displayTimer === null) return;
-    window.clearTimeout(displayTimer);
-    displayTimer = null;
-  }
-  function armDisplayTimer() {
-    clearDisplayTimer();
-    if (!state.enabled) return;
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-    var now = Date.now();
-    var wait = Infinity;
-    function consider(at, horizon) {
-      var left = horizon - (now - at);
-      if (left > 0 && left < wait) wait = left;
-    }
-    pendingReceipts.forEach(function (entry) {
-      consider(entry.at, ASK_WAIT_ICON_MS);
-      consider(entry.at, ASK_UNCONFIRMED_HINT_MS);
-    });
-    state.askConfirmations.forEach(function (confirmation) {
-      consider(confirmation.at, ASK_RESULT_NOTE_MS);
-    });
-    if (!Number.isFinite(wait)) return;
-    // 没有定时器可用的宿主（受限壳、无头测试）：不排——阶段仍由渲染时的时刻决定，
-    // 只是没有到点的自动重渲。
-    if (typeof window === "undefined" || window === null || typeof window.setTimeout !== "function") return;
-    displayTimer = window.setTimeout(function () {
-      displayTimer = null;
-      // 到点的簿记先于载体重算：确认行到期会改变会话面貌（名单与条目仍在时），按
-      // 最近一帧的在场批次重算载体——「面板当时打开」也按这一帧判，确认行离场即
-      // 撤、不再顺延。先撤载体后通知（监听器抛错不跳过撤下）。
-      pruneResultNotes();
-      if (lastCarrierFrames !== null) syncCarriers(lastCarrierFrames.batches, lastCarrierFrames.batches);
-      notify();
-    }, wait);
-  }
-
-  /** 动作故障的四元组键（设计 §4.5）：会话＋动作＋批次＋题——加时无题级身份，
-   * 后两段为空串；缺 sessionId 的条目按空串键入（与草稿身份键同口径）。 */
-  function faultKeyOf(sessionId, action, batchId, questionId) {
-    return (typeof sessionId === "string" ? sessionId : "") + "\u0000" + action + "\u0000"
-      + (typeof batchId === "string" ? batchId : "") + "\u0000"
-      + (typeof questionId === "string" ? questionId : "");
-  }
-
-  /** 动作目标：在途登记／动作入参 → 故障键入用的四元组。 */
-  function actionTargetOf(entry) {
-    return {
-      sessionId: typeof entry.sessionId === "string" ? entry.sessionId : null,
-      action: entry.action, batchId: entry.batchId ?? null, questionId: entry.questionId ?? null
-    };
-  }
-
-  /** 记一条动作故障（同键替换——unconfirmed → rejected 等后续事实覆盖先前档），
-   * 改动集合后落盘并通知（设计 §4.2 写入点）。 */
-  function recordFault(target, patch) {
-    var key = faultKeyOf(target.sessionId, target.action, target.batchId, target.questionId);
-    // 同一道题新的结果替换旧行（ASK-ACTION-FEEDBACK-01 设计 §3.2）：本题此前成功
-    // 留下的确认行随之退场。
-    if (target.action !== "extend") dropConfirmationOfQuestion(target);
-    state.actionFaults = withoutStaleQuestionFaults(target, key).concat([{
-      sessionId: target.sessionId, action: target.action,
-      batchId: target.batchId, questionId: target.questionId,
-      ...patch
-    }]);
-    persistAskState();
-    notify();
-  }
-
-  /** 清同一道题全部动作的故障（题级）或同键故障（加时）——同题新的成功替换旧行；
-   *  有变化才落盘并通知。 */
-  function clearFaults(target) {
-    if (clearFaultRecords(target)) {
-      persistAskState();
-      notify();
+    } catch { /* 断线和服务端撤回流都需重新授权。 */ }
+    if (!signal.aborted) {
+      retry = setTimeout(run, 1500);
+      failed();
     }
   }
+  run();
+  return () => { clearTimeout(retry); controller.abort(); };
+}
 
-  /** 清同一道题（或同一会话的加时键）全部动作的故障——只改账、不落盘、不通知，
-   *  返回是否有变化；落盘与通知由调用方收尾。 */
-  function clearFaultRecords(target) {
-    if (target.action !== "extend") {
-      var questionKey = draftKeyOf(typeof target.sessionId === "string" ? target.sessionId : "",
-        target.batchId ?? "", target.questionId ?? "");
-      var remained = state.actionFaults.filter(function (fault) {
-        return fault.action === "extend"
-          || draftKeyOf(typeof fault.sessionId === "string" ? fault.sessionId : "",
-            fault.batchId ?? "", fault.questionId ?? "") !== questionKey;
-      });
-      if (remained.length === state.actionFaults.length) return false;
-      state.actionFaults = remained;
+function askSaved(id) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(askStorage(id)));
+    if (Array.isArray(saved?.operations) && Array.isArray(saved.seen) && Array.isArray(saved.automatic)) return saved;
+  } catch { /* 无法保存操作时在写入前明确拒绝。 */ }
+  return { operations: [], seen: [], automatic: [] };
+}
+function askSavedDrafts(saved) {
+  const drafts = new Map();
+  for (const entry of Array.isArray(saved?.drafts) ? saved.drafts : []) {
+    if (!Array.isArray(entry?.askKey) || ![2, 3].includes(entry.askKey.length)
+      || !entry.askKey.every(key => typeof key === 'string' && key.length > 0)) continue;
+    const selected = Array.isArray(entry.selected) ? entry.selected.filter(index => Number.isInteger(index) && index >= 0) : [];
+    drafts.set(JSON.stringify(entry.askKey), {
+      selected, custom: entry.custom === true, draft: typeof entry.draft === 'string' ? entry.draft : '',
+    });
+  }
+  return drafts;
+}
+function askStoredDrafts(s) {
+  return [...(s.pendingDrafts ?? s.drafts)].map(([key, draft]) => ({
+    askKey: JSON.parse(key), selected: [...(draft.selected ?? [])], custom: draft.custom === true, draft: draft.draft ?? '',
+  }));
+}
+function askRecord(s, withDrafts) {
+  const operations = [...s.ops.values()].filter(op => op.outcome !== 'returned')
+    .map(({ action, operationId, sessionId, generation, batchId, questionId, at, startSeq, accepted, dismissed,
+      batchIds, latest, outcome, complete, note, reason, late, results, dismissedBatches, dismissedKey, local, actionDraft }) =>
+      ({ action, operationId, sessionId, generation, batchId, questionId, at, startSeq, accepted, dismissed,
+        batchIds, latest, outcome, complete, note, reason, late, dismissedBatches, dismissedKey, local,
+        results: results?.map(({ batchId, status, expiresAt, revision }) => ({ batchId, status, expiresAt, revision })),
+        ...(withDrafts && { actionDraft }) }));
+  const record = { operations, seen: [...s.seen], automatic: [...s.automatic], principal: s.principal,
+    generation: s.frame?.generation ?? s.savedGeneration, open: s.open, collapsed: s.collapsed, lateOpen: [...s.lateOpen] };
+  if (withDrafts) record.drafts = askStoredDrafts(s);
+  return record;
+}
+function saveAsk(s) {
+  const withDrafts = !!((s.pendingDrafts ?? s.drafts).size || [...s.ops.values()].some(op => op.actionDraft));
+  try {
+    sessionStorage.setItem(askStorage(s.id), JSON.stringify(askRecord(s, withDrafts)));
+    s.storageFailed = false;
+    return true;
+  } catch {
+    s.storageFailed = true;
+    if (!withDrafts) return false;
+    try {
+      sessionStorage.setItem(askStorage(s.id), JSON.stringify(askRecord(s, false)));
       return true;
+    } catch { return false; }
+  }
+}
+function askDropAllDrafts() {
+  try {
+    for (let index = sessionStorage.length - 1; index >= 0; index--) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith(PACKAGE_NAME + ':ask:v4:')) sessionStorage.removeItem(key);
     }
-    var key = faultKeyOf(target.sessionId, target.action, target.batchId, target.questionId);
-    var kept = state.actionFaults.filter(function (fault) {
-      return faultKeyOf(fault.sessionId, fault.action, fault.batchId, fault.questionId) !== key;
+  } catch { /* 存储不可用。 */ }
+}
+function askInterval(sample, now = performance.now(), wall = Date.now()) {
+  if (!sample || Math.abs(wall - sample.wall - (now - sample.start)) > 100)
+    return { earliest: null, latest: null };
+  return { earliest: Math.floor(sample.serverNow + now - sample.end), latest: Math.ceil(sample.serverNow + now - sample.start) };
+}
+
+// 页面组合状态只用于抑制展开；作答区独立检查本题输入法和导航手势。
+function observeAskInput(page) {
+  if (typeof document === 'undefined') return () => {};
+  const options = { capture: true, passive: true };
+  let ending, navigating;
+  function composition(event) {
+    if (!event.isTrusted || (event.type === 'beforeinput' && !event.isComposing)) return;
+    clearTimeout(ending);
+    if (event.type === 'compositionend') ending = setTimeout(() => { page.composing = false; }, 0);
+    else { page.composing = true; page.edited?.(); }
+  }
+  // Tab 可从作答区外进入。只记同一轮默认导航，不读取或改变按键目标。
+  function navigation(event) {
+    if (!event.isTrusted || event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    page.tab = true;
+    clearTimeout(navigating);
+    navigating = setTimeout(() => { page.tab = false; }, 0);
+  }
+  const events = [['compositionstart', composition], ['compositionend', composition], ['beforeinput', composition], ['keydown', navigation]];
+  for (const [type, listener] of events) document.addEventListener(type, listener, options);
+  return () => {
+    for (const [type, listener] of events) document.removeEventListener(type, listener, options);
+    clearTimeout(ending); clearTimeout(navigating);
+  };
+}
+function askViewing(s) {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  return [...s.views].find(view => view.visible());
+}
+function askOccupied(s) {
+  // 独立核对旧操作不代表用户还在操作，也不能阻止另一批题展开。
+  return !askViewing(s) || s.editing || [...s.views].some(view => view.busy());
+}
+function askSameDraft(a, b) {
+  const selected = a?.selected ?? [], other = b?.selected ?? [];
+  return (a?.draft ?? '') === (b?.draft ?? '') && !!a?.custom === !!b?.custom
+    && selected.length === other.length && selected.every(index => other.includes(index));
+}
+function askDetachedDrafts(s) {
+  if (!s.frame) return [];
+  const latest = new Map();
+  for (const op of s.ops.values()) if (!askIsExtension(op)) latest.set(askKey(op), op);
+  const editing = new Set(s.frame.items.map(askKey).filter(key => !latest.get(key)?.accepted));
+  return [...s.drafts].filter(([key, draft]) => !editing.has(key) && (draft.draft || draft.selected?.length)
+    && !askSameDraft(draft, latest.get(key)?.actionDraft));
+}
+function askHasContent(s) {
+  if (askDetachedDrafts(s).length) return true;
+  const ops = [...s.ops.values()];
+  if (s.frame?.items.some(i => !ops.some(op => op.accepted && askKey(op) === askKey(i)))) return true;
+  return ops.some(op => !op.dismissed && (op.note || op.results?.length || op.outcome === 'unknown' || op.outcome === 'pending' || op.focused || (op.accepted && !op.outcome)
+    || (!op.accepted && !op.complete) || op.until > Date.now()));
+}
+/** 面板收起时回执行会被卸载，浏览器不再派发 blur；复位焦点位并让暂停的自动消失计时重新开始。
+ *  帧把面板收起、行即将卸载时（park），先把焦点移到本面板标题，免得落回页面主体。 */
+function releaseAskFocus(s, park = false) {
+  const now = Date.now();
+  const focused = [...s.ops.values()].some(op => op.focused);
+  if (park && focused && typeof document !== 'undefined' && document.activeElement) {
+    const row = document.activeElement.closest?.('.ats-ask-note');
+    const panel = row?.closest?.('.ats-ask-panel');
+    panel?.querySelector?.('.ats-ask-title')?.focus?.();
+  }
+  for (const op of s.ops.values()) {
+    if (!op.focused) continue;
+    op.focused = false;
+    if (op.outcome === 'returned') op.until = now + 3500;
+  }
+}
+function askManualPending(s) {
+  if (!s.frame) return;
+  return [...s.ops.values()].find(op => op.action === 'extend' && !op.complete && op.generation === s.frame.generation &&
+    s.frame.items.some(item => {
+      if (!askWaiting(s.frame, item)) return false;
+      // 点击时可能已有尚未显示的题；只有能证明在点击后才开始的批次才能排除。
+      return op.batchIds?.includes(item.batchId) || !Number.isFinite(op.latest) || !Number.isFinite(item.receivedAt)
+        || item.receivedAt <= op.latest;
+    }));
+}
+function askRetryKey(s, op) {
+  if (!s.frame || s.stale || s.offline || op.generation !== s.frame.generation) return;
+  if (op.action === 'answer' || op.action === 'ignore') {
+    const item = s.frame.items.find(i => askKey(i) === askKey(op));
+    if (!item || item.phase === 'settling') return;
+    if ([...s.ops.values()].some(other => other !== op && (!other.complete || other.accepted) && askKey(other) === askKey(item))) return;
+    return 'ask.retry.' + op.action;
+  }
+  if (op.action === 'extend') {
+    if (askManualPending(s) || !s.frame.items.some(i => askWaiting(s.frame, i))) return;
+    return 'ask.retry.extend';
+  }
+}
+function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
+  const list = ctx.sessions.list;
+  const listeners = new Set(), sessions = new Map(), carriers = new Map(), discoveries = new Map();
+  const publish = ctx.uiSession.registerPendingInteraction(() => -1);
+  let version = 0, disposed = false, discovered = new Map(), deadlineTimer;
+  const allowed = (id, path) => ctx.remoteAccess.source('session', id, path).getSnapshot() === true;
+  const can = (id, action) => allowed(id, askPath(action));
+  const readable = id => allowed(id, 'session/state') && can(id, 'state');
+  const current = s => !!s && !disposed && sessions.get(s.id) === s && readable(s.id);
+  const isOfflineState = value => value === 'disconnected' || value === 'connecting';
+  let connectionService;
+  function resetPendingChecks(s) {
+    // 恢复连接时作废断线前未结束的核对，避免挂着的请求挡住新核对。
+    s.checkEpoch++;
+    for (const op of s.ops.values()) {
+      clearTimeout(op.timer);
+      op.timer = null;
+      op.checking = false;
+
+    }
+    if (s.mounted && current(s)) {
+      s.checkedBaseline = false;
+      refresh(s);
+    }
+  }
+  // 恢复说明自恢复起至少保留 ASK_RECONNECTED_MIN_MS。首帧核对只结束「未核对」状态，不清说明；
+  // 首次作答、不答、手动加时或再次断线立即清除，到期由定时器清除并重绘。
+  function clearReconnectedNotice(s) {
+    clearTimeout(s.reconnectedTimer);
+    s.reconnectedTimer = null;
+    s.reconnectedUntil = 0;
+  }
+  function setSessionOffline(s, value) {
+    if (s.offline === value) return;
+    s.offline = value;
+    s.read = null;
+    if (value) {
+      s.reconnected = false; clearReconnectedNotice(s); s.calibrating?.clear();
+      s.sample = undefined; s.checkEpoch++;
+      for (const op of s.ops.values()) { clearTimeout(op.timer); op.timer = null; op.checking = false; }
+    }
+    else {
+      s.failed = false;
+      s.stale = s.reconnected = true;
+      clearReconnectedNotice(s);
+      s.reconnectedUntil = Date.now() + ASK_RECONNECTED_MIN_MS;
+      s.reconnectedTimer = setTimeout(() => { clearReconnectedNotice(s); if (current(s)) notify(); }, ASK_RECONNECTED_MIN_MS);
+      resetPendingChecks(s);
+    }
+    notify();
+  }
+  function setConnectionState(value) {
+    const offline = isOfflineState(value);
+    for (const s of sessions.values()) setSessionOffline(s, offline);
+  }
+  let connectionFiber = null;
+  if (typeof ctx.inject === 'function') {
+    connectionFiber = ctx.inject(['connection'], scope => {
+      const service = scope.connection;
+      if (!service || typeof service.state?.getSnapshot !== 'function') return;
+      connectionService = service;
+      const update = () => setConnectionState(service.state.getSnapshot());
+      update();
+      const off = service.state.subscribe(update);
+      return () => { off?.(); connectionService = undefined; };
     });
-    if (kept.length === state.actionFaults.length) return false;
-    state.actionFaults = kept;
+  }
+  const resetConnection = () => { if (connectionService) setConnectionState(connectionService.state.getSnapshot()); };
+  function syncReminders() {
+    clearTimeout(deadlineTimer);
+    const deadlines = new Map();
+    const visible = list.getSnapshot();
+    if (!disposed && visible.phase === 'ready') {
+      for (const [id, entry] of discovered) {
+        if (discoveries.get(id)?.granted && entry.until > performance.now() && Object.hasOwn(visible.byId, id)
+          && can(id, 'state') && can(id, 'discover')) deadlines.set(id, entry.until);
+      }
+      for (const [id, s] of sessions) {
+        if (!s.mounted) continue;
+        deadlines.delete(id);
+        if (!current(s) || s.stale || !s.frame || !Object.hasOwn(visible.byId, id)) continue;
+        for (const item of s.frame.items) if (askWaiting(s.frame, item) && ![...s.ops.values()].some(op => op.accepted && askKey(op) === askKey(item))) {
+          deadlines.set(id, Math.min(deadlines.get(id) ?? Infinity, s.frame.received + item.expiresAt - s.frame.serverNow));
+        }
+      }
+    }
+    for (const [id, carrier] of carriers) if (!deadlines.has(id)) {
+      carriers.delete(id);
+      carrier.release();
+    }
+    let next = Infinity;
+    for (const [id, until] of deadlines) {
+      next = Math.min(next, until);
+      if (carriers.has(id)) continue;
+      const entry = { value: new AtsAskInteraction(id) };
+      entry.release = publish(entry.value, () => { if (carriers.get(id) === entry) carriers.delete(id); });
+      carriers.set(id, entry);
+    }
+    if (next !== Infinity) deadlineTimer = setTimeout(notify, Math.max(1, Math.min(2147483647, Math.ceil(next - performance.now()))));
+  }
+  function notify() {
+    syncReminders();
+    version++;
+    for (const listener of listeners) listener();
+  }
+  function reconcile() {
+    const visible = list.getSnapshot();
+    for (const [id, entry] of discoveries) if (!discovered.has(id) || !Object.hasOwn(visible.byId, id)) {
+      discoveries.delete(id);
+      entry.release();
+    }
+    for (const id of discovered.keys()) {
+      if (discoveries.has(id) || !Object.hasOwn(visible.byId, id)) continue;
+      const entry = {};
+      discoveries.set(id, entry);
+      entry.release = ctx.uiSession.whenAccess(id, askPath('discover'), () =>
+        ctx.uiSession.whenAccess(id, askPath('state'), () => {
+          entry.granted = true;
+          syncReminders();
+          return () => { entry.granted = false; syncReminders(); };
+        }));
+    }
+    if (visible.phase === 'ready') for (const s of sessions.values()) {
+      if (Object.hasOwn(visible.byId, s.id)) s.listed = true;
+      else if (s.listed) revoke(s);
+    }
+    syncReminders();
+  }
+  function forgetDiscovery() { discovered.clear(); reconcile(); }
+  const releaseDiscovery = ctx.remoteAccess.whenAccess(askPath('discover'), () => {
+    const stop = askStream(signal => remote.discover({ action: 'discover' }, signal), frame => {
+      const now = performance.now();
+      discovered = new Map(frame.sessions.map(row => {
+        const s = sessions.get(row.sessionId);
+        if (s?.mounted && can(s.id, 'discover') && readable(s.id) &&
+          (s.frame?.generation !== frame.generation || row.revision > s.frame.revision)) {
+          if (s.arrival?.generation !== frame.generation) s.arrival = { generation: frame.generation, blocked: false };
+          s.arrival.revision = row.revision;
+          if (askOccupied(s) || s.collapsed || page.composing) s.arrival.blocked = true;
+        }
+        return [row.sessionId, { until: now + row.expiresAt - frame.serverNow }];
+      }));
+      reconcile();
+    }, forgetDiscovery);
+    return () => { stop(); forgetDiscovery(); };
+  });
+  page.edited = () => { for (const s of sessions.values()) if (s.arrival) s.arrival.blocked = true; };
+  const releaseList = list.subscribe(reconcile);
+  const releaseSettings = scope.subscribe(notify);
+  const releaseReset = typeof ctx.on === 'function' ? ctx.on('connection/reset', resetConnection) : undefined;
+  const pagehide = () => { for (const s of sessions.values()) if (s.mounted) saveAsk(s); };
+  const visibility = () => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+    for (const s of sessions.values()) if (s.mounted && (!s.frame || performance.now() - s.frame.received > 15000)) refresh(s);
+  };
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('pagehide', pagehide, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', visibility, { capture: true, passive: true });
+  }
+  function revoke(s) {
+    sessions.delete(s.id);
+    s.close();
+    s.removeAccess?.();
+    s.drafts.clear();
+    s.pendingDrafts = null;
+    s.ops.clear();
+    s.frame = undefined;
+    clearReconnectedNotice(s);
+    try { sessionStorage.removeItem(askStorage(s.id)); } catch { /* 存储不可用。 */ }
+    notify();
+  }
+  function session(id) {
+    if (sessions.has(id)) return sessions.get(id);
+    const saved = askSaved(id);
+    const s = { id, mounted: 0, views: new Set(), epoch: 0, drafts: new Map(), pendingDrafts: askSavedDrafts(saved),
+      savedPrincipal: typeof saved.principal === 'string' ? saved.principal : undefined,
+      principal: typeof saved.principal === 'string' ? saved.principal : undefined, savedGeneration: saved.generation,
+      ops: new Map(), seen: new Set(saved.seen),
+      automatic: new Set(saved.automatic), lateOpen: new Set(saved.lateOpen || []), open: !!saved.open,
+      collapsed: !!saved.collapsed, listed: Object.hasOwn(list.getSnapshot().byId, id), stale: true, checkEpoch: 0,
+      offline: false, close() {}, canRetry: action => can(id, action) && can(id, 'receipt') && typeof remote[action] === 'function' };
+    for (const op of saved.operations) if (op?.sessionId === id && typeof op.operationId === 'string'
+      && askWriteActions.includes(op.action) && Number.isFinite(op.at)) {
+      // 旧记录可能只关闭过核对进度，不能据此隐藏尚未看到的结论。
+      if (!op.dismissedKey && !op.complete) op.dismissed = false;
+      s.ops.set(op.operationId, { ...op });
+    }
+    sessions.set(id, s);
+    s.removeAccess = ctx.uiSession.whenAccess(id, 'session/state', () =>
+      ctx.uiSession.whenAccess(id, askPath('state'), () => () => { if (!disposed && sessions.get(id) === s) revoke(s); }));
+    return s;
+  }
+  function fail(s, independentRead = false) {
+
+    // 独立取时失败不使仍在提供快照的同代订阅失效。断流则必须重新授权、校时。
+    if (independentRead && s.followGeneration === s.frame?.generation && s.sample && askInterval(s.sample).earliest !== null) return;
+    for (const [batchId, point] of s.calibrating || []) {
+      const item = s.frame?.items.find(i => i.batchId === batchId && askWaiting(s.frame, i));
+      if (!item || point.generation !== s.frame.generation) continue;
+      const operationId = crypto.randomUUID();
+      s.ops.set(operationId, { action: 'autoExtend', sessionId: s.id, generation: point.generation,
+        operationId, batchId, question: item.question, at: point.wall, local: true, complete: true, note: 'ask.notSent.extend' });
+    }
+    s.stale = s.failed = true;
+    s.sample = s.followGeneration = undefined;
+    s.calibrating?.clear();
+    notify();
+  }
+  function apply(s, frame, sample) {
+    if (!current(s) || frame?.sessionId !== s.id || typeof frame.principal !== 'string' || !frame.principal || !Array.isArray(frame.items) || !Number.isFinite(frame.serverNow)
+      || !Number.isFinite(frame.revision) || !frame.generation) return false;
+    if (s.retired?.has(frame.generation)) return true;
+    if (sample && s.frame && s.frame.generation !== frame.generation && sample.start < s.frame.received) return true;
+    if (s.frame?.generation === frame.generation) {
+      if (frame.revision < s.frame.revision || (frame.revision === s.frame.revision && frame.serverNow < s.frame.serverNow)) {
+        // 同代旧快照不能覆盖题目，但它的往返仍可用于校时。
+        if (sample && askInterval(s.sample).earliest === null) {
+          s.sample = { ...sample, serverNow: frame.serverNow };
+          finishCalibration(s);
+        }
+        return true;
+      }
+    } else if (s.frame) {
+      (s.retired ??= new Set()).add(s.frame.generation);
+      s.automatic.clear(); s.seen.clear(); s.lateOpen.clear();
+      s.sample = s.followGeneration = undefined;
+      for (const op of s.ops.values()) { delete op.item; delete op.question; delete op.targets; delete op.submitted; }
+    }
+    if (sample) s.sample = { ...sample, serverNow: frame.serverNow };
+    const prior = s.frame?.generation === frame.generation && s.principal === frame.principal ? s.frame.items : [];
+    if (s.principal !== frame.principal) {
+      for (const op of s.ops.values()) clearTimeout(op.timer);
+      s.ops.clear(); s.drafts.clear(); s.pendingDrafts = null;
+      s.open = s.collapsed = s.baseline = false; s.editing = s.announcement = null; s.automatic.clear(); s.seen.clear(); s.lateOpen.clear();
+    } else if (!s.frame && s.savedGeneration && s.savedGeneration !== frame.generation) {
+      s.automatic.clear(); s.seen.clear(); s.lateOpen.clear();
+    }
+    // 旧代已无法查询，但原写请求的迟到回执仍可确认旧操作。
+    for (const op of s.ops.values()) if (!op.complete && op.generation !== frame.generation) {
+      clearTimeout(op.timer); op.timer = null;
+      if (op.accepted && op.outcome !== 'unknown') op.dismissed = false;
+      op.outcome = 'unknown';
+    }
+    const latest = new Map(prior.map(item => [item.batchId, item]));
+    const items = frame.items.map(item => {
+      const known = latest.get(item.batchId);
+      return { ...item, generation: frame.generation, sessionId: s.id, ...(known && known.revision > item.revision && {
+        expiresAt: known.expiresAt, revision: known.revision, autoExtended: known.autoExtended
+      }) };
+    });
+    // 上批确认行消失后不沿用空面板的展开状态。刷新首帧仍应恢复同批的选择。
+    const wasOpen = s.open;
+    if (s.baseline && !askHasContent(s)) s.open = false;
+    s.frame = { ...frame, items, received: performance.now() };
+    s.failed = s.stale = false;
+    // 首帧结束「恢复后未核对」状态，加时恢复可用；恢复说明另按 ASK_RECONNECTED_MIN_MS 保留。
+    s.reconnected = false;
+    // 旧版草稿没有单独保存服务代，优先沿用同题操作的原代。
+    const pendingDrafts = s.pendingDrafts;
+    s.pendingDrafts = null;
+    if (pendingDrafts && frame.principal === s.savedPrincipal) {
+      for (const [key, draft] of pendingDrafts) {
+        const [batchId, questionId, generation] = JSON.parse(key);
+        const original = [...s.ops.values()].find(op => op.batchId === batchId && op.questionId === questionId);
+        const identity = askKey({ batchId, questionId, generation: generation ?? original?.generation ?? s.savedGeneration ?? frame.generation });
+        if (!s.drafts.has(identity)) s.drafts.set(identity, draft);
+      }
+    }
+    s.savedPrincipal = undefined;
+    s.principal = frame.principal;
+    const fresh = items.filter(item => askWaiting(s.frame, item) && !s.seen.has(item.batchId));
+    const arrival = s.arrival?.generation === frame.generation ? s.arrival : null;
+    const view = askViewing(s);
+    if (fresh.length) {
+      for (const item of fresh) s.seen.add(item.batchId);
+      // 首次进入已有问题的会话是恢复，不是收到新题。
+      if (s.baseline && view) {
+        if (!s.collapsed && !arrival?.blocked && !page.composing && !askOccupied(s)) s.open = true;
+        s.announcement = { view, n: fresh.length, seq: (s.announcement?.seq || 0) + 1 };
+      } else if (!items.some(i => prior.some(old => old.batchId === i.batchId)) && items.every(i => fresh.includes(i))) {
+        s.open = false;
+      }
+    }
+    s.baseline = true;
+    if (!arrival || frame.revision >= arrival.revision) s.arrival = null;
+    if (s.editing && !items.some(item => s.editing === askKey(item))) s.editing = null;
+    for (const item of items) if (item.phase === 'expired' && s.editing === askKey(item)) s.lateOpen.add(item.batchId);
+    if (prior.some(i => i.phase !== 'expired') && items.length && items.every(i => i.phase === 'expired' && !s.lateOpen.has(i.batchId))) s.open = false;
+    if (items.length && !prior.length && items.every(i => i.phase === 'expired' && !s.lateOpen.has(i.batchId))) s.open = false;
+    if (!askHasContent(s)) s.open = false;
+    if (wasOpen && !s.open) releaseAskFocus(s, true);
+    finishCalibration(s);
+    saveAsk(s);
+    if (!s.checkedBaseline) { s.checkedBaseline = true; for (const op of s.ops.values()) check(s, op); }
+    notify();
+    return true;
+  }
+  async function refresh(s) {
+    if (!current(s) || !s.mounted || s.offline) return;
+    const start = performance.now(), wall = Date.now();
+    if (s.read && start - s.read.start < 5000) { s.refreshAgain = true; return; }
+    const token = s.read = { start };
+    try {
+      const result = await remote.state({ action: 'state', sessionId: s.id });
+      if (s.read !== token || !current(s)) return;
+      const accepted = result?.ok && apply(s, result.value, { start, wall, end: performance.now() });
+      if (s.read !== token) return;
+      s.read = null;
+
+      if (s.refreshAgain) { s.refreshAgain = false; queueMicrotask(() => refresh(s)); }
+      if (!accepted) fail(s, true);
+      return;
+    } catch { /* 保留上次读取的题目，不允许凭缓存提交。 */ }
+    if (current(s) && s.read === token) { s.read = null; fail(s, true); }
+  }
+  function mount(id, follow, receipt, view) {
+    if (!id || disposed || !readable(id)) return;
+    const s = session(id);
+    // 首次挂载读一次连接状态；之后靠订阅更新。
+    if (connectionService?.state?.getSnapshot) setSessionOffline(s, isOfflineState(connectionService.state.getSnapshot()));
+    s.views.add(view);
+    if (!s.mounted++) {
+      s.baseline = false;
+      s.stale = true;
+      s.check = receipt;
+      s.announcement = null;
+      const stop = follow ? askStream(signal => remote.follow({ action: 'follow', sessionId: id }, signal), (frame, baseline) => {
+        if (!can(id, 'follow') || !current(s) || s.offline) return;
+        if (!apply(s, frame, baseline)) { fail(s); return; }
+        if (frame.generation !== s.frame?.generation) return;
+        s.followGeneration = frame.generation;
+        if (!s.read && (!s.sample || s.sample.serverNow < frame.serverNow - 30000)) refresh(s);
+      }, () => { if (current(s)) { s.read = null; fail(s); } }) : () => {};
+      refresh(s);
+      const interval = setInterval(() => {
+        if (!current(s)) return;
+        if (s.read && performance.now() - s.read.start >= 5000) { s.read = null; fail(s, true); }
+        if (!s.read && (s.failed || !follow || (s.frame?.items.length && (!s.sample || performance.now() - s.sample.end > 15000)))) refresh(s);
+        for (const op of s.ops.values()) {
+          if (op.complete && op.outcome === 'returned' && !op.focused && (!op.until || op.until <= Date.now())
+            && !s.frame?.items.some(i => askKey(op) === askKey(i))) s.ops.delete(op.operationId);
+          else check(s, op);
+        }
+      }, follow ? 1500 : 2000);
+      s.close = () => {
+        // 视图卸载时持焦行随之卸载，浏览器不派发 blur；复位标志，重新挂载后照常自动消失。
+        releaseAskFocus(s);
+        stop(); clearInterval(interval); s.epoch++; s.read = null; s.mounted = 0; s.sample = s.followGeneration = undefined;
+        s.views.clear(); s.calibrating?.clear(); s.editing = null; s.arrival = null; s.announcement = null;
+        for (const op of s.ops.values()) { clearTimeout(op.timer); op.checking = false; }
+      };
+      if (s.frame) for (const op of s.ops.values()) check(s, op);
+      notify();
+    }
+    return () => {
+      if (s.views.delete(view) && !--s.mounted) { s.close(); notify(); }
+    };
+  }
+
+  function receive(s, op, result) {
+    if (!current(s) || s.ops.get(op.operationId) !== op || op.complete || !can(s.id, 'receipt')) return false;
+    const r = result?.ok && result.value;
+    if (!r || ['action','sessionId','generation','operationId','batchId','questionId'].some(k => r[k] !== op[k])
+      || !['accepted','rejected','empty'].includes(r.status)) return false;
+    const extension = askIsExtension(op);
+    if (!extension && (r.status === 'empty' || (op.accepted && r.status !== 'accepted'))) return false;
+    if (extension && r.status === 'accepted' && (!Array.isArray(r.results) || !r.results.length)) return false;
+    if (extension && op.results?.some(row => row.status === 'extended') && r.status !== 'accepted') return false;
+    if (!extension && r.status === 'accepted' && r.outcome !== undefined
+      && !['pending', 'unknown', 'returned', 'failed'].includes(r.outcome)) return false;
+    if (r.results !== undefined && (!Array.isArray(r.results) || r.results.some(row => !row?.batchId
+      || !['extended','rejected','uncertain','excluded','unknown'].includes(row.status)
+      || (row.status === 'extended' && (!Number.isFinite(row.expiresAt) || !Number.isFinite(row.revision)))
+      || (op.action === 'autoExtend' && row.batchId !== op.batchId)))) return false;
+    clearTimeout(op.timer); op.timer = null;
+    if (typeof r.question === 'string' && (!s.frame || s.frame.generation === op.generation)) op.question = r.question;
+    const previous = op.outcome;
+    if (!extension && r.status === 'accepted' && previous === 'unknown' && op.accepted && r.outcome === 'pending') return false;
+    op.evidence = (op.evidence ?? 0) + 1;
+    if (op.dismissed && !op.accepted && !extension) op.dismissed = false;
+    if (extension) {
+      const prior = new Map(op.results?.map(row => [row.batchId, row]));
+      for (const row of r.results || []) {
+        const old = prior.get(row.batchId);
+        if (old && old.status !== 'unknown') continue;
+        if (row.status !== 'unknown') {
+          op.dismissedBatches = op.dismissedBatches?.filter(id => id !== row.batchId);
+          if (['rejected','uncertain'].includes(row.status)) op.dismissed = false;
+        }
+        prior.set(row.batchId, row);
+      }
+      if (r.status === 'accepted') for (const id of op.batchIds ?? []) {
+        if (!prior.has(id)) prior.set(id, { batchId: id, status: 'unknown' });
+      }
+      op.results = [...prior.values()];
+      op.complete = !op.results.some(row => row.status === 'unknown');
+      if (s.frame?.generation === op.generation) {
+        for (const row of op.results) if (row.status === 'extended') {
+          for (const item of s.frame.items) if (item.batchId === row.batchId && item.revision < row.revision) {
+            item.expiresAt = row.expiresAt;
+            item.revision = row.revision;
+          }
+        }
+      }
+      if (r.status === 'empty') { op.dismissed = false; op.note = op.action === 'autoExtend' ? 'ask.extendRejected' : 'ask.extendNoWaiting'; }
+      else if (r.status === 'rejected' && !op.results.some(row => row.status === 'rejected' || row.status === 'uncertain')) { op.dismissed = false; op.note = 'ask.extendRejected'; }
+      else if (op.complete && !op.results.some(row => row.status === 'rejected' || row.status === 'uncertain')) s.ops.delete(op.operationId);
+    } else if (r.status === 'rejected') {
+      op.complete = true;
+      op.note = r.undelivered || r.reasonKey === 'gone' ? (op.action === 'answer' ? 'ask.lostAnswer' : 'ask.lostIgnore')
+        : op.action === 'answer' ? 'ask.answerRejected' : 'ask.ignoreRejected';
+      if (Object.hasOwn(ASK_ANSWER_REJECTION_KEYS, r.reasonKey)) op.reason = ASK_ANSWER_REJECTION_KEYS[r.reasonKey];
+    } else {
+      if (!op.accepted || (previous === 'unknown' && r.outcome === 'returned')) {
+        op.until = Date.now() + 3500; op.dismissed = false;
+      }
+      op.accepted = true;
+      op.late = r.late === true || op.late;
+      op.outcome = r.outcome ?? 'unknown';
+      if (op.outcome === 'unknown' && previous !== 'unknown') op.dismissed = false;
+      if (r.outcome === 'failed') {
+        op.note = r.cancelled === true && !r.late ? 'ask.cancelled'
+          : op.action === 'answer' ? 'ask.lostAnswer' : 'ask.lostIgnore';
+        op.complete = true;
+        op.dismissed = false;
+      } else if (r.outcome === 'returned') {
+        op.complete = true;
+        // 回执只确认操作时的版本。之后编辑的内容仍是未提交草稿。
+        if (askSameDraft(s.drafts.get(askKey(op)), op.actionDraft)) s.drafts.delete(askKey(op));
+        for (const other of s.ops.values()) if (askKey(other) === askKey(op)) delete other.actionDraft;
+      }
+    }
+    saveAsk(s);
+    notify();
+    if (s.frame?.generation === op.generation && (op.complete || !op.refreshed)) { op.refreshed = true; refresh(s); }
     return true;
   }
 
-  function dropConfirmationOfQuestion(target) {
-    var questionKey = draftKeyOf(typeof target.sessionId === "string" ? target.sessionId : "",
-      target.batchId ?? "", target.questionId ?? "");
-    var kept = state.askConfirmations.filter(function (confirmation) {
-      return draftKeyOf(typeof confirmation.sessionId === "string" ? confirmation.sessionId : "",
-        confirmation.batchId ?? "", confirmation.questionId ?? "") !== questionKey;
-    });
-    if (kept.length !== state.askConfirmations.length) state.askConfirmations = kept;
-  }
-
-  /** 收起面板时清掉该会话的成功确认行（题下的与题离场后的面板级行；设计 §3.2：
-   *  确认行不跨收起、卸载与同页签刷新——它只存内存，本就不随页签记录恢复）。
-   *  再展开不回来、不补播；成功后保持到题卡离场的锁定（settledReceipts）不随
-   *  确认行退场，与确认行到期后的情形相同。返回是否有变化。 */
-  function dropConfirmationsOfSession(sessionId) {
-    var kept = state.askConfirmations.filter(function (confirmation) {
-      return confirmation.sessionId !== sessionId;
-    });
-    if (kept.length === state.askConfirmations.length) return false;
-    state.askConfirmations = kept;
-    return true;
-  }
-
-  /** 每个会话最多保留的成功确认行数（设计 §3.2）：登记新行超出时，该会话最旧的
-   *  确认行退场。 */
-  var ASK_RESULT_NOTES_PER_SESSION = 8;
-
-  /** 登记成功确认行（设计 §3.2）：行停留 ASK_RESULT_NOTE_MS；题仍在最新题集时本题
-   *  保持锁定到题卡离场（登记转入 settledReceipts，随题目离场回收）；题已不在最新
-   *  题集（未打开的会话、回执到达前题目已离场）时没有题卡可锁，只留确认行。每个
-   *  会话最多保留 ASK_RESULT_NOTES_PER_SESSION 行，超出时该会话最旧的退场（与到期
-   *  退场同款：成功后保持到题卡离场的锁定不随行退场）。只登记、不重算索引、不通知
-   *  ——落盘与通知由调用方收尾。 */
-  function registerConfirmationRecords(entry) {
-    if (isQuestionInItems(entry)) settledReceipts.set(entry.operationId, entry);
-    state.askConfirmations.push({
-      action: entry.action, sessionId: entry.sessionId, batchId: entry.batchId,
-      questionId: entry.questionId, question: entry.question, operationId: entry.operationId,
-      at: Date.now()
-    });
-    // 行按登记先后追加，数组序即新旧；只数本会话的行，超出部分从最旧的起退场。
-    var excess = state.askConfirmations.filter(function (confirmation) {
-      return confirmation.sessionId === entry.sessionId;
-    }).length - ASK_RESULT_NOTES_PER_SESSION;
-    if (excess <= 0) return;
-    var seen = 0;
-    state.askConfirmations = state.askConfirmations.filter(function (confirmation) {
-      if (confirmation.sessionId !== entry.sessionId) return true;
-      seen += 1;
-      return seen > excess;
-    });
-  }
-
-  function isQuestionInItems(entry) {
-    var sid = typeof entry.sessionId === "string" ? entry.sessionId : "";
-    return state.items.some(function (it) {
-      return (typeof it.sessionId === "string" ? it.sessionId : "") === sid
-        && it.batchId === entry.batchId && it.questionId === entry.questionId;
-    });
-  }
-
-  /** 同一道题后来成功时，它的丢失／未送达名单行随成功结果退场（设计 §3.2：一道题
-   *  同一时刻只出一行，新的结果替换旧行）。按会话、批次与题号匹配；缺会话身份的
-   *  历史名单条目视为属于任一会话。丢失名单的键同时记入已消除集：服务端丢失名单
-   *  随后的轮询若仍列出该题也不并回（未送达名单是纯客户端记录，没有回弹来源）。 */
-  function dropNoticesOfQuestion(target) {
-    var ofOtherQuestion = otherQuestionOf(target);
-    state.lostAnswers = state.lostAnswers.filter(ofOtherQuestion);
-    state.undelivered = state.undelivered.filter(ofOtherQuestion);
-    dismissedLost.add(target.batchId + "/" + target.questionId);
-  }
-
-  /** 同一道题以外的名单条目判定：按会话、批次与题号匹配；缺会话身份的历史名单
-   *  条目视为属于任一会话。成功清行与未送达行替换丢失行共用。 */
-  function otherQuestionOf(target) {
-    var key = target.batchId + "/" + target.questionId;
-    var sid = typeof target.sessionId === "string" ? target.sessionId : "";
-    return function (entry) {
-      return entry.batchId + "/" + entry.questionId !== key
-        || (typeof entry.sessionId === "string" && entry.sessionId !== sid);
-    };
-  }
-
-  /** 成功收尾（设计 §3.2、§3.4）：撤销在途、清同一道题全部动作的故障与丢失／未送达
-   *  名单行、登记确认行（题卡离场前保持锁定）——一次落盘、一次通知。各步合成为
-   *  一次，store 监听器抛错时各步都已完成，不会只剩「在途已清、确认行丢失」。 */
-  function settleQuestionSuccess(operationId, target, confirmationEntry) {
-    pendingReceipts.delete(operationId);
-    clearFaultRecords(target);
-    dropNoticesOfQuestion(target);
-    registerConfirmationRecords(confirmationEntry);
-    reindexPending();
-    // 已送达的题不再计为在等：会话列表的「待回答」提醒按最近一帧重算
-    //（ASK-SESSION-DISCOVERY-022），确认行照常保留。
-    resyncCarriers();
-    persistAskState();
-    notify();
-  }
-
-  /** 同一道题另一动作的旧行退场（一道题同一时刻只出一行，设计 §3.2）：留下其他
-   *  题与加时的故障；本题里 `keepKey` 的条目也滤掉，由调用方随后以新事实替换。 */
-  function withoutStaleQuestionFaults(target, keepKey) {
-    if (target.action === "extend") return state.actionFaults;
-    var questionKey = draftKeyOf(typeof target.sessionId === "string" ? target.sessionId : "",
-      target.batchId ?? "", target.questionId ?? "");
-    return state.actionFaults.filter(function (fault) {
-      if (fault.action === "extend") return true;
-      if (faultKeyOf(fault.sessionId, fault.action, fault.batchId, fault.questionId) === keepKey) return false;
-      return draftKeyOf(typeof fault.sessionId === "string" ? fault.sessionId : "",
-        fault.batchId ?? "", fault.questionId ?? "") !== questionKey;
-    });
-  }
-
-  /** 直接拒绝（动作 RPC 同步回 ok:false）的原因体（设计 §4.5「直接拒绝也写动作
-   * 故障（带原因）」）：回执 error 按 gateway 契约携带 {code,message,details}——
-   * details.reasonKey 是本包已知原因键（面板按 uiLang 翻译），message 是服务端
-   * 原文（agentLang）。两个字段只来自这条路径；重查 rejected 的故障不带它们。 */
-  function rejectionReasonOf(result) {
-    var error = result.error;
-    if (error === null || typeof error !== "object") return {};
-    return {
-      reasonKey: error.details && typeof error.details.reasonKey === "string" && error.details.reasonKey !== ""
-        ? error.details.reasonKey : null,
-      reasonText: typeof error.message === "string" && error.message !== "" ? error.message : null
-    };
-  }
-
-  /** 重算在途索引（设计 §4.5）：按会话／批次／题身份列出在途的提交与不答，按会话
-   * 列出在途的加时。题级索引带可选题干（公开快照通道，设计 §4.6：孤儿在途行按动作
-   * 分句并带题干；extend 与题干缺失时不带）。不通知——随下一次 notify 发布。
-   * 同时重算在途登记所属的会话集合并把它们并入观察集（观察集来源二，
-   * ASK-SESSION-DISCOVERY-022）。 */
-  function reindexPending() {
-    var byQuestion = {};
-    var extendBySession = {};
-    var pendingSessions = new Set();
-    pendingReceipts.forEach(function (entry, opId) {
-      var sid = typeof entry.sessionId === "string" ? entry.sessionId : "";
-      if (sid !== "") {
-        pendingSessions.add(sid);
-        // 在途登记所属的会话进入观察集（来源二）：未打开的会话也要读取，读取才携带
-        // 原 operationId 做只读核对。已在集内的不动。
-        watchSessions.add(sid);
-      }
-      if (entry.action === "extend") {
-        if (extendBySession[sid] === undefined) extendBySession[sid] = opId;
-        return;
-      }
-      var indexEntry = { action: entry.action, operationId: opId, at: entry.at };
-      if (typeof entry.question === "string" && entry.question !== "") {
-        indexEntry.question = clipAskQuestion(entry.question);
-      }
-      byQuestion[draftKeyOf(sid, entry.batchId ?? "", entry.questionId ?? "")] = indexEntry;
-    });
-    // 成功后题卡离场前保持锁定的登记（设计 §3.4）：并入题级索引并标 settled——
-    // 不再重查（receiptSessions 只含未决登记），题目离场时由 retireSettledReceipts
-    // 回收。
-    settledReceipts.forEach(function (entry, opId) {
-      var sid2 = typeof entry.sessionId === "string" ? entry.sessionId : "";
-      var settledKey = draftKeyOf(sid2, entry.batchId ?? "", entry.questionId ?? "");
-      byQuestion[settledKey] = { action: entry.action, operationId: opId, at: entry.at, settled: true,
-        ...(typeof entry.question === "string" && entry.question !== "" ? { question: clipAskQuestion(entry.question) } : {}) };
-    });
-    state.pendingByQuestion = byQuestion;
-    state.pendingExtendBySession = extendBySession;
-    receiptSessions = pendingSessions;
-  }
-
-  /** 题卡离场即解除成功后的保持锁定：题目已不在最新题集里的 settled 登记回收。
-   *  返回是否有变化（调用方随后 notify）。 */
-  function retireSettledReceipts() {
-    var present = new Set();
-    state.items.forEach(function (item) {
-      present.add(draftKeyOf(typeof item.sessionId === "string" ? item.sessionId : "",
-        item.batchId ?? "", item.questionId ?? ""));
-    });
-    var changed = false;
-    settledReceipts.forEach(function (entry, opId) {
-      var key = draftKeyOf(typeof entry.sessionId === "string" ? entry.sessionId : "",
-        entry.batchId ?? "", entry.questionId ?? "");
-      if (present.has(key)) return;
-      settledReceipts.delete(opId);
-      changed = true;
-    });
-    if (changed) reindexPending();
-    return changed;
-  }
-
-  /** 登记在途操作（设计 §4.2：先落盘、再发 RPC——两次之间进程死掉会在记录里留下
-   * 一条从未发出的在途登记，恢复后按未确认只读核对，是保守方向）。登记即通知：
-   *  按钮的锁定与等待反馈（ASK-ACTION-FEEDBACK-01）读模型发布的在途索引，
-   *  往返期不读题卡内的忙位；回执重查落账仍要用这份登记（设计 §4.5）。 */
-  function registerPending(operationId, entry) {
-    pendingReceipts.set(operationId, entry);
-    reindexPending();
-    persistAskState();
-    // 登记发生在动作入口的同步段：store 监听器抛错不向调用方（点击处理器）冒泡——
-    // 记一行诊断，后续回执链的通知照常驱动界面。
+  async function check(s, op) {
+    if (s.offline || s.reconnected || !s.frame || op.generation !== s.frame.generation || op.complete || op.checking || !current(s) || !s.mounted || !s.check || !can(s.id, 'receipt')
+      || (op.timer && Date.now() - op.at < 2000)) return;
+    const epoch = s.epoch, checkEpoch = s.checkEpoch, evidence = op.evidence;
+    op.checking = true;
+    const { action, sessionId, generation, operationId, batchId, questionId } = op;
     try {
-      notify();
-    } catch (error) {
-      logAskHandling("ask pending registration notify failed", error);
+      const result = await remote.receipt({ action: 'receipt', operation: action, sessionId, generation, operationId,
+        ...(batchId !== undefined && { batchId }), ...(questionId !== undefined && { questionId }) });
+      if (epoch !== s.epoch || checkEpoch !== s.checkEpoch || !current(s) || s.ops.get(op.operationId) !== op || op.complete) return;
+      if (op.evidence !== evidence) return;
+      if (receive(s, op, result)) return;
+      if (op.accepted && op.outcome !== 'unknown') {
+        op.outcome = 'unknown'; op.dismissed = false; saveAsk(s); notify();
+      }
+    } catch {
+      if (epoch === s.epoch && checkEpoch === s.checkEpoch && op.evidence === evidence && op.accepted && !op.complete && current(s)
+        && op.outcome !== 'unknown' && s.ops.get(op.operationId) === op) {
+        op.outcome = 'unknown'; op.dismissed = false; saveAsk(s); notify();
+      }
+    }
+    finally {
+      if (epoch === s.epoch && checkEpoch === s.checkEpoch) op.checking = false;
     }
   }
-
-  /** 撤销在途登记（终局／转档／同步抛错）并通知（记录同步写回）。 */
-  function clearPendingOp(operationId) {
-    if (!pendingReceipts.delete(operationId)) return;
-    // 成功后的登记已转入 settled；终局回执重查到达时一并回收。
-    if (settledReceipts.delete(operationId)) reindexPending();
-    reindexPending();
-    persistAskState();
+  // 校时滞后时仍按第一次聚焦的时间和修订计算，不把取时完成当成另一次聚焦。
+  function calibratedAuto(s, item) {
+    const { generation, revision, configRevision } = s.frame;
+    s.calibrating ??= new Map();
+    if (s.calibrating.has(item.batchId)) return;
+    s.calibrating.set(item.batchId, { now: performance.now(), wall: Date.now(), generation, revision, configRevision });
+    if (!s.read) refresh(s);
+  }
+  function finishCalibration(s) {
+    for (const [key, point] of s.calibrating || []) {
+      const target = s.frame.items.find(i => i.batchId === key && askWaiting(s.frame, i));
+      if (target && askInterval(s.sample).earliest === null && point.generation === s.frame.generation) continue;
+      s.calibrating.delete(key);
+      if (target && point.generation === s.frame.generation) issue(s, 'autoExtend', target, undefined, point);
+    }
+  }
+  function issue(s, action, item, answer, point) {
+    if (!current(s) || !s.mounted || !s.frame || s.stale || s.offline || !s.check || !can(s.id, 'receipt') || !can(s.id, action)) return;
+    const frame = s.frame;
+    if (item && (!frame.items.includes(item) || item.phase === 'settling')) return;
+    const auto = action === 'autoExtend', manual = action === 'extend';
+    if (auto && (!can(s.id, 'answer') || !askWaiting(frame, item) || item.autoExtended || s.automatic.has(item.batchId))) return;
+    if (manual && (askManualPending(s) || !frame.items.some(i => askWaiting(frame, i)))) return;
+    if (!manual && !auto && [...s.ops.values()].some(op => (!op.complete || op.accepted) && askKey(op) === askKey(item))) return;
+    const request = { action, sessionId: s.id, generation: frame.generation, operationId: crypto.randomUUID(),
+      ...(!manual && { batchId: item.batchId }), ...(!manual && !auto && { questionId: item.questionId }) };
+    const op = { ...request, item, startSeq: item?.startSeq, at: Date.now(), question: item?.question };
+    if (manual || auto) {
+      const bounds = askInterval(s.sample, point?.now, point?.wall);
+      if (auto && !point && bounds.earliest === null) return calibratedAuto(s, item);
+      Object.assign(request, { revision: point?.revision ?? frame.revision,
+        configRevision: point?.configRevision ?? frame.configRevision }, bounds);
+      if (point) op.at = point.wall;
+      op.targets = frame.items.filter(i => askWaiting(frame, i) && (manual || i.batchId === item.batchId));
+      if (auto) s.automatic.add(item.batchId);
+      else {
+        op.batchIds = [...new Set(op.targets.map(i => i.batchId))];
+        op.latest = request.latest;
+      }
+    } else if (answer) {
+      Object.assign(request, answer);
+      // 回执只核实这次提交。草稿可继续修改，不能据此推断当时选择了什么。
+      op.submitted = Object.freeze({ selected: Object.freeze(answer.selected.map(number => {
+        const option = item.options[number - 1];
+        return Object.freeze({ number, label: option?.label, description: option?.description });
+      })), custom: answer.custom });
+    }
+    if (!manual && !auto) op.actionDraft = s.drafts.get(askKey(item));
+    s.ops.set(op.operationId, op);
+    // 用户已作答、不答或手动加时，不再需要恢复说明；自动加时由作答触发，不算用户的操作。
+    if (!auto) clearReconnectedNotice(s);
+    function notSent() {
+      op.local = op.complete = true;
+      op.note = 'ask.notSent.' + (auto ? 'extend' : action);
+      saveAsk(s);
+      notify();
+    }
+    if ((auto || manual) && request.earliest === null) {
+      if (auto) s.automatic.delete(item.batchId);
+      notSent();
+      refresh(s);
+      return;
+    }
+    if (!saveAsk(s) || typeof remote[action] !== 'function') return notSent();
     notify();
+    function verify() { clearTimeout(op.timer); op.timer = null; check(s, op); }
+    let response;
+    try { response = remote[action](request); } catch { verify(); return; }
+    op.timer = setTimeout(verify, 2000);
+    Promise.resolve(response).then(result => {
+      if (!receive(s, op, result)) verify();
+    }, verify);
   }
-
-  /** 在途条目转未确认故障（设计 §4.2「一次落盘的转档」）：删在途条目、写同四元组
-   * 的 unconfirmed 故障（带 operationId）、重算索引；**不通知、不落盘**——调用方
-   * 各自收尾：读取帧内合并到帧末一次 persistAskState＋notify，absorbReceipts 路径
-   * 一次落盘后通知一次。这样既没有「先删后写」两次落盘之间的崩溃窗，也不在
-   * applyRead 中途造出半更新快照。`keepLock` 为真（重查仍未确认且登记已超受理
-   * 窗）时故障保持锁定——题级带题干（设计 §3.4），加时同款（设计 §3.4：这次加时
-   * 可能已经生效，再点会重复加时，锁到「知道了」或换代收尾为止）；换代收尾转档
-   * 按既有规则解锁。 */
-  function transferPendingToFault(operationId, keepLock) {
-    var pending = pendingReceipts.get(operationId);
-    if (pending === undefined) return false;
-    pendingReceipts.delete(operationId);
-    var target = actionTargetOf(pending);
-    var key = faultKeyOf(target.sessionId, target.action, target.batchId, target.questionId);
-    state.actionFaults = withoutStaleQuestionFaults(target, key).concat([{
-      sessionId: target.sessionId, action: target.action,
-      batchId: target.batchId, questionId: target.questionId,
-      kind: "unconfirmed", operationId: operationId,
-      ...(target.action !== "extend"
-        ? { question: typeof pending.question === "string" ? pending.question : null } : {}),
-      ...(keepLock === true ? { locked: true } : {}),
-      // 加时锁的目标集合（ASK-ACTION-RECEIPT-022）：锁只约束点击时在等待的批次。
-      ...(target.action === "extend" && keepLock === true && Array.isArray(pending.batchIds)
-        ? { lockBatchIds: pending.batchIds } : {})
-    }]);
-    if (target.action !== "extend") dropConfirmationOfQuestion(target);
-    reindexPending();
-    return true;
-  }
-
-  /** 换代收尾：已转档的未确认故障去掉锁定，行与「知道了」保留（设计 §3.4：锁到
-   *  「知道了」或换代为止）。去掉的锁定随调用方落盘；锁定索引在下次通知前重算。
-   *  返回是否有变化。已收起提示行的加时锁（hidden）没有可保留的行，换代即整条
-   *  移除。 */
-  function unlockTransferredFaults() {
-    var changed = false;
-    var kept = [];
-    state.actionFaults.forEach(function (fault) {
-      if (fault.locked !== true) { kept.push(fault); return; }
-      changed = true;
-      if (fault.hidden === true) return;
-      var unlocked = Object.assign({}, fault);
-      delete unlocked.locked;
-      kept.push(unlocked);
-    });
-    state.actionFaults = kept;
-    return changed;
-  }
-
-  /** 加时锁是否仍约束本会话当前在等待的批次（ASK-ACTION-RECEIPT-022）：
-   *  `current` 是点击时在窗集合（null＝没有可证集合）；锁定的批次有一个仍在
-   *  等待就继续锁——同一次加时可能已生效，再点会多加一次。锁没有可证的目标集合
-   *  （旧记录或点击时集合未知）时保守保持。 */
-  function extendLockApplies(lockBatchIds, current) {
-    if (!Array.isArray(lockBatchIds)) return true;
-    if (current === null) return true;
-    return current.some(function (id) { return lockBatchIds.includes(id); });
-  }
-
-  /** 没送达的迟到答案记进面板（复合键 batchId/questionId——模型自命名
-   * 的 questionId 跨批次会撞，单 questionId 会吞掉第二条丢失）。名单计入会话
-   * 面貌计算——条目出列后面板不消失，报错必须被人看到并手动消除。kind 区分
-   * 作答/不答（需求 5.7.7 两句丢失文案与出路句分档）。同一道题的未送达行在场
-   * 时不记：题已不可作答，未送达行已写明出路（设计 §4.3 一道题一行）。 */
-  function recordLost(item, kind) {
-    var key = item.batchId + "/" + item.questionId;
-    if (hasUndelivered(key)) return;
-    if (state.lostAnswers.some(function (lost) { return lost.batchId + "/" + lost.questionId === key; })) return;
-    state.lostAnswers = [...state.lostAnswers.slice(-19), {
-      batchId: item.batchId, questionId: item.questionId, question: item.question,
-      kind: kind,
-      ...(typeof item.sessionId === "string" ? { sessionId: item.sessionId } : {})
-    }];
-    notify();
-  }
-
-  /** gone 回执记进面板未送达名单（需求 4.2.5、§4.4）：带 undelivered 是批次或题记录
-   * 缺席（清扫/结清出列/交还），不带是题已在他处落定；两者对用户是同一件事——题目
-   * 已不可作答、本次提交没有记入。与 lostAnswers 同款复合键去重与「知道了」消除；
-   * 名单计入会话面貌计算，条目随下轮轮询清空（记录不在，state() 不再列出）后面板不
-   * 消失，报错不能闪现即逝。记录已不在、无可重试通道，出路写在文案（在所属会话中
-   * 直接回复）。kind 区分作答/不答（需求 5.7.7 两句未送达文案与出路句分档）。
-   * 同一道题已有丢失行时由未送达行替换（设计 §4.3 一道题一行）：题已不可作答，
-   * 重试句随之失效，出路句已在未送达行里。 */
-  function recordUndelivered(item, kind) {
-    var key = item.batchId + "/" + item.questionId;
-    if (hasUndelivered(key)) return;
-    state.undelivered = [...state.undelivered.slice(-19), {
-      batchId: item.batchId, questionId: item.questionId, question: item.question,
-      kind: kind,
-      ...(typeof item.sessionId === "string" ? { sessionId: item.sessionId } : {})
-    }];
-    state.lostAnswers = state.lostAnswers.filter(otherQuestionOf(item));
-    // 键记入已消除集：服务端丢失名单随后的轮询仍列出该题也不并回——未送达行在场
-    // 时与用户消除它之后都一样。
-    dismissedLost.add(key);
-    notify();
-  }
-
-  /** 未送达名单里是否有这道题（复合键 batchId/questionId）。 */
-  function hasUndelivered(key) {
-    return state.undelivered.some(function (und) { return und.batchId + "/" + und.questionId === key; });
-  }
-
-  /** 设计 §4.3：竞态补醒失败名单（state().lost，服务端内存账）随每次轮询并入本地
-   * lostAnswers——复合键去重；被用户「知道了」消除过的键、以及同一道题后来成功或
-   * 得到未送达行的键不回弹（服务端名单有上限自愈，这里的已消除集只挡重复打扰）。 */
-  var dismissedLost = new Set();
-  function absorbServerLost(list) {
-    var changed = false;
-    (Array.isArray(list) ? list : []).forEach(function (lost) {
-      if (!lost || typeof lost.batchId !== "string" || typeof lost.questionId !== "string") return;
-      var key = lost.batchId + "/" + lost.questionId;
-      if (dismissedLost.has(key)) return;
-      if (state.lostAnswers.some(function (item) { return item.batchId + "/" + item.questionId === key; })) return;
-      state.lostAnswers = [...state.lostAnswers.slice(-19), {
-        batchId: lost.batchId, questionId: lost.questionId, question: lost.question,
-        // 服务端 lost 账只记迟到作答的投递失败（followup/inject 抛错）——
-        // 恒按作答档显示（需求 5.7.7）。
-        kind: "answer",
-        ...(typeof lost.sessionId === "string" ? { sessionId: lost.sessionId } : {})
-      }];
-      changed = true;
-    });
-    if (changed) notify();
-  }
-
-  /** 每会话面貌（设计 §4.3，只由最新一次成功读取驱动；§4.4 按会话时钟）：
-   * - waiting：仍有在等待的题（phase !== 'expired' 且未过**该会话自己**最近成功帧
-   *   的服务端期限）；
-   * - late：无在等题，但仍有条目（可补答）或 lostAnswers/undelivered 名单在场；
-   * - none：全清。
-   * 读取失败的会话（readFailedBySession[sid] === true）或从未成功读取的会话
-   * （readState 缺席）不用缓存题判 waiting：缓存不能当作实时计数触发「待回答」
-   * 载体（设计 §4.4「载体」）——直接按 late／none 返回。
-   * @param {string} sessionId - 会话 id。
-   * @param {Map} batchesBySession - 本次成功帧的每会话在场批次集合（失败会话不在其中）。
-   * @param {object} [readState] - readBySession[sessionId]（{serverNow, fetchedAt}）。 */
-  function faceOfSession(sessionId, batchesBySession, readState) {
-    var inWindow = readState !== undefined && state.readFailedBySession[sessionId] !== true
-      && state.items.some(function (it) {
-        return (typeof it.sessionId === "string" ? it.sessionId : "") === sessionId
-          && it.phase !== "expired" && it.expiresAt > readState.serverNow
-          && !isSettledQuestion(it);
-      });
-    if (inWindow) return "waiting";
-    // 已送达（或已标记不答）、只等下一帧离场的题不计为在等，也不计为可补答
-    //（ASK-SESSION-DISCOVERY-022）：唯一在等的题答完后，「待回答」提醒随回执落账
-    // 即撤，不再保持到确认行退场；确认行照常保留一段时间。
-    var hasItems = state.items.some(function (it) {
-      return (typeof it.sessionId === "string" ? it.sessionId : "") === sessionId
-        && !isSettledQuestion(it);
-    });
-    var hasNotice = state.lostAnswers.concat(state.undelivered).some(function (entry) {
-      return (typeof entry.sessionId === "string" ? entry.sessionId : "") === sessionId;
-    });
-    return hasItems || hasNotice ? "late" : "none";
-  }
-
-  /** 已送达（或已标记不答）、只等下一帧离场的题：成功后保持到题卡离场的 settled
-   *  登记（设计 §3.4）在场。提醒、摘要计数与可加时的批次都按实际待答状态算，不把
-   *  这类题计入（ASK-SESSION-DISCOVERY-022）。 */
-  function isSettledQuestion(item) {
-    var sid = typeof item.sessionId === "string" ? item.sessionId : "";
-    var indexed = (state.pendingByQuestion ?? {})[draftKeyOf(sid, item.batchId, item.questionId)];
-    return indexed !== undefined && indexed !== null && indexed.settled === true;
-  }
-
-  /** 回执落账后按最近一帧在场批次重算载体（ASK-SESSION-DISCOVERY-022）：唯一在等
-   *  的题已送达时会话列表的「待回答」提醒随即撤下（撤下分档照旧），不等下一次
-   *  轮询。没有成功帧可依据（从未读到）或域缺席时不做。 */
-  function resyncCarriers() {
-    if (lastCarrierFrames === null || askDomain === null) return;
-    syncCarriers(lastCarrierFrames.batches, lastCarrierFrames.batches);
-  }
-
-  /** 载体发布/撤下（设计 §4.3）：同一会话面貌变化时**先撤后发**同键新实例（同域
-   * 同键重复 publish 抛错）；askDomain 缺席（uiSession 服务不在本客户端）时静默
-   * 降级。撤下分档：面板当时打开（该会话在场批次未全部收起）→ 延迟撤下——空态
-   * 收尾（ask.empty）在延迟窗口内可见；面板收起 → 立即撤下。面貌变化会取消在途
-   * 延迟撤下（新事实优先）。读取失败的会话立即撤下、不经延迟窗口、不置
-   * lingerBySession（设计 §4.4「载体」）——stale 态下缓存题目与故障行在场，不该
-   * 出现「ask.empty」空态收尾行；失败前已武装的延迟撤下同样取消。
-   * @param {Map} batchesBySession - 每会话在场批次集合（本次成功读取后的新帧，只含
-   *   本轮 ok:true 的会话）。
-   * @param {Map} prevBatchesBySession - 上一帧的每会话在场批次（撤下分档判据）。 */
-  function syncCarriers(batchesBySession, prevBatchesBySession) {
-    if (askDomain === null) return;
-    var openJudge = prevBatchesBySession !== undefined ? prevBatchesBySession : batchesBySession;
-    var liveSessions = new Set(batchesBySession.keys());
-    // lost/undelivered 名单可能独占会话（题已清、报错还在）——并进在场集合。
-    state.lostAnswers.concat(state.undelivered).forEach(function (entry) {
-      if (typeof entry.sessionId === "string" && entry.sessionId !== "") liveSessions.add(entry.sessionId);
-    });
-    var target = new Map();
-    liveSessions.forEach(function (sessionId) {
-      var face = faceOfSession(sessionId, batchesBySession, state.readBySession[sessionId]);
-      // 只有「有在等题」的会话发布待回答（ASK-APPROVAL-VISIBILITY-01，设计 §4.3）：
-      // 「待回答」原生状态只反映已确认仍在等待的题——可补答/报错名单不发布
-      //（late 面板经 conversation.input.dock 独立槽在该会话视图内直接可达，
-      // 不依赖聚合赢家）。
-      if (face === "waiting") target.set(sessionId, face);
-    });
-    // 先处理撤下/换面：目标里没有的会话撤下；目标里有但面貌不同的换发。
-    Array.from(carriers.keys()).forEach(function (sessionId) {
-      var existing = carriers.get(sessionId);
-      var want = target.get(sessionId);
-      if (want === existing.face) {
-        // 面貌未变不动载体；但窗口内又读到在等题（新事实优先）须取消在途延迟撤下，
-        // 否则定时器到期会撤走正在用的载体、下一帧再重发。
-        if (withdrawTimers.has(sessionId)) cancelWithdraw(sessionId);
-        return;
-      }
-      if (want === undefined) {
-        // 读取失败的会话（设计 §4.4）：立即撤下——取消可能在途的延迟撤下、不置
-        // 窗口、不走「面板当时打开」的延迟分档。
-        if (state.readFailedBySession[sessionId] === true) {
-          cancelWithdraw(sessionId);
-          carriers.delete(sessionId);
-          try { existing.unpublish(); } catch (err) { /* 幂等 */ }
-          return;
-        }
-        // 撤下分档：面板当时打开（上一帧该会话在场批次非空且未全部收起）→ 延迟
-        // 撤下显示空态收尾；收起 → 立即撤下。
-        // 窗口已在途 → 保持到定时器到期（不再按上一帧批次重判：窗口武装后的下一帧
-        // 上一帧已空，若重判会把 1200 ms 窗口截成一个 poll 间隔）；未在途 → 按上一帧
-        // 批次判「面板当时打开」。
-        if (withdrawTimers.has(sessionId) || panelOpenNow(sessionId, openJudge)) {
-          if (!withdrawTimers.has(sessionId)) {
-            withdrawTimers.set(sessionId, window.setTimeout(function () {
-              withdrawTimers.delete(sessionId);
-              clearLinger(sessionId);
-              // 先撤载体再 notify（实现盲审 S1）：notify 不保护 store 监听器，监听器抛错
-              // 时其后的语句被跳过——撤下放到前面，载体不会多挂一个轮询间隔。
-              var entry = carriers.get(sessionId);
-              if (entry !== undefined) {
-                carriers.delete(sessionId);
-                try { entry.unpublish(); } catch (err) { /* 宿主已撤（会话关闭等）：幂等 */ }
-              }
-              notify(); // 窗口到期在 applyRead 之外发生，须自行驱动重渲（面板只剩播报区）
-            }, ASK_EMPTY_LINGER_MS));
-            setLinger(sessionId);
-          }
-          return; // 延迟窗口内载体保持——空态收尾可见。
-        }
-        cancelWithdraw(sessionId);
-        carriers.delete(sessionId);
-        try { existing.unpublish(); } catch (err) { /* 幂等 */ }
-        return;
-      }
-      cancelWithdraw(sessionId);
-      carriers.delete(sessionId);
-      try { existing.unpublish(); } catch (err) { /* 幂等 */ }
-    });
-    // 再发布：目标里有而未在册的会话（有在等题＝question 档）。
-    target.forEach(function (face, sessionId) {
-      if (carriers.has(sessionId)) return;
-      cancelWithdraw(sessionId);
-      // 面貌 → 载体（设计 §4.3）：在等题＝kind:'question'（优先级固定 -1，低于
-      // 原生审批 0/普通提问 1/计划评审 2——不夺原生入口，ASK-APPROVAL-VISIBILITY-01）。
-      var carrier = new AtsAskInteraction(sessionId, "question");
-      try {
-        // askDomain 即 registerPendingInteraction 返回的 publish 函数本体
-        //（bindDomain 注入；设计 §4.3）：publish(载体, 撤下代理) → unpublish。
-        var unpublish = askDomain(carrier, function () {
-          // delegate 只做本地撤面板与撤状态（设计 §4.3）：宿主终结该待回答时，
-          // 本地清该会话在册载体（下轮成功读取按事实重建）。
-          var entry = carriers.get(sessionId);
-          if (entry !== undefined && entry.carrier === carrier) {
-            carriers.delete(sessionId);
-            cancelWithdraw(sessionId);
-          }
-        });
-        carriers.set(sessionId, { carrier: carrier, unpublish: unpublish, face: face });
-      } catch (err) {
-        // 同域同键重复 publish 会抛错——上面已保证先撤后发，这里兜住宿主侧
-        // 意外（域已注销等）：降级为无载体，不炸轮询。
-        if (typeof console !== "undefined" && console && typeof console.warn === "function") {
-          console.warn("[dsh-async-tools] ask carrier publish failed", err);
-        }
-      }
-    });
-  }
-
-  function cancelWithdraw(sessionId) {
-    var pending = withdrawTimers.get(sessionId);
-    if (pending !== undefined) {
-      window.clearTimeout(pending);
-      withdrawTimers.delete(sessionId);
-      clearLinger(sessionId);
-    }
-  }
-  /** 延迟撤下窗口投影（ASK-PANEL-EMPTY-01）：只改字段不 notify——所有调用点都在
-   * applyRead／applyConfig 的收尾 notify 之前，中途 notify 会让订阅者读到半更新快照
-   *（items 已是新帧、panelCollapsedBySession 还是上一帧）；唯一定时器到期在 applyRead
-   * 之外，由回调自行 notify。面板按 `state.lingerBySession[sessionId]` 决定窗口内继续
-   * 渲染空态、窗口后只剩播报区。例外两处不 notify：delegate（宿主终结待答）在
-   * applyRead 之外清位，面板由下一 poll 的收尾 notify 收敛；unbindDomain 清位后紧跟
-   * dispose，无界面消费。 */
-  function setLinger(sessionId) {
-    if (state.lingerBySession[sessionId] === true) return;
-    state.lingerBySession = { ...state.lingerBySession, [sessionId]: true };
-  }
-  function clearLinger(sessionId) {
-    if (state.lingerBySession[sessionId] !== true) return;
-    var next = { ...state.lingerBySession };
-    delete next[sessionId];
-    state.lingerBySession = next;
-  }
-
-  /** 全撤（关闭/卸载/域注销）：立即撤下全部载体并清延迟撤下定时器——关闭即卸
-   * 面板，无空态收尾。 */
-  function withdrawAllCarriers() {
-    Array.from(withdrawTimers.keys()).forEach(cancelWithdraw);
-    Array.from(carriers.keys()).forEach(function (sessionId) {
-      var entry = carriers.get(sessionId);
-      carriers.delete(sessionId);
-      try { entry.unpublish(); } catch (err) { /* 幂等 */ }
-    });
-  }
-
-  /** 发现会话的移出（设计 §4.3，ASK-SESSION-DISCOVERY-022）：执行延后集合——被移出
-   * 的会话退回「从未打开」的状态：退出观察集，删分册与该会话的读取状态、已见集合、
-   * 核对游标和收起快照；载体按「读取失败」同款立即撤下（取消延迟撤下、清延迟窗口
-   * ——没有面板打开着，不走空态收尾）。执行前复核三个来源：本周期内面板挂载了、或
-   * 有在途登记归属的会话不移出。`batchesBySession` 是本次落账的在册批次表，移出
-   * 的会话一并从中摘掉，随后的收起快照不再为它立条目。
-   * @param {Map} batchesBySession - applyRead 本次成功帧的每会话在场批次集合。
-   * @returns {boolean} 是否至少移出了一个会话（调用方据此把记录变化落盘）。 */
-  function retireDiscoveredSessions(batchesBySession) {
-    var pending = Array.from(retireAfterRead);
-    retireAfterRead.clear();
-    var retired = false;
-    pending.forEach(function (sessionId) {
-      if (panelSessions.has(sessionId) || receiptSessions.has(sessionId)) return;
-      watchSessions.delete(sessionId);
-      retired = true;
-      ledgers.delete(sessionId);
-      seenBatchesBySession.delete(sessionId);
-      seenBatchesSeededBySession.delete(sessionId);
-      receiptCursorBySession.delete(sessionId);
-      batchesBySession.delete(sessionId);
-      delete state.readBySession[sessionId];
-      delete state.readFailedBySession[sessionId];
-      delete state.retryArmedBySession[sessionId];
-      delete state.panelCollapsedBySession[sessionId];
-      cancelWithdraw(sessionId);
-      clearLinger(sessionId);
-      var entry = carriers.get(sessionId);
-      if (entry === undefined) return;
-      carriers.delete(sessionId);
-      try { entry.unpublish(); } catch (err) { /* 幂等 */ }
-    });
-    rebuildItems();
-    return retired;
-  }
-
-  /** 会话面板当前是否打开（设计 §4.3）：该会话在场批次非空且未全部被收起——
-   * 「全部收起」＝面板折叠（收起态不显示条目，撤下即卸载，无需空态收尾）。
-   * @returns {boolean} 面板展开中。 */
-  function panelOpenNow(sessionId, batchesBySession) {
-    var set = batchesBySession.get(sessionId);
-    if (set === undefined || set.size === 0) return false;
-    var open = false;
-    set.forEach(function (batchId) {
-      if (!collapsedBatches.has(batchId)) open = true;
-    });
-    return open;
-  }
-
-  /** 面板收起判定（公开动作侧）：该会话在场批次非空且全部收起 → 收起。 */
-  function panelCollapsed(sessionId) {
-    var batches = new Set();
-    state.items.forEach(function (it) {
-      if ((typeof it.sessionId === "string" ? it.sessionId : "") === sessionId) batches.add(it.batchId);
-    });
-    if (batches.size === 0) return false;
-    var collapsed = true;
-    batches.forEach(function (batchId) {
-      if (!collapsedBatches.has(batchId)) collapsed = false;
-    });
-    return collapsed;
-  }
-
-  function readConfig() {
-    var snap = scope.getSnapshot();
-    var user = settingsLayerOf(snap && snap.user);
-    var value = settingsLayerOf(snap && snap.value);
-    var takeover = user.askTakeover !== undefined ? user.askTakeover : value.askTakeover;
-    return {
-      enabled: takeover === true,
-      uiLang: uiLangOf(snap),
-      // 加时时长（ASK-EXTEND-TARGET-TIME-022）：点击时观察到的 askExtendMs——优先
-      // 生效值层，其次用户层；只收字段界内的安全整数，其余（缺席、越界、坏类型）
-      // 为 null：请求不带该字段，服务端保持旧客户端的兼容口径（现读快照）。
-      extendMs: observedExtendMsOf(value, user)
-    };
-  }
-
-  /** 点击时观察到的加时时长（ASK-EXTEND-TARGET-TIME-022）：字段界
-   *  [FIELD_MIN.askExtendMs, FIELD_MAX.askExtendMs] 内的安全整数才采用，否则 null。 */
-  function observedExtendMsOf(valueLayer, userLayer) {
-    var candidates = [valueLayer.askExtendMs, userLayer.askExtendMs];
-    for (var i = 0; i < candidates.length; i += 1) {
-      var candidate = candidates[i];
-      if (Number.isSafeInteger(candidate)
-        && candidate >= FIELD_MIN.askExtendMs && candidate <= FIELD_MAX.askExtendMs) return candidate;
-    }
-    return null;
-  }
-
-  function applyConfig(config) {
-    state.enabled = config.enabled;
-    state.uiLang = config.uiLang;
-    observedExtendMs = config.extendMs;
-    if (config.enabled && timer === null) {
-      // 重新开启推进代数并立即首查（设计 §4.3）：上个开启期的在途回执作废，
-      // 新生命周期从当次状态起算，不等到第一个轮询间隔。发现读取的失败计数
-      // 一并清零——重开后从每周期一次重新起算。
-      lifecycle += 1;
-      discoverFailures = 0;
-      timer = window.setInterval(poll, ASK_STATE_POLL_MS);
-      poll();
-    } else if (!config.enabled && timer !== null) {
-      // 关闭推进代数：清定时器与题目，此后到达的在途成功／失败回执都属
-      // 旧代，不再写回隐藏状态。
-      lifecycle += 1;
-      window.clearInterval(timer);
-      timer = null;
-      state.items = [];
-      ledgers.clear();
-      state.readBySession = {};
-      state.readFailedBySession = {};
-      state.retryArmedBySession = {};
-      // 关闭时清空延后移出（设计 §4.3）：关闭后的在途发现回执属旧代，已排定的
-      // 移出没有会话帧可以跟随，留到重开再按新发现帧重判。receiptSessions 随
-      // pending 保留——重开后未打开会话的核对继续（J76 的延伸）。
-      retireAfterRead.clear();
-      // 关闭接管**只停轮询、不落盘**（设计 §4.2）：不视为「处理掉这些操作」，
-      // 保留未确认的 pending 与 unconfirmed／not-sent 故障——用户关掉再重开仍能
-      // 看到尚未确认的操作与未发出事实（记录本来就还在，清内存会让两者分叉）。
-      // rejected／no-waiting 是已确认结果，照旧清。重开首读重新协商服务代并按
-      // §4.7 核对：服务代未变继续按在途核对，变了则转档。dispose() 仍只清内存
-      // 不落盘——记录是唯一来源。
-      receiptCursorBySession.clear();
-      // 成功后的确认行与保持锁定只在内存：关闭即清，显示定时器一并撤下。
-      settledReceipts.clear();
-      state.askConfirmations = [];
-      state.resultAnnounce = {};
-      resultSeen = null;
-      clearDisplayTimer();
-      reindexPending();
-      state.generation = null;
-      state.takeoverConfirmed = false;
-      state.serviceGone = false;
-      state.actionFaults = state.actionFaults.filter(function (fault) {
-        return fault.kind === "unconfirmed" || fault.kind === "not-sent";
-      });
-      state.panelCollapsedBySession = {};
-      state.lingerBySession = {};
-      // 关闭同步清播报与收起记忆（ASK-ANNOUNCE-01/设计 §4.3）：已播集合清空、
-      // 各会话播报区文本清空、已见批次重置（重开＝新生命周期，首查只播种不再
-      // 解除收起）——不残留失效消息；重开按首查口径重新播报（开关往返的重复
-      // 播报是显式操作的结果）。载体全撤（立即撤——关闭即卸面板，无空态收尾）。
-      announcedKeysBySession.clear();
-      state.announceBySession = {};
-      seenBatchesBySession.clear();
-      seenBatchesSeededBySession.clear();
-      withdrawAllCarriers();
-    }
-  }
-
-  function poll() {
-    if (remote === undefined) return;
-    var life = lifecycle;
-    // 发现读取（设计 §4.3，ASK-SESSION-DISCOVERY-022）：每周期一次，受退避约束；
-    // 回执独立处理，不进入会话帧的「全部到齐」计数，也不写 appliedReadSeq。
-    discoverPolls += 1;
-    if (discoverFailures < ASK_DISCOVER_FAILURES_ENTER
-      || (discoverPolls - discoverStreakStart) % ASK_DISCOVER_BACKOFF_CYCLES === 0) {
-      pollDiscover(life);
-    }
-    var sessions = [];
-    watchSessions.forEach(function (s) { sessions.push(s); });
-    // 观察集为空（尚无面板挂载、在途登记与发现帧）→ 本次 tick 跳过会话域读取：
-    // 会话域 state 需要会话身份，无身份的全量读不在契约内。发现读取照发——首个
-    // 会话由发现帧带入，自下一周期起读取。
-    if (sessions.length === 0) return;
-    var seq = ++readSeq;
-    var results = [];
-    var receipts = [];
-    var done = 0;
-    sessions.forEach(function (sid, index) {
-      // 回执重查（ASK-STALE-STATE-01／设计 §4.5「每会话多条回执」）：每个观察会话携带
-      // 一条未确认动作的操作 ID——只核对，绝不自动重发。envelope 只容一条，多条在途
-      // 按登记插入序轮转取（游标每轮前进一位），每次轮询核对一条。
-      var queue = [];
-      pendingReceipts.forEach(function (entry, opId) {
-        if ((typeof entry.sessionId === "string" ? entry.sessionId : "") === sid) queue.push(opId);
-      });
-      var receiptId = null;
-      if (queue.length > 0) {
-        var cursor = receiptCursorBySession.get(sid) ?? 0;
-        receiptId = queue[cursor % queue.length];
-        receiptCursorBySession.set(sid, (cursor + 1) % queue.length);
-      } else {
-        receiptCursorBySession.delete(sid);
-      }
-      var submission = { action: "state", sessionId: sid };
-      if (state.generation !== null) submission.generation = state.generation;
-      if (receiptId !== null) submission.operationId = receiptId;
-      // 读取处理自身异常（含 store 监听器抛错）在链末记录，不成为未处理的拒绝。
-      remote.state(submission).then(function (result) {
-        settle(index, sid, receiptId, result);
-      }, function () {
-        settle(index, sid, receiptId, undefined);
-      }).catch(function (error) {
-        if (typeof console !== "undefined" && console && typeof console.error === "function") {
-          console.error("[dsh-async-tools] ask state read handling failed", error);
-        }
-      });
-    });
-    function settle(index, sid, receiptId, result) {
-      if (life !== lifecycle) return;
-      results[index] = { sid: sid, result: result };
-      if (receiptId !== null && result && result.ok === true && result.value
-        && typeof result.value.receipt === "object" && result.value.receipt !== null) {
-        receipts.push({ sid: sid, opId: receiptId, receipt: result.value.receipt });
-      }
-      done += 1;
-      if (done < sessions.length) return;
-      // 帧整理在 try 之外求值（设计 §3.2 变更 12）：条目 getter 抛错时读取未应用、
-      // 回执也不吸收——下一次读取仍携带在途 operationId 重查。
-      const frames = collectFrames(results);
-      // 回执吸收不因读取处理抛错而跳过（监听器抛错时在途登记也照常撤销）。
-      try {
-        applyRead(seq, life, frames);
-      } finally {
-        absorbReceipts(receipts);
-      }
-    }
-  }
-
-  /** 发现读取的计数口径：非负安全整数。 */
-  function isDiscoverCount(value) {
-    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-  }
-
-  /** 记一次发现读取失败（退避刻度，设计 §4.3）：连续失败的首次尝试记下周期号，
-   * 退避间隔自它起算。 */
-  function noteDiscoverFailure() {
-    if (discoverFailures === 0) discoverStreakStart = discoverPolls;
-    discoverFailures += 1;
-  }
-
-  /** 发出本周期的发现读取（设计 §4.3，ASK-SESSION-DISCOVERY-022）。发现是辅助路径：
-   * 它的失败不打断同周期的会话域读取，也不进入会话帧的到齐计数。命名空间代理上
-   * 没有 discover 方法（挂载的描述符表不含它，或测试替身）按发现不可用计——不发
-   * 请求，也没有回执可记。调用同步抛错时请求从未发出：记一行诊断、计一次失败。 */
-  function pollDiscover(life) {
-    if (typeof remote.discover !== "function") {
-      noteDiscoverFailure();
-      return;
-    }
-    var request;
-    try {
-      request = remote.discover({ action: "discover" });
-    } catch (error) {
-      logAskHandling("ask discover read failed", error);
-      noteDiscoverFailure();
-      return;
-    }
-    Promise.resolve(request).then(function (result) {
-      applyDiscover(result, life);
-    }, function (error) {
-      applyDiscover(undefined, life, error);
-    }).catch(function (error) {
-      // 回执处理链自身异常：读取未应用、不计入失败——下一周期重试。
-      logAskHandling("ask discover handling failed", error);
-    });
-  }
-
-  /** 发现回执整理（设计 §4.3）：只有 ok:true 且 `sessions` 为合法数组才是成功帧
-   * ——每条目的 sessionId 须为非空字符串，waiting／lost 须为非负整数；其余（拒绝、
-   * 传输失败、载荷形状不明）一律失败帧，带上可记录的原因。回执里的两个计数本周期
-   * 不消费：客户端只用会话身份，题目与期限以会话域读取为准。 */
-  function collectDiscoverFrame(result, cause) {
-    if (readAskReceipt(result) !== "ok") {
-      return {
-        ok: false,
-        reason: cause !== undefined ? cause
-          : result !== null && typeof result === "object" && result.error !== undefined ? result.error : result
-      };
-    }
-    var sessions = result.value.sessions;
-    if (!Array.isArray(sessions)) {
-      return { ok: false, reason: new Error("discover receipt has no sessions array") };
-    }
-    var listed = [];
-    for (var i = 0; i < sessions.length; i += 1) {
-      var entry = sessions[i];
-      if (entry === null || typeof entry !== "object" || typeof entry.sessionId !== "string"
-        || entry.sessionId === "" || !isDiscoverCount(entry.waiting) || !isDiscoverCount(entry.lost)) {
-        return { ok: false, reason: new Error("discover receipt entry is malformed") };
-      }
-      listed.push(entry.sessionId);
-    }
-    return { ok: true, sessions: listed };
-  }
-
-  /** 发现回执落账（设计 §4.3，ASK-SESSION-DISCOVERY-022）。代数不符（关闭／重开／
-   * 卸载后到达）直接丢弃。失败帧——拒绝（含受限主体被拒）、传输失败、授权服务
-   * 缺席、载荷形状不明——不写任何会话分册、不移出任何会话，只记一行诊断并计退避：
-   * 移出只凭成功帧，「没有列出」必须是有权读取得出的结论。
-   *
-   * 成功帧：结果里的会话并入观察集（已在集内的不动）；本次没有列出、且不属于面板
-   * 与在途登记两个来源的会话进入延后移出集合，执行在 applyRead 的载体同步之后。
-   * 集合每次按最新成功帧整体重算——上一帧排定、这一帧又列出的会话不移出。这里不
-   * notify：观察集不是快照的一部分，界面只经会话帧的落账看到变化。 */
-  function applyDiscover(result, life, cause) {
-    if (life !== lifecycle) return;
-    var frame;
-    try {
-      frame = collectDiscoverFrame(result, cause);
-    } catch (error) {
-      frame = { ok: false, reason: error };
-    }
-    if (!frame.ok) {
-      logAskHandling("ask discover read failed", frame.reason);
-      noteDiscoverFailure();
-      return;
-    }
-    discoverFailures = 0;
-    var listed = new Set(frame.sessions);
-    listed.forEach(function (sessionId) { watchSessions.add(sessionId); });
-    retireAfterRead.clear();
-    watchSessions.forEach(function (sessionId) {
-      if (listed.has(sessionId) || panelSessions.has(sessionId) || receiptSessions.has(sessionId)) return;
-      retireAfterRead.add(sessionId);
-    });
-  }
-
-  /** 多会话读取帧整理（设计 §4.4「合并规则」）：不再「任一成功即成功」——每个会话
-   * 的帧各自成册，成功帧把 items／lost／serverNow／generation 读成普通值（getter
-   * 抛错在此处抛出、读取不应用），失败帧只记是否证实服务缺席（serviceGone 判据
-   * 沿用 error.code）。返回按观察序的 `[{sid, ok, gone, items, lost, serverNow,
-   * generation}]`，落账由 applyRead 逐会话进行。 */
-  function collectFrames(results) {
-    var frames = [];
-    for (var i = 0; i < results.length; i += 1) {
-      var entry = results[i];
-      if (entry === undefined) continue;
-      var result = entry.result;
-      if (result && result.ok === true && result.value !== null && typeof result.value === "object") {
-        frames.push({
-          sid: entry.sid, ok: true, gone: false,
-          items: Array.isArray(result.value.items) ? result.value.items : [],
-          lost: Array.isArray(result.value.lost) ? result.value.lost : [],
-          serverNow: result.value.serverNow,
-          generation: typeof result.value.generation === "string" ? result.value.generation : undefined
-        });
-        continue;
-      }
-      frames.push({
-        sid: entry.sid, ok: false,
-        gone: !!result && result.ok === false && result.error !== null
-          && typeof result.error === "object" && result.error.code === "gateway/invocation-unavailable"
-      });
-    }
-    return frames;
-  }
-
-  /** 条目归属会话（缺 sessionId 的条目按空串，与面板过滤同口径）。 */
-  function sessionOfItem(it) {
-    return typeof it.sessionId === "string" ? it.sessionId : "";
-  }
-
-  /** 点击时在窗批次集合（设计 §4.9；需求 4.3 行 516「当时尚未到期的批次」）：
-   * 按本会话最近成功帧的时钟基准判「未到期」（phase !== expired 且
-   * expiresAt > serverNow + (Date.now() − fetchedAt)），去重、排序，最多
-   * ASK_EXTEND_BATCH_LIMIT 个身份。客户端只按可携带集合延长，其余批次本次不延、
-   * 不额外提示（无批准文案）。 */
-  function extendBatchIdsAt(sessionId) {
-    var readState = state.readBySession[sessionId];
-    // 从未成功读取：没有可证的在窗集合，按旧行为交给服务端判定（不带 batchIds）。
-    if (readState === undefined || readState === null) return null;
-    var now = Date.now();
-    var serverNow = typeof readState.serverNow === "number" ? readState.serverNow : 0;
-    var fetchedAt = typeof readState.fetchedAt === "number" ? readState.fetchedAt : now;
-    var ids = new Set();
-    state.items.forEach(function (it) {
-      if (sessionOfItem(it) !== sessionId) return;
-      if (it.phase === "expired") return;
-      if (!(typeof it.expiresAt === "number" && it.expiresAt > serverNow + (now - fetchedAt))) return;
-      // 已答完、只等下一帧离场的题不算在等待（ASK-SESSION-DISCOVERY-022）。
-      if (isSettledQuestion(it)) return;
-      if (typeof it.batchId === "string" && it.batchId !== "") ids.add(it.batchId);
-    });
-    return Array.from(ids).sort().slice(0, ASK_EXTEND_BATCH_LIMIT);
-  }
-
-  /** 回执核对吸收（ASK-STALE-STATE-01；落账按设计 §4.5）：
-   * - accepted：撤销在途，清同键故障（动作结果已由服务端落账）；结局是送达
-   *   （delivered／late）时题级出确认行；结局是 gone（题已在他处落定——服务端
-   *   仍把该操作记为 accepted）时不出确认行，改与直接回执同款记入未送达名单，
-   *   他处的结算不归给本操作；加时的延长数为 0 时与直接回执同款显示 no-waiting 行
-   *   （ASK-ACTION-RECEIPT-022）；
-   * - rejected：撤销在途，落 rejected 故障——服务端只回终局状态、不带拒绝体，面板
-   *   按动作显示拒绝句、不附原因句；
-   * - undelivered：撤销在途，清同键故障；回执 outcome:'gone'＋undelivered 时记入
-   *   未送达名单（与直接回执同口径）；其余形态（服务端对确定没送达的迟到投递回
-   *   outcome:'failed'，或回执缺席）按没送达记丢失名单——与直接回执的 failed 同款，
-   *   题卡留在列表可重试（ASK-LATE-DELIVERY-RECEIPT-01）；
-   * - inflight（服务端仍占位）：在途保留，下一次读取继续核对；
-   * - unconfirmed：在途保留；仅当登记时刻已超受理窗（ASK_RECEIPT_TIMEOUT_MS——
-   *   此时服务端必不再受理该 ID）才转档：撤销在途、落 unconfirmed 故障（「无法
-   *   确认……」句＋刷新句），按钮恢复可由用户重试。先重查再判超时：单纯计时不转档。
-   * 不再在册的 opId（已被直接回执或转档处理）跳过；逐条承接——一条的通知抛错不
-   * 跳过其余条的落账。两种重查口径记入未送达名单后同样立即补读（与直接回执的
-   * gone 同款）：题卡随补读到的那一帧离场。 */
-  function absorbReceipts(receipts) {
-    var goneRecorded = false;
-    receipts.forEach(function (entry) {
-      try {
-        var pending = pendingReceipts.get(entry.opId);
-        if (pending === undefined) return;
-        var target = actionTargetOf(pending);
-        var receiptState = entry.receipt && typeof entry.receipt.state === "string"
-          ? entry.receipt.state : "unconfirmed";
-        if (receiptState === "accepted") {
-          var acceptedReceipt = entry.receipt.receipt;
-          if (pending.action !== "extend" && acceptedReceipt !== null
-            && typeof acceptedReceipt === "object" && acceptedReceipt.outcome === "gone") {
-            // 结局是 gone：这道题是他处落定的，本次提交没有记入。服务端的终局状态
-            // 虽为 accepted，面板不得出成功确认行（他处的结算不归给本操作）——与
-            // 直接回执同款记入未送达名单。
-            recordUndelivered(pending, pending.action);
-            clearPendingOp(entry.opId);
-            clearFaults(target);
-            notify();
-            goneRecorded = true;
-          } else if (pending.action !== "extend") {
-            // 重查证实已受理且结局是送达：与直接回执同款收尾（设计 §3.2）——题级出
-            // 确认行并在题卡离场前保持锁定。
-            settleQuestionSuccess(entry.opId, target, { ...pending, operationId: entry.opId });
-          } else {
-            // 加时：与直接回执同一结果（ASK-ACTION-RECEIPT-022）——重查证实的延长
-            // 数为 0（服务端契约 extended:0）时同样显示「本会话没有还在等待回答的
-            // 问题。」行，大于 0 才清行；回执不带延长数（形状不合）按已生效清行。
-            var extendedReceipt = entry.receipt.receipt;
-            var extendedCount = extendedReceipt !== null && typeof extendedReceipt === "object"
-              ? extendedReceipt.extended : undefined;
-            clearPendingOp(entry.opId);
-            if (Number.isSafeInteger(extendedCount) && extendedCount === 0) {
-              recordFault(target, { kind: "no-waiting" });
-            } else {
-              clearFaults(target);
-            }
-            notify();
-          }
-        } else if (receiptState === "rejected") {
-          recordFault(target, { kind: "rejected" });
-          clearPendingOp(entry.opId);
-        } else if (receiptState === "undelivered") {
-          var receipt = entry.receipt.receipt;
-          if (receipt && typeof receipt === "object" && receipt.outcome === "gone"
-            && receipt.undelivered === true) {
-            recordUndelivered(pending, pending.action);
-            goneRecorded = true;
-          } else if (pending.action !== "extend") {
-            // 未送达且没有 gone 标记：按没送达的答案记名单（与直接回执的 failed 同款）。
-            recordLost(pending, pending.action);
-          }
-          clearPendingOp(entry.opId);
-          clearFaults(target);
-        } else if (receiptState === "unconfirmed"
-          && entry.receipt.receipt !== null && typeof entry.receipt.receipt === "object"
-          && entry.receipt.receipt.outcome === "unconfirmed") {
-          // 服务端终局（直接回执丢失后经只读重查得到）：删在途、写同四元组
-          // unconfirmed 故障；与直接回执同款不保持锁定——服务端不再接受该题重投。
-          if (transferPendingToFault(entry.opId, false)) {
-            persistAskState();
-            notify();
-          }
-        } else if (receiptState === "unconfirmed"
-          && Date.now() - pending.at > ASK_RECEIPT_TIMEOUT_MS) {
-          // 通用未确认（没有终局标记）：转档（设计 §4.2）：删在途、写同四元组
-          // unconfirmed 故障（带 operationId）、重算索引；一次落盘后通知一次。
-          if (transferPendingToFault(entry.opId, true)) {
-            persistAskState();
-            notify();
-          }
-        }
-      } catch (error) {
-        logAskHandling("ask receipt handling failed", error);
-      }
-    });
-    // gone 后立即补读：这一帧的列表还带着那道题，补读到的下一帧才让它离场。
-    if (goneRecorded) {
-      try {
-        poll();
-      } catch (error) {
-        logAskHandling("ask receipt handling failed", error);
-      }
-    }
-  }
-
-  /** 读取／动作回执处理自身异常的链末记录（含 store 监听器抛错）：只记录、不抛出，
-   * 不成为未处理的拒绝。 */
-  function logAskHandling(label, error) {
-    if (typeof console !== "undefined" && console && typeof console.error === "function") {
-      console.error("[dsh-async-tools] " + label, error);
-    }
-  }
-
-  /** 状态回执的代数检查与**按会话落账**（设计 §4.3 代数；§4.4 合并规则，
-   * ASK-STALE-STATE-01）：旧代（关闭／重开／卸载后到达）与同代内乱序的较旧回执
-   * 直接丢弃——成功不写 items／readBySession，失败也不立 readFailedBySession（迟到
-   * 失败同样不得污染新生命周期）；动作故障与丢失／未送达名单不在此路径。
-   *
-   * 落账逐会话进行，一个会话的帧只改写该会话自己的分册：
-   * - ok:true → readBySession[sid] 更新、readFailedBySession[sid] 与
-   *   retryArmedBySession[sid] 清除、该会话条目以本帧为准替换（册标 fresh）、
-   *   已见／已播／收起快照按该会话在场批次计算；
-   * - 失败 → readFailedBySession[sid] = true、retryArmedBySession[sid]（定时器在册
-   *   且该会话在观察集时为真）；该会话的条目保留（册标 stale:true，条目引用不变）、
-   *   serverNow／fetchedAt 沿用自己上一成功帧、已见与已播集合不动；
-   * - 全部在途帧都是 gateway/invocation-unavailable → 服务缺席档（设计 §4.3
-   *   ask.unavailable 三分支）：serviceGone、readFailedBySession 整体清空（与
-   *   ask.stateFailed 互斥）、载体不动；任一帧 ok 即退出该档；
-   * - 发现会话的移出（ASK-SESSION-DISCOVERY-022）只在有成功帧的落账路径执行，排在
-   *   载体同步之后；全部失败与服务缺席两条提前返回的路径把它顺延到下一次有效落账。
-   * @param {number} seq - 本次读取序号。
-   * @param {number} life - 发起时的生命周期代数。
-   * @param {Array} frames - collectFrames 结果（按观察序）。 */
-  function applyRead(seq, life, frames) {
-    if (life !== lifecycle || seq <= appliedReadSeq) return;
-    appliedReadSeq = seq;
-    var timerRunning = timer !== null;
-    var gone = frames.length > 0 && frames.every(function (frame) {
-      return frame.ok === false && frame.gone === true;
-    });
-    if (gone) {
-      state.serviceGone = true;
-      state.readFailedBySession = {};
-      var retryGone = {};
-      frames.forEach(function (frame) {
-        if (timerRunning && watchSessions.has(frame.sid)) retryGone[frame.sid] = true;
-      });
-      state.retryArmedBySession = retryGone;
-      notify();
-      return;
-    }
-    state.serviceGone = false;
-    var nextRead = Object.assign({}, state.readBySession);
-    var nextFailed = Object.assign({}, state.readFailedBySession);
-    var nextRetry = Object.assign({}, state.retryArmedBySession);
-    var touched = [];
-    var fetchedAt = Date.now();
-    frames.forEach(function (frame) {
-      if (frame.ok) {
-        nextRead[frame.sid] = { fetchedAt: fetchedAt, serverNow: frame.serverNow };
-        delete nextFailed[frame.sid];
-        delete nextRetry[frame.sid];
-        touched.push(frame);
-        return;
-      }
-      nextFailed[frame.sid] = true;
-      if (timerRunning && watchSessions.has(frame.sid)) nextRetry[frame.sid] = true;
-      else delete nextRetry[frame.sid];
-    });
-    state.readBySession = nextRead;
-    state.readFailedBySession = nextFailed;
-    state.retryArmedBySession = nextRetry;
-    var failedSids = new Set();
-    frames.forEach(function (frame) { if (frame.ok === false) failedSids.add(frame.sid); });
-    // 全部失败：条目、已见、已播、收起、草稿都不动（读取失败不按空名单清任何
-    // 会话的缓存）；失败会话的载体立即撤下（不走延迟窗口）。
-    if (touched.length === 0) {
-      markStaleLedgers(failedSids);
-      syncCarriers(new Map(), new Map());
-      notify();
-      return;
-    }
-    // 撤下分档判据「面板当时打开」按**上一帧**在场批次算（设计 §4.3）：清空式
-    // 成功读取（新帧无题）发生时面板正开着——空态收尾（ask.empty）需要延迟
-    // 窗口；新帧批次算的是撤下后的世界，不能当判据。按会话取各册更新前的批次。
-    var prevBatchesBySession = new Map();
-    ledgers.forEach(function (entry, sid0) {
-      var set = new Set();
-      entry.items.forEach(function (it) { set.add(it.batchId); });
-      prevBatchesBySession.set(sid0, set);
-    });
-    // 失败会话的册标 stale（条目引用不变，view 只在翻转时重算）；成功会话在下方替换。
-    markStaleLedgers(failedSids);
-    var generation;
-    for (var gi = 0; gi < touched.length; gi += 1) {
-      if (touched[gi].generation !== undefined) { generation = touched[gi].generation; break; }
-    }
-    // 读这一帧之前已知的服务代（首读前是页签记录里的代）：判「服务代变化」用。
-    var previousGeneration = recordGeneration;
-    if (generation !== undefined) state.generation = generation;
-    // 新服务代丢弃旧记录（ASK-COLLAPSE-DRAFT-01，设计 §4.3）：记录带的服务代与
-    // 当前读到的代不一致 → 草稿/选中项/收起/已见整体丢弃（新代不复活旧代状态，
-    // 也不把旧代草稿误挂到同号新批）；记录无代（旧会话或替身环境）视同相容。
-    // 记录代用独立变量 `recordGeneration`（首读前落盘可能已发生，记录/快照不可
-    // 依赖），只在首个带代读取判一次；此后写新代。这段只管记录里的草稿类字段——
-    // 在途登记的代变化判定在下面按条目逐条收集（§4.7），不依赖本分支。
-    if (generation !== undefined) {
-      if (!generationChecked) {
-        if (recordGeneration !== null && recordGeneration !== generation) {
-          collapsedBatches.clear();
-          seenBatchesBySession.clear();
-          seenBatchesSeededBySession.clear();
-          draftsByIdentity.clear();
-          persistAskState();
-        }
-        generationChecked = true;
-      }
-      recordGeneration = generation;
-    }
-    // 在途登记的服务代变化（设计 §4.7）：每次带代读取按条目自带代与本次代逐条
-    // 比较，**只收集**要转的条目（`generation === null` 的条目不转、交重查判）；
-    // 帧末统一批量转档——此处不改集合，不在 applyRead 中途 notify。
-    var transferOps = [];
-    if (generation !== undefined) {
-      pendingReceipts.forEach(function (entry, opId) {
-        if (entry.generation !== null && entry.generation !== undefined
-          && entry.generation !== generation) {
-          transferOps.push(opId);
-        }
-      });
-    }
-    // 服务代变化时已转档的未确认故障去掉锁定（设计 §3.4、§4.7）：锁定的前提是这次
-    // 操作可能已经生效、等重查核实；换代后旧代操作不再被受理，重查不会再有结果——
-    // 与上面在途登记遇换代就解锁同一口径，行与「知道了」保留。读这一帧之前不知道
-    // 服务代（记录无代：旧记录或替身环境）时无从判断，保持锁定。帧末执行。
-    var unlockTransferred = generation !== undefined && previousGeneration !== null
-      && previousGeneration !== generation;
-    // 粘性观察（设计 §4.3）：帧内出现的会话进入观察集——即使面板已切走，该会话
-    // 的题目/名单仍继续轮询（迟到面貌与徽标不丢）。
-    touched.forEach(function (frame) {
-      frame.items.forEach(function (it) {
-        if (it && typeof it.sessionId === "string" && it.sessionId !== "") watchSessions.add(it.sessionId);
-      });
-    });
-    state.takeoverConfirmed = true;
-    // 新题识别与播报（ASK-ANNOUNCE-01，按会话分册）：只对本次成功读取的会话算
-    // 「本帧 − 该会话已播集合」的差集；差集非空才生成该会话的新 announce（同帧
-    // 重复轮询差集为空 → 引用不变 → DOM 文本不变，读屏只读变化）；随后该会话
-    // 已播集合裁剪到当前集合（有界）。失败会话的集合不动、差集不算——恢复后
-    // 只播断线期间新增。文案只含数量、在播报时刻按生效 uiLang 冻结。
-    var askT = askTranslator(state.uiLang, localeService);
-    var nextAnnounce = state.announceBySession;
-    var announceChanged = false;
-    var seenChanged = false;
-    var expanded = false;
-    touched.forEach(function (frame) {
-      // 播报只对本生命周期挂载过面板的会话结算（设计 §4.3，ASK-SESSION-DISCOVERY-022）：
-      // 发现并入的会话在后台读取时不播报、也不记已播集合——需求 §4.2 只对正在查看
-      // 的会话播报；用户进入时该会话按首查口径播报一次当时全部待答题。
-      if (!panelSessions.has(frame.sid)) return;
-      var announced = announcedKeysBySession.get(frame.sid);
-      if (announced === undefined) announced = new Set();
-      var currentKeys = new Set();
-      var freshKeys = [];
-      frame.items.forEach(function (it) {
-        if (!it || typeof it !== "object") return;
-        var key = it.batchId + "/" + it.questionId;
-        currentKeys.add(key);
-        if (!announced.has(key)) freshKeys.push(key);
-      });
-      if (freshKeys.length > 0) {
-        announceSeq += 1;
-        nextAnnounce = Object.assign({}, nextAnnounce);
-        nextAnnounce[frame.sid] = {
-          text: askT(freshKeys.length === 1 ? "ask.announceOne" : "ask.announce")
-            .replace("{题数}", String(freshKeys.length)),
-          seq: announceSeq
-        };
-        announceChanged = true;
-      }
-      announcedKeysBySession.set(frame.sid, currentKeys);
-    });
-    if (announceChanged) state.announceBySession = nextAnnounce;
-    // 条目分册：成功会话以本帧为准替换（fresh）。失败会话的册已在上方标 stale。
-    touched.forEach(function (frame) {
-      ledgers.set(frame.sid, { items: frame.items, stale: false, view: frame.items });
-    });
-    rebuildItems();
-    // 已见批次与自动展开（设计 §4.3／§4.4）：按该会话本次成功帧的在场批次算；
-    // 该会话首次成功读取（本生命周期）只播种该会话的批次（刷新/重连读到同一
-    // 批题仍收起，需求 §4.2 恢复行），此后该会话新出现的批次解除收起（新批次
-    // 不继承，§4.2）——合并一次、不抢焦点；随后该会话已见集合裁剪到当前批次。
-    var batchesBySession = new Map();
-    touched.forEach(function (frame) {
-      var batches = new Set();
-      frame.items.forEach(function (it) {
-        if (it && typeof it === "object") batches.add(it.batchId);
-      });
-      batchesBySession.set(frame.sid, batches);
-      var seen = seenBatchesBySession.get(frame.sid);
-      if (seen === undefined) { seen = new Set(); seenBatchesBySession.set(frame.sid, seen); }
-      if (!seenBatchesSeededBySession.has(frame.sid)) {
-        batches.forEach(function (b) { seen.add(b); });
-        seenBatchesSeededBySession.add(frame.sid);
-        seenChanged = true;
-        return;
-      }
-      var freshBatches = new Set();
-      batches.forEach(function (b) { if (!seen.has(b)) freshBatches.add(b); });
-      if (freshBatches.size > 0) {
-        freshBatches.forEach(function (b) {
-          seen.add(b);
-          collapsedBatches.delete(b);
-        });
-        expanded = true;
-      }
-      var prunedSeen = false;
-      Array.from(seen).forEach(function (b) {
-        if (!batches.has(b)) { seen.delete(b); prunedSeen = true; }
-      });
-      if (freshBatches.size > 0 || prunedSeen) seenChanged = true;
-    });
-    // 载体同步（设计 §4.3／§4.4）：只由本次成功帧的在场批次驱动每会话面貌计算
-    // 发布/撤下；失败会话不在 batchesBySession 内——不进目标集合，立即撤下。
-    // 撤下分档用上一帧批次判「面板当时打开」。
-    syncCarriers(batchesBySession, prevBatchesBySession);
-    lastCarrierFrames = { batches: batchesBySession };
-    // 发现会话的移出（设计 §4.3，ASK-SESSION-DISCOVERY-022）：延后到这里的会话帧
-    // 已落账、载体已同步——移出的会话删分册并立即撤载体，不留「分册已删、载体
-    // 仍在」的中间态；它离场的批次与草稿在紧随的修剪里同一帧清理，连同它退出的
-    // 已见集合一起落盘。
-    var retiredDiscovered = retireAfterRead.size > 0 && retireDiscoveredSessions(batchesBySession);
-    // 收起集合与草稿按**各会话自己的册**修剪（设计 §4.4）：失败会话的批次仍在
-    // 它自己的册里，不会被其他会话的成功帧「证伪」；成功会话离场的批次与从记录
-    // 恢复却从未出现在任何册里的离场键即时清理，防无界增长。草稿键带三段身份
-    //（会话／批次／题），按键里的会话取对应册——不能按全册批次并集判：两个会话
-    // 同批号时，S1 成功离场而 S2 仍在场，S1 的旧草稿仍会被并集「保」下来（设计
-    // §4.4「修剪只在该会话自己的成功帧上进行」）。收起集合的键只有批次身份，
-    // 仍按全册并集判——任一会话的册仍在场就不算离场。放在载体同步**之后**：
-    // 撤下分档判据须用修剪前集合（全收起面板在批次全部离场的帧，收起键尚未被
-    // 清，「当时收起→立即撤下」判得准）。有删除时同步写回。
-    var presentBatchIds = new Set();
-    var batchesByLedger = new Map();
-    ledgers.forEach(function (entry, sid) {
-      var batchSet = new Set();
-      entry.items.forEach(function (it) {
-        presentBatchIds.add(it.batchId);
-        batchSet.add(it.batchId);
-      });
-      batchesByLedger.set(sid, batchSet);
-    });
-    var prunedCollapsed = false;
-    collapsedBatches.forEach(function (b) {
-      if (!presentBatchIds.has(b)) { collapsedBatches.delete(b); prunedCollapsed = true; }
-    });
-    var prunedDrafts = false;
-    Array.from(draftsByIdentity.keys()).forEach(function (key) {
-      var parts = key.split("\u0000");
-      if (parts.length !== 3) return;
-      var ownBatches = batchesByLedger.get(parts[0]);
-      if (ownBatches === undefined || !ownBatches.has(parts[1])) {
-        draftsByIdentity.delete(key);
-        prunedDrafts = true;
-      }
-    });
-    // 在途登记的服务代变化 → 帧末批量转档（设计 §4.7）：收集到的条目在此逐条转移
-    //（内部只改集合、重算索引，不通知不落盘）；随后与已见/收起/草稿修剪合并为
-    // 一次落盘，末次 notify 发布整帧最终快照。放在 rebuildItems 之后，故障行的
-    // 重试判据（§6.3）按本帧新题集计算。
-    var transferredFaults = false;
-    for (var ti = 0; ti < transferOps.length; ti += 1) {
-      if (transferPendingToFault(transferOps[ti])) transferredFaults = true;
-    }
-    if (unlockTransferred && unlockTransferredFaults()) transferredFaults = true;
-    // 成功后保持锁定的登记随题目离场回收（ASK-ACTION-FEEDBACK-01 设计 §3.4）；需刷新
-    // 拒绝的重试句要等本会话读取核实后才附（设计 §3.2）——本帧成功的会话即算核实。
-    if (retireSettledReceipts()) transferredFaults = true;
-    if (settleRefreshFaults(touched)) transferredFaults = true;
-    if (seenChanged || prunedCollapsed || prunedDrafts || transferredFaults || retiredDiscovered) persistAskState();
-    // 收起快照：成功会话按本帧批次重算（自动展开与修剪都可能已改变收起集合）；
-    // 无批次的会话不立新快照——沿用上一帧用户选择：空态收尾与离场提示／结果行
-    // 出现时不得把已收起的面板自行展开；空集「全收起」恒真的退化值也不立。
-    // 失败会话沿用上一帧快照（设计 §4.4「不动」）。
-    var collapsedSnapshot = Object.assign({}, state.panelCollapsedBySession);
-    batchesBySession.forEach(function (set, sid3) {
-      if (set.size === 0) return;
-      var allCollapsed = true;
-      set.forEach(function (batchId) {
-        if (!collapsedBatches.has(batchId)) allCollapsed = false;
-      });
-      collapsedSnapshot[sid3] = allCollapsed;
-    });
-    state.panelCollapsedBySession = collapsedSnapshot;
-    touched.forEach(function (frame) { absorbServerLost(frame.lost); });
-    notify();
-  }
-
-  /** 需刷新拒绝后的补读核实（设计 §3.2）：本帧读取成功的会话，其带 refresh 标记的
-   *  故障去掉标记——行随后才附重试句。返回是否有变化（调用方随后落盘）。 */
-  function settleRefreshFaults(touchedFrames) {
-    if (touchedFrames.length === 0) return false;
-    var verified = new Set(touchedFrames.map(function (frame) { return frame.sid; }));
-    var changed = false;
-    state.actionFaults = state.actionFaults.map(function (fault) {
-      if (fault.refresh !== true || !verified.has(fault.sessionId)) return fault;
-      changed = true;
-      return { ...fault, refresh: false };
-    });
-    return changed;
-  }
-
-  /** 把本次失败会话的册标 stale（设计 §4.4：条目保留并带 stale:true，view 只在
-   * 翻转时重算——条目对象沿用上一帧，React 不重挂、草稿与 attempted 不丢）。
-   * 只对本次失败且已有册的会话生效；调用后需 rebuildItems()。 */
-  function markStaleLedgers(failedSids) {
-    ledgers.forEach(function (entry, sid) {
-      if (entry.stale || !failedSids.has(sid)) return;
-      ledgers.set(sid, { items: entry.items, stale: true, view: ledgerView(entry.items, true) });
-    });
-    rebuildItems();
-  }
-
-  function onVisibility() {
-    if (document.visibilityState !== "visible") {
-      // 隐藏期间不保留显示定时器（浏览器会挂起页面定时器）；恢复可见时重新瞄准。
-      clearDisplayTimer();
-      return;
-    }
-    if (!state.enabled) return;
-    // 恢复可见即刻**本地**重算（需求 §4.2「展示真实期限和剩余时间」）：倒计时文本按
-    // `Date.now() + skew` 现算，同步 `notify()` 让首帧就是当前剩余——不等 `poll()`
-    // 的往返（宿主忙时往返可达秒级，旧值会闪现）。隐藏期间浏览器会挂起/节流页面
-    // 定时器（平台行为，页面不可见时无观察者）；恢复可见的这条本地重算保证读数
-    // 永远从当前时刻起算，不存在累积漂移或旧值滞留。
-    notify();
-    poll();
-  }
-
-  var unsubscribe = scope.subscribe(function () { applyConfig(readConfig()); notify(); });
-  applyConfig(readConfig());
-  // auto 档跟随宿主语言——订阅 locale 读取侧（revision 推进
-  // 驱动重渲：语言切换与词典注册都会推）。只读不写（不调 setLocale）。
-  var localeService = ctx.locale !== undefined && ctx.locale !== null
-    && typeof ctx.locale.subscribe === "function"
-    ? ctx.locale
-    : null;
-  var unsubscribeLocale = localeService === null
-    ? null
-    : localeService.subscribe(function () { notify(); });
-  // headless 守卫：无 DOM 的装载环境（单测/SSR）不挂可见性监听（轮询启用仍由开关承担）。
-  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-
-  /** 题级动作（answer／ignore）的共同执行体（ASK-SYNC-THROW-01：套用 extendSession
-   * 的 guarded 结构，设计 §4.6）。回执分档：
-   * - 成功（delivered／late）：撤销在途、清同一道题全部动作的故障与丢失／未送达
-   *   名单行、登记确认行（题卡离场前保持锁定）、补读；
-   * - 明确拒绝（可证写前拒绝）：落 rejected 故障（带 message／reasonKey）、撤销在途、
-   *   立即解锁。代失配同属明确拒绝——服务已换代、动作未执行，行只有事实句，复查
-   *   协商新代并证实题目仍在后才附重试句；
-   * - 未收到确认（空回执／传输拒绝／载荷形状无效／处理链自身异常）：在途保留（按钮
-   *   继续锁）、不落故障、补读只读核对；满提示时点出行，登记超过受理窗且重查仍
-   *   不明才转档为未确认故障；链末各步各自保护；
-   * - 请求未发出（RPC 调用同步抛错）：撤销在途、落 not-sent 故障（显示行 852／853
-   *   事实句，可安全重试时附重试句并带「知道了」）、补读；不向调用方（按钮 onClick）抛出。
-   * failed（迟到注入没送达）记丢失名单；gone（这道题本次提交没有记入——带
-   * undelivered 是记录缺席，不带是题已在他处落定）记未送达名单。两种名单都清同键
-   * 故障，行留到用户点「知道了」，或同一道题后来成功时由成功结果替换；gone 后
-   * 补读，仍在列表里的题卡随这一帧离场。
-   * @param {string} method - RPC 方法名＝故障键的动作段（'answer'｜'ignore'）。
-   * @param {object} item - 目标题（会话／批次／题身份与题干）。
-   * @param {object} payloadExtra - answer 的 selected／custom；ignore 为空对象。
-   * @param {Function} onDone - 收尾回调，恰一次。 */
-  function submitQuestionAction(method, item, payloadExtra, onDone) {
-    if (remote === undefined) { onDone(false); return; }
-    var sid = typeof item.sessionId === "string" ? item.sessionId : null;
-    var target = { sessionId: sid, action: method, batchId: item.batchId, questionId: item.questionId };
-    var label = "ask " + method + " handling failed";
-    // 收尾回调恰一次（§4.3）：任何出口都回调一次；重复不发生。
-    var settled = false;
-    var release = function (ok) {
-      if (settled) return;
-      settled = true;
-      onDone(ok);
-    };
-    var report = function (failure) { logAskHandling(label, failure); };
-    var guarded = function (step) {
-      try {
-        step();
-      } catch (failure) {
-        report(failure);
-      }
-    };
-    // 操作 envelope（ASK-STALE-STATE-01，设计 §4.3）：在途登记带题身份与题干
-    //（设计 §4.5——回执重查落账要用）。登记即通知：按钮的锁定与等待反馈读模型发布
-    // 的在途索引，往返期不靠题卡内的忙位。
-    var operationId = newOperationId(state.generation);
-    registerPending(operationId, {
-      action: method, sessionId: sid, batchId: item.batchId, questionId: item.questionId,
-      question: item.question, at: Date.now(), generation: state.generation
-    });
-    var clearPending = function () { clearPendingOp(operationId); };
-    var markNotSent = function () { recordFault(target, { kind: "not-sent" }); };
-    // 没有有效确认（封套不明、代失配拒绝之外的可证写前拒绝、RPC 拒绝、回执处理
-    // 自身异常）都不立即出行：在途登记保留，等待反馈按两个显示时点出现，结果
-    // 只凭绑定本操作的回执或只读核对（ASK-ACTION-FEEDBACK-01 设计 §3.1）。
-    try {
-      remote[method]({
-        action: method,
-        sessionId: typeof item.sessionId === "string" ? item.sessionId : "",
-        operationId: operationId,
-        generation: state.generation === null ? undefined : state.generation,
-        batchId: item.batchId,
-        questionId: item.questionId,
-        ...payloadExtra
-      })
-        .then(function (result) {
-          // 封套与载荷先行（§4.3，RPC-SHAPE/R-02）：只有合法的 ok:true／可证写前
-          // 拒绝才谈业务判读；其余＝无有效确认——不断定执行与否，不读缺席字段。
-          var envelope = readAskReceipt(result);
-          if (envelope === "unconfirmed") {
-            poll();
-            release(false);
-            return;
-          }
-          if (envelope === "rejected") {
-            // 先记故障、后撤销在途：两步各自通知，监听器抛错时结果行已在，在途
-            // 留待下一次读取的重查回执收尾，不丢结果。
-            if (result.error.code === "async-tools/stale-generation") {
-              // 代失配（ASK-STALE-STATE-01）：服务已换代，动作未执行——落明确拒绝档
-              //（立即解锁），行只有事实句；复查协商新代并证实题目仍在后才附重试句
-              //（设计 §3.2）。
-              recordFault(target, { kind: "rejected", refresh: true });
-              clearPending();
-              poll();
-              release(false);
-              return;
-            }
-            // 回执 error 按 gateway 契约携带 {code,message,details}：details.reasonKey
-            // 供面板按 uiLang 翻译本包已知原因；未知或无键的原因保留服务端原文
-            //（reasonText）。重查 rejected 走 absorbReceipts，不带这两个字段。
-            recordFault(target, { kind: "rejected", ...rejectionReasonOf(result) });
-            clearPending();
-            release(false);
-            return;
-          }
-          var outcome = result.value !== undefined && result.value !== null ? result.value.outcome : undefined;
-          // 服务端明确回「接受未知」（迟到投递抛错后收件箱既不能证明送达也不能证明
-          // 拒收）：服务端已按终局落定，客户端立即结清在途、落同键未确认故障行
-          //（可关闭），不补读、不派生核对行、不持续重查；重试只会得到记录缺席。
-          if (outcome === "unconfirmed") {
-            guarded(function () {
-              if (transferPendingToFault(operationId, false)) {
-                persistAskState();
-                notify();
-              }
-            });
-            guarded(function () { release(false); });
-            return;
-          }
-          // 载荷形状：outcome ∈ delivered／late／gone／failed；其余＝无有效确认——
-          // 保留在途、立即刷新，不按失败路径清在途。
-          if (outcome !== "delivered" && outcome !== "late"
-            && outcome !== "gone" && outcome !== "failed") {
-            poll();
-            release(false);
-            return;
-          }
-          if (outcome !== "delivered" && outcome !== "late") {
-            // 两种失败都进名单而非故障：failed 形态题目回滚 open 待重投
-            // （ASK-LATE-FAILED-RETRY，需求 §4.4）。gone 是这道题本次提交没有记入的
-            // 可靠结果（需求 4.2.5）：等待提示到此为止，面板给出结果行并播报，不只是
-            // 把提示撤掉。带 undelivered 是批次或题记录缺席（清扫、结清出列、交还）；
-            // 不带是题已在他处落定（另一页签已答或已标不答）。两者对用户是同一件事
-            // ——这道题已无法在面板里处理，都记入未送达名单；他处的结算不归给本
-            // 操作，不登记成功确认行。
-            // 先记名单、后撤销在途：两步各自通知，监听器抛错时名单行已在。
-            if (outcome === "failed") recordLost(item, method);
-            if (outcome === "gone") recordUndelivered(item, method);
-            clearPending();
-            clearFaults(target);
-            release(false);
-            // 题已不可作答：立即补读，仍在列表里的题卡随这一帧离场。
-            if (outcome === "gone") poll();
-            return;
-          }
-          // 成功：撤销在途、清同一道题全部动作的故障（rejected／unconfirmed／not-sent
-          // 都由同题的下一次成功清除）、登记确认行——题卡离场前保持锁定（设计 §3.2、
-          // §3.4）。
-          settleQuestionSuccess(operationId, target, {
-            action: method, sessionId: sid, batchId: item.batchId, questionId: item.questionId,
-            question: item.question, operationId: operationId
-          });
-          release(true);
-          poll();
-        }, function () {
-          // RPC 拒绝＝没有确认（服务端可能已执行、只是响应丢失）：在途保留、补读核对，
-          // 等待反馈到点自然出现。
-          poll();
-          release(false);
-        })
-        .catch(function (error) {
-          // 动作链末端的回退处理（§4.3）：回执处理或其后续（记名单／轮询／onDone
-          // 自身抛错）自身异常不悬置 busy——记日志、按「没有确认」收尾（在途保留），
-          // 各步各自保护。
-          report(error);
-          guarded(poll);
-          guarded(function () { release(false); });
-        });
-    } catch (error) {
-      // RPC 调用本身同步抛错（方法已撤下或替身直接抛错／返回值无 then）：请求从未
-      // 发出——撤销在途（不留给后续 state 读取核对）、按 not-sent 档收尾（行
-      // 852／853 事实句，可安全重试时附重试句并带「知道了」）；收尾自身出错同样只
-      // 记录，不向调用方抛出。
-      report(error);
-      guarded(clearPending);
-      guarded(markNotSent);
-      guarded(poll);
-      guarded(function () { release(false); });
-    }
-  }
-
-  var actions = {
-    /** 面板会话登记（设计 §4.3 会话域 state）：挂载面板的会话进入观察集，poll
-     * 按 it 发起会话域读取。幂等（Set），渲染期调用安全（只动集合不动 state）。
-     * 面板来源先记入 panelSessions 再查观察集——经发现或记录已在观察集内的会话
-     * 同样算挂载过面板（移出与播报都以它为准，ASK-SESSION-DISCOVERY-022）。 */
-    notePanelSession: function (sessionId) {
-      if (typeof sessionId !== "string" || sessionId === "") return;
-      panelSessions.add(sessionId);
-      if (watchSessions.has(sessionId)) return;
-      watchSessions.add(sessionId);
-      // 首个会话进入观察集时补一次读取（开关已开但此前无从发起的间隙）。读取
-      // 处理同步抛错只记录，不向面板挂载处抛出。
-      if (state.enabled && timer !== null) {
-        try {
-          poll();
-        } catch (error) {
-          if (typeof console !== "undefined" && console && typeof console.error === "function") {
-            console.error("[dsh-async-tools] ask state read handling failed", error);
-          }
-        }
+  const actions = {
+    draftOf(item) { return sessions.get(item.sessionId)?.drafts.get(askKey(item)); },
+    noteDraft(item, changes) {
+      const s = sessions.get(item.sessionId);
+      if (s && current(s) && s.frame?.items.includes(item)) {
+        s.drafts.set(askKey(item), { ...actions.draftOf(item), ...changes });
+        const failed = !!s.storageFailed;
+        saveAsk(s);
+        if (failed !== s.storageFailed) notify();
       }
     },
-    /** 只读：观察集首个会话 id（无则 null）——服务状态探测取真实会话身份用
-     *（设计 §4.3 会话域 envelope；Set 迭代序＝登记序）。 */
-    firstWatchedSession: function () {
-      var first = watchSessions.values().next();
-      return first.done ? null : first.value;
+    answer(item, selected, custom, done) {
+      try { issue(sessions.get(item.sessionId), 'answer', item, { selected: selected.map(i => i + 1).sort((a,b) => a-b),
+        ...(custom !== undefined && { custom }) }); } finally { done(); }
     },
-    answer: function (item, selected, custom, onDone) {
-      submitQuestionAction("answer", item, { selected: selected, custom: custom }, onDone);
+    ignore(item, done) { try { issue(sessions.get(item.sessionId), 'ignore', item); } finally { done(); } },
+    extend(s) { issue(s, 'extend'); },
+    autoExtend(s, item) { issue(s, 'autoExtend', item); },
+    toggle(s) {
+      s.open = !s.open;
+      s.collapsed = !s.open;
+      if (!s.open) { s.editing = null; releaseAskFocus(s); if (s.arrival) s.arrival.blocked = true; }
+      if (s.open) {
+        for (const item of s.frame?.items || []) if (item.phase === 'expired') s.lateOpen.add(item.batchId);
+        refresh(s);
+      }
+      saveAsk(s); notify();
     },
-    ignore: function (item, onDone) {
-      submitQuestionAction("ignore", item, {}, onDone);
+    deleteDraft(s, key, draft) {
+      if (!current(s) || !s.mounted || s.stale || s.offline || s.drafts.get(key) !== draft
+        || !askDetachedDrafts(s).some(([id]) => id === key)) return;
+      s.drafts.delete(key);
+      if (!askHasContent(s)) s.open = false;
+      saveAsk(s); notify();
     },
-    /** 需求 §4.3：组级延长——回执 {extended:n}；成功后立即补一次轮询（新期限经
-     * serverNow 校准显示，本地不猜）。失败按失败三分：明确拒绝（rejected 故障）≠
-     * 未收到确认（unconfirmed 故障——可能已生效）。两条失败路径都立即 poll() 复查
-     * 真实期限——用户据刷新后的剩余时间决定是否再点（每次点击继续累加，不伪幂等）。
-     * 成功回执的 `extended` 只读一次成普通值，判读与「无在窗批」组装用同一读值。
-     * RPC 调用本身同步抛错（方法已撤下或替身直接抛错）时请求从未发出：按 not-sent
-     * 故障收尾（在途登记撤销、按行 852／853 显示事实句与可重试句），不向调用方抛出（Promise 拒绝时请求
-     * 可能已送达，登记保留）。在途期间「增加等待时间」由 pendingExtendBySession
-     * 锁住（设计 §4.5），不重复加时；转档后保持锁定的未确认加时（设计 §3.4）同样
-     * 不发新请求——这次加时可能已经生效。 */
-    extendSession: function (sessionId, onDone) {
-      if (remote === undefined) { if (onDone) onDone(false); return; }
-      var sid = typeof sessionId === "string" ? sessionId : "";
-      var target = {
-        sessionId: typeof sessionId === "string" ? sessionId : null,
-        action: "extend", batchId: null, questionId: null
-      };
-      // 转档后保持锁定的未确认加时未解除前不发请求（判据先于下方的结果行撤除，
-      // 否则这一步会先把锁定故障清掉）；「知道了」只收起提示行、锁继续约束点击时
-      // 在等待的同一批批次（ASK-ACTION-RECEIPT-022）：这些批次有一个仍在等待，
-      // 再点就只重新显示原因行、不发请求；都不再等待时解除锁定，按本次点击继续。
-      var clickedBatchIds = extendBatchIdsAt(sid);
-      var extendLockFault = state.actionFaults.find(function (fault) {
-        return fault.action === "extend" && fault.locked === true
-          && (typeof fault.sessionId === "string" ? fault.sessionId : "") === sid;
-      });
-      if (extendLockFault !== undefined) {
-        // 锁定状态的改写只改显示与记录：落盘或通知自身出错只记录，不影响这里
-        // 的判定与收尾。
-        var rewriteLock = function (fault) {
-          state.actionFaults = state.actionFaults.map(function (other) {
-            return other === extendLockFault ? fault : other;
-          });
-          try {
-            persistAskState();
-            notify();
-          } catch (error) {
-            logAskHandling("ask extend lock handling failed", error);
-          }
-        };
-        if (extendLockApplies(extendLockFault.lockBatchIds, clickedBatchIds)) {
-          if (extendLockFault.hidden === true) {
-            var shown = Object.assign({}, extendLockFault);
-            delete shown.hidden;
-            rewriteLock(shown);
-          }
-          if (onDone) onDone(false);
-          return;
+    dismiss(s, op, batchId, expectedKey) {
+      if (!current(s) || s.ops.get(op.operationId) !== op || !can(s.id, 'receipt')) return false;
+      const row = askFeedback(s, op, key => key).find(row => row.dismiss && row.batchId === (batchId ?? op.batchId));
+      if (!row || (expectedKey && expectedKey !== row.key)) return false;
+      op.focused = false;
+      op.dismissedKey = row.key;
+      if (op.results?.length && batchId !== undefined) {
+        (op.dismissedBatches ??= []).push(batchId);
+        if (op.results.some(row => ['rejected','uncertain','unknown'].includes(row.status) && !op.dismissedBatches.includes(row.batchId))) {
+          saveAsk(s); notify(); return;
         }
-        var unlocked = Object.assign({}, extendLockFault);
-        delete unlocked.locked;
-        delete unlocked.hidden;
-        delete unlocked.lockBatchIds;
-        rewriteLock(unlocked);
       }
-      // 每次新请求先撤本会话上一次的加时结果行（含 no-waiting）：「上次加时结果」
-      // 只有一个，由在途登记取代——旧行与在途行同时出现会互相矛盾（设计 §4.5）。
-      clearFaults(target);
-      // 点击时目标集合（设计 §4.9）：算在点击时刻、随载荷发送；空集合不发请求
-      //（渲染与点击之间批次到期），按既有 no-waiting／extended:0 路径显示，不显示
-      // 未确认行。服务端只延长集合内仍 open／未过期批次。
-      var batchIds = clickedBatchIds;
-      if (batchIds !== null && batchIds.length === 0) {
-        var emptySettled = false;
-        var finishEmpty = function (ok) {
-          if (emptySettled) return;
-          emptySettled = true;
-          if (onDone) onDone(ok);
-        };
-        try {
-          recordFault(target, { kind: "no-waiting" });
-          poll();
-          finishEmpty(true);
-        } catch (error) {
-          logAskHandling("ask extend handling failed", error);
-          finishEmpty(false);
-        }
-        return;
-      }
-      // 操作 envelope 与在途登记（ASK-STALE-STATE-01，新契约 §4.3）：首效固定
-      // 目标，同 ID 重放只读原回执（不重复累加）；新点击＝新 operationId。
-      // `batchIds` 不进入操作身份（目标仍是 {allInWindowBatches:true}）。
-      var operationId = newOperationId(state.generation);
-      // 在途登记带点击时目标集合（ASK-ACTION-RECEIPT-022）：转档保持锁定后，锁只
-      // 约束这批仍在等待的批次——「知道了」收起提示行也不放开对同一批次的再点；
-      // 这些批次都不再等待时锁自动解除。
-      registerPending(operationId, {
-        action: "extend", sessionId: target.sessionId, at: Date.now(), generation: state.generation,
-        batchIds: batchIds
-      });
-      var clearPending = function () { clearPendingOp(operationId); };
-      // onDone 恰一次（返修八③）：once guard 覆盖所有路径含终端 catch——
-      // 首次调用后（含 onDone 自身抛错落入 catch 的形态）不再重复回调。
-      var settled = false;
-      var finish = function (ok) {
-        if (settled) return;
-        settled = true;
-        if (onDone) onDone(ok);
-      };
-      // 「未收到确认」档收尾的各个步骤（标记与通知、复查读取、收尾回调）逐个各自
-      // 保护：一步出错只记录，不牵连后面的步骤，也不向调用方（按钮 onClick）抛出
-      // 或留下未处理的拒绝。两条回退路径（RPC 调用同步抛错、Promise 链末端）共用。
-      var report = function (failure) { logAskHandling("ask extend handling failed", failure); };
-      var guarded = function (step) {
-        try {
-          step();
-        } catch (failure) {
-          report(failure);
-        }
-      };
-      var markNotSent = function () { recordFault(target, { kind: "not-sent" }); };
-      // 没有有效确认时不立即出行（与题级同款）：在途登记保留，到点出中性提示行。
-      try {
-        var extendPayload = {
-          action: "extend",
-          sessionId: typeof sessionId === "string" ? sessionId : "",
-          operationId: operationId,
-          generation: state.generation === null ? undefined : state.generation
-        };
-        if (batchIds !== null) extendPayload.batchIds = batchIds;
-        // 点击时刻的加时时长（ASK-EXTEND-TARGET-TIME-022）：设置在点击后、处理前被
-        // 改时，服务端仍按这里带的值延长；没有可采用的值时不带，服务端按旧客户端
-        // 口径现读生效快照。
-        if (observedExtendMs !== null) extendPayload.askExtendMs = observedExtendMs;
-        remote.extend(extendPayload).then(function (result) {
-          // 封套与载荷先行（§4.3，RPC-SHAPE/R-02——与提交族同判）：可证写前拒绝
-          //（error 对象且 code ∈ 已知零副作用码集）＝明确拒绝；合法 ok:true 还须
-          // value 为对象且 extended 是非负安全整数——其余（回执不可读、缺 ok、ok 非
-          // 布尔、ok:true 无对象 value、extended 非法、gateway/internal／未知码）
-          // 一律「无有效确认」（unconfirmed——可能已生效），不冒充成功、不报无在窗
-          // 批、保留在途登记（state 读取继续核对，不自动重发）、立即复查。
-          var envelope = readAskReceipt(result);
-          if (envelope === "rejected") {
-            // 代失配（ASK-STALE-STATE-01）：加时未执行——落明确拒绝档（事实句＋刷新句，
-            // 复查核实后才附重试句）；其余明确拒绝按 rejected 故障带原因。先记故障、
-            // 后撤销在途（与题级同款，监听器抛错时不丢结果）。
-            if (result.error.code === "async-tools/stale-generation") {
-              recordFault(target, { kind: "rejected", refresh: true });
-            } else recordFault(target, { kind: "rejected", ...rejectionReasonOf(result) });
-            clearPending();
-            // 拒绝后也复查真期限：面板剩余时间可能与宿主不一致（批已出窗等）。
-            poll();
-            finish(false);
-            return;
-          }
-          // extended 只读一次成普通值（回执带访问器时多次读取会得到不同值）：
-          // 下面的确认判读与「无在窗批」判断用同一读值。
-          var value = envelope === "ok" ? result.value : null;
-          var extended = value === null ? undefined : value.extended;
-          var ok = envelope === "ok"
-            && Number.isSafeInteger(extended) && extended >= 0;
-          if (ok) {
-            // 无在窗批也是成功（服务端契约 extended:0）——按会话键入 extend 的
-            // no-waiting 动作故障（设计 §4.5，原全局单槽 extendNoWaitingSession：
-            // 他会话的加时会清掉本会话的行），面板显示「没有还在等待回答的问题」
-            // 行；extended > 0 → 清本动作故障（含 no-waiting）、无行。作答族的
-            // 故障与读取档不受牵连。
-            clearPending();
-            if (extended === 0) recordFault(target, { kind: "no-waiting" });
-            else clearFaults(target);
-            poll();
-          } else {
-            // 无有效确认（可能已生效）：保留在途、立即复查真期限，不自动重发。
-            poll();
-          }
-          finish(ok);
-        }, function () {
-          // 无确认也可能已生效——保留在途并 poll 复查真期限（在途登记随 state 读取
-          // 核对，不自动重发），再由用户决定是否重试。
-          poll();
-          finish(false);
-        }).catch(function (error) {
-          // 动作链末端的回退处理（§4.3）：回执处理自身异常不悬置 busy——记日志、
-          // 按「未收到确认」档收尾（可能已生效，在途登记保留，复查交 poll）。
-          // once guard 保证 onDone 总恰一次（返修八③：首次调用后抛错落入此分支
-          // 不再重复回调）。answer／ignore 经 submitQuestionAction 同形。
-          report(error);
-          guarded(poll);
-          guarded(function () { finish(false); });
-        });
-      } catch (error) {
-        // RPC 调用本身同步抛错（方法已撤下后 remote.extend 为 undefined，或装载环境
-        // 替身直接抛错／返回值无 then）：请求从未发出——与 Promise 拒绝分支的差别
-        // 只在在途登记：这里撤销（不留给后续 state 读取核对），并按 not-sent 档记
-        // 故障（行 852／853 事实句＋可安全重试时的重试句，带「知道了」）。错误按动作链末端同一句式记录；收尾自身出错（通知
-        // 抛错、复查读取发不出、onDone 抛错）同样只记录，不向调用方（按钮
-        // onClick）抛出。
-        report(error);
-        guarded(clearPending);
-        guarded(markNotSent);
-        guarded(poll);
-        guarded(function () { finish(false); });
-      }
-    },
-    /** 报错名单手动消除（「知道了」）——未读失败不算「处理完」，消除后面板
-     * 回到「计数 0 消隐」口径。设计 §4.3：服务端 lost 名单里的同键条目也一并挡住
-     * （已消除集），轮询不再回弹。 */
-    dismissLost: function (batchId, questionId) {
-      var key = batchId + "/" + questionId;
-      dismissedLost.add(key);
-      var next = state.lostAnswers.filter(function (lost) {
-        return lost.batchId + "/" + lost.questionId !== key;
-      });
-      if (next.length === state.lostAnswers.length) return;
-      state.lostAnswers = next;
-      notify();
-    },
-    /** 未送达名单手动消除（「知道了」）——与报错名单同口径：未读不算「处理完」，
-     * 消除后面板回到消隐口径。名单是客户端记录（服务端无此账，与 lostAnswers
-     * 的服务端回弹挡不同源），再次提交同一题会重新记入（新尝试、新的未送达事实）。 */
-    dismissUndelivered: function (batchId, questionId) {
-      var key = batchId + "/" + questionId;
-      var next = state.undelivered.filter(function (und) {
-        return und.batchId + "/" + und.questionId !== key;
-      });
-      if (next.length === state.undelivered.length) return;
-      state.undelivered = next;
-      notify();
-    },
-    /** 动作故障行手动消除（「知道了」，设计 §4.11）：转档后的未确认行与未发出
-     *（not-sent）行没有自动退出路径——删该条故障并落盘（未确认跨刷新、未发出本
-     * 不持久化）；行随记录消失，`aria-describedby` 随行 id 一起消失。只关闭已阅
-     * 提示，不改变题目、答案或提交状态（需求 5.7.7 行 867）。 */
-    dismissFault: function (sessionId, action, batchId, questionId) {
-      var key = faultKeyOf(sessionId, action, batchId, questionId);
-      // 保持锁定的加时未确认行（ASK-ACTION-RECEIPT-022）：「知道了」只收起提示，
-      // 不解除对同一批批次的防重复限制——这次加时可能已经生效，同一批仍在等待时
-      // 再点会多加一次。锁随记录保留（hidden），再点加时时重新显示原因行；锁定的
-      // 批次都不再等待或换代收尾时才解除。
-      var lockedExtend = state.actionFaults.find(function (fault) {
-        return fault.action === "extend" && fault.locked === true
-          && faultKeyOf(fault.sessionId, fault.action, fault.batchId, fault.questionId) === key;
-      });
-      if (lockedExtend !== undefined) {
-        state.actionFaults = state.actionFaults.map(function (fault) {
-          return fault === lockedExtend ? Object.assign({}, fault, { hidden: true }) : fault;
-        });
-        persistAskState();
-        notify();
-        return;
-      }
-      var kept = state.actionFaults.filter(function (fault) {
-        return faultKeyOf(fault.sessionId, fault.action, fault.batchId, fault.questionId) !== key;
-      });
-      if (kept.length === state.actionFaults.length) return;
-      state.actionFaults = kept;
-      persistAskState();
-      notify();
-    },
-    /** 面板收起/展开（设计 §4.3）：收起把该会话当前在场批次记进收起集合（持久
-     * sessionStorage，跨刷新/重连/切换会话恢复；新批次不在集合＝不继承收起）；
-     * 展开清空该会话全部在场批次的收起位。面板折叠时条目不渲染、载体可撤，不
-     * 抢焦点。收起只改显示——草稿/选中项留在记录里（ASK-COLLAPSE-DRAFT-01），
-     * 展开或刷新后由模型还原；未决操作的等待显示同样只按已过时长恢复。例外是
-     * 成功确认行：收起即清掉，再展开不回来、不补播（设计 §3.2）。 */
-    togglePanel: function (sessionId, collapse) {
-      var batches = new Set();
-      state.items.forEach(function (it) {
-        if ((typeof it.sessionId === "string" ? it.sessionId : "") === sessionId) batches.add(it.batchId);
-      });
-      batches.forEach(function (batchId) {
-        if (collapse) collapsedBatches.add(batchId);
-        else collapsedBatches.delete(batchId);
-      });
-      if (collapse) dropConfirmationsOfSession(sessionId);
-      persistAskState();
-      state.panelCollapsedBySession[sessionId] = panelCollapsed(sessionId);
-      notify();
-    },
-    /** 草稿读取（ASK-COLLAPSE-DRAFT-01，设计 §4.3）：AskItem 初始化按会话/
-     * 批次/题身份取回 {selected:[序号], custom, draft}；无记录返回 null（初始
-     * 无选择、不默认选推荐项）。 */
-    draftOf: function (item) {
-      if (item === null || typeof item !== "object") return null;
-      return draftsByIdentity.get(draftKeyOf(
-        typeof item.sessionId === "string" ? item.sessionId : "",
-        typeof item.batchId === "string" ? item.batchId : "",
-        typeof item.questionId === "string" ? item.questionId : "")) ?? null;
-    },
-    /** 草稿写回（AskItem 每次选择/文本变化调用）：只记实际选中项与原文——
-     * 未选中的草稿不参与提交（有效性仍由 AskItem 现算），IME 组合临时态不进
-     * 记录（不恢复为待提交）。 */
-    noteDraft: function (item, patch) {
-      if (item === null || typeof item !== "object" || patch === null || typeof patch !== "object") return;
-      var key = draftKeyOf(
-        typeof item.sessionId === "string" ? item.sessionId : "",
-        typeof item.batchId === "string" ? item.batchId : "",
-        typeof item.questionId === "string" ? item.questionId : "");
-      var entry = draftsByIdentity.get(key) ?? { selected: [], custom: false, draft: "" };
-      var next = {
-        selected: Array.isArray(patch.selected) ? patch.selected.slice() : entry.selected,
-        custom: typeof patch.custom === "boolean" ? patch.custom : entry.custom,
-        draft: typeof patch.draft === "string" ? patch.draft : entry.draft
-      };
-      draftsByIdentity.set(key, next);
-      persistAskState();
+      op.dismissed = true;
+      if (op.complete && !op.accepted && !op.actionDraft) s.ops.delete(op.operationId);
+      if (!askHasContent(s)) s.open = false;
+      saveAsk(s); notify();
     }
   };
-
   return {
-    store: {
-      subscribe: function (listener) {
-        listeners.add(listener);
-        return function () { listeners.delete(listener); };
-      },
-      getSnapshot: function () { return state; }
-    },
-    actions: actions,
-    locale: localeService,
-    /** uiSession 待回答域接线（设计 §4.3，wireAskPanel 调用）：注入域后每次成
-     * 功读取按每会话面貌发布/撤下载体；域缺席时（uiSession 服务不在本客户端）
-     * 不传（null），载体同步静默降级。 */
-    bindDomain: function (domain) {
-      askDomain = domain;
-      state.assemblyUnavailable = false;
-    },
-    unbindDomain: function () {
-      askDomain = null;
-      withdrawAllCarriers();
-    },
-    /** 面板装配不可用旗标（设计 §4.3 ask.unavailable 触发段①）：uiSession 服务
-     * 或 composer 链槽注入失败时置位（无渲染面时不可见，登记为限制）。 */
-    setAssemblyUnavailable: function (unavailable) {
-      state.assemblyUnavailable = unavailable === true;
-      notify();
-    },
-    dispose: function () {
-      // 卸载推进代数：卸载前在途的状态回执（成功或失败）零写入；卸载后
-      // 监听已清、界面不再消费快照。观察集的三个来源与在途回执登记、延后移出
-      // 集合一并清（内存态，不跨组件生命周期重发）。
-      lifecycle += 1;
-      if (timer !== null) window.clearInterval(timer);
-      clearDisplayTimer();
-      settledReceipts.clear();
-      withdrawAllCarriers();
-      watchSessions.clear();
-      panelSessions.clear();
-      receiptSessions.clear();
-      retireAfterRead.clear();
-      pendingReceipts.clear();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (unsubscribeLocale !== null) unsubscribeLocale();
-      unsubscribe();
-      listeners.clear();
+    actions, mount, ctx, sessions, carriers, scope, page,
+    suppress(id) { const s = sessions.get(id); if (s?.arrival) s.arrival.blocked = true; },
+    store: { getSnapshot: () => version, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } },
+    dispose(unload = true) {
+      disposed = true;
+      delete page.edited;
+      releaseSettings(); releaseList(); releaseDiscovery(); releaseReset?.();
+      connectionFiber?.dispose?.();
+      connectionFiber = null;
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('pagehide', pagehide, { capture: true });
+        document.removeEventListener('visibilitychange', visibility, { capture: true });
+      }
+      for (const s of sessions.values()) {
+        if (unload) { try { sessionStorage.removeItem(askStorage(s.id)); } catch { /* 存储不可用。 */ } }
+        s.drafts.clear(); s.pendingDrafts = null; s.savedPrincipal = undefined;
+        s.close(); s.removeAccess(); clearReconnectedNotice(s);
+      }
+      if (unload) askDropAllDrafts();
+      sessions.clear(); listeners.clear(); syncReminders();
     }
   };
 }
 
-/** 待答面板的自有样式（只引用定义表内的别名 token，check-alias-tokens 把关）。
- *  视觉隐藏类 `.ats-ask-sr`（ASK-ANNOUNCE-01）只用几何裁剪，不引用任何颜色——
- *  T14 颜色守卫（test/two-planes.test.mjs）与别名 token 检查同判。
- *
- *  VIS-INPUT-01：字号与命中区按档分开处理——待答输入（textarea）默认 16px
- *  安全档（<16px 时 iOS Safari 聚焦会自动放大页面），仅细指针且可悬停环境降
- *  13px（媒体块置于基础规则之后）；交互控件 24px 辅助档，提交与不答同排
- *  44px 操作档（VIS-ACTION-TIER-01）。页面缩放不设限：本包不加 viewport 的
- *  maximum-scale/user-scalable 限制（禁缩放不是放大命中区的替代手段）。
- */
 var ASK_CSS = ""
-  // 面板容器（设计 §4.3，本轮）：随会话渲染在对话流内（conversation.input.dock
-  // 独立槽的会话视图），不再是固定浮窗——宽度随槽容器（max-width 钳制长题行的
-  // 可读宽度），高度自适应；多题时整页自然滚动，面板不再内部滚动
-  //（ASK-PANEL-READABILITY-022：60vh 内滚会把后一题的提交行藏在滚动条以下）；
-  // 空态收尾（ask.empty）同一容器内显示。
-  + ".ats-ask-panel{width:100%;max-width:680px;"
-  + "box-sizing:border-box;padding:12px;"
+  // 嵌入会话的最大宽度含百分比，须在扣除两侧留白后的内容区内计算。
+  + '.ats-ask-dock{box-sizing:border-box;width:100%;min-width:0;flex-shrink:0;padding:0 var(--dsh-composer-side-clearance,16px)}'
+  + '.ats-ask-panel{position:relative;margin:0 auto;width:100%;'
+  + 'max-width:var(--dsh-composer-card-max-width,712px);max-height:clamp(108px,45dvh,560px);overflow-y:auto;'
+  + 'box-sizing:border-box;padding:6px 12px;flex-shrink:0;display:flex;flex-direction:column;'
   + "border:.5px solid var(--dsw-alias-border-l4);border-radius:12px;"
   + "background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);"
   + "font-size:13px;line-height:1.5}"
-  // 标题行（需求 5.7.7）：可操作标题（收起/展开按钮）＋摘要＋加时——常驻，
-  // 收起时仍是唯一的组内状态入口；摘要只显正数。
-  + ".ats-ask-headrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px}"
-  + ".ats-ask-title{font-size:12px;color:var(--dsw-alias-label-secondary);"
-  + "background:none;border:none;cursor:pointer;font-weight:600;padding:0;"
-  + "min-height:24px;box-sizing:border-box}"
+  // 正文与标题、提示各占一行。高度不足时外层也可滚动，不以浮层覆盖选项。
+  + '.ats-ask-headrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;margin-bottom:2px}'
+  + '.ats-ask-body{position:relative;overflow-y:auto;min-height:min(100px,24dvh);padding:3px;scroll-padding:4px;scrollbar-gutter:stable}'
+  + '.ats-ask-body[hidden]{display:none}'
+  + '.ats-ask-body:empty{min-height:0;padding:0}'
+  + '.ats-ask-panel button{max-width:100%;overflow-wrap:anywhere}'
+  + ".ats-ask-title{display:inline-flex;align-items:center;gap:3px;font-size:12px;"
+  + "color:var(--dsw-alias-label-secondary);background:none;border:none;cursor:pointer;"
+  + "font-weight:600;padding:0;min-height:24px;box-sizing:border-box}"
+  // 折叠提示（ASK-PANEL-READABILITY-022 N5）：标题本身是开合按钮，但此前没有
+  // 任何可见的可点击线索。用 ::before 画 8×5 的三角，展开朝下、收起朝右；
+  // 不改 DOM、文本或无障碍名称，减少动态效果时不做过渡。
+  + ".ats-ask-title::before{content:'';flex:none;width:0;height:0;"
+  + "border-left:4px solid transparent;border-right:4px solid transparent;"
+  + "border-top:5px solid currentColor;transform:none}"
+  + ".ats-ask-title[aria-expanded='false']::before{transform:rotate(-90deg)}"
   + ".ats-ask-summary{font-size:12px;color:var(--dsw-alias-label-secondary)}"
   + ".ats-ask-summary[data-late='true']{color:var(--dsw-alias-state-warn-primary)}"
   + ".ats-ask-empty{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px}"
   + ".ats-ask-extend{position:relative;background:none;border:.5px solid "
   + "var(--dsw-alias-border-l4);border-radius:8px;cursor:pointer;"
   + "color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;"
-  + "padding:2px 12px;min-height:24px;box-sizing:border-box}"
-  + ".ats-ask-q{padding:6px 0}"
+  + "padding:2px 20px;min-height:24px;box-sizing:border-box}"
+  + ".ats-ask-q{padding:2px 0}"
   // 题间分隔（ASK-PANEL-READABILITY-022）：相邻两题之间一条分隔线——「还有题」
   // 由标题摘要计数、题间分隔与 aria-setsize 三者承载，不加可见题位行。
-  + ".ats-ask-q + .ats-ask-q{border-top:.5px solid var(--dsw-alias-border-l4);margin-top:6px;padding-top:10px}"
-  + ".ats-ask-text{margin:0 0 6px}"
-  + ".ats-ask-opts{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}"
+  + ".ats-ask-q + .ats-ask-q{border-top:.5px solid var(--dsw-alias-border-l4);margin-top:2px;padding-top:4px}"
+  + ".ats-ask-text{margin:0 0 4px}"
+  // 题型语境行（需求 5.7.7「单选／多选」）：紧跟题干、排在选项组之前，12px
+  // 次要文字色；与题干间距 2px、与选项组间距 4px（0.2.1 同款）。
+  + ".ats-ask-selecthint{margin:-2px 0 4px;font-size:12px;"
+  + "color:var(--dsw-alias-label-secondary)}"
+  + ".ats-ask-opts{position:relative;display:flex;flex-direction:column;gap:4px;margin-bottom:4px}"
   + ".ats-ask-opt{display:flex;align-items:flex-start;gap:8px;text-align:left;"
   + "border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;background:none;"
   + "color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:13px;"
   + "padding:6px 8px;min-height:24px;box-sizing:border-box}"
-  // VIS-HOVER-01：作答项（预设选项）真实指针悬停规则——背景亮起与选中态同
-  // 色但选中另带 brand 描边（区分不靠唯一颜色）；触摸屏点按的瞬时悬停不残留
-  // 语义（背景变化是提示不是状态）。
-  + ".ats-ask-opt:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}"
-  + ".ats-ask-opt[data-selected='true']{background:var(--dsw-alias-interactive-bg-hover);"
+  + ".ats-ask-opt:not([data-selected='true']):hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}"
+  + ".ats-ask-opt[data-selected='true'],.ats-ask-custom[data-selected='true']{"
+  + "background:color-mix(in srgb,var(--dsw-alias-brand-primary) 21%,var(--dsw-alias-bg-layer-3));"
   + "border-color:var(--dsw-alias-brand-primary)}"
   + ".ats-ask-opt:focus-visible,.ats-ask-optctl:focus-visible,"
   + ".ats-ask-custom .ats-ask-input:focus-visible,"
@@ -8163,8 +6626,6 @@ var ASK_CSS = ""
   + ".ats-ask-custom{display:flex;flex-direction:column;align-items:stretch;gap:6px;"
   + "border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;background:none;"
   + "padding:6px 8px}"
-  + ".ats-ask-custom[data-selected='true']{background:var(--dsw-alias-interactive-bg-hover);"
-  + "border-color:var(--dsw-alias-brand-primary)}"
   + ".ats-ask-optctl{display:flex;align-items:flex-start;gap:8px;background:none;"
   + "border:none;cursor:pointer;font:inherit;font-size:13px;padding:0;"
   + "min-height:24px;box-sizing:border-box;color:var(--dsw-alias-label-primary)}"
@@ -8182,16 +6643,11 @@ var ASK_CSS = ""
   //（attempted）且答案仍无效才转 data-tone='error' 的错误色。
   + ".ats-ask-reason{color:var(--dsw-alias-label-secondary);font-size:12px;margin:4px 0 0}"
   + ".ats-ask-reason[data-tone='error']{color:var(--dsw-alias-state-error-primary)}"
-  // 操作结果行（需求 4.2.5；ASK-ACTION-FEEDBACK-01 设计 §3.8）：流内元素，不用浮层。
-  // 失败类行沿用错误色；核对仍不明与成功确认是中性提示，经 data-tone='neutral' 用
-  // 次要文字色。锁定的呈现：在途锁在静默阶段外观与可用态相同（避免闪现）；等待
-  // 阶段起被锁的按钮带 data-locked='waiting'（被点击的那个另出等待图标），提示阶段
-  // 出提示行（行落在状态格里，见下）；转档后保持锁定的行不会自行解除，按钮带
-  // data-locked='stopped'。两种标注同样降为半透明并显示禁用光标——只改不透明度与
-  // 光标，不改尺寸；样式表里没有随 aria-disabled 的声明。
+  // 等待和已阅但仍未确认的操作都不能重复执行。
   + ".ats-ask-note{margin:4px 0;font-size:12px}"
   + ".ats-ask-note[data-tone='neutral']{color:var(--dsw-alias-label-secondary)}"
-  + ".ats-ask-submit[data-locked='stopped'],.ats-ask-skip[data-locked='stopped']"
+  + ".ats-ask-submit[data-locked='stopped'],.ats-ask-skip[data-locked='stopped'],"
+  + ".ats-ask-submit[data-locked='offline'],.ats-ask-skip[data-locked='offline']"
   + "{opacity:.5;cursor:not-allowed}"
   // 在途等待阶段的锁（两个按钮）与加时按钮的两种锁同款外观（ASK-FEEDBACK-ACCESS-01）：
   // 只改不透明度与光标，不改尺寸；静默阶段不带标注，外观不变。
@@ -8206,36 +6662,60 @@ var ASK_CSS = ""
   // 媒体块必须置于本基础规则之后（层叠生效前提，T24 另有位置断言）。
   + "font-size:16px;padding:6px 8px;color:var(--dsw-alias-label-primary);margin-bottom:6px}"
   + "@media (pointer:fine) and (hover:hover){.ats-ask-input{font-size:13px}}"
-  + ".ats-ask-row{display:flex;align-items:center;gap:8px}"
+  + '.ats-ask-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}'
+  + '.ats-ask-panel{overflow-wrap:anywhere;min-width:0}'
+  + '.ats-ask-text,.ats-ask-optlabel,.ats-ask-optdesc{white-space:pre-wrap}'
+  + '.ats-ask-left{flex-wrap:wrap;min-width:0}'
+  + '.ats-ask-row>.ats-ask-left{flex:1 0 auto;max-width:100%;justify-content:flex-end}'
+  + '.ats-ask-row>.ats-ask-submit,.ats-ask-row>.ats-ask-skip{flex:0 1 auto;min-width:0}'
   + ".ats-ask-submit{position:relative;border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;"
   + "background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-layer-3);"
   // VIS-ACTION-TIER-01：44px 操作档（提交）——与「不答」同排同高；主次差
   // 异只走底色与描边。
-  + "cursor:pointer;font:inherit;font-size:13px;padding:4px 12px;"
+  + "cursor:pointer;font:inherit;font-size:13px;padding:4px 20px;"
   + "min-height:44px;box-sizing:border-box}"
+  // 禁用态可辨认（ASK-FEEDBACK-ACCESS-01）：未选答案等原生禁用情形下，提交不再
+  // 保持实心主按钮外观——改为页面底色、常规描边与第三级文字色（设置页禁用输入
+  // 同色）；「不答」「增加等待时间」原生禁用时同样降为第三级文字色。只改底色／
+  // 文字色／描边／光标，不改尺寸与位置；上方 :focus-visible 规则不受影响。
+  + ".ats-ask-submit:disabled{background:var(--dsw-alias-bg-layer-3);"
+  + "color:var(--dsw-alias-label-tertiary);border-color:var(--dsw-alias-border-l4);"
+  + "cursor:not-allowed}"
+  + ".ats-ask-skip:disabled,.ats-ask-extend:disabled{color:var(--dsw-alias-label-tertiary);"
+  + "border-color:var(--dsw-alias-border-l4);cursor:not-allowed}"
   // VIS-ACTION-TIER-01：44px 操作档（不答）——与提交同排同高，不以缩小提交
   // 点击区换取外观一致（同档抬升）；差异只走底色与描边。
   + ".ats-ask-skip{position:relative;border:.5px solid var(--dsw-alias-border-l4);border-radius:8px;"
   + "background:none;color:var(--dsw-alias-label-secondary);cursor:pointer;"
-  + "font:inherit;font-size:13px;padding:4px 12px;min-height:44px;box-sizing:border-box}"
+  + "font:inherit;font-size:13px;padding:4px 20px;min-height:44px;box-sizing:border-box}"
   // 等待反馈（ASK-ACTION-FEEDBACK-01 设计 §3.8）：三个按钮相对定位，等待图标绝对
-  // 定位在按钮的起始内边距（12 px）里——10 px 环、距内缘 1 px、垂直居中，不占流内
+  // 定位在按钮的起始内边距（20 px）里——10 px 环、距内缘 5 px、垂直居中，不占流内
   // 宽度；标签外面包一层不换行的文字节点。静默、等待、提示三个阶段之间按钮的
   // 宽度、高度、内边距与标签位置都不变。图标用当前文字色；旋转只在用户没有要求
-  // 减少动态效果时运行。
+  // 减少动态效果时运行。左右内边距同时加大，环与标签保留≥4px 间隙（N4）。
   + ".ats-ask-label{white-space:nowrap}"
-  + ".ats-ask-wait{position:absolute;left:1px;top:50%;width:10px;height:10px;"
+  + ".ats-ask-wait{position:absolute;left:5px;top:50%;width:10px;height:10px;"
   + "margin-top:-5px;box-sizing:border-box;border:1.5px solid currentColor;"
   + "border-right-color:transparent;border-radius:50%}"
   + "@media (prefers-reduced-motion:no-preference){.ats-ask-wait{"
-  + "animation:ats-ask-wait-spin .8s linear infinite}}"
+  + "animation:ats-ask-wait-spin .8s linear infinite}"
+  + ".ats-ask-title::before{transition:transform .12s ease}}"
   + "@keyframes ats-ask-wait-spin{to{transform:rotate(360deg)}}"
   + ".ats-ask-left{margin-left:auto;color:var(--dsw-alias-label-secondary);font-size:12px;"
   + "display:inline-flex;align-items:center;gap:8px}"
   + ".ats-ask-expired{color:var(--dsw-alias-state-warn-primary);font-size:12px}"
+  // N1（ASK-CONTRAST-01）：浅色主题下宿主 warn 文本色 #f59e0b 落在白/浅底上
+  // 仅 2.15:1（可补答摘要与「上次确认的截止时间」都受影响）。浅色下与黑混合
+  // 40%（对白底约 5:1，对浅层底约 4.9:1）；深色主题下宿主 warn 文本本身已达
+  // 6.49:1，保持原色。
+  + "body:not([data-ds-dark-theme]) .ats-ask-summary[data-late='true'],"
+  + "body:not([data-ds-dark-theme]) .ats-ask-expired{"
+  + "color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 60%,black)}"
   // 可补答标记（需求 5.7.7）：文字徽标＋说明行——区分不靠唯一颜色（文字自足）。
   + ".ats-ask-late{border:.5px solid var(--dsw-alias-border-l4);border-radius:6px;"
   + "padding:1px 6px;font-size:12px;color:var(--dsw-alias-label-secondary)}"
+  // 提问记录状态名（需求 5.7.8）：与「可补答」并列的次要文字，不抢说明行。
+  + ".ats-ask-transcript{color:var(--dsw-alias-label-secondary);font-size:12px}"
   + ".ats-ask-latenote{color:var(--dsw-alias-label-secondary);font-size:12px}"
   + ".ats-ask-failed{color:var(--dsw-alias-state-error-primary);font-size:12px;margin:4px 0}"
   // 12 px 错误文字在深色主题的对比度（ASK-FEEDBACK-ACCESS-01）：宿主错误色在深色主题
@@ -8272,38 +6752,11 @@ var ASK_CSS = ""
   // 读屏可得、视觉无感；无任何颜色引用。
   + ".ats-ask-sr{position:absolute;width:1px;height:1px;margin:-1px;"
   + "overflow:hidden;clip-path:inset(50%);white-space:nowrap}"
+  + ".ats-ask-morebelow{flex:none;margin:0;padding:3px 0 0;font-size:12px;"
+  + "color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-3);pointer-events:none}"
+  + "@media (pointer: coarse), (any-pointer: coarse){"
+  + ".ats-ask-extend,.ats-ask-opt,.ats-ask-optctl,.ats-ask-title,.ats-ask-dismiss{min-height:44px;padding-top:8px;padding-bottom:8px}}"
 
-/** 样式注入（一次；id 防重；headless 守卫——无 DOM 环境不碰 document）。 */
-function injectAskStyles() {
-  if (typeof document === "undefined") return;
-  if (document.getElementById("ats-ask-styles") !== null) return;
-  var element = document.createElement("style");
-  element.id = "ats-ask-styles";
-  element.textContent = ASK_CSS;
-  document.head.appendChild(element);
-}
-
-/**
- * 单题组件（需求 §4.2.1–4.2.4）：预设选项与「自定义回答」并列作答，各自独立选中；
- * 单选互斥、多选可组合，未选中的自定义草稿不进提交；无有效答案时禁用提交并就近
- * 说明原因。剩余秒数（`expiresAt` 按宿主 `serverNow` 校准时差后本地走秒，仅显示用）。
- *
- * 组合期提交限制（ASK-IME-SUBMIT-01＋ASK-COMPOSITION-GESTURE，需求 §4.2.4 组
- * 合期行）：输入法组合期间整题禁提交——平台层原生 disabled 拦住鼠标/触屏/键盘
- * 三入口（与既有 `!valid` 禁用同形态：不可聚焦、不派发 click/键激活）；`submit()`
- * 入口再复查两个组合位。composingRef（当前组合位）承接程序化点击（对 disabled
- * 元素直接 dispatchEvent/click() 的合成路径）与 compositionstart 到下一次渲染之
- * 间微窗口内的残余；gestureComposingRef（手势组合位）拦迟到提交——组合期按下
- * 提交按钮，按下使输入框失焦，blur 复位当前组合位、按钮重新可用后，同一手势抬
- * 起才派发 click。一次手势开始时的组合状态决定该次提交是否被拒，同一手势内的
- * blur/compositionend 不使其获准（组合状态在按钮 pointerdown 时抄录，时序先于
- * mousedown→blur；手势结束即清位，中断手势不留残留，见组件内手势组合位注释）。
- * 客户端不存在 Enter/快捷键提交路径（textarea 的 Enter 是换行），键盘面由「平台
- * 层拦截＋离开输入框即结束组合」结构性覆盖。被拒动作当场终结、不排队补发（无延
- * 迟提交队列或意图标记），保留草稿与已选项；compositionend 后按有效性恢复启用，
- * 等待一次新的明确提交。「不答」不受组合影响（仅既有 busy 拦截）；服务端校验零
- * 改动。
- */
 /** 在途登记所处阶段（ASK-ACTION-FEEDBACK-01 设计 §3.3）：quiet——不足等待图标时点，
  *  按钮外观与可用态相同；waiting——按钮内出等待图标；hint——出中性提示行，等待图标
  *  退场。阶段只由登记的入账时刻与当前时刻决定。 */
@@ -8314,44 +6767,6 @@ function askStageOf(at, now) {
   return elapsed < ASK_UNCONFIRMED_HINT_MS ? "waiting" : "hint";
 }
 
-/** 核对句（需求 5.7.7 行 864）：只在读取正常、确有一次只读核对在进行时附上。读取
- *  正在失败时没有核对在进行，不写这句——面板的读取失败行（行 842）已经说明连接与
- *  自动重试，不另造「连接恢复后自动核对」的句子。 */
-function askCheckingText(t, readFailed) {
-  return readFailed === true ? null : t("ask.checking");
-}
-
-/** 把可选的核对句接在事实句后：读取失败时不留下多余空格。 */
-function askWithChecking(lead, t, readFailed) {
-  var checking = askCheckingText(t, readFailed);
-  return checking === null ? lead : lead + " " + checking;
-}
-
-/** 「知道了」按钮（名单行与可消除的故障行共用，设计 §4.11）：点击先执行消除，再把
- *  焦点交给面板标题按钮（见 askRefocusPanelTitle）。 */
-function askDismissButton(t, titleId, dismiss) {
-  return React.createElement("button", {
-    type: "button", className: "ats-ask-dismiss",
-    onClick: function (event) {
-      dismiss();
-      askRefocusPanelTitle(titleId, event);
-    }
-  }, t("ask.dismissLost"));
-}
-
-/** 「知道了」关闭结果行后的焦点落位（ASK-FEEDBACK-ACCESS-01）：焦点在这颗按钮上时
- *  （键盘激活，或点按后浏览器把焦点给了按钮），行随这次点击卸载后焦点会落回页面；
- *  关闭前先把焦点交给面板标题按钮——仍在面板里，可继续处理其余的题。焦点不在
- *  按钮上（触屏、不把焦点给按钮的浏览器）时不抢焦点。标题不可聚焦时不动。 */
-function askRefocusPanelTitle(titleId, event) {
-  if (typeof document === "undefined") return;
-  var node = event !== undefined && event !== null ? event.currentTarget : undefined;
-  if (node === undefined || node === null || document.activeElement !== node) return;
-  var title = typeof document.getElementById === "function" ? document.getElementById(titleId) : null;
-  if (title !== null && title !== undefined && typeof title.focus === "function") title.focus();
-}
-
-/** 「无法确认……」句的动作分键。 */
 function askUnconfirmedKey(action) {
   return action === "ignore" ? "ask.ignoreFailed"
     : action === "extend" ? "ask.extendFailed" : "ask.callFailed";
@@ -8362,172 +6777,6 @@ function askUnconfirmedKey(action) {
 function askWaitIcon(waiting) {
   return waiting ? React.createElement("span", { className: "ats-ask-wait", "aria-hidden": "true" }) : null;
 }
-
-/** 动作故障行的事实句（面板与结果播报共用）：明确拒绝按动作分句，带已知原因键的
- *  翻译句或服务端原文（加时恒附「请查看刷新后的剩余时间。」）；其余各档一句。重试句
- *  由面板按重试判据另拼，不在这里。 */
-function askFaultLeadText(fault, t, orphan) {
-  if (fault.kind === "rejected") {
-    if (fault.action === "extend") {
-      return t("ask.extendRejected") + (fault.reasonText ? " " + fault.reasonText : "")
-        + " " + t("ask.extendRejectedRefresh");
-    }
-    var reason = ASK_ANSWER_REJECTION_KEYS[fault.reasonKey] !== undefined
-      ? " " + t(ASK_ANSWER_REJECTION_KEYS[fault.reasonKey])
-      : fault.reasonText ? " " + fault.reasonText : "";
-    return t(fault.action === "ignore" ? "ask.ignoreRejected" : "ask.answerRejected") + reason;
-  }
-  if (fault.kind === "no-waiting") return t("ask.extendNoWaiting");
-  if (fault.kind === "not-sent") {
-    return t(fault.action === "answer" ? "ask.notSent.answer"
-      : fault.action === "ignore" ? "ask.notSent.ignore" : "ask.notSent.extend");
-  }
-  var lead = t(askUnconfirmedKey(fault.action));
-  // 题已离场的未确认行带上题干作辨认锚（设计 §3.5）；题仍在列表时题干就在上方。
-  return orphan && typeof fault.question === "string" && fault.question !== ""
-    ? lead + " · " + fault.question : lead;
-}
-
-/** 某会话此刻可见的结果行（设计 §3.2–§3.5，与面板同判）：成功确认行、提示阶段的
- *  在途（题已离场的孤儿行带题干）、成行的故障、未送达与丢失名单行。与面板一致：
- *  在途期间不另出未确认／未发出故障，本题有新的尝试在途时旧行让位。每行带键与
- *  文本，供播报比较。 */
-function askSessionResultRows(state, sessionId, t, now) {
-  var rows = [];
-  var items = Array.isArray(state.items) ? state.items : [];
-  // 该会话读取失败期间没有核对在进行，提示行不附核对句（与面板同判）。
-  var offline = ((state.readFailedBySession ?? {})[sessionId]) === true;
-  var pendingByQuestion = state.pendingByQuestion ?? {};
-  (Array.isArray(state.askConfirmations) ? state.askConfirmations : []).forEach(function (confirmation) {
-    if (confirmation.sessionId !== sessionId) return;
-    rows.push({
-      key: "submitted:" + confirmation.operationId,
-      text: t(confirmation.action === "ignore" ? "ask.skipped" : "ask.submitted")
-    });
-  });
-  Object.keys(pendingByQuestion).forEach(function (key) {
-    var entry = pendingByQuestion[key];
-    if (entry === null || typeof entry !== "object" || entry.settled === true) return;
-    var parts = key.split("\u0000");
-    if (parts[0] !== sessionId || askStageOf(entry.at, now) !== "hint") return;
-    var orphan = !items.some(function (it) {
-      return (typeof it.sessionId === "string" ? it.sessionId : "") === sessionId
-        && it.batchId === parts[1] && it.questionId === parts[2];
-    });
-    var question = orphan && typeof entry.question === "string" && entry.question !== ""
-      ? " · " + entry.question : "";
-    rows.push({
-      key: "checking:" + entry.operationId,
-      text: askWithChecking(t(askUnconfirmedKey(entry.action)) + question, t, offline)
-    });
-  });
-  var extendOperationId = (state.pendingExtendBySession ?? {})[sessionId];
-  if (typeof extendOperationId === "string"
-    && askStageOf((state.pendingAtByOp ?? {})[extendOperationId], now) === "hint") {
-    rows.push({ key: "checking:extend:" + extendOperationId, text: askWithChecking(t("ask.extendFailed"), t, offline) });
-  }
-  (Array.isArray(state.actionFaults) ? state.actionFaults : []).forEach(function (fault) {
-    var sid = typeof fault.sessionId === "string" ? fault.sessionId : "";
-    if (sid !== sessionId) return;
-    // 被「知道了」收起的加时锁定行不成行、不播报（ASK-ACTION-RECEIPT-022）。
-    if (fault.hidden === true) return;
-    if (fault.action === "extend") {
-      if ((fault.kind === "unconfirmed" || fault.kind === "not-sent") && typeof extendOperationId === "string") return;
-    } else if (typeof fault.batchId === "string" && typeof fault.questionId === "string") {
-      var inFlight = pendingByQuestion[draftKeyOf(sid, fault.batchId, fault.questionId)];
-      if (inFlight !== undefined && inFlight.settled !== true) return;
-    }
-    rows.push({
-      key: "fault:" + fault.action + ":" + (fault.batchId ?? "") + "/" + (fault.questionId ?? ""),
-      text: askFaultLeadText(fault, t, fault.kind === "unconfirmed"
-        && typeof fault.batchId === "string" && typeof fault.questionId === "string"
-        && !items.some(function (it) {
-          return (typeof it.sessionId === "string" ? it.sessionId : "") === sid
-            && it.batchId === fault.batchId && it.questionId === fault.questionId;
-        }))
-    });
-  });
-  // 未送达与丢失名单行（需求 5.7.7：结果须辅助技术可辨认）：与面板同判——缺
-  // sessionId 的条目每个会话面板都显示。播报取行首的事实句与题干；出路句与
-  // 「知道了」留在面板上读。
-  (Array.isArray(state.undelivered) ? state.undelivered : []).forEach(function (und) {
-    if (typeof und.sessionId === "string" && und.sessionId !== sessionId) return;
-    rows.push({
-      key: "gone:" + und.batchId + "/" + und.questionId,
-      text: askListRowText(t("ask.gone"), und.question)
-    });
-  });
-  (Array.isArray(state.lostAnswers) ? state.lostAnswers : []).forEach(function (lostEntry) {
-    if (typeof lostEntry.sessionId === "string" && lostEntry.sessionId !== sessionId) return;
-    rows.push({
-      key: "lost:" + lostEntry.batchId + "/" + lostEntry.questionId,
-      text: askListRowText(t(lostEntry.kind === "ignore" ? "ask.lostIgnore" : "ask.lostAnswer"), lostEntry.question)
-    });
-  });
-  return rows;
-}
-
-/** 名单行的播报文本：事实句，题干在场时以「 · 」相接——与面板行的行首同文。 */
-function askListRowText(lead, question) {
-  return typeof question === "string" && question !== "" ? lead + " · " + question : lead;
-}
-
-/** 结果播报同步（设计 §3.6）：算出各会话此刻可见的结果行，与上一轮相比——新出现或
- *  文本变化的行才播报（每轮取前 3 条新行、以空格相接，与 021 同一口径），已在场的行
- *  不重播。构造期（seedOnly）只把已在
- *  场的行记入已知行集、不补播——随页签记录恢复的行与载入即在场的行不播。返回这一轮
- *  的行集（会话＋行键 → 文本），供下一轮比较。 */
-function syncResultAnnounce(state, seen, seedOnly, locale) {
-  var t = askTranslator(state.uiLang, locale);
-  var now = Date.now();
-  var sessions = new Set();
-  (Array.isArray(state.askConfirmations) ? state.askConfirmations : []).forEach(function (confirmation) {
-    sessions.add(confirmation.sessionId);
-  });
-  Object.keys(state.pendingByQuestion ?? {}).forEach(function (key) {
-    sessions.add(key.slice(0, key.indexOf("\u0000")));
-  });
-  Object.keys(state.pendingExtendBySession ?? {}).forEach(function (sid) { sessions.add(sid); });
-  (Array.isArray(state.actionFaults) ? state.actionFaults : []).forEach(function (fault) {
-    sessions.add(typeof fault.sessionId === "string" ? fault.sessionId : "");
-  });
-  Object.keys(state.resultAnnounce ?? {}).forEach(function (sid) { sessions.add(sid); });
-  ["undelivered", "lostAnswers"].forEach(function (listName) {
-    (Array.isArray(state[listName]) ? state[listName] : []).forEach(function (entry) {
-      if (typeof entry.sessionId === "string") sessions.add(entry.sessionId);
-    });
-  });
-  var next = {};
-  var announce = state.resultAnnounce ?? {};
-  var changed = false;
-  sessions.forEach(function (sid) {
-    var rows = askSessionResultRows(state, sid, t, now);
-    var fresh = [];
-    rows.forEach(function (row) {
-      var id = sid + "\u0000" + row.key;
-      var prev = seen === null ? undefined : seen[id];
-      if (prev !== undefined && (prev.text === null || prev.text === row.text)) return;
-      if (prev === undefined && seedOnly) return;
-      fresh.push(row);
-    });
-    if (!seedOnly && fresh.length > 0) {
-      var base = announce[sid] ?? { text: "", seq: 0 };
-      announce = Object.assign({}, announce, { [sid]: {
-        // 与 021 同一口径：每轮取前 3 条新行、以空格相接一次播报。
-        text: fresh.slice(0, 3).map(function (row) { return row.text; }).join(" "), seq: base.seq + 1
-      } });
-      changed = true;
-    }
-    rows.forEach(function (row) {
-      var id = sid + "\u0000" + row.key;
-      var prev = seen === null ? undefined : seen[id];
-      next[id] = { text: prev === undefined && seedOnly ? null : row.text };
-    });
-  });
-  if (changed) state.resultAnnounce = announce;
-  return next;
-}
-
 function AskItem(props) {
   var item = props.item;
   var t = props.t;
@@ -8536,7 +6785,7 @@ function AskItem(props) {
   // 选择状态（需求 §4.2.1）：预设项集合 + 自定义项独立选中位。单选（multiSelect
   // 缺省 false）点任一项是**替换**并清自定义选中；多选各自切换、互不清除——
   // 与原生 user-questions 的 choose() 同语义。预设项以题内选项序号为身份
-  // （RA-OPTION-IDENTITY）：options 顺序由服务端接单冻结副本提供、跨轮询稳定
+  // （RA-OPTION-IDENTITY）：options 顺序由服务端接单冻结副本提供、跨快照稳定
   // （item 以 batchId/questionId 挂键，刷新不重建组件），同标签不同说明的选项
   // 各自独立选中；提交载荷 selected 即序号数组（wire 契约见 ASK_REMOTE 注释）。
   var reducer = function (state, action) {
@@ -8557,9 +6806,7 @@ function AskItem(props) {
     return state;
   };
   var pair = React.useReducer(reducer, (function () {
-    // 模型侧草稿还原（ASK-COLLAPSE-DRAFT-01，设计 §4.3）：初始选择从会话模型
-    // 取回（收起卸子树、切换会话或刷新后不丢）；模型无记录或替身环境（测试传
-    // 骨架 ask）时按初始无选择（不默认选推荐项）。useReducer 只认首次实参。
+    // 当前页面内按会话与题目恢复选择；整页刷新后按题恢复选择与草稿，不自动提交。
     var saved = typeof ask?.actions?.draftOf === "function" ? ask.actions.draftOf(item) : null;
     return { presets: new Set(saved?.selected ?? []), custom: saved?.custom === true };
   })());
@@ -8575,8 +6822,7 @@ function AskItem(props) {
       ask.actions.noteDraft(item, { selected: Array.from(next.presets), custom: next.custom });
     }
   };
-  // 自定义草稿（需求 §4.2.2）：文本随会话模型保存（ASK-COLLAPSE-DRAFT-01：收起/切换会话/刷新后由记录还原）——取消选择不清空草稿，未选中的
-  // 草稿不参与提交；再次点击输入框或输入非空白文本时重新选中。
+  // 取消选择仍保留草稿，但不提交。点击输入框或输入非空白文本后重新选中。
   var draftPair = React.useState((function () {
     var saved = typeof ask?.actions?.draftOf === "function" ? ask.actions.draftOf(item) : null;
     return saved?.draft ?? "";
@@ -8598,20 +6844,11 @@ function AskItem(props) {
   };
   var busyRef = React.useRef(false);
   var rerender = React.useState(0)[1];
-  // 忙碌位只作同一事件循环内的重入保护：回执往返期的锁定与等待反馈由模型发布的
-  // 在途索引驱动（ASK-ACTION-FEEDBACK-01），ref 变化不触发渲染，rerender() 由
-  // 动作入口与回调各自触发一次。
-  // 锁定（设计 §3.4）：在途登记、成功后题卡离场前的保持、转档后保持锁定的未确认
-  // 故障都经模型的锁定索引表达。不用原生 disabled——原生禁用会让已聚焦的按钮
-  // 失焦；按钮保持可聚焦，点击由 submit()／skip() 复查拒绝。
+  // 本地只防同步重入。回执未确认时由模型锁住同题，保留按钮焦点。
   var lockOpId = props.pendingOp !== undefined && props.pendingOp !== null
     ? props.pendingOp.operationId : (props.lockOpId ?? null);
   var stoppedLocked = (props.pendingOp === undefined || props.pendingOp === null) && lockOpId !== null;
-  // data-pending 只标在途且未结算的本按钮动作（与等待属性同一判据）：互斥锁住的
-  // 另一个按钮只带 aria-disabled；成功后保持到题卡离场的锁定、转档后停止核对的锁定
-  // 都不再是在途，不带 data-pending（后者以 data-locked 标注）。
-  var pendingHere = props.pendingOp !== undefined && props.pendingOp !== null
-    && props.pendingOp.settled !== true;
+  var pendingHere = !!props.pendingOp;
   var submitPending = pendingHere && props.pendingOp.action === "answer";
   var skipPending = pendingHere && props.pendingOp.action === "ignore";
   // 输入法组合状态（ASK-IME-SUBMIT-01）：每题独立（每题一个 AskItem 实例）。
@@ -8624,9 +6861,15 @@ function AskItem(props) {
   var composingPair = React.useState(false);
   var composing = composingPair[0];
   var setComposing = composingPair[1];
+  const compositionEnd = React.useRef();
+  React.useEffect(() => () => clearTimeout(compositionEnd.current), []);
   function endComposition() {
-    composingRef.current = false;
-    setComposing(false);
+    if (!composingRef.current) return;
+    clearTimeout(compositionEnd.current);
+    compositionEnd.current = setTimeout(() => {
+      composingRef.current = false;
+      setComposing(false);
+    }, 0);
   }
   // 手势组合位（ASK-COMPOSITION-GESTURE，需求 §4.2.4 组合期行）：提交按钮
   // pointerdown 时抄录当前组合位与**该手势的指针身份**——指针事件先于
@@ -8676,46 +6919,40 @@ function AskItem(props) {
       }
     };
   }, []);
-  // 本地走秒（需求 §4.3「倒计时继续运行」）：显示层每秒自跳一格，**不依赖轮询返回**——
-  // 轮询挂起（宿主忙、RPC 排队）时读数照走，不再冻结在最后一次成功轮询的值上；
-  // 服务端期限仍是权威，`skew` 校准在每轮成功轮询后自校。后台标签的浏览器
-  // 节流只降低刷新密度，不破坏正确性（文本每次重渲都按 Date.now() 现算）。
-  React.useEffect(function () {
-    var ticker = window.setInterval(function () {
-      rerender(function (n) { return n + 1; });
-    }, 1000);
-    return function () { window.clearInterval(ticker); };
-  }, []);
-  var skew = props.serverNow === 0 ? 0 : props.serverNow - props.fetchedAt;
-  // 倒计时仅显示用（需求 §4.3/5.7.7）：服务端期限为权威，本地按 serverNow 校准
-  // 的钟走秒；{时间} 取真实剩余时长（本地化秒读数），缺值不填 0。三种显示：
-  // 在窗 → 「还剩 {时间}」；已过窗（可补答）→ 不再给剩余读数（「可补答」标记
-  // ＋「等待已结束，仍可作答」说明行，5.7.7）；状态读取失败但仍有缓存 → 期限
-  // 属「上次确认」（deadline.last），没有可靠期限（从未同步成功/无期限值）→
-  // 「截止时间未确认」——不以本地猜的钟冒充服务端事实。
+  // 面板统一按服务端取时和本地单调时间更新读数。只有服务端确认到期后才能补答。
   var deadlineNode = null;
   if (item.expiresAt !== undefined && item.expiresAt !== null && Number.isFinite(item.expiresAt)) {
-    var leftMs = item.expiresAt - (Date.now() + skew);
+    var leftMs = item.expiresAt - props.serverNow;
     var inWindow = item.phase !== "expired" && leftMs > 0;
-    if (props.stateStale === true) {
+    if (item.phase === 'settling') {
+      deadlineNode = React.createElement('span', { className: 'ats-ask-left' }, t('ask.submitBlocked'));
+    } else if (props.offline === true) {
+      // 离线时只显示上次确认的截止时间，不按缓存时间跑倒计时。
+      deadlineNode = React.createElement("span", {
+        className: "ats-ask-left ats-ask-expired"
+      }, t("ask.deadline.last").replace("{截止时间}", formatDeadline(item.expiresAt, props.langTag)));
+    } else if (props.stateStale === true) {
       // 读取失败（stale，设计 §4.4／§5.1）：期限显示「上次确认的截止时间」，
       // 不按缓存时间跑倒计时——缓存数字不作实时读数（需求 §5.7.7）。
       deadlineNode = React.createElement("span", {
         className: "ats-ask-left ats-ask-expired"
       }, t("ask.deadline.last").replace("{截止时间}", formatDeadline(item.expiresAt, props.langTag)));
     } else if (inWindow) {
-      // 需求 5.7.7（行 809）：仍在等待时倒计时与**可查看的截止时刻**并排——
-      // {时间} 真实剩余，{截止时间} 当前批次实际截止时间（界面语言＋本地时区）。
+      // 正常计时只显示剩余时长。
       deadlineNode = React.createElement("span", {
         className: "ats-ask-left"
       },
-        React.createElement("span", { className: "ats-ask-remaining" },
-          t("ask.deadline").replace("{时间}", formatSeconds(leftMs, t))),
-        React.createElement("span", { className: "ats-ask-deadline-at" },
-          t("ask.deadlineAt").replace("{截止时间}", formatDeadline(item.expiresAt, props.langTag))));
+        t("ask.deadline").replace("{时间}", formatSeconds(leftMs, t)));
+    } else if (item.phase !== 'expired') {
+      deadlineNode = React.createElement('span', { className: 'ats-ask-left' }, t('ask.deadline.unknown'));
     } else {
       deadlineNode = React.createElement("span", { className: "ats-ask-left ats-ask-expired" },
         React.createElement("span", { className: "ats-ask-late" }, t("ask.item.late")),
+        // 提问记录状态（需求 5.7.8；ASK-TRANSCRIPT-STATUS-01）：到期未答的题仍在面板，
+        // 在「可补答」标记旁以次要文字标出「未作答（等待已结束）」，说明行照旧并存。
+        React.createElement("span", {
+          className: "ats-ask-transcript", "data-transcript": "expired"
+        }, t("ask.transcriptExpired")),
         React.createElement("span", { className: "ats-ask-latenote" }, t("ask.item.lateNote")));
     }
   } else {
@@ -8737,8 +6974,8 @@ function AskItem(props) {
     // 势的迟到 click 仍拒绝。被拒动作当场终结，保留草稿与选择，无补发队列。
     // 在途锁（设计 §4.5）：回执未确认期间 pendingOp 在场，同题不得二次提交——
     // 平台层 disabled 之外再复查一次（承接程序化点击）。
-    if (busyRef.current || composingRef.current || gestureComposingRef.current || !valid
-      || lockOpId !== null) return;
+    if (props.stateUnverified || !props.canAnswer || busyRef.current || composingRef.current || gestureComposingRef.current || !valid
+      || lockOpId !== null || props.offline === true) return;
     busyRef.current = true;
     rerender(function (n) { return n + 1; });
     // 载荷只含当前选中的预设项与选中且有效的自定义原文（需求 §4.2.4）。
@@ -8751,7 +6988,7 @@ function AskItem(props) {
   }
   function skip() {
     // 在途锁同 submit（设计 §4.5：题有在途提交／不答，两钮同锁）。
-    if (busyRef.current || lockOpId !== null) return;
+    if (props.stateUnverified || !props.canIgnore || busyRef.current || lockOpId !== null || props.offline === true) return;
     busyRef.current = true;
     rerender(function (n) { return n + 1; });
     ask.actions.ignore(item, function () {
@@ -8759,49 +6996,16 @@ function AskItem(props) {
       rerender(function (n) { return n + 1; });
     });
   }
-  // 尝试位（设计 §4.1）：disabled 按钮不派发用户事件，pointerdown 落到外层行上；按
-  // 坐标用 elementFromPoint 查几何命中（与事件 target 无关——触屏与鼠标同形），
-  // 命中提交按钮或其子孙时才算一次「尝试提交」。只在按钮确因答案无效而禁用时
-  // 记：组合期、busy、状态未核实、在途锁的禁用都不是尝试提交无效答案（在途题的
-  // 答案本来有效，审查注意 2）。
+  const submitRef = React.useRef(null);
   function noteAttempt(event) {
-    if (attempted || valid || composingRef.current || busyRef.current
-      || props.stateUnverified === true || lockOpId !== null) return;
-    if (typeof document === "undefined" || typeof document.elementFromPoint !== "function") return;
-    if (!Number.isFinite(event?.clientX) || !Number.isFinite(event?.clientY)) return;
-    var hit = document.elementFromPoint(event.clientX, event.clientY);
-    var button = hit !== null && hit !== undefined && typeof hit.closest === "function"
-      ? hit.closest(".ats-ask-submit") : null;
-    if (button !== null && button !== undefined) setAttempted(true);
+    const rect = submitRef.current?.getBoundingClientRect();
+    if (rect && !valid && !composing && !props.stateUnverified && event.clientX >= rect.left && event.clientX <= rect.right
+      && event.clientY >= rect.top && event.clientY <= rect.bottom) setAttempted(true);
   }
-  // 「尝试过」位的第三个来源（设计 §4.1）：服务端明确拒绝了本题的**作答**
-  //（面板传入 answerRejected）——题内 aria-invalid 置真、持续到选择变化（原因句
-  // 由面板顶的 ask.answerRejected 行承载）。「不答」被拒不进本位（attempted 只由
-  // 提交答案置位）。以 answerRejected 的翻转作为 effect 依赖：用户随后改变选择
-  // 复位 attempted 后，同一拒绝不会再次置位。
-  var answerRejected = props.answerRejected === true;
-  React.useEffect(function () {
-    if (answerRejected) setAttempted(true);
-  }, [answerRejected]);
-  // 焦点落定（设计 §4.1／§6）：题落定卸载时，若焦点在本题内，由父级移到下一题的
-  // 第一个选项按钮；无下一题移到面板标题。题因其他原因卸载（收起、切换会话——
-  // 题仍在列表里）不动焦点。本题只负责记录「焦点是否在本题内」并在卸载清理时
-  // 上报一次：布尔由根节点 onFocus／onBlur(relatedTarget) 在组件存活期间维护；
-  // 被动 effect 的清理在 DOM 移除之后才跑，那时 activeElement 已是 body，不能
-  // 到清理时再读。onBlur 三分支：relatedTarget 非空 → 焦点去了别处，置 false；
-  // relatedTarget 为空且 document.hasFocus() 为真（窗口仍聚焦）→ 置 false；
-  // relatedTarget 为空且窗口失焦 → 保持 true（「焦点在窗口外」视同仍在：窗口
-  // 重新聚焦后，落定按「移焦到下一题」处理——§9.3 登记的已知行为）。
-  var focusWithinRef = React.useRef(false);
-  var focusKey = draftKeyOf(
-    typeof item.sessionId === "string" ? item.sessionId : "", item.batchId, item.questionId);
-  React.useEffect(function () {
-    return function () {
-      if (focusWithinRef.current && typeof props.onFocusLostOnUnmount === "function") {
-        props.onFocusLostOnUnmount(focusKey);
-      }
-    };
-  }, []);
+  const answerRejected = props.answerRejected;
+  React.useEffect(() => { if (answerRejected) setAttempted(true); }, [answerRejected]);
+  const pointer = React.useRef(false);
+  function edit(event) { if (event.isTrusted) props.onAutoExtend(); }
   var ids = askDomIds(item);
   var questionDomId = ids.question;
   var optionRole = multi ? "checkbox" : "radio";
@@ -8820,14 +7024,11 @@ function AskItem(props) {
       key: "opt-" + index, type: "button", className: "ats-ask-opt",
       role: optionRole, "aria-checked": on ? "true" : "false",
       "data-selected": on ? "true" : "false", "data-multi": multi ? "true" : "false",
-      // 第一个选项是焦点落定的目标：节点经 ref 回调登记给父级（卸载时以 null 注销）。
-      ref: index === 0 && typeof props.registerFirstOption === "function"
-        ? function (node) { props.registerFirstOption(focusKey, node); } : undefined,
-      onClick: function () { dispatch({ type: "preset", index: index, multiSelect: multi }); }
+      onClick(event) { edit(event); dispatch({ type: 'preset', index, multiSelect: multi }); }
     },
       React.createElement("span", { className: "ats-ask-mark", "aria-hidden": "true" }),
       React.createElement("span", { className: "ats-ask-optbody" },
-        React.createElement("span", { className: "ats-ask-optlabel" }, option.label),
+        React.createElement("span", { className: "ats-ask-optlabel" }, index + 1, ". ", option.label),
         typeof option.description === "string" && option.description !== ""
           ? React.createElement("span", { className: "ats-ask-optdesc" }, option.description)
           : null));
@@ -8837,24 +7038,8 @@ function AskItem(props) {
   // 题组属性（设计 §4.3「多题可发现性」）：role=group＋aria-labelledby 指向题干、
   // aria-posinset／aria-setsize 给读屏题位与总数（不产生可见文字，不加题位行）。
   var pendingOp = props.pendingOp;
-  var confirmation = props.confirmation;
-  // 结果行（需求 4.2.5；设计 §3.2、§3.3）：在途满 ASK_UNCONFIRMED_HINT_MS 才出中性
-  // 提示行——分动作「无法确认……」＋「正在核对结果。」，等待图标随之退场；成功后
-  // 出确认行。同一时刻只出一行：成功的确认行替换提示行。题干就在上方，不重复拼。
-  var stage = pendingOp !== undefined && pendingOp !== null && pendingOp.settled !== true
-    ? askStageOf(pendingOp.at, Date.now()) : "quiet";
-  var waiting = stage === "waiting";
-  var hasConfirmation = confirmation !== undefined && confirmation !== null;
-  var noteKind = hasConfirmation ? "submitted" : stage === "hint" ? "checking" : null;
-  var pendingNode = noteKind === null ? null
-    : React.createElement("p", {
-      key: "pending",
-      className: "ats-ask-note", id: ids.pending, "data-tone": "neutral",
-      "data-note-kind": noteKind, "data-op": hasConfirmation ? confirmation.operationId : pendingOp.operationId,
-      ...(noteKind === "checking" ? { role: "status" } : {})
-    }, noteKind === "submitted"
-      ? t(confirmation.action === "ignore" ? "ask.skipped" : "ask.submitted")
-      : askWithChecking(t(askUnconfirmedKey(pendingOp.action)), t, props.stateUnverified === true));
+  const stage = pendingOp ? askStageOf(pendingOp.at, Date.now()) : 'quiet';
+  const waiting = stage === 'waiting';
   // 等待反馈只带在被点击的那个按钮上（需求 5.7.7「辅助技术能识别当前动作及等待
   // 状态」）：在途登记是哪个按钮的动作，哪个才出图标与等待属性，也只有它带这次
   // 操作编号的 data-pending；同题被互斥锁住的另一个只带 aria-disabled。两个按钮
@@ -8862,11 +7047,9 @@ function AskItem(props) {
   var pendingSkip = pendingOp !== undefined && pendingOp !== null && pendingOp.action === "ignore";
   var submitWaiting = waiting && !pendingSkip;
   var skipWaiting = waiting && pendingSkip;
-  // 锁定的外观（ASK-FEEDBACK-ACCESS-01／ASK-CONNECTION-LOCK-022）：在途从等待阶段起，
-  // 被锁的两个按钮都带 data-locked='waiting'——样式表降不透明度并显示禁用光标，
-  // 被互斥锁住的另一个按钮不再「看起来能用、点了没反应」；静默阶段外观不变
-  //（快速往返不闪变）。转档后停止核对的锁定标 'stopped'。
-  var lockMark = stoppedLocked ? "stopped"
+  // 已阅的未确认操作继续防重复，直到查到原操作的可靠结果。
+  var lockMark = props.offline === true ? "offline"
+    : props.restoring ? "waiting" : stoppedLocked ? "stopped"
     : lockOpId !== null && pendingHere && stage !== "quiet" ? "waiting" : undefined;
   // 就近原因行只看当前的组合位与有效性，不看本题是否有操作在途：没选选项就点
   //「不答」时它照常留在原位——随在途退场会让题卡矮一行，其上的题面与按钮随之
@@ -8879,13 +7062,22 @@ function AskItem(props) {
       "data-tone": attempted && !composing ? "error" : "guide"
     },
       // 就近原因（需求 5.7.7）：组合期优先于空白自定义/未选择——用户先完成
-      // 输入，再谈有效性；未选择档按题型分单选/多选两句。
-      t(composing ? "ask.composing" : customBlank ? "ask.needCustom" : multi ? "ask.needAnswerMulti" : "ask.needAnswer"));
+      // 输入，再谈有效性。无预设题没有可取消的预设项，按无预设两档取已核准原文：
+      // 草稿去首尾空白后非空且自定义项未选中 → 要求选中；其余（未选中且空白、
+      // 已选中但空白或纯空格）→ 要求填写。不得落回带「取消选择」的
+      // ask.needCustom／ask.needAnswer*（设计 §4.3 无预设原因行分档）。
+      t(composing ? "ask.composing"
+        : presetCount === 0
+          ? (!selection.custom && draft.trim() !== ""
+            ? "ask.noPresetNeedSelect" : "ask.noPresetNeedAnswer")
+          : customBlank ? "ask.needCustom"
+            : multi ? "ask.needAnswerMulti" : "ask.needAnswer"));
   // 按钮的可及说明（设计 §6、§3.9）：结果行（提示行、确认行）与本题的动作故障行
   // （回执行 id 按会话／动作／批次／题四元组拼，不同题不共用）一起经
   // aria-describedby 关联——键盘与读屏用户按锁定或禁用的按钮，仍能取得同一句说明。
   var resultIds = [
-    pendingNode !== null ? ids.pending : null,
+    props.offline === true && props.offlineId ? props.offlineId : null,
+    props.restoring ? props.reconnectedId : null,
     ...(Array.isArray(props.faultIds) ? props.faultIds : [])
   ];
   // 提交按钮另挂就近原因行（需求 5.7.7）：组合期与空白自定义／未选择的原因句。
@@ -8899,26 +7091,39 @@ function AskItem(props) {
     "data-attempted": attempted ? "true" : "false",
     role: "group", "aria-labelledby": questionDomId,
     "aria-posinset": props.position, "aria-setsize": props.setSize,
-    onFocus: function () { focusWithinRef.current = true; },
-    onBlur: function (event) {
-      // 三分支见上方焦点落定注释：窗口失焦（relatedTarget 空）不算离开本题。
-      if (event?.relatedTarget !== null && event?.relatedTarget !== undefined) {
-        focusWithinRef.current = false;
-        return;
-      }
-      if (typeof document !== "undefined" && typeof document.hasFocus === "function"
-        && !document.hasFocus()) return;
-      focusWithinRef.current = false;
-    }
+    onFocus() { props.onEditing(true); }, onBlur() { props.onEditing(false); }
   },
-    React.createElement("p", { className: "ats-ask-text", id: questionDomId }, item.question),
+    React.createElement("p", { className: "ats-ask-text", id: questionDomId },
+      item.header ? React.createElement("strong", null, item.header, " · ") : null, item.question),
+    item.detail ? React.createElement("p", { className: "ats-ask-text" }, item.detail) : null,
+    // 题型语境行（需求 5.7.7 choiceSingle/choiceMulti）：只有预设选项时才显示
+    // 单选/多选；无选项题直接填自定义回答，不再提示「选择一个选项」（N6）。
+    presetCount > 0 ? React.createElement("p", { className: "ats-ask-selecthint", id: ids.kind },
+      t(multi ? "ask.choiceMulti" : "ask.choiceSingle")) : null,
     React.createElement("div", {
-      className: "ats-ask-opts", role: multi ? "group" : "radiogroup",
+      className: "ats-ask-opts", role: presetCount === 0 ? "group" : (multi ? "group" : "radiogroup"),
+      'aria-busy': !!props.autoWaiting,
+      onPointerDownCapture(event) {
+        if (!event.isTrusted) return;
+        pointer.current = event.pointerId;
+      },
+      onPointerCancelCapture(event) { if (event.pointerId === pointer.current) pointer.current = false; },
+      onPointerUpCapture(event) {
+        // 触屏可在抬起后才转移焦点。只接受同一手势的焦点或随后可信点击。
+        if (event.pointerId !== pointer.current) return;
+        const released = pointer.current = {};
+        setTimeout(() => { if (pointer.current === released) pointer.current = false; }, 0);
+      },
+      onFocusCapture(event) {
+        if (pointer.current || props.page.tab) edit(event);
+        props.page.tab = pointer.current = false;
+      },
       id: ids.opts,
       "aria-labelledby": questionDomId,
       // 选项组的可及名称带上题型档（需求 5.7.7 choiceSingle/choiceMulti）——
-      // 读屏在进入选项组时即知「单选」还是「多选」，不必从交互试探。
-      "aria-label": t(multi ? "ask.choiceMulti" : "ask.choiceSingle"),
+      // 读屏在进入选项组时即知「单选」还是「多选」，不必从交互试探。无预设
+      // 选项时只用题干命名，不把「单选」挂到只有自定义回答的组上。
+      "aria-label": presetCount === 0 ? undefined : t(multi ? "ask.choiceMulti" : "ask.choiceSingle"),
       // 无效说明关联与 aria-invalid（设计 §4.1）：说明行在场即关联；invalid 只在
       // 尝试过且仍无效时标（引导档不标）。
       "aria-describedby": reasonNode !== null ? ids.reason : undefined,
@@ -8926,6 +7131,7 @@ function AskItem(props) {
       // 答案即使有效，拒绝也是服务端对该次提交的事实）。
       "aria-invalid": attempted && (!valid || answerRejected) ? "true" : undefined
     },
+      props.autoWaiting && askWaitIcon(true),
       options,
       React.createElement("div", {
         key: "custom", className: "ats-ask-custom",
@@ -8938,7 +7144,7 @@ function AskItem(props) {
           "aria-label": t("ask.customAnswer"),
           // 展开时把控件与输入框关联；收起态无受控元素、不带 aria-controls。
           "aria-controls": customExpanded ? ids.custom : undefined,
-          onClick: function () {
+          onClick: function (event) { edit(event);
             dispatch({ type: selection.custom ? "customOff" : "customOn", multiSelect: multi });
           }
         },
@@ -8960,14 +7166,16 @@ function AskItem(props) {
           key: "custom-input", className: "ats-ask-input", rows: 3, value: draft,
           id: ids.custom,
           placeholder: t("ask.customPlaceholder"), "aria-label": t("ask.customAnswer"),
-          onClick: customOn,
-          onCompositionStart: function () {
+          onClick(event) { edit(event); customOn(); },
+          onCompositionStart: function (event) { edit(event);
+            clearTimeout(compositionEnd.current);
             composingRef.current = true;
             setComposing(true);
           },
           onCompositionEnd: endComposition,
           onBlur: endComposition,
-          onChange: function (event) {
+          onBeforeInput: edit, onPaste: edit,
+          onChange: function (event) { edit(event);
             var value = event.target.value;
             setDraft(value);
             if (value.trim() !== "") customOn();
@@ -8979,19 +7187,26 @@ function AskItem(props) {
       onPointerDown: noteAttempt
     },
       React.createElement("button", {
+        ref: submitRef,
         type: "button", className: "ats-ask-submit", onClick: submit,
         // 手势起点抄录（ASK-COMPOSITION-GESTURE）：pointerdown 先于 mousedown→
         // blur 到达，此处抄录手势开始时的组合状态供 submit() 复查（见上方手势组
         // 合位注释）；只记录、不 preventDefault——失焦照常发生。
         onPointerDown: recordGestureComposing,
+        onKeyDown(event) {
+          if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+            recordGestureComposing(event);
+            if (event.nativeEvent?.isComposing) gestureComposingRef.current = true;
+          }
+        },
         // 平台层拦截（ASK-IME-SUBMIT-01）：组合位与既有 !valid/busy 同为原生
         // disabled——鼠标/触屏/键盘三入口在平台层就不被接受。disabled 只反映当前
         // 组合位：手势中途失焦结束组合后按钮重新可用，同一手势的提交由 submit()
         // 复查手势组合位拒绝。状态未核实（读取失败，需求 5.7.7 submitBlocked）
         // 同样禁用——不凭缓存题目状态提交。在途锁不用原生禁用（设计 §3.4）：改以
         // aria-disabled 表达，标签保持「提交」直到可靠结果到达。
-        disabled: !valid || composing || props.stateUnverified === true,
-        "aria-disabled": lockOpId !== null ? "true" : undefined,
+        disabled: !props.canAnswer || !valid || composing || (props.stateUnverified === true && !props.restoring),
+        "aria-disabled": lockOpId !== null || props.offline === true || props.restoring ? "true" : undefined,
         "data-pending": submitPending ? props.pendingOp.operationId : undefined,
         "data-locked": lockMark,
         "aria-busy": submitWaiting ? "true" : undefined,
@@ -9000,8 +7215,8 @@ function AskItem(props) {
       }, askWaitIcon(submitWaiting), React.createElement("span", { className: "ats-ask-label" }, t("ask.answer"))),
       React.createElement("button", {
         type: "button", className: "ats-ask-skip", onClick: skip,
-        disabled: props.stateUnverified === true,
-        "aria-disabled": lockOpId !== null ? "true" : undefined,
+        disabled: !props.canIgnore || (props.stateUnverified === true && !props.restoring),
+        "aria-disabled": lockOpId !== null || props.offline === true || props.restoring ? "true" : undefined,
         "data-pending": skipPending ? props.pendingOp.operationId : undefined,
         "data-locked": lockMark,
         "aria-busy": skipWaiting ? "true" : undefined,
@@ -9009,28 +7224,15 @@ function AskItem(props) {
         "aria-describedby": skipDescribedBy === "" ? undefined : skipDescribedBy
       }, askWaitIcon(skipWaiting), React.createElement("span", { className: "ats-ask-label" }, t("ask.ignore"))),
       deadlineNode),
+    props.timedProgram && React.createElement('p', { className: 'ats-ask-note' }, t('ask.timedProgram')),
     reasonNode,
-    // 动作行下的状态格（需求 4.2.5「等待反馈本身不改变按钮尺寸、位置或换行」）：
-    // 本题的未确认提示、确认行与故障行都落在这一格，格高由格内隐藏的占位决定——
-    // 占位是「提交」「不答」各自的未确认提示原文，格高取较高的一份。锁定、等待
-    // 图标、满 7 秒的提示都不增减题卡高度；行比占位高时（窄屏折行）才撑高。
-    // 同一时刻只一行：本题有新的尝试在途时面板不传旧故障行。
-    // 格内的行依次是：名单行（未送达／丢失，题仍在列表时靠近本题）、故障行、在途
-    // 提示行——同一道题的结果都在这一格。
-    askHintSlot([...(Array.isArray(props.listNodes) ? props.listNodes : []),
-      ...(Array.isArray(props.faultNodes) ? props.faultNodes : []),
-      ...(pendingNode === null ? [] : [pendingNode])], [
+    askHintSlot(props.faultNodes || [], [
       t(askUnconfirmedKey("answer")) + " " + t("ask.checking"),
       t(askUnconfirmedKey("ignore")) + " " + t("ask.checking")
     ]));
 }
 
-/** 状态格（需求 4.2.5「等待反馈本身不改变按钮尺寸、位置或换行」）：一层网格，占位
- *  与行叠在同一格。每个占位带一份相应动作可能的未确认提示原文（`data-text`，由
- *  样式表的生成内容排版），不可见、对辅助技术隐藏，但照常占高——格高恒为其中
- *  最高的一份，与语言和可用宽度下的折行数一致。满 7 秒的提示行与结果行渲染进
- *  同一格（`nodes`）：行不高于占位时，出现与撤掉都不改题卡或面板条目容器的高度，
- *  题面与按钮不挪位；行比占位高时（窄屏折行）随这条已到达的结果撑高。 */
+/** 用不可见的提示原文预留高度，避免等待图标改变按钮位置。 */
 function askHintSlot(nodes, reserveTexts) {
   return React.createElement("div", { className: "ats-ask-hintslot" },
     reserveTexts.map(function (text, index) {
@@ -9042,29 +7244,25 @@ function askHintSlot(nodes, reserveTexts) {
     nodes.length === 0 ? null : React.createElement("div", { className: "ats-ask-slotbody" }, nodes));
 }
 
+function askMoreBelow(panel) {
+  // 卡片的 offsetTop 与正文的滚动位置使用同一坐标系。
+  if (!panel || !Number.isFinite(panel.scrollTop) || !Number.isFinite(panel.clientHeight)
+    || typeof panel.querySelectorAll !== 'function') return null;
+  const bottom = panel.scrollTop + panel.clientHeight;
+  let count = 0;
+  for (const card of panel.querySelectorAll('.ats-ask-q')) {
+    if (!Number.isFinite(card.offsetTop)) return null;
+    // 只算尚未进入视口的题卡：顶部在可视底边之下才算「下方还有」；已露出的那张算已出现。
+    if (card.offsetTop >= bottom) count++;
+  }
+  return count || null;
+}
+
 /** 把在场的行 id 拼成 aria-describedby 的值：缺席的位（null、空串）丢弃，没有行可指
  *  时返回空串（调用方据此省略属性）。 */
 function askDescribedBy(ids) {
   return ids.filter(function (id) { return typeof id === "string" && id !== ""; }).join(" ");
 }
-
-/** 面板级在途行（孤儿在途、加时在途）的 DOM id：按操作编号编码——同一操作的行 id
- *  稳定，按钮的 aria-describedby 与探针都按它找行。 */
-function askPendingDomId(operationId) {
-  return "ats-ask-pending-" + encodeURIComponent(String(operationId ?? ""));
-}
-
-/** 题的 DOM id 族（ASK-QUESTION-ID-AX）：题号进 id 前先 encodeURIComponent——宿主对
- *  题号无字符限制（含 HTML ASCII 空白 SPACE/TAB/LF/FF/CR，探针证实原串往返），
- *  空白直拼会使 aria-labelledby 按 IDREF 分词把 id 拆成多个不存在的引用——选项组
- *  失去可及名称。编码可逆，不同题号不碰撞（"a b"→a%20b、"a\tb"→a%09b）；不能用
- *  「空白统一替换成某字符」——那会让两个题号撞同一 DOM id、第二组挂错题干。
- *  原因行与输入框的 id 用**独立前缀** `ats-ask-r-`／`ats-ask-i-`（设计 §6，审查
- *  M11）：`前缀 + encodeURIComponent(batchId) + "." + encodeURIComponent(questionId)`
- *  ——batchId 由服务端生成、不含 `.`，首个 `.` 即分隔符；不从题干 id 追加后缀，
- *  以免题号 "q-reason" 的题干 id 与题号 "q" 的原因行 id 相撞，aria-describedby／
- *  aria-controls 指到别题的节点。题干 id（`ats-q-批次-题号`）与选项组 id
- *  沿用现状。在途行 id 同形（`ats-ask-p-`）。 */
 function askDomIds(item) {
   var question = "ats-q-" + item.batchId + "-" + encodeURIComponent(item.questionId);
   var tail = encodeURIComponent(item.batchId) + "." + encodeURIComponent(item.questionId);
@@ -9072,19 +7270,10 @@ function askDomIds(item) {
     question: question, opts: question + "-opts",
     custom: "ats-ask-i-" + tail,
     reason: "ats-ask-r-" + tail,
+    kind: "ats-ask-k-" + tail,
     pending: "ats-ask-p-" + tail
   };
 }
-
-/** 动作故障行的 DOM id（设计 §4.6，审查注意 1）：会话／动作／批次／题四元组各段
- *  编码后拼接——不同题、不同动作、不同会话的故障行不共用 id，题的提交按钮经
- *  aria-describedby 才能指到本题那一行（不是别题的行）。 */
-function askFaultDomId(fault) {
-  return "ats-ask-fault-" + [fault.sessionId, fault.action, fault.batchId, fault.questionId]
-    .map(function (part) { return encodeURIComponent(String(part ?? "")).replace(/-/g, "%2D"); })
-    .join("-");
-}
-
 /** 截止时间的本地化显示（需求 5.7.7）：按界面语言与本地时区格式化（toLocaleString
  *  的 langTag 档：zh → zh-CN、en → en-US；时间值本身是 UTC 毫秒，浏览器按时区
  *  渲染）；无效值回退原串，不以占位文本冒充时间。
@@ -9100,574 +7289,316 @@ function formatDeadline(expiresAt, langTag) {
     return date.toISOString();
   }
 }
-
-/**
- * 会话内待答面板（设计 §4.3／§4.4／§5.1，本轮）：conversation.input.dock 独立槽的
- * 渲染体，随每个会话视图常驻（不依赖待回答聚合赢家——原生审批/提问在场时同样
- * 可操作，ASK-APPROVAL-VISIBILITY-01）。宿主把槽 ownerProps（`{sessionId, session}`
- * 等）摊给 entry；本面板按 `sessionId` 过滤会话域轮询快照（items／lost／
- * undelivered／动作故障／在途登记），同一份轮询喂所有会话视图；读取状态按时钟
- * 基准按**该会话自己**的分册取（readBySession／readFailedBySession／
- * retryArmedBySession）——另一会话的成功或失败不改变本面板的摘要、标题与期限。
- *
- * 每会话读取状态（§5.1）：loading（readBySession 缺席且未失败 → 标题拼
- * ask.loading，无条目不渲染）；fresh（正常渲染、摘要计数）；stale（失败且曾成功
- * → 摘要位 ask.countStale 替代两类计数、条目照旧渲染但提交入口关闭、期限按
- * ask.deadline.last、ask.stateFailed 行按 retryArmed 追加 ask.stateRetrying；无条目
- * 时同样渲染故障行、不显示计数）；unknown（失败且从未成功 → 不渲染面板，有动作
- * 故障／孤儿在途时只渲染故障壳：无标题行、无摘要、无加时按钮）；gone（全部在途
- * 帧证实服务缺席 → ask.unavailable，与 stateFailed 互斥）。ask.countUnknown 不使用
- *（键义是「读取已结束、未报错但题数未核实」，不属失败档）。无题且无故障、不在
- * 延迟撤下窗口时面板不渲染、只留播报区（ASK-PANEL-EMPTY-01）。空态收尾
- *（ask.empty）只在延迟撤下窗口内可见。
- */
-function AskPanel(props) {
-  var ask = props.ask;
-  var state = React.useSyncExternalStore(ask.store.subscribe, ask.store.getSnapshot);
-  var t = askTranslator(state.uiLang, ask.locale);
-  injectAskStyles();
-  // 面板会话登记（设计 §4.3 会话域 state）：挂载即把本会话加入观察集（幂等；
-  // 只动集合不动 state，渲染期安全）——poll 由此获得会话域读取的身份。
-  if (typeof ask.actions.notePanelSession === "function") {
-    ask.actions.notePanelSession(typeof props.sessionId === "string" ? props.sessionId : "");
+function askFeedback(s, op, t, lang) {
+  if (op.dismissed) return [];
+  const lines = [];
+  const extension = askIsExtension(op);
+  const stage = askStageOf(op.at, Date.now());
+  function line(key, batchId = op.batchId, question = op.question, dismissKey = 'ask.dismissLost') {
+    const retry = key === op.note && op.local && !s.storageFailed && s.canRetry?.(op.action) ? askRetryKey(s, op) : undefined;
+    const text = t(key) + (op.reason ? ' ' + t(op.reason) : '') + (retry ? ' ' + t(retry) : '');
+    lines.push({ op, batchId, question, text, key, dismiss: key !== 'ask.checking', dismissKey, time: formatDeadline(op.at, lang) });
   }
-  // 迟到渲染的回退处理：模型已关（设置关闭/撤下回收）后万一在途渲染到达直接退场，
-  // 不开「僵尸面板」。
-  if (!state.enabled) return null;
-  var sessionKey = typeof props.sessionId === "string" ? props.sessionId : "";
-  function inSession(entry) {
-    // 名单条目缺 sessionId（历史形态防御）视为全局——所有会话面板都给显示，
-    // 不让报错因归属缺失而消失（§4.4 不静默）。
-    return typeof entry.sessionId !== "string" || entry.sessionId === sessionKey;
-  }
-  var items = state.items.filter(function (it) {
-    return (typeof it.sessionId === "string" ? it.sessionId : "") === sessionKey;
-  });
-  var lost = state.lostAnswers.filter(inSession);
-  var undelivered = state.undelivered.filter(inSession);
-  var collapsed = state.panelCollapsedBySession[sessionKey] === true;
-  // 本会话的读取分册（设计 §4.4）：时钟基准与失败标志都只看本会话。手工拼的
-  // 快照替身（如 J51 的 makeModel）不含这些字段：缺席视同从未读取、未失败。
-  var readState = (state.readBySession ?? {})[sessionKey];
-  var readFailed = (state.readFailedBySession ?? {})[sessionKey] === true;
-  var retryArmed = (state.retryArmedBySession ?? {})[sessionKey] === true;
-  // 两类摘要（需求 5.7.7）：在等＝phase 未过窗且未到**该会话**最近成功帧的服务端
-  // 期限（skew 按会话，§4.4）；可补答＝其余条目（过期题仍在面板）。只显正数——
-  // 0 不占位；单复数走变体键。stale 时摘要位由 ask.countStale 替代（见下）。
-  var serverNow = readState === undefined ? 0 : readState.serverNow;
-  // 已答完、只等下一帧离场的题不计入两类计数（ASK-SESSION-DISCOVERY-022）：摘要与
-  // 加时按实际待答状态更新，题卡留到下一帧只为承载成功确认行。
-  var settledIndex = state.pendingByQuestion ?? {};
-  var isSettledHere = function (it) {
-    var indexed = settledIndex[draftKeyOf(sessionKey, it.batchId, it.questionId)];
-    return indexed !== undefined && indexed !== null && indexed.settled === true;
-  };
-  var waitingCount = 0;
-  var lateCount = 0;
-  items.forEach(function (it) {
-    if (isSettledHere(it)) return;
-    if (it.phase !== "expired" && it.expiresAt > serverNow) waitingCount += 1;
-    else lateCount += 1;
-  });
-  // stale＝失败且曾成功读取（有缓存条目或曾成功读到零题都属本态，§5.1）；
-  // unknown＝失败且从未成功。
-  var stale = readFailed && readState !== undefined;
-  var unknownShell = readFailed && readState === undefined;
-  var stateUnverified = readFailed;
-  // 动作故障与在途登记的会话归属（§4.3；设计 §4.5）：故障条目带 sessionId——只在
-  // 所属会话的面板报；缺 sessionId（历史形态防御）同名单条目视为全局。
-  var actionFaults = (Array.isArray(state.actionFaults) ? state.actionFaults : []).filter(inSession);
-  var pendingByQuestion = state.pendingByQuestion ?? {};
-  var pendingExtendHere = typeof (state.pendingExtendBySession ?? {})[sessionKey] === "string";
-  var locks = state.askLocks ?? { byQuestion: {}, bySession: {} };
-  // 成功确认行（设计 §3.2）：题仍在列表的挂在题卡下；题已离场的排到条目区末尾
-  //（见下方「离场行排末尾」），不插在剩余题卡之间。
-  var confirmationByQuestion = {};
-  var panelConfirmations = [];
-  (Array.isArray(state.askConfirmations) ? state.askConfirmations : []).forEach(function (confirmation) {
-    if (confirmation.sessionId !== sessionKey) return;
-    if (items.some(function (it) {
-      return it.batchId === confirmation.batchId && it.questionId === confirmation.questionId;
-    })) confirmationByQuestion[draftKeyOf(sessionKey, confirmation.batchId, confirmation.questionId)] = confirmation;
-    else panelConfirmations.push(confirmation);
-  });
-  // 孤儿在途：题已离场而提交／不答的登记仍在（回执未确认）——没有题可挂在题下，
-  // 条目区末尾要有行说明，不让锁着的重试入口凭空消失。
-  var pendingOrphans = Object.keys(pendingByQuestion).filter(function (key) {
-    var parts = key.split("\u0000");
-    if (parts[0] !== sessionKey) return false;
-    // 孤儿在途只在提示阶段成行（设计 §3.3）：不足提示时点的在途不显示面板。
-    return !items.some(function (it) { return it.batchId === parts[1] && it.questionId === parts[2]; })
-      && pendingByQuestion[key].settled !== true && askStageOf(pendingByQuestion[key].at, Date.now()) === "hint";
-  });
-  /** 「相应动作当前仍可安全重试」的判据（设计 §6.3；只决定拼不拼重试句，适用
-   * 未发出档与行 861 的未送达名单行）。作答／不答：题仍在本会话列表、本次读取
-   * 已核实、同题无在途；加时：本会话仍有在窗批次、读取已核实、无在途加时。
-   * 判据只看当前快照，不看成因——「安全」指不会让同一操作重复生效。 */
-  function canRetryFault(fault) {
-    if (fault.action === "extend") {
-      return waitingCount > 0 && !readFailed && !pendingExtendHere;
+  if (op.note) line(op.note);
+  else if (extension && op.results?.length) {
+    for (const row of op.results) if (['rejected','uncertain','unknown'].includes(row.status) && !op.dismissedBatches?.includes(row.batchId)) {
+      const item = op.targets?.find(i => i.batchId === row.batchId);
+      line(row.status === 'unknown' ? 'ask.extendFailed' : 'ask.extendRejected', row.batchId, row.question ?? item?.question);
     }
-    if (typeof fault.batchId !== "string" || typeof fault.questionId !== "string") return false;
-    var key = draftKeyOf(
-      typeof fault.sessionId === "string" ? fault.sessionId : "", fault.batchId, fault.questionId);
-    var present = items.some(function (it) {
-      return it.batchId === fault.batchId && it.questionId === fault.questionId;
-    });
-    return present && !readFailed && pendingByQuestion[key] === undefined;
-  }
-  /** 行 861 名单行（投递失败、题目已回滚为可再答）的重试判据：同 §6.3 的作答／
-   * 不答三项；题已离场或读取未核实时只保留事实句与原会话句（行 869）。 */
-  function canRetryLost(entry) {
-    if (readFailed) return false;
-    if (typeof entry.batchId !== "string" || typeof entry.questionId !== "string") return false;
-    var sid = typeof entry.sessionId === "string" ? entry.sessionId : sessionKey;
-    var key = draftKeyOf(sid, entry.batchId, entry.questionId);
-    var present = items.some(function (it) {
-      return it.batchId === entry.batchId && it.questionId === entry.questionId;
-    });
-    return present && pendingByQuestion[key] === undefined;
-  }
-  // 仍在途的故障不单独成行（设计 §4.5／§5.2，审查 M7）：在途期间请求已发出、
-  // 回执未到，由在途行说明；未发出（not-sent）与未确认（unconfirmed）同键有在途
-  // 时都不单独成行——「请求未发出」与新尝试的在途行同时出现互相矛盾（§6.4）。
-  // 作答、不答、加时三者同形。
-  function faultInFlight(fault) {
-    if (fault.kind !== "unconfirmed" && fault.kind !== "not-sent") return false;
-    if (fault.action === "extend") return typeof (state.pendingExtendBySession ?? {})[
-      typeof fault.sessionId === "string" ? fault.sessionId : ""] === "string";
-    if (typeof fault.batchId !== "string" || typeof fault.questionId !== "string") return false;
-    return pendingByQuestion[draftKeyOf(
-      typeof fault.sessionId === "string" ? fault.sessionId : "", fault.batchId, fault.questionId)] !== undefined;
-  }
-  var visibleFaults = actionFaults.filter(function (fault) {
-    // 被「知道了」收起的加时锁定行（ASK-ACTION-RECEIPT-022）：锁继续生效，行不
-    // 显示；再点加时时由模型重新显示。
-    if (fault.hidden === true) return false;
-    if (faultInFlight(fault)) return false;
-    // 本题有新的尝试在途时旧行让位给等待反馈（一道题同一时刻只出一行）。
-    if (fault.action !== "extend" && typeof fault.batchId === "string" && typeof fault.questionId === "string") {
-      var inFlight = pendingByQuestion[draftKeyOf(
-        typeof fault.sessionId === "string" ? fault.sessionId : "", fault.batchId, fault.questionId)];
-      if (inFlight !== undefined && inFlight.settled !== true) return false;
+  } else if (op.accepted) {
+    if (op.outcome === 'unknown' || !op.outcome) line(op.late ? askUnconfirmedKey(op.action) : 'ask.batchUnknown');
+    else if (op.until > Date.now() || op.focused) {
+      line(op.action === 'answer' ? 'ask.submitted' : 'ask.skipped', op.batchId, op.question, 'ask.dismissDone');
     }
-    return true;
-  });
-  var extendNoWaitingHere = visibleFaults.some(function (fault) {
-    return fault.action === "extend" && fault.kind === "no-waiting";
-  });
-  // 加时按钮的锁由模型的在途索引 pendingExtendBySession 表达（登记即通知，RPC 往返
-  // 期与回执未确认期间同锁，设计 §4.5）；本地 busy 位只作往返期的入口防重入。锁不用
-  // 原生 disabled（设计 §3.4）。
-  var extendingPair = React.useState(false);
-  var extending = extendingPair[0];
-  var setExtending = extendingPair[1];
-  // 无题消隐（ASK-PANEL-EMPTY-01；需求 5.7.7「不保留面板入口」、:467「无已知题的读取
-  // 失败不生成一张问题卡」、设计 §4.3「成功读取明确无题及无动作故障后撤入口，已打开
-  // 才允许空态收尾」）：本会话无题、无名单、无待处理故障与在途、不在延迟撤下窗口 →
-  // 面板不渲染，只留播报区（live region 须常驻，首题到来靠文本变化触发朗读，J51）。
-  // 首读在途（尚无任何成功读取）同样不渲染——需求 5.7.7「正在读取」限定已打开的面板。
-  // 首次读取失败且从未成功读过也不渲染（:467）；有过成功读取后的失败照常显示故障行。
-  // 延迟窗口内 lingerBySession 为 true，空态收尾行（下方 ask.empty）照常可见，窗口过
-  // 后只剩播报区。从未有在等题的会话不进窗口——接管刚开、一题都没有时即不渲染。
-  // 加时在途的阶段（设计 §3.3）：按本会话在途登记的入账时刻判定；加时在途与孤儿
-  // 在途一样只在提示阶段成行。
-  var extendOperationId = pendingExtendHere ? (state.pendingExtendBySession ?? {})[sessionKey] : undefined;
-  var extendStage = pendingExtendHere
-    ? askStageOf((state.pendingAtByOp ?? {})[extendOperationId], Date.now()) : "quiet";
-  var extendHintHere = extendStage === "hint";
-  var hasFault = state.serviceGone || state.assemblyUnavailable
-    || (readFailed && readState !== undefined)
-    || visibleFaults.length > 0 || extendNoWaitingHere
-    || extendHintHere || pendingOrphans.length > 0 || panelConfirmations.length > 0;
-  // 测试里有手工拼的快照替身（如 J51 的 makeModel）不含 lingerBySession：缺席视同不在窗口。
-  var lingering = state.lingerBySession !== undefined && state.lingerBySession[sessionKey] === true;
-  var panelVisible = items.length > 0 || lost.length > 0 || undelivered.length > 0
-    || hasFault || lingering;
-  // 焦点落定的父级（设计 §6「焦点落定」）：题落定卸载时 AskItem 清理上报
-  // 「焦点原在本题内」（unmountFocusKey）；本组件在**渲染时**对比前后两帧 items 的
-  // 键集，为每个消失的键算出紧邻的后继键（无后继为 null＝标题按钮），存进
-  // nextKeyAfterRef；每次提交后的 effect 读取上报并在下一题挂载后聚焦。子级清理
-  // 先于父级 effect 执行，同一次提交内完成。切换会话／收起走「items 不变、面板
-  // 整体或子树卸载」路径：键没有消失 → 不产生动作。
-  var panelId = "ats-ask-panel-" + encodeURIComponent(sessionKey);
-  // 标题的 DOM id：末题落定、无下一题可去时焦点落位的去处（AskItem 焦点落定）。
-  var titleId = "ats-ask-title-" + encodeURIComponent(sessionKey);
-  var unmountFocusKeyRef = React.useRef(null);
-  var prevKeysRef = React.useRef(null);
-  var nextKeyAfterRef = React.useRef({});
-  var firstOptionByKeyRef = React.useRef(new Map());
-  var keys = items.map(function (it) {
-    return draftKeyOf(sessionKey, it.batchId, it.questionId);
-  });
-  var nextKeyAfter = {};
-  if (prevKeysRef.current !== null) {
-    prevKeysRef.current.forEach(function (prevKey, index) {
-      if (keys.includes(prevKey)) return;
-      var successor = null;
-      for (var j = index + 1; j < prevKeysRef.current.length; j += 1) {
-        if (keys.includes(prevKeysRef.current[j])) { successor = prevKeysRef.current[j]; break; }
-      }
-      nextKeyAfter[prevKey] = successor;
-    });
-  }
-  prevKeysRef.current = keys;
-  // 后继映射要活到「子级清理上报 → 父级 effect」之后（设计 §6）：替身/真实 React
-  // 都可能在清理后还有一次渲染，若每次渲染都整体替换映射，后一次渲染的 keys 已不含
-  // 消失键、映射空掉，effect 就找不到落位目标。改为累加；键重新出现在当前帧时删除
-  // 其旧映射（该题未离场，旧保留值不再适用），effect 消费后删除。
-  Object.keys(nextKeyAfter).forEach(function (lostKey) {
-    nextKeyAfterRef.current[lostKey] = nextKeyAfter[lostKey];
-  });
-  keys.forEach(function (presentKey) {
-    delete nextKeyAfterRef.current[presentKey];
-  });
-  React.useEffect(function () {
-    var lostKey = unmountFocusKeyRef.current;
-    if (lostKey === null) return;
-    unmountFocusKeyRef.current = null;
-    var focusPlan = nextKeyAfterRef.current;
-    if (!Object.prototype.hasOwnProperty.call(focusPlan, lostKey)) return;
-    var target = focusPlan[lostKey];
-    delete focusPlan[lostKey];
-    var node = target === null ? null : firstOptionByKeyRef.current.get(target);
-    if (node === null || node === undefined || node === false) {
-      // 末题落定：标题按钮只活到空态延迟窗口结束，窗口后面板卸载、焦点回 body
-      //（§9.3 登记的限制，不抢焦点到会话输入框）。
-      if (target !== null) return;
-      node = typeof document === "undefined" ? null : document.getElementById(titleId);
-    }
-    if (node !== null && node !== undefined && typeof node.focus === "function") node.focus();
-  });
-  // 标题状态句（§5.1）：首读中（readBySession 缺席且未失败）→ 正在读取问题…；
-  // 其他状态不拼状态文本——stale 的「上次读取」在摘要位、失败事实在故障行。
-  var titleBits = [React.createElement("button", {
-    type: "button", className: "ats-ask-title", id: titleId,
-    "aria-expanded": collapsed ? "false" : "true",
-    "aria-controls": panelId,
-    // 需求 5.7.7（行 799）：展开/收起动作的可访问名称按实际开合状态选择
-    //（收起态 → 动作是展开；展开态 → 动作是收起）。
-    "aria-label": t(collapsed ? "ask.toggle.expand" : "ask.toggle.collapse"),
-    onClick: function () { ask.actions.togglePanel(sessionKey, !collapsed); }
-  }, t("ask.title") + (readState === undefined && !readFailed ? " · " + t("ask.loading") : ""))];
-  if (stale && items.length > 0) {
-    // 摘要位（设计 §4.4／§7.1 countStale）：缓存题目照常渲染，但缓存数字不作
-    // 实时计数——两类计数都让位于「正在显示上次读取的问题。」。
-    titleBits.push(React.createElement("span", { key: "sum-stale", className: "ats-ask-summary", "data-stale": "true" },
-      t("ask.countStale")));
-  } else {
-    if (waitingCount > 0) {
-      titleBits.push(React.createElement("span", { key: "sum-wait", className: "ats-ask-summary" },
-        t(waitingCount === 1 ? "ask.summary.waitingOne" : "ask.summary.waiting")
-          .replace("{题数}", String(waitingCount))));
-    }
-    if (lateCount > 0) {
-      titleBits.push(React.createElement("span", {
-        key: "sum-late", className: "ats-ask-summary", "data-late": "true"
-      }, t(lateCount === 1 ? "ask.summary.lateOne" : "ask.summary.late")
-        .replace("{题数}", String(lateCount))));
-    }
-  }
-  var extendWaiting = extendStage === "waiting";
-  // 加时转档后的锁定（设计 §3.4）：锁定索引按会话给出操作编号，对应的未确认故障行
-  //（「无法确认是否已加时。」＋「知道了」）在场，按钮经 aria-describedby 指向它。
-  // 「知道了」只收起提示行，锁继续约束同一批仍在等待的批次（ASK-ACTION-RECEIPT-022）
-  // ——收起后按钮仍标注锁定，再点时模型重新显示原因行；换代收尾解锁。
-  var extendLocked = (locks.bySession ?? {})[sessionKey] !== undefined;
-  var extendLockRowId = null;
-  if (extendLocked) {
-    visibleFaults.some(function (fault) {
-      if (fault.action !== "extend" || fault.locked !== true) return false;
-      extendLockRowId = askFaultDomId(fault);
-      return true;
-    });
-  }
-  // 加时入口只在有在等的题时出现（ASK-SESSION-DISCOVERY-022）：唯一在等的题答完后
-  // 按钮随回执落账即撤，不再对一个没有题在等待的会话提供加时。加时在途或转档后
-  // 锁定期保留按钮——等待图标、锁定标注与提示行的指向要有落点。
-  var extendOffered = waitingCount > 0 || pendingExtendHere || extendLocked;
-  if (extendOffered) titleBits.push(React.createElement("button", {
-    key: "extend", type: "button", className: "ats-ask-extend",
-    "aria-label": t("ask.extend"), title: t("ask.extend"),
-    // 在途锁与转档后的锁（设计 §3.4、§4.5）：RPC 往返期、回执未确认期间，以及转档
-    // 后保持锁定期间都不重复加时（每次点击会累加时长，重复提交不是幂等的）。锁不用
-    // 原生 disabled——原生禁用会让已聚焦的按钮失焦；按钮保持可聚焦，点击由处理函数
-    // 里的在途与锁定复查拒绝。
-    disabled: false,
-    "aria-disabled": extending || pendingExtendHere || extendLocked ? "true" : undefined,
-    "data-pending": pendingExtendHere ? extendOperationId : undefined,
-    ...(extendWaiting ? { "aria-busy": "true", "data-waiting": "true" } : {}),
-    // 转档后的锁定以 data-locked 标注：已停止核对，没有等待图标。在途进入等待阶段
-    // 起同样标注（值 waiting）：被锁的按钮降不透明度、显示禁用光标，不再「看起来
-    // 能用、点了没反应」（ASK-FEEDBACK-ACCESS-01）；静默阶段外观不变，快速往返不闪变。
-    ...(extendLocked ? { "data-locked": "stopped" }
-      : pendingExtendHere && extendStage !== "quiet" ? { "data-locked": "waiting" } : {}),
-    // 提示阶段指向加时在途行，转档后指向锁定行（设计 §3.9）：聚焦按钮即知锁定原因。
-    "aria-describedby": extendHintHere ? askPendingDomId(extendOperationId)
-      : extendLockRowId ?? undefined,
-    onClick: function () {
-      // 转档后的锁定仍交给模型判定（ASK-ACTION-RECEIPT-022）：锁定的批次仍在等待
-      // 时重新显示被收起的原因行、不发请求；都不再等待时解除锁定并按本次点击继续。
-      if (extending || pendingExtendHere) return;
-      setExtending(true);
-      ask.actions.extendSession(sessionKey, function () { setExtending(false); });
-    }
-  }, askWaitIcon(extendWaiting), React.createElement("span", { className: "ats-ask-label" }, t("ask.extend"))));
-  var body = [];
-  // ask.unavailable（设计 §4.3 三分支触发）：①装配缺席（uiSession 服务或
-  // conversation.input.dock 槽注入失败——无渲染面时本行无从出现，已登记为限制）；
-  // ②服务缺席（state 读取回执 gateway/invocation-unavailable 类证实）→ 已装配
-  // 面板显示本行；③普通读取失败不触发（走 stateFailed 档）。第二句前置＝上次
-  // 成功读取证实题在场（takeoverConfirmed）＋原生入口可达——后者以「本面板
-  // 已装配」为可探测代理：dock 槽在默认 composer 体内渲染，槽注入成功即原生
-  // 提问入口所在调用链在场，无需独立探测。
-  if (state.assemblyUnavailable || state.serviceGone) {
-    body.push(React.createElement("p", { key: "unavailable", className: "ats-ask-failed" },
-      t("ask.unavailable")
-      + (state.takeoverConfirmed ? " " + t("ask.unavailableNative") : "")));
-  }
-  // 读取失败事实行（设计 §5.1／§7.1）：该会话唯一的读取失败句；只有该会话确有
-  // 下一次读取已排（retryArmedBySession——轮询定时器在册且该会话在观察集）才追加
-  // 「正在自动重试。」；服务缺席档由上方 ask.unavailable 替代、不拼本行。状态未
-  // 核实同时关掉提交入口（submitBlocked 行，需求 5.7.7）——有缓存条目时才出现。
-  if (readFailed) {
-    body.push(React.createElement("p", { key: "state-failed", className: "ats-ask-failed" },
-      t("ask.stateFailed") + (retryArmed ? " " + t("ask.stateRetrying") : "")));
-    if (items.length > 0) {
-      body.push(React.createElement("p", { key: "submit-blocked", className: "ats-ask-failed" },
-        t("ask.submitBlocked")));
-    }
-  }
-  // 动作故障行（设计 §4.5／§4.6；ASK-ACTION-RECEIPT-022）：每条故障一行，文案按
-  // 动作与档分——rejected：作答拒绝句（直接拒绝带原因：已知原因键经 uiLang 翻译、
-  // 否则服务端原文；重查拒绝不带原因、不拼）／不答拒绝句／加时拒绝句（附「请查看
-  // 刷新后的剩余时间。」）；unconfirmed（终局）：「无法确认……」句＋「知道了」，
-  // 不附核对句、重试句或刷新句；no-waiting：加时无在窗批句（§4.5，按会话键入）。
-  // 行 id 按会话／动作／批次／题四元组拼——题级故障行经 aria-describedby 关联到
-  // 该题的提交按钮。
-  var questionFaultIds = {};
-  var answerRejectedKeys = new Set();
-  // 故障行的去处：加时（会话级）的落进标题行下的状态格（见下方）；题仍在列表里的
-  // 题级故障行落进该题卡自己的状态格——与它的 7 秒提示行、确认行同一格，在这道题
-  // 上操作就在这道题上看到结果，面板长、窄屏滚到下面的题时结果不会落在视口外；
-  // 题已离场的没有题卡可挂，留在条目容器里（未确认档附题干作辨认锚）。
-  var extendRows = [];
-  var faultsByQuestion = {};
-  var orphanFaultNodes = [];
-  // 题已离场的提示与结果行：全部排到条目区末尾（见下方「离场行排末尾」），不占用
-  // 仍在场题卡之前的位置——否则一条孤儿行出现或退场会把其余题卡与其动作按钮下推／
-  // 上移，违反「等待反馈本身不改变按钮尺寸、位置或换行」。
-  var detachedRows = [];
-  visibleFaults.forEach(function (fault) {
-    var rowId = askFaultDomId(fault);
-    var qKey = typeof fault.batchId === "string" && typeof fault.questionId === "string"
-      ? draftKeyOf(typeof fault.sessionId === "string" ? fault.sessionId : "", fault.batchId, fault.questionId)
-      : null;
-    if ((fault.action === "answer" || fault.action === "ignore") && qKey !== null) {
-      (questionFaultIds[qKey] ??= []).push(rowId);
-    }
-    if (fault.action === "answer" && fault.kind === "rejected" && qKey !== null) answerRejectedKeys.add(qKey);
-    // 题仍在列表里才有题卡可挂；加时没有题级身份。
-    var questionInList = fault.action !== "extend" && qKey !== null
-      && items.some(function (it) { return it.batchId === fault.batchId && it.questionId === fault.questionId; });
-    var text;
-    var dismissable = false;
-    if (fault.kind === "rejected") {
-      text = askFaultLeadText(fault, t);
-      // 需刷新拒绝没有原因句：补读证实目标仍可操作后才附重试句（设计 §3.2）——
-      // refresh 由模型在本会话读取核实后置 false。
-      if (fault.refresh === false && canRetryFault(fault)) {
-        text += " " + t(fault.action === "answer" ? "ask.retry.answer"
-          : fault.action === "ignore" ? "ask.retry.ignore" : "ask.retry.extend");
-      }
-    } else if (fault.kind === "no-waiting") {
-      text = t("ask.extendNoWaiting") + (lateCount > 0 ? " " + t("ask.extendLateOnly") : "");
-    } else if (fault.kind === "not-sent") {
-      // 未发出档（需求 5.7.7 行 852／853）：事实句＋（相应动作当前仍可安全重试时）
-      // 重试句；带「知道了」消除（设计 §4.11，行 867）。
-      text = t(fault.action === "answer" ? "ask.notSent.answer"
-        : fault.action === "ignore" ? "ask.notSent.ignore" : "ask.notSent.extend")
-        + (canRetryFault(fault)
-          ? " " + t(fault.action === "answer" ? "ask.retry.answer"
-            : fault.action === "ignore" ? "ask.retry.ignore" : "ask.retry.extend")
-          : "");
-      dismissable = true;
-    } else {
-      // 转档后的未确认档：只写分动作「无法确认……」一句＋「知道了」——不附核对句，
-      // 也不拼任何 ask.retry.*（该档只有「查不清」，没有「确认本次操作未生效」的
-      // 依据，设计 §6.3）。
-      text = askFaultLeadText(fault, t, qKey !== null && !questionInList);
-      dismissable = true;
-    }
-    var faultChildren = [text];
-    if (dismissable) {
-      faultChildren.push(askDismissButton(t, titleId, function () {
-        ask.actions.dismissFault(fault.sessionId, fault.action,
-          fault.batchId ?? null, fault.questionId ?? null);
-      }));
-    }
-    var faultNode = React.createElement("p", {
-      key: "fault-" + rowId, id: rowId, className: "ats-ask-failed",
-      "data-note-kind": fault.kind, "data-op": fault.operationId ?? undefined
-    }, faultChildren);
-    if (fault.action === "extend") extendRows.push(faultNode);
-    else if (questionInList) (faultsByQuestion[qKey] ??= []).push(faultNode);
-    else orphanFaultNodes.push(faultNode);
-  });
-  // 加时在途满 7 秒的提示行（设计 §3.3）：与加时结果行同一个格，排在结果行之后。
-  if (extendHintHere) {
-    extendRows.push(React.createElement("p", {
-      key: "pending-extend",
-      id: askPendingDomId(extendOperationId),
-      className: "ats-ask-note", "data-tone": "neutral", role: "status",
-      "data-note-kind": "checking", "data-op": extendOperationId
-    }, askWithChecking(t("ask.extendFailed"), t, readFailed)));
-  }
-  // unknown 故障壳（设计 §5.1）：失败且从未成功、但有动作故障／孤儿在途时只渲染
-  // 故障行——不含标题按钮、摘要位与「增加等待时间」。
-  var shellOnly = unknownShell && items.length === 0;
-  // 标题行下的状态格（需求 4.2.5「等待反馈本身不改变按钮尺寸、位置或换行」）：加时
-  // 的 7 秒提示行与结果行落在格里，紧邻「增加等待时间」、排在题卡之前（需求 4.3
-  //「立即在所属会话的面板显示相应结果」）；格高由隐藏占位（加时的未确认提示原文）
-  // 决定，行不高于占位时出现与撤掉不改面板高度，行比占位高时（窄屏折行）面板随
-  // 这条已到达的结果撑高。读取失败等服务状态行排在格之前。故障壳没有标题行、
-  // 没有加时按钮，不加占位，加时行按普通行排。
-  if (shellOnly) body.push.apply(body, extendRows);
-  else body.push(askHintSlot(extendRows, [t("ask.extendFailed") + " " + t("ask.checking")]));
-  // 离场行排末尾（ASK-ACTION-FEEDBACK-01）：题已离场的孤儿在途提示、故障行、名单行
-  // 与确认行都没有题卡可挂；插在剩余题卡之前会在出现／退场时推移仍在场的题卡与
-  // 动作按钮。统一收进 detachedRows，在全部题卡之后渲染。行的内容、出路句与
-  // 「知道了」不变；题仍在场时仍旧就近落该题卡的状态格。
-  detachedRows.push.apply(detachedRows, orphanFaultNodes);
-  // 孤儿在途行（设计 §4.6／§4.9）：题已离场而登记仍在——按动作分句说明；孤儿行拼
-  //「 · 」与题干（公开快照 pendingByQuestion[key].question，登记时已截到 200 字符）；
-  // 题干缺失时省略该段、行仍成立。行 id 按 operationId 编码，孤儿与加时统一；孤儿行
-  // 不关联任何按钮。
-  pendingOrphans.forEach(function (key) {
-    var indexEntry = pendingByQuestion[key];
-    var question = typeof indexEntry.question === "string" && indexEntry.question !== ""
-      ? " · " + indexEntry.question : "";
-    detachedRows.push(React.createElement("p", {
-      key: "pending-" + key,
-      id: askPendingDomId(indexEntry.operationId),
-      className: "ats-ask-note", "data-tone": "neutral", role: "status",
-      "data-note-kind": "checking", "data-op": indexEntry.operationId
-    }, askWithChecking(t(askUnconfirmedKey(indexEntry.action)) + question, t, readFailed)));
-  });
-  // 题已离场的成功确认行（设计 §3.2、§3.5）同样排在全部题卡之后；停留时间照旧。
-  var confirmationNode = function (confirmation) {
-    return React.createElement("p", {
-      key: "confirmed-" + confirmation.operationId,
-      className: "ats-ask-note", "data-tone": "neutral",
-      "data-note-kind": "submitted", "data-op": confirmation.operationId
-    }, t(confirmation.action === "ignore" ? "ask.skipped" : "ask.submitted"));
-  };
-  panelConfirmations.forEach(function (confirmation) {
-    detachedRows.push(confirmationNode(confirmation));
-  });
-  // 名单行靠近对应的题（ASK-ACTION-FEEDBACK-01）：题仍在列表时，行落进该题卡的状态格
-  //（题下、按钮之后）——在这道题上操作就在这道题上看到结果，键盘按自然顺序读到并
-  // 关闭；题已离场的行排到条目区末尾，靠题干辨认。两种名单同一道题只会有一行
-  //（J82g），howto 行跟随它的丢失行。
-  var listNodesByQuestion = {};
-  var listTarget = function (entry) {
-    var present = items.some(function (it) {
-      return it.batchId === entry.batchId && it.questionId === entry.questionId;
-    });
-    if (!present) return detachedRows;
-    var key = draftKeyOf(sessionKey, entry.batchId, entry.questionId);
-    return (listNodesByQuestion[key] ??= []);
-  };
-  undelivered.forEach(function (und) {
-    // 行 862（设计 §9.3）：题目记录确已不可使用——记录缺席，或题已在他处落定
-    //（gone 回执的两种口径）——事实句＋出路句，永不拼重试句；「知道了」逐条消除。
-    listTarget(und).push(React.createElement("p", {
-      key: "undelivered-" + und.batchId + "/" + und.questionId, className: "ats-ask-failed"
-    },
-      t("ask.gone") + " · " + und.question + " " + t("ask.goneReply") + " ",
-      askDismissButton(t, titleId, function () {
-        ask.actions.dismissUndelivered(und.batchId, und.questionId);
-      })));
-  });
-  lost.forEach(function (lostEntry) {
-    // 逐条「知道了」消除——报错必须被人看到，看到后可手动收走。行 861（设计 §9.3）：
-    // 第一段＝事实句（作答／不答分档）＋题干＋「知道了」；第二段＝（§6.3 判据成立
-    // 时）该操作具体的重试句＋原会话出路句；题已离场或读取未核实只省重试句，
-    // 不删行（行 869 保留已确认的事实句）。
-    var isIgnore = lostEntry.kind === "ignore";
-    var target = listTarget(lostEntry);
-    target.push(React.createElement("p", {
-      key: "lost-" + lostEntry.batchId + "/" + lostEntry.questionId, className: "ats-ask-failed"
-    },
-      t(isIgnore ? "ask.lostIgnore" : "ask.lostAnswer") + " · " + lostEntry.question + " ",
-      askDismissButton(t, titleId, function () {
-        ask.actions.dismissLost(lostEntry.batchId, lostEntry.questionId);
-      })));
-    var retryText = canRetryLost(lostEntry)
-      ? t(isIgnore ? "ask.retry.ignore" : "ask.retry.answer") + " " : "";
-    target.push(React.createElement("p", {
-      key: "lost-how-" + lostEntry.batchId + "/" + lostEntry.questionId,
-      className: "ats-ask-failed ats-ask-howto"
-    },
-      retryText + t(isIgnore ? "ask.lostReplySkip" : "ask.lostReplySession")));
-  });
-  // 条目区（需求 §4.2）：每题一个 AskItem；状态未核实时提交入口关闭
-  //（submitBlocked），可补答题走 item 内标记。题位／总数（读屏）、本题在途登记与
-  // 本题在途登记、故障行（落进题卡的状态格）与故障行 id（按钮锁与 aria-describedby）、
-  // 时钟基准（按会话）与焦点落定的两个
-  // 回调由面板算好传入。
-  items.forEach(function (item, index) {
-    var key = draftKeyOf(sessionKey, item.batchId, item.questionId);
-    body.push(React.createElement(AskItem, {
-      key: item.batchId + "/" + item.questionId, item: item, t: t, ask: ask,
-      serverNow: serverNow, fetchedAt: readState === undefined ? 0 : readState.fetchedAt,
-      stateUnverified: stateUnverified, stateStale: readFailed,
-      langTag: resolveAskLang(state.uiLang, ask.locale) === "zh" ? "zh-CN" : "en-US",
-      pendingOp: pendingByQuestion[key],
-      confirmation: confirmationByQuestion[key],
-      lockOpId: (locks.byQuestion ?? {})[key] ?? null,
-      faultIds: questionFaultIds[key] ?? [],
-      faultNodes: faultsByQuestion[key] ?? [],
-      listNodes: listNodesByQuestion[key] ?? [],
-      answerRejected: answerRejectedKeys.has(key),
-      position: index + 1, setSize: items.length,
-      onFocusLostOnUnmount: function (lostKey) { unmountFocusKeyRef.current = lostKey; },
-      registerFirstOption: function (itemKey, node) {
-        if (node === null || node === undefined || node === false) firstOptionByKeyRef.current.delete(itemKey);
-        else firstOptionByKeyRef.current.set(itemKey, node);
-      }
-    }));
-  });
-  body.push.apply(body, detachedRows);
-  // 空态收尾（需求 5.7.7）：曾在等的题全清——延迟撤下窗口内的告别行；窗口过后
-  // lingerBySession 清位、面板位为 false、只剩播报区（见上方无题消隐判定），不保留
-  // 常驻入口。stale 态的空面板不走这条（设计 §4.4：失败会话撤下不经延迟窗口）。
-  // 题已离场的成功确认行还在场时不叠告别行（ASK-SESSION-DISCOVERY-022）：提醒已随
-  // 实际待答状态撤下，面板留着只为显示这条结果，两行同屏只会互相冲淡。
-  if (lingering && items.length === 0 && lost.length === 0 && undelivered.length === 0
-    && panelConfirmations.length === 0) {
-    body.push(React.createElement("p", { key: "empty", className: "ats-ask-empty" }, t("ask.empty")));
-  }
-  return React.createElement(React.Fragment, null,
-    panelVisible ? React.createElement("div", { key: "panel", className: "ats-ask-panel" },
-      shellOnly ? null : React.createElement("div", { className: "ats-ask-headrow" }, titleBits),
-      collapsed && !shellOnly ? null : React.createElement("div", { id: panelId }, body)) : false,
-    React.createElement(AskAnnouncer, { key: "announcer", ask: ask, sessionId: sessionKey }),
-    // 结果播报区（设计 §3.6）：与新题播报区分开的另一个 live region。
-    React.createElement(AskResultAnnouncer, { key: "results", ask: ask, sessionId: sessionKey }));
+    else if (op.outcome === 'pending') line('ask.checking');
+  } else if (stage === 'hint' || op.generation !== s.frame?.generation) {
+    line(askUnconfirmedKey(extension ? 'extend' : op.action));
+    if (!s.offline && s.check && op.generation === s.frame?.generation) lines[lines.length - 1].text += ' ' + t('ask.checking');
+  } else if (stage === 'waiting' && !s.offline) line('ask.checking', op.batchId, op.question);
+  return lines;
 }
 
-/**
- * 生效语言档解析（座位翻译器与新题播报冻结共用的一小段，避免两处各写一套漂移）：
- * 显式 zh/en 直接用；auto 档经客户端 `ctx.locale` 读取侧解析宿主当前语言（渲染
- * 订阅 `getSnapshot().active`、一次性读 `getLocale()`——返回值是快照对象，只读不
- * 写）；解析不出或解析到 zh/en 之外（locale 服务缺席的旧装载环境/单测未注入同判）
- * 回退 en。
- *
- * @param {string} uiLang - 生效的语言开关值（auto/zh/en）。
- * @param {object} [locale] - `ctx.locale` 服务（可缺席）。
- * @returns {string} "zh" | "en"。
- */
+function askStopTarget(ask, s) {
+  const { id } = s, { ctx } = ask;
+  if (!s.mounted || s.stale || !s.frame || ask.sessions.get(id) !== s) return;
+  const binding = ctx.sessions.binding(id);
+  const session = binding?.session.getSnapshot();
+  const carrier = ask.carriers.get(id)?.value;
+  if (!session?.running || session.removed || session.subagent !== null || session.sessionId !== id || !carrier
+    || s.offline
+    || ctx.uiSession.pendingInteractions.getSnapshot().get(id) !== carrier
+    || !ctx.remoteAccess.source('session', id, 'session/cancel').getSnapshot()
+    || ctx.conversation.blocks.storeFor(id).getSnapshot() !== undefined) return;
+  const input = ctx.conversation.input.for(binding.ctx).state.getSnapshot();
+  if (input.phase === 'sending' || (!input.draft.trim() && !input.attachmentIds.length)) return;
+  const turn = ctx.uiConversation.binding(binding).openTurn.getSnapshot();
+  const batches = new Set(s.frame.items.filter(item => askWaiting(s.frame, item)
+    && ![...s.ops.values()].some(op => op.accepted && askKey(op) === askKey(item))).map(i => i.batchId));
+  if (turn !== undefined && batches.size) return { binding, turn, carrier, batches: JSON.stringify([...batches].sort()), generation: s.frame.generation };
+}
+function sameAskStop(a, b) {
+  return !!a && !!b && a.binding === b.binding && a.turn === b.turn && a.carrier === b.carrier
+    && a.generation === b.generation && a.batches === b.batches;
+}
+function AskStop({ ask, s, t }) {
+  const [pending, setPending] = React.useState(null);
+  const [sending, setSending] = React.useState(false);
+  const note = React.useId();
+  const target = askStopTarget(ask, s);
+  const confirm = sameAskStop(pending, target);
+  React.useLayoutEffect(() => { if (pending && !confirm) setPending(null); }, [pending, confirm]);
+  if (!target) return null;
+  async function stop() {
+    const actual = askStopTarget(ask, s);
+    if (sending || !sameAskStop(target, actual)) { setPending(null); return; }
+    if (!pending) { setPending(actual); return; }
+    setPending(null);
+    if (!sameAskStop(pending, actual)) return;
+    setSending(true);
+    try { await ask.ctx.sessions.scope(s.id).conversation.cancel(); }
+    catch { /* 宿主用 promptError 显示拒绝。 */ }
+    finally { setSending(false); }
+  }
+  const h = React.createElement;
+  return h(React.Fragment, null,
+    confirm && h('p', { id: note, role: 'status', className: 'ats-ask-note' }, t('ask.stopEffect')),
+    h('button', { type: 'button', className: 'ats-ask-extend', disabled: sending, onClick: stop,
+      'aria-describedby': confirm ? note : undefined }, t('ask.stop')));
+}
+
+function AskPanel(props) {
+  const { ask, sessionId: id, useAccess } = props;
+  const hostRead = useAccess('session/state');
+  const read = useAccess(askPath('state')) && hostRead;
+  const follow = useAccess(askPath('follow'));
+  const receipt = useAccess(askPath('receipt'));
+  const answer = useAccess(askPath('answer')) && receipt;
+  const ignore = useAccess(askPath('ignore')) && receipt;
+  const extend = useAccess(askPath('extend')) && receipt;
+  const auto = useAccess(askPath('autoExtend')) && answer;
+  const cancel = useAccess('session/cancel');
+  const editing = props.useInput(value => !!(value.draft || value.attachmentIds.length || value.phase !== 'plain'));
+  const needsStop = props.useInput(value => value.phase !== 'sending' && !!(value.draft.trim() || value.attachmentIds.length));
+  const running = props.useSession(value => value.running && value.subagent === null && !value.removed);
+  const blocks = ask.ctx.conversation.blocks.storeFor(id);
+  const blockedByHost = React.useSyncExternalStore(blocks.subscribe, blocks.getSnapshot);
+  const interaction = props.useSessionStatus(value => value.get(id)?.pendingInteraction);
+  const retained = props.useSessionRetainInfo(id, info => info?.retainedBy);
+  const open = props.useSession(value => value.openState === 'open');
+  const binding = ask.ctx.sessions.binding(id);
+  const panelId = React.useId();
+  const panelRef = React.useRef(null);
+  const [deleting, setDeleting] = React.useState(null);
+  const morePair = React.useState(null);
+  const moreBelow = morePair[0], setMoreBelow = morePair[1];
+  const measureBelow = () => {
+    const next = askMoreBelow(panelRef.current);
+    setMoreBelow(previous => previous === next ? previous : next);
+  };
+  const view = React.useRef({ busy() { return this.occupied; }, visible() { return this.shown; } }).current;
+  view.occupied = editing || !!(interaction && !(interaction instanceof AtsAskInteraction));
+  view.shown = !!(open && (retained?.mainView || retained?.sidebarView || retained?.sidebarChat));
+  React.useSyncExternalStore(ask.store.subscribe, ask.store.getSnapshot);
+  React.useLayoutEffect(() => {
+    if (!read || !binding) return;
+    return ask.mount(id, follow, receipt, view);
+  }, [ask, id, binding, read, follow, receipt, view]);
+  React.useLayoutEffect(() => {
+    if (view.occupied || !view.shown) ask.suppress(id);
+  });
+
+  const s = read && ask.sessions.get(id);
+  const [, tick] = React.useReducer(n => n + 1, 0);
+  const ops = s?.frame ? [...s.ops.values()] : [];
+  // 只在面板出现、服务代修订或操作行数变化时重建测量；每秒的读秒重绘不重复挂监听。
+  React.useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) { setMoreBelow(null); return; }
+    measureBelow();
+    let observer;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(measureBelow);
+      observer.observe(panel);
+      for (const child of panel.children) observer.observe(child);
+    }
+    panel.addEventListener?.('scroll', measureBelow, { passive: true });
+    return () => {
+      observer?.disconnect();
+      panel.removeEventListener?.('scroll', measureBelow);
+    };
+  }, [s?.open, s?.frame?.generation, s?.frame?.revision, ops.length, s?.lateOpen.size, s?.storageFailed]);
+  const active = !!(s?.frame?.items.length || ops.some(op => op.until > Date.now()
+    || (!op.dismissed && !op.complete && !op.accepted && askStageOf(op.at, Date.now()) !== 'hint')));
+  const next = Math.min(...ops.flatMap(op => op.complete || op.accepted ? [op.until ?? Infinity]
+    : [op.at + ASK_WAIT_ICON_MS, op.at + ASK_UNCONFIRMED_HINT_MS]).filter(at => at > Date.now()));
+  React.useEffect(() => {
+    if (!active) return;
+    const timer = setTimeout(tick, Math.max(1, Math.min(1000, next - Date.now())));
+    return () => clearTimeout(timer);
+  });
+  if (!s || !s.mounted) return null;
+  const lang = resolveAskLang(uiLangOf(ask.scope.getSnapshot()), ask.ctx.locale);
+  const langTag = lang === 'zh' ? 'zh-CN' : 'en-US';
+  const t = askTranslator(lang, ask.ctx.locale);
+  const count = (name, n) => t('ask.' + name + (n === 1 ? 'One' : '')).replace('{题数}', String(n));
+  const h = React.createElement;
+  const live = h(React.Fragment, null, h('style', null, ASK_CSS), h('span', { className: 'ats-ask-sr', role: 'status', 'aria-live': 'polite', 'aria-atomic': true },
+    s.announcement?.view === view ? count('announce', s.announcement.n) + (s.announcement.seq % 2 ? '' : '\u200B') : ''));
+  const items = (s.frame?.items || []).filter(item => !ops.some(op => op.accepted && askKey(op) === askKey(item)));
+  const rows = receipt ? ops.flatMap(op => askFeedback(s, op, t, langTag)) : [];
+  const waiting = items.filter(i => askWaiting(s.frame, i));
+  const late = items.filter(i => i.phase === 'expired');
+  const batches = new Set(waiting.map(i => i.batchId));
+  const pending = askManualPending(s);
+  const rowId = row => panelId + '-result-' + row.op.operationId + '-' + encodeURIComponent(row.batchId ?? '');
+  const pendingRow = pending && rows.find(row => row.op === pending);
+  const extendDescription = pendingRow ? rowId(pendingRow) : undefined;
+  const offlineId = panelId + '-offline';
+  const offlineHeadId = panelId + '-offline-head';
+  const reconnectedId = panelId + '-reconnected';
+  const progress = pending && askStageOf(pending.at, Date.now()) === 'waiting';
+  const remaining = Math.min(...waiting.map(i => i.expiresAt)) - (s.frame ? askServerTime(s.frame) : 0);
+  // 断线（含恢复后首帧到达前）不用原生禁用，焦点留在按钮上；与提交、不答同一状态位。
+  const unverified = s.stale && !s.offline;
+  // 恢复说明：未核对期间（s.reconnected）与核对后的最短保留期内都显示；断线说明与它不同时出现。
+  const reconnected = !s.offline && ((s.reconnected && !s.failed) || Date.now() < (s.reconnectedUntil ?? 0));
+  const blocked = !extend || !waiting.length;
+  const shown = items.filter(i => i.phase !== 'expired' || s.lateOpen.has(i.batchId));
+  const orphan = rows.filter(row => !shown.some(item => matches(row, item)));
+  function matches(row, item) {
+    return row.op.generation === item.generation && row.batchId === item.batchId && (row.op.questionId === undefined
+      ? shown.find(i => i.batchId === item.batchId) === item : row.op.questionId === item.questionId);
+  }
+  function draftFields(draft) {
+    return h(React.Fragment, null,
+      draft.selected?.length > 0 && h('div', null, t('ask.draftSelection').replace('{序号列表}',
+        [...draft.selected].sort((a, b) => a - b).map(index => index + 1).join(lang === 'zh' ? '、' : ', '))),
+      draft.draft && h('label', null, t(draft.custom ? 'ask.draftOn' : 'ask.draftOff'),
+        h('textarea', { readOnly: true, rows: 3, className: 'ats-ask-input', value: draft.draft })));
+  }
+  const detachedDrafts = askDetachedDrafts(s);
+  function unsent([key, draft]) {
+    const confirming = deleting === draft;
+    return h('section', { key, className: 'ats-ask-note' },
+      h('strong', null, t('ask.unsentDraft'), ' · ', JSON.parse(key)[1]),
+      h('p', null, t('ask.unsentNote')), draftFields(draft),
+      !s.offline && !s.stale && h('button', { type: 'button', className: 'ats-ask-dismiss',
+        onClick() {
+          if (!confirming) return setDeleting(draft);
+          ask.actions.deleteDraft(s, key, draft); setDeleting(null);
+        } }, t(confirming ? 'ask.confirmDelete' : 'ask.deleteDraft')),
+      confirming && h('button', { type: 'button', className: 'ats-ask-dismiss',
+        onClick() { setDeleting(null); } }, t('ask.cancelDelete')));
+  }
+  function feedback(row) {
+    const op = row.op;
+    const detached = !s.open || orphan.includes(row);
+    const submitted = op.submitted;
+    const draft = detached && op.outcome !== 'returned' && op.actionDraft;
+    const key = rowId(row);
+    function dismissRow(event) {
+      const target = event?.currentTarget;
+      const rowEl = target?.closest?.('.ats-ask-note');
+      const panel = rowEl?.closest?.('.ats-ask-panel');
+      const held = rowEl?.contains?.(rowEl.ownerDocument?.activeElement);
+      const visible = !!panel?.getClientRects?.().length;
+      const adjacent = [...(panel?.querySelectorAll?.('.ats-ask-note[role=status] .ats-ask-dismiss') ?? [])]
+        .find(button => !rowEl.contains(button));
+      if (!row.dismiss || ask.actions.dismiss(s, op, row.batchId, row.key) === false) return;
+      if (!held || !visible || !view.shown || ask.ctx.sessions.binding(id) !== binding || ask.sessions.get(id) !== s) return;
+      if (!askHasContent(s)) {
+        props.inputActions?.focus();
+      } else {
+        const next = adjacent ?? panel.querySelector('.ats-ask-title');
+        next?.focus(); next?.scrollIntoView?.({ block: 'nearest' });
+      }
+    }
+    return h('div', { key, id: key, className: 'ats-ask-note', role: 'status', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
+      onFocus() { if (!op.focused) { op.focused = true; tick(); } },
+      onBlur(event) { if (event.currentTarget?.contains?.(event.relatedTarget)) return;
+        if (op.focused) { op.focused = false; if (op.outcome === 'returned') op.until = Date.now() + 3500; tick(); } },
+      onKeyDown(event) { if (event.key === 'Escape' && !event.nativeEvent?.isComposing) { event.preventDefault?.(); event.stopPropagation?.(); dismissRow(event); } } },
+      detached && h('div', null, t('ask.feedback.time').replace('{时间}', row.time), ' · ', op.questionId, ' ', row.question),
+      detached && h('span', null, t(askIsExtension(op) ? 'ask.extend' : 'ask.' + op.action), ' · '), row.text,
+      submitted && h('div', null,
+        submitted.selected.length > 0 && h('div', null, t('ask.record.selected'), submitted.selected.map(option =>
+          h('div', { key: option.number }, option.number, '. ', option.label, ' ', option.description))),
+        submitted.custom !== undefined && h('div', null, t('ask.record.custom').replace('{回答}', () => submitted.custom))),
+      draft && (draft.draft || draft.selected?.length > 0) && h('details', null,
+        h('summary', null, t('ask.draft')), h('p', null, t('ask.draftNote')), draftFields(draft)),
+      row.dismiss && h('button', { type: 'button', className: 'ats-ask-dismiss', onClick: dismissRow }, t(row.dismissKey)));
+  }
+  if (!items.length && !rows.length && !detachedDrafts.length && !ops.some(op => receipt && !op.complete && !op.dismissed))
+    return h(React.Fragment, null, live, null);
+  const uncertain = items.some(i => i.phase !== 'expired' && !Number.isFinite(i.expiresAt));
+  const time = uncertain ? t('ask.deadline.unknown') : waiting.length
+    ? t(batches.size > 1 ? 'ask.firstDeadline' : 'ask.deadline').replace('{时间}', formatSeconds(remaining, t)) : null;
+  const timed = waiting.find(i => i.timedProgram);
+  const showProgramNote = timed && (batches.size === 1 || timed.expiresAt === Math.min(...waiting.map(i => i.expiresAt)));
+  const knownDeadlines = items.filter(i => i.phase !== 'expired' && Number.isFinite(i.expiresAt));
+  const lastDeadline = !s.open && knownDeadlines.length
+    ? t('ask.deadline.last').replace('{截止时间}', formatDeadline(Math.min(...knownDeadlines.map(i => i.expiresAt)), langTag)) : null;
+  const header = h('div', { className: 'ats-ask-headrow' },
+    h('button', { type: 'button', className: 'ats-ask-title', 'aria-expanded': s.open, 'aria-controls': panelId,
+      'aria-label': t(s.open ? 'ask.toggle.collapse' : 'ask.toggle.expand'), onClick: () => ask.actions.toggle(s) }, t('ask.title')),
+    s.offline ? h(React.Fragment, null,
+      h('span', { className: 'ats-ask-summary', id: offlineHeadId, role: 'status' }, t('ask.offline')),
+      lastDeadline && h('span', { className: 'ats-ask-summary' }, lastDeadline)) :
+    s.stale ? h('span', { className: 'ats-ask-summary' }, t(s.failed ? 'ask.stateFailed' : 'ask.countUnknown')) :
+      h(React.Fragment, null,
+        !s.offline && waiting.length > 0 && h('strong', { className: 'ats-ask-summary' }, count('summary.waiting', waiting.length)),
+        !s.open && !s.offline && time && h('span', { className: 'ats-ask-summary' }, time),
+        !s.open && !s.offline && showProgramNote && h('span', { className: 'ats-ask-summary' }, t('ask.timedProgram')),
+        !s.offline && late.length > 0 && h('button', { className: 'ats-ask-title', type: 'button', 'aria-expanded': s.open && late.every(i => s.lateOpen.has(i.batchId)),
+          onClick() {
+            if (!s.open) return ask.actions.toggle(s);
+            const fold = late.every(i => s.lateOpen.has(i.batchId));
+            for (const item of late) if (fold) s.lateOpen.delete(item.batchId); else s.lateOpen.add(item.batchId);
+            saveAsk(s); tick();
+          } }, count('summary.late', late.length))),
+    (waiting.length > 0 || pending) && h('button', { type: 'button', className: 'ats-ask-extend',
+      disabled: !pending && (blocked || (unverified && !s.reconnected)),
+      'aria-disabled': !!(pending || s.offline || unverified),
+      'data-locked': s.offline ? 'offline' : (pending || unverified) ? 'waiting' : undefined,
+      'aria-describedby': askDescribedBy([s.offline ? (s.open ? offlineId : offlineHeadId) : null,
+        reconnected && s.open ? reconnectedId : null, extendDescription]) || undefined,
+      'aria-busy': !!progress, onClick() { if (!pending && !blocked && !s.stale && !s.offline) ask.actions.extend(s); } },
+      askWaitIcon(progress), t('ask.extend')),
+    cancel && needsStop && running && blockedByHost === undefined && !s.stale && !s.offline && waiting.length > 0 && interaction
+      && interaction === ask.carriers.get(id)?.value && h(AskStop, { ask, s, t }));
+  const body = !s.open ? null : h(React.Fragment, null,
+    s.offline && h('p', { className: 'ats-ask-note', id: offlineId, role: 'status' }, t('ask.offlineDetail')),
+    reconnected && h('p', { className: 'ats-ask-note', id: reconnectedId, role: 'status' }, t('ask.reconnected'), s.reconnected && !s.failed ? ' ' + t('ask.rechecking') : null),
+    s.storageFailed && h('p', { className: 'ats-ask-note', role: 'status' }, t('ask.storageFailed')),
+    s.failed && items.length > 0 && h('p', { className: 'ats-ask-note' }, t('ask.countStale')),
+    (s.stale || !answer) && !s.offline && items.length > 0 && h('p', { className: 'ats-ask-note' }, t('ask.submitBlocked')),
+    shown.map((item, index) => {
+      const matching = rows.filter(row => matches(row, item));
+      const pendingOp = ops.find(op => !op.complete && !op.accepted && !op.dismissed && askKey(op) === askKey(item));
+      const lock = ops.find(op => !op.complete && askKey(op) === askKey(item));
+      const autoOp = ops.find(op => !op.complete && op.action === 'autoExtend' && op.generation === item.generation && op.batchId === item.batchId);
+      const timedProgram = item.timedProgram && !s.stale && !s.offline && waiting.find(i => i.batchId === item.batchId) === item;
+      return h(AskItem, { key: askKey(item), ask, item, t, position: index + 1, setSize: shown.length,
+        pendingOp, lockOpId: lock?.operationId, stateStale: s.stale, stateUnverified: s.stale && !s.offline,
+        offline: s.offline, offlineId, restoring: !!s.reconnected && !s.failed, reconnectedId,
+        canAnswer: answer && item.phase !== 'settling', canIgnore: ignore && item.phase !== 'settling',
+        timedProgram, langTag, serverNow: askServerTime(s.frame),
+        faultNodes: matching.map(feedback), faultIds: matching.map(rowId),
+        answerRejected: matching.some(row => row.op.note === 'ask.answerRejected'),
+        onEditing(value) { if (value) s.editing = askKey(item); else if (s.editing === askKey(item)) s.editing = null; },
+        autoWaiting: autoOp && askStageOf(autoOp.at, Date.now()) === 'waiting',
+        onAutoExtend() { if (auto) ask.actions.autoExtend(s, item); }, page: ask.page });
+    }), orphan.map(feedback), detachedDrafts.map(unsent));
+  return h(React.Fragment, null, live,
+    h('div', { className: 'ats-ask-dock' }, h('section', { className: 'ats-ask-panel', 'aria-label': t('ask.title'),
+      'aria-describedby': s.open && moreBelow ? panelId + '-more' : undefined },
+      header, !s.open && rows.filter(row => row.op.action === 'extend').map(feedback),
+      h('div', { id: panelId, className: 'ats-ask-body', hidden: !s.open, ref: panelRef }, body),
+      s.open && shown.length > 1 && h('div', { style: { minHeight: '21px', flex: 'none' } },
+        moreBelow && h('p', { id: panelId + '-more', className: 'ats-ask-morebelow' },
+          t('ask.moreBelow').replace('{题数}', String(moreBelow)))))));
+}
+
 function resolveAskLang(uiLang, locale) {
   if (uiLang === "zh" || uiLang === "en") return uiLang;
   if (locale !== undefined && locale !== null) {
@@ -9697,62 +7628,1088 @@ function askTranslator(uiLang, locale) {
     return DICTIONARIES.en[key] !== undefined ? DICTIONARIES.en[key] : key;
   });
 }
-
 /**
- * 新题温和提醒的播报区域（ASK-ANNOUNCE-01，需求 §4.2 新题提醒行；本轮随面板
- * 迁入会话 entry）：每个会话面板各带一个视觉隐藏 live region——`role="status"`＋
- * 显式 `aria-live="polite"` / `aria-atomic="true"`（role 隐含 polite 与 atomic，
- * 显式双写给探针一个确定断言面，也覆盖个别读屏对隐式语义支持不全的形态）。
- * polite＝变更排入读屏队列、等当前语音结束再播（温和提醒、不打断朗读）；
- * atomic＝文本替换时整条朗读。区域不可聚焦、不调 focus()——播报前后焦点不动；
- * 文案只含本会话新增数量，不读题干（题目内容仍由用户主动导航）。
+ * 会话文本身（content）的纯文本提取：核心消息正文可能是字符串或内容块数组，
+ * 只取文本块并保留原有换行。正文是数据，不改写。
  */
-function AskAnnouncer(props) {
-  var state = React.useSyncExternalStore(props.ask.store.subscribe, props.ask.store.getSnapshot);
-  injectAskStyles();
-  var announce = state.announceBySession[props.sessionId];
-  var text = announce === null || announce === undefined ? "" : announce.text;
-  // 连续两次同文提醒（如两次各新增 1 题）DOM 不变则部分读屏不重播：按 seq 奇偶
-  // 交替追加零宽空格——文本恒有差异、读屏不朗读该字符、视觉无感；不引入异步
-  // 「清空再写」两段式（假窗测试环境不可调度，且时序依赖读屏实现）。
-  if (announce !== null && announce !== undefined && announce.seq % 2 === 0) text += "\u200B";
-  return React.createElement("span", {
-    className: "ats-ask-sr",
-    role: "status",
-    "aria-live": "polite",
-    "aria-atomic": "true"
-  }, text);
+function asyncContentTextOf(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  var parts = [];
+  for (var i = 0; i < content.length; i += 1) {
+    var block = content[i];
+    if (typeof block === "string") { parts.push(block); continue; }
+    if (block === null || typeof block !== "object") continue;
+    if (typeof block.text === "string") parts.push(block.text);
+  }
+  return parts.join("\n");
+}
+
+/** 5.7.9 作业状态标签；未证实的内部值按「状态未确认」显示。 */
+function asyncJobStatusLabel(t, status) {
+  if (status === "running" || status === "stopping" || status === "completed"
+    || status === "killed" || status === "failed" || status === "unknown") {
+    return t("status." + status);
+  }
+  if (status === "cancelled" || status === "canceled") return t("status.killed");
+  return t("status.unknown");
+}
+
+/** 工作流子代理结局到 5.7.9 界面状态标签。 */
+function asyncWorkflowOutcomeLabel(t, outcome) {
+  if (outcome === "completed") return t("status.completed");
+  if (outcome === "failed") return t("status.failed");
+  // A cancelled hook need not mean that the child itself stopped.
+  if (outcome === "running") return t("status.running");
+  return t("status.unknown");
+}
+
+function asyncSourceText(value) {
+  return typeof value === "string" ? value : "";
+}
+
+function asyncOptionLabel(option) {
+  if (typeof option === "string") return option;
+  if (option === null || typeof option !== "object") return "";
+  if (typeof option.label === "string") return option.label;
+  if (typeof option.text === "string") return option.text;
+  if (typeof option.title === "string") return option.title;
+  return "";
+}
+
+function asyncSelectedLabel(item) {
+  if (typeof item === "string") return item;
+  if (typeof item === "number") return String(item);
+  if (item === null || typeof item !== "object") return "";
+  if (typeof item.label === "string") return item.label;
+  if (typeof item.text === "string") return item.text;
+  if (typeof item.value === "string") return item.value;
+  if (item.value !== undefined) return String(item.value);
+  return "";
+}
+
+function asyncElapsedMsOf(data) {
+  if (typeof data.elapsedMs === "number" && Number.isFinite(data.elapsedMs) && data.elapsedMs >= 0) {
+    return data.elapsedMs;
+  }
+  var asked = typeof data.askedAt === "number" ? data.askedAt
+    : typeof data.createdAt === "number" ? data.createdAt : null;
+  var received = typeof data.receivedAt === "number" ? data.receivedAt
+    : typeof data.answeredAt === "number" ? data.answeredAt
+      : typeof data.at === "number" ? data.at : null;
+  if (asked !== null && received !== null && received >= asked) return received - asked;
+  return null;
+}
+
+function asyncAskRecordLines(t, data, isLate, skip) {
+  var lines = [];
+  var question = typeof data.question === "string" ? data.question
+    : data.question && typeof data.question === "object" && typeof data.question.text === "string"
+      ? data.question.text : asyncSourceText(data.questionText);
+  if (question !== "") lines.push(t("ask.record.question").replace("{题目}", question));
+  var options = Array.isArray(data.options) ? data.options
+    : data.question && typeof data.question === "object" && Array.isArray(data.question.options)
+      ? data.question.options : [];
+  var optionLabels = [];
+  var colon = t("ask.record.question").indexOf("：") >= 0 ? "：" : ": ";
+  for (var i = 0; i < options.length; i += 1) {
+    var optionItem = options[i];
+    var label = asyncOptionLabel(optionItem);
+    if (label === "") continue;
+    var optionDesc = optionItem !== null && typeof optionItem === "object"
+      && typeof optionItem.description === "string" ? optionItem.description : "";
+    if (optionDesc === "" && optionItem !== null && typeof optionItem === "object"
+      && typeof optionItem.explain === "string") optionDesc = optionItem.explain;
+    if (optionItem !== null && typeof optionItem === "object"
+      && typeof optionItem.row === "string" && optionItem.row !== "") {
+      optionLabels.push(optionItem.row);
+    } else {
+      optionLabels.push(optionDesc !== "" ? label + colon + optionDesc : label);
+    }
+  }
+  if (optionLabels.length > 0) lines.push(t("ask.record.options") + " " + optionLabels.join(t("list.sep")));
+  var multi = data.multi !== undefined ? data.multi
+    : data.multiple !== undefined ? data.multiple
+      : data.multiSelect !== undefined ? data.multiSelect
+        : data.question && typeof data.question === "object" && data.question.multi !== undefined
+          ? data.question.multi
+          : data.question && typeof data.question === "object" && data.question.multiple !== undefined
+            ? data.question.multiple
+            : data.question && typeof data.question === "object"
+              && data.question.multiSelect !== undefined ? data.question.multiSelect : undefined;
+  if (optionLabels.length > 0) {
+    if (multi === true) lines.push(t("ask.choiceMulti"));
+    else if (multi === false) lines.push(t("ask.choiceSingle"));
+  }
+  if (skip) {
+    lines.push(t("ask.transcriptSkipped"));
+  } else {
+    var selected = Array.isArray(data.selected) ? data.selected
+      : Array.isArray(data.answers) ? data.answers
+        : Array.isArray(data.answer) ? data.answer : [];
+    var selectedLabels = [];
+    for (var j = 0; j < selected.length; j += 1) {
+      var picked = asyncSelectedLabel(selected[j]);
+      if (picked !== "") selectedLabels.push(picked);
+    }
+    if (selectedLabels.length > 0) lines.push(t("ask.record.selected") + " " + selectedLabels.join(t("list.sep")));
+    var custom = asyncSourceText(data.custom);
+    if (custom === "") custom = asyncSourceText(data.customText);
+    if (custom !== "") lines.push(t("ask.record.custom").replace("{回答}", custom));
+  }
+  var elapsedMs = asyncElapsedMsOf(data);
+  if (elapsedMs !== null) {
+    // 模板自带「秒」，占位只填实际经过的秒数（整数秒去小数，非整数保留两位）。
+    var elapsedSeconds = elapsedMs / 1000;
+    var secondsText = Number.isInteger(elapsedSeconds) ? String(elapsedSeconds)
+      : String(Number(elapsedSeconds.toFixed(2)));
+    lines.push(t("ask.late.after").replace("{秒数}", secondsText));
+  }
+  var note = asyncSourceText(data.note);
+  if (note !== "") lines.push(note);
+  if (data.pending === true) {
+    if (isLate) lines.push(t(skip ? "ask.notice.pendingSkip" : "ask.notice.pendingAnswer"));
+    else lines.push(t("ask.notice.pendingUpdate"));
+  }
+  return lines;
+}
+
+function asyncResultLines(t, data) {
+  var lines = [];
+  var entries = Array.isArray(data.entries) ? data.entries : [];
+  function addJobLine(job) {
+    if (job === null || typeof job !== "object") return;
+    var jobId = job.jobId !== undefined ? job.jobId : job.id;
+    if (jobId === undefined || jobId === null || String(jobId) === "" || typeof job.status !== "string") return;
+    lines.push(t("msg.job").replace("{作业编号}", String(jobId))
+      .replace("{状态}", asyncJobStatusLabel(t, job.status)));
+  }
+  function addEntry(entry) {
+    if (typeof entry === "string") { if (entry !== "") lines.push(entry); return; }
+    if (entry === null || typeof entry !== "object") return;
+    addJobLine(entry);
+    var text = asyncSourceText(entry.text);
+    if (text === "") text = asyncSourceText(entry.summary);
+    if (text === "") text = asyncSourceText(entry.output);
+    if (text !== "") lines.push(text);
+  }
+  for (var i = 0; i < entries.length; i += 1) addEntry(entries[i]);
+  if (entries.length === 0) {
+    var jobs = Array.isArray(data.jobs) ? data.jobs
+      : Array.isArray(data.jobList) ? data.jobList : [];
+    for (var j = 0; j < jobs.length; j += 1) addEntry(jobs[j]);
+  }
+  var text = asyncSourceText(data.text);
+  if (text !== "") lines.push(text);
+  var summary = asyncSourceText(data.summary);
+  if (summary !== "") lines.push(summary);
+  var message = asyncSourceText(data.message);
+  if (message !== "") lines.push(message);
+  var note = asyncSourceText(data.note);
+  if (note !== "") lines.push(note);
+  if (data.pending === true && typeof data.waitingText === "string" && data.waitingText !== "") {
+    lines.push(data.waitingText);
+  }
+  return lines;
 }
 
 /**
- * 操作结果播报区域（ASK-ACTION-FEEDBACK-01，需求 4.2.5；设计 §3.6）：与新题播报
- * 分开的另一个视觉隐藏 live region，每个会话面板各带一个。文本来自模型的结果
- * 播报（`state.resultAnnounce[sessionId]`，{ text, seq }）：模型只在某道题的结果行
- * 新出现或文本变化时更新它，面板不自行推断播什么。同一句连续出现两次时按 seq
- * 奇偶追加零宽空格——DOM 文本必须变化读屏才会再播，零宽空格不改变朗读内容。
- * role="status"＋显式 aria-live="polite" / aria-atomic="true"，不可聚焦、不调
- * focus()。
+ * 本包在会话里留下的消息来源装饰（需求 5.7.10/5.7.8）：完成结果、提问状态与
+ * 补答通知。source.kind 固定为 dsh-async-tools；字段按核心实际写入兼容读取，
+ * 标题缺失时退回 summary 或默认标题；正文由消息 content 提供，缺失时用
+ * source 的结构化文本或 summary 兜底。
  */
-function AskResultAnnouncer(props) {
-  var ask = props.ask;
-  var state = React.useSyncExternalStore(ask.store.subscribe, ask.store.getSnapshot);
-  var sessionId = typeof props.sessionId === "string" ? props.sessionId : "";
-  var announce = (state.resultAnnounce ?? {})[sessionId];
-  var text = announce === undefined || announce === null ? "" : String(announce.text ?? "");
-  if (announce !== undefined && announce !== null && announce.seq % 2 === 0) text += "\u200B";
-  return React.createElement("span", {
-    className: "ats-ask-sr",
-    role: "status",
-    "aria-live": "polite",
-    "aria-atomic": "true"
-  }, text);
+function asyncSourceTypeOf(source) {
+  if (source === null || typeof source !== "object") return null;
+  var owner = source.plugin !== undefined ? source.plugin
+    : source.source !== undefined ? source.source
+    : source.owner !== undefined ? source.owner : undefined;
+  var kind = typeof source.kind === "string" ? source.kind : "";
+  var form = typeof source.form === "string" ? source.form : "";
+  var isOwner = owner === PACKAGE_NAME || owner === "async-tools" || kind === PACKAGE_NAME
+    || kind.indexOf("dsh-async-tools") === 0 || kind.indexOf("async-tools") === 0
+    || kind === "async-result" || kind === "async-ask-late";
+  if (!isOwner) return null;
+  return { kind: kind, form: form, source: source };
 }
 
-var inject = ["slots", "locale", "configForms", "remote", "uiSession"];
+function asyncMessageModelOf(source) {
+  var info = asyncSourceTypeOf(source);
+  if (info === null) return null;
+  var src = info.source;
+  var type = typeof src.messageType === "string" ? src.messageType
+    : typeof src.resultType === "string" ? src.resultType
+      : typeof src.noticeType === "string" ? src.noticeType : "";
+  var shape = typeof src.shape === "string" ? src.shape : "";
+  var stateValue = typeof src.state === "string" ? src.state
+    : typeof src.status === "string" ? src.status : "";
+  if (type === "ask-status") return { kind: "ask-status", data: src };
+  if (info.form === "reminder" || type === "ask-reminder") {
+    return { kind: "reminder", data: src };
+  }
+  var isLate = type === "ask-late" || type === "late-answer" || type === "late-skip"
+    || type === "ask-late-skip" || type === "late" || info.form === "ask-late"
+    || /\blate\b|ask-late|late-answer|late-skip/i.test(info.kind)
+    || /\blate\b|ask-late|late-answer|late-skip/i.test(shape) || src.late === true;
+  var hasAnswerEvidence = (Array.isArray(src.selected) && src.selected.length > 0)
+    || (Array.isArray(src.answers) && src.answers.length > 0)
+    || (Array.isArray(src.answer) && src.answer.length > 0)
+    || (typeof src.custom === "string" && src.custom !== "")
+    || (typeof src.customText === "string" && src.customText !== "");
+  var hasQuestionNotice = src.questionNumber !== undefined || src.questionId !== undefined;
+  if (!isLate && hasQuestionNotice && hasAnswerEvidence
+    && !(/ask-state|ask-timeout|timeout|expired/i.test(type) || /ask-state|timeout|expired/i.test(shape)
+      || stateValue === "expired" || stateValue === "timeout")) {
+    isLate = true;
+  }
+  if (isLate) {
+    var lateSkip = type === "late-skip" || type === "ask-late-skip" || src.skipped === true
+      || src.outcome === "skip" || src.skip === true || stateValue === "skipped" || stateValue === "skip";
+    return { kind: "late", skip: lateSkip, data: src };
+  }
+  var isState = /ask-state|ask-timeout|question-state|question-update|timeout|expired/i.test(type)
+    || /ask-state|ask-timeout|question-state|question-update/i.test(info.kind)
+    || /ask-state|timeout|expired/i.test(shape)
+    || stateValue === "expired" || stateValue === "timeout" || stateValue === "skipped"
+    || src.skipped === true;
+  if (isState) {
+    var stateSkip = stateValue === "skipped" || stateValue === "skip" || src.skipped === true
+      || src.skip === true || /skip/i.test(type) || /skip/i.test(info.kind);
+    return { kind: "ask-state", skip: stateSkip, data: src };
+  }
+  return { kind: "result", data: src };
+}
+
+function asyncChatNoteOf(t, source) {
+  var model = asyncMessageModelOf(source);
+  if (model === null) return null;
+  var data = model.data;
+  if (model.kind === "ask-status") {
+    return { title: "", kind: model.kind,
+      lines: Array.isArray(data.entries) ? data.entries.map(entry => entry?.text).filter(Boolean) : [] };
+  }
+  if (model.kind === "reminder") {
+    var reminderSummary = typeof data.summary === "string" && data.summary !== ""
+      ? data.summary : t("ask.notice.pendingUpdate");
+    var reminderLines = [];
+    if (typeof data.text === "string" && data.text !== "") reminderLines.push(data.text);
+    return { title: reminderSummary, lines: reminderLines, kind: "reminder" };
+  }
+  if (model.kind === "late" || model.kind === "ask-state") {
+    var number = data.questionNumber !== undefined ? data.questionNumber
+      : data.questionId !== undefined ? data.questionId
+        : data.number !== undefined ? data.number : "";
+    var title = model.kind === "late"
+      ? t(model.skip ? "ask.late.skipTitle" : "ask.late.title").replace("{题号}", () => String(number))
+      : t(model.skip ? "ask.transcriptSkipped" : "ask.transcriptExpired");
+    var askLines = asyncAskRecordLines(t, data, model.kind === "late", model.skip);
+    return { title: title, lines: askLines, kind: model.kind, skip: model.skip };
+  }
+  var type = typeof data.messageType === "string" ? data.messageType
+    : typeof data.resultType === "string" ? data.resultType
+      : typeof data.noticeType === "string" ? data.noticeType : "";
+  var jobs = Array.isArray(data.jobs) ? data.jobs
+    : Array.isArray(data.jobList) ? data.jobList : [];
+  var jobIds = Array.isArray(data.jobIds) ? data.jobIds : [];
+  var entriesForPending = Array.isArray(data.entries) ? data.entries : [];
+  var resultCount = 0;
+  var singleLabel = "";
+  function entryIsResult(entry) {
+    if (typeof entry === "string") return entry !== "";
+    if (entry === null || typeof entry !== "object") return false;
+    if (entry.pending === true || entry.deferred === true || entry.readFailed === true) return false;
+    if (entry.readFailure === true || entry.kind === "pending" || entry.kind === "deferred"
+      || entry.kind === "read-failure") return false;
+    return true;
+  }
+  function entryLabel(entry) {
+    if (typeof entry === "string") return entry;
+    if (entry !== null && typeof entry === "object") {
+      var fields = ["label", "jobLabel", "jobName", "name", "jobId", "id"];
+      for (var f = 0; f < fields.length; f += 1) {
+        if (typeof entry[fields[f]] === "string" && entry[fields[f]] !== "") return entry[fields[f]];
+      }
+      if (entry.id !== undefined && entry.id !== null && String(entry.id) !== "") return String(entry.id);
+    }
+    return "";
+  }
+  if (jobs.length > 0) {
+    resultCount = jobs.length;
+    if (jobs.length === 1) {
+      var job = jobs[0];
+      if (typeof job === "string") singleLabel = job;
+      else if (job !== null && typeof job === "object") {
+        singleLabel = typeof job.label === "string" && job.label !== "" ? job.label
+          : typeof job.name === "string" && job.name !== "" ? job.name
+            : job.jobId !== undefined && job.jobId !== null && String(job.jobId) !== "" ? String(job.jobId)
+              : job.id !== undefined && job.id !== null && String(job.id) !== "" ? String(job.id) : "";
+      }
+    }
+  } else if (jobIds.length > 0) {
+    resultCount = jobIds.length;
+    if (jobIds.length === 1 && jobIds[0] !== undefined && jobIds[0] !== null) singleLabel = String(jobIds[0]);
+  } else if (typeof data.jobLabel === "string" && data.jobLabel !== "") {
+    resultCount = 1;
+    singleLabel = data.jobLabel;
+  } else if (data.jobId !== undefined && data.jobId !== null && String(data.jobId) !== "") {
+    resultCount = 1;
+    singleLabel = String(data.jobId);
+  } else {
+    var resultEntries = [];
+    for (var r = 0; r < entriesForPending.length; r += 1) {
+      if (entryIsResult(entriesForPending[r])) resultEntries.push(entriesForPending[r]);
+    }
+    resultCount = resultEntries.length;
+    if (resultCount === 1) singleLabel = entryLabel(resultEntries[0]);
+  }
+  var hasReadFailure = data.readFailed === true || data.readFailure === true
+    || (Array.isArray(data.readFailures) && data.readFailures.length > 0)
+    || (Array.isArray(data.failedReads) && data.failedReads.length > 0);
+  for (var e = 0; e < entriesForPending.length; e += 1) {
+    var entry = entriesForPending[e];
+    if (entry !== null && typeof entry === "object"
+      && (entry.readFailed === true || entry.readFailure === true || entry.kind === "read-failure")) {
+      hasReadFailure = true;
+    }
+  }
+  var pending = type === "pending" || data.pending === true || data.deferred === true;
+  var retained = !(data.retained === false || data.retainedCopy === false
+    || data.canReadLater === false || data.allRetained === false);
+  var pendingObserved = false;
+  for (var p = 0; p < entriesForPending.length; p += 1) {
+    var pendingEntry = entriesForPending[p];
+    if (pendingEntry !== null && typeof pendingEntry === "object" && pendingEntry.pending === true) {
+      pendingObserved = true;
+      if (pendingEntry.retained === false || pendingEntry.canReadLater === false) retained = false;
+    }
+  }
+  if (pendingObserved) pending = true;
+  var title;
+  if (resultCount > 1) {
+    title = t("msg.results").replace("{数量}", String(resultCount));
+  } else if (resultCount === 1 && singleLabel !== "") {
+    title = t("msg.result").replace("{作业}", singleLabel);
+  } else if (pending && retained && !hasReadFailure) {
+    title = t("msg.pending");
+  } else {
+    title = t("msg.update");
+  }
+  return { title: title, lines: asyncResultLines(t, data), kind: "result" };
+}
+
+function AsyncChatNoteView(props) {
+  var t = makeTranslator(props.uiLang, props.hostT);
+  var source = props.matched !== undefined ? props.matched : props.source;
+  var note = asyncChatNoteOf(t, source);
+  if (note === null) return null;
+  var contentText = typeof props.contentText === "string" ? props.contentText : "";
+  var lines = contentText !== "" ? [contentText] : note.lines;
+  return React.createElement("div", { className: "ats-chat-note", "data-ats-message": "true" },
+    note.title ? React.createElement("div", { className: "ats-chat-note-title" }, note.title) : null,
+    lines.length === 0 ? null : React.createElement("div", { className: "ats-chat-note-body" },
+      lines.map(function (line, index) {
+        return React.createElement("p", { key: index }, line);
+      })));
+}
+
+/** 插件 uiLang 设置（不是 agentLang）驱动的会话视图语言钩子。 */
+const missingSettings = { subscribe: () => () => {}, getSnapshot: () => undefined };
+function useUiLang(store = missingSettings) {
+  return uiLangOf(React.useSyncExternalStore(store.subscribe, store.getSnapshot));
+}
+
+const ASK_RECORD_KIND = 'async-tools-ask-record';
+const ASK_RECORD_ACCESS = ['session/state', 'session/events', askPath('state'), askPath('record')];
+
+function askRecordCandidate(event) {
+  if (!Number.isSafeInteger(event?.seq) || event.seq < 0 || event.data?.error !== undefined) return;
+  if (event.type === 'tool/ptc-dispatch') {
+    if (event.data?.name === 'ask_user_question' && event.data.isError === false) return 'ptc';
+    return;
+  }
+  if (event.type !== 'tool/result' || event.surfaceOp !== 'append') return;
+  const message = event.data?.message;
+  if (message?.isError !== false || message.content?.length !== 1 || message.content[0]?.type !== 'text') return;
+  // A direct result carries no tool name. Only the authorized record lookup
+  // can distinguish an owned preview from an unrelated text result.
+  if (typeof message.content[0].text === 'string') return 'direct';
+}
+
+// A visible turn node splits native process groups even if its component renders
+// null. Admit only exact, verified event objects to the assembler, not guesses.
+function installAskRecords(ctx, remote) {
+  const owners = new WeakMap(), bindings = new Map();
+  let disposed = false, scheduled = false, unregister;
+  const definition = {
+    kind: ASK_RECORD_KIND, target: 'chat',
+    match(event) {
+      const entry = owners.get(event);
+      return entry ? { role: 'start', id: entry.kind + ':' + event.seq } : null;
+    },
+    start(_, match) { return owners.get(match.event); },
+    update(context) { return context.state; },
+    buildViewNode(context) {
+      const entry = context.state;
+      if (!entry?.row || !context.start) return null;
+      return { key: context.key, kind: ASK_RECORD_KIND, id: context.id, target: 'chat',
+        anchorSeq: context.start.event.seq, location: context.start.location,
+        groupTree: 'turn', visibility: 'visible', data: entry };
+    }
+  };
+  // The public registry replays loaded windows on definition changes. This
+  // never feeds back into eventSource, which only tracks journal changes.
+  function publish() {
+    if (scheduled || disposed) return;
+    scheduled = true;
+    Promise.resolve().then(() => {
+      scheduled = false;
+      if (disposed) return;
+      unregister?.();
+      unregister = ctx.uiConversation.events.register(definition);
+    });
+  }
+  function watch(binding) {
+    const { sessionId, eventSource } = binding;
+    const retain = ctx.sessions.retainInfo(sessionId);
+    const grants = ASK_RECORD_ACCESS.map(path => ctx.remoteAccess.source('session', sessionId, path));
+    const current = () => !disposed && bindings.has(binding) && ctx.sessions.binding(sessionId) === binding &&
+      retain.getSnapshot().retainedFacets?.conversation > 0 && grants.every(g => g.getSnapshot() === true);
+    let entries = new Map(), revision, stop;
+    function clear() {
+      for (const [event, entry] of entries) {
+        if (owners.get(event) === entry) { owners.delete(event); publish(); }
+        entry.row = undefined;
+      }
+      entries = new Map();
+      revision = undefined;
+    }
+    async function query(page) {
+      const epoch = entries, candidates = new Map();
+      for (const { event } of page) {
+        const kind = askRecordCandidate(event);
+        if (!kind || epoch.has(event)) continue;
+        epoch.set(event, { sessionId, kind });
+        candidates.set(event.seq, event);
+      }
+      const seqs = [...candidates.keys()];
+      for (let i = 0; i < seqs.length; i += 64) {
+        if (epoch !== entries || !current()) return;
+        const batch = seqs.slice(i, i + 64);
+        try {
+          const response = await remote.record({ action: 'record', sessionId, seqs: batch });
+          if (epoch !== entries || !current()) return;
+          if (!response?.ok || !Array.isArray(response.value)) continue;
+          for (const row of response.value) {
+            if (!batch.includes(row?.seq)) continue;
+            const event = candidates.get(row.seq), entry = epoch.get(event);
+            if (!entry || entry.kind !== row.kind || !Array.isArray(row.questions) || !row.questions.length) continue;
+            entry.row = row;
+            owners.set(event, entry);
+            publish();
+          }
+        } catch { /* Without verified ownership only the Host renders the result. */ }
+        finally {
+          // Do not pin unrelated tool output in the conversation binding.
+          for (const seq of batch) {
+            const event = candidates.get(seq);
+            if (!epoch.get(event)?.row) epoch.delete(event);
+            candidates.delete(seq);
+          }
+        }
+      }
+    }
+    function load() {
+      if (!current()) return;
+      const window = eventSource.getSnapshot();
+      if (revision === window.revision) return;
+      const incremental = revision !== undefined && revision + 1 === window.revision;
+      revision = window.revision;
+      if (incremental && window.change.kind !== 'replace') {
+        if (['append', 'prepend'].includes(window.change.kind)) void query(window.change.entries);
+        return;
+      }
+      clear();
+      revision = window.revision;
+      void query(window.entries);
+    }
+    function refresh(reset = false) {
+      if (reset || !current()) { stop?.(); stop = undefined; clear(); }
+      if (!stop && current()) { stop = eventSource.subscribe(load); load(); }
+    }
+    const releases = [retain, ...grants].map(source => source.subscribe(() => refresh()));
+    const release = binding.ctx.effect(() => () => {
+      bindings.delete(binding);
+      for (const off of releases) off();
+      stop?.(); clear();
+    }, 'async-tools: ask record window');
+    bindings.set(binding, { release, refresh });
+    refresh();
+  }
+  const off = ctx.uiSession.provide({ resolve(binding) {
+    if (!disposed && !bindings.has(binding)) watch(binding);
+    return {};
+  } });
+  const reset = ctx.on('connection/reset', () => {
+    for (const item of bindings.values()) item.refresh(true);
+  });
+  return () => {
+    disposed = true;
+    reset(); off(); unregister?.();
+    for (const item of [...bindings.values()]) item.release();
+  };
+}
+
+function AskRecordView(props) {
+  const { node, sessionId, useAccess } = props;
+  const session = useAccess('session/state'), events = useAccess('session/events');
+  const read = useAccess(askPath('state')), record = useAccess(askPath('record'));
+  // 与面板同源：订阅设置存储，界面语言改后记录卡随宿主重绘。
+  const settingsLang = useUiLang(props.atsSettings);
+  const t = props.atsSettings?.getSnapshot
+    ? askTranslator(settingsLang, props.atsLocale)
+    : makeTranslator(settingsLang, props.t);
+  const row = node.data?.row;
+  if (!session || !events || !read || !record || !row || node.data.sessionId !== sessionId || row.seq !== node.anchorSeq) return null;
+  const h = React.createElement;
+  const total = row.questions.length, answered = row.questions.filter(q => q.state === 'answered').length;
+  const title = t('ask.record.title').replace('{总题数}', total).replace('{已答题数}', answered);
+  return h('section', { className: 'ats-chat-note', 'data-ats-ask-record': row.seq,
+    style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: 0 } },
+    h('details', null,
+      h('summary', { style: { cursor: 'pointer' } }, h('strong', null, title),
+        h('span', { style: { display: 'block' } }, t('ask.record.question').replace('{题目}', () => row.questions[0].question)),
+        row.incomplete && h('span', { style: { display: 'block' } }, t('ask.record.incomplete')),
+        answered < total && h('span', { style: { display: 'block' } }, t('ask.record.summary'))),
+      row.questions.map(q => {
+        const option = index => {
+          const o = q.options[index];
+          return h('div', { key: index }, `${index + 1}. ${o.label}`, o.description && ` — ${o.description}`);
+        };
+        const ambiguous = q.selected.some(index => q.options.some((o, j) => !q.selected.includes(j) &&
+          o.label === q.options[index].label && (o.description ?? '') !== (q.options[index].description ?? '')));
+        return h('div', { key: q.id, style: { marginBlock: '0.65em' } },
+          h('strong', null, q.id, ' · ', q.header ? q.header + ' · ' : null,
+            t('ask.record.question').replace('{题目}', () => q.question)),
+          q.detail && h('div', { style: { whiteSpace: 'pre-wrap' } }, q.detail),
+          q.options.length > 0 && h('div', null, t('ask.record.options'), q.options.map((_, index) => option(index))),
+          q.selected.length > 0 && h('div', null, h('strong', null, t('ask.record.selected')), q.selected.map(option)),
+          ambiguous && h('div', null, t('ask.record.duplicate')),
+          !row.incomplete && q.custom && h('div', null, t('ask.record.custom').replace('{回答}', () => q.custom)),
+          row.incomplete && q.state === 'answered' && h('div', null, t('ask.record.incomplete')),
+          q.state !== 'answered' && h('div', null, t('ask.record.' + q.state)));
+      })));
+}
+
+var asyncToolsMessageDefinition = {
+  kind: "async-tools-message",
+  target: "chat",
+  match: function (event) {
+    if (event === null || typeof event !== "object") return null;
+    if (event.type !== "user/message") return null;
+    var data = event.data;
+    if (data === null || typeof data !== "object") return null;
+    var source = data.source;
+    if (source === null || typeof source !== "object" || source.kind !== "dsh-async-tools") return null;
+    return { id: String(data.id !== undefined && data.id !== null ? data.id : ""), role: "start", exclusive: true };
+  },
+  start: function (context, match) {
+    var event = match.event;
+    var data = event.data !== null && typeof event.data === "object" ? event.data : {};
+    return {
+      seq: event.seq,
+      time: event.time,
+      id: data.id,
+      content: data.content,
+      source: data.source
+    };
+  },
+  update: function (context) { return context.state; },
+  buildViewNode: function (context) {
+    if (context.state === undefined || context.state === null) return null;
+    var location = context.start !== undefined && context.start !== null && context.start.location !== undefined
+      ? context.start.location
+      : (context.matches !== undefined && context.matches.length > 0 && context.matches[0].location !== undefined
+        ? context.matches[0].location : { kind: "unresolved" });
+    return {
+      key: context.key,
+      kind: "async-tools-message",
+      id: context.id,
+      target: "chat",
+      anchorSeq: context.state.seq,
+      location: location,
+      groupTree: "turn",
+      visibility: "visible",
+      data: context.state
+    };
+  }
+};
+
+function asyncWorkflowStartState(event) {
+  var data = event.data !== null && typeof event.data === "object" ? event.data : {};
+  return {
+    name: typeof data.name === "string" ? data.name : "",
+    agents: [],
+    activity: [],
+    stopReason: undefined,
+    ended: false,
+    extras: {}
+  };
+}
+
+function asyncWorkflowUpdateState(state, event) {
+  var data = event.data !== null && typeof event.data === "object" ? event.data : {};
+  var next = {
+    name: state.name,
+    agents: state.agents.slice(),
+    activity: state.activity.slice(),
+    stopReason: state.stopReason,
+    ended: state.ended,
+    extras: state.extras
+  };
+  if (event.type === "tool-workflow/agent-start") {
+    var startAgent = {
+      seq: data.seq,
+      label: typeof data.label === "string" ? data.label : "",
+      outcome: undefined
+    };
+    next.agents.push(startAgent);
+    next.activity.push({ type: "agent-start", seq: data.seq, childId: data.childId, label: startAgent.label });
+    return next;
+  }
+  if (event.type === "tool-workflow/agent-end") {
+    var label = "";
+    next.agents = next.agents.map(function (agent) {
+      if (agent.seq === data.seq) { label = agent.label; return { seq: agent.seq, label: agent.label, outcome: data.outcome }; }
+      return agent;
+    });
+    next.activity.push({ type: "agent-end", seq: data.seq, label: label, outcome: data.outcome });
+    return next;
+  }
+  if (event.type === "tool-workflow/run-end") {
+    var extras = {};
+    for (var key in state.extras) {
+      if (Object.prototype.hasOwnProperty.call(state.extras, key)) extras[key] = state.extras[key];
+    }
+    for (var field in data) {
+      if (!Object.prototype.hasOwnProperty.call(data, field)) continue;
+      if (field === "runId" || field === "asyncTools" || field === "stopReason") continue;
+      extras[field] = data[field];
+    }
+    next.stopReason = data.stopReason;
+    next.ended = true;
+    next.extras = extras;
+    return next;
+  }
+  return next;
+}
+
+var asyncWorkflowRunDefinition = {
+  kind: "async-workflow-run",
+  target: "chat",
+  match: function (event) {
+    if (event === null || typeof event !== "object") return null;
+    var type = event.type;
+    if (type !== "tool-workflow/run-start" && type !== "tool-workflow/agent-start"
+      && type !== "tool-workflow/agent-end" && type !== "tool-workflow/run-end") return null;
+    var data = event.data;
+    if (data === null || typeof data !== "object" || data.asyncTools !== true) return null;
+    if (data.runId === undefined || data.runId === null) return null;
+    return {
+      id: String(data.runId),
+      role: type === "tool-workflow/run-start" ? "start" : "update",
+      exclusive: true
+    };
+  },
+  start: function (context, match) { return asyncWorkflowStartState(match.event); },
+  update: function (context, match) { return asyncWorkflowUpdateState(context.state, match.event); },
+  buildViewNode: function (context) {
+    if (context.state === undefined || context.state === null) return null;
+    var location = context.start !== undefined && context.start !== null && context.start.location !== undefined
+      ? context.start.location
+      : (context.matches !== undefined && context.matches.length > 0 && context.matches[0].location !== undefined
+        ? context.matches[0].location : { kind: "unresolved" });
+    return {
+      key: context.key,
+      kind: "async-workflow-run",
+      id: context.id,
+      target: "chat",
+      anchorSeq: context.start !== undefined && context.start !== null ? context.start.event.seq : undefined,
+      location: location,
+      visibility: "visible",
+      data: context.state
+    };
+  }
+};
+
+function asyncRawDetail(value) {
+  if (typeof value === "string") return value;
+  if (value === undefined) return "";
+  try {
+    var text = JSON.stringify(value, null, 2);
+    return text === undefined ? String(value) : text;
+  } catch (error) {
+    return String(value);
+  }
+}
+
+function asyncWorkflowErrorDetail(extras) {
+  if (extras === null || typeof extras !== "object") return "";
+  var candidates = ["error", "reason", "message", "errorMessage", "detail"];
+  for (var i = 0; i < candidates.length; i += 1) {
+    var value = extras[candidates[i]];
+    if (typeof value === "string" && value !== "") return value;
+    if (value !== null && typeof value === "object") {
+      if (typeof value.message === "string" && value.message !== "") return value.message;
+      if (typeof value.reason === "string" && value.reason !== "") return value.reason;
+      var raw = asyncRawDetail(value);
+      if (raw !== "") return raw;
+    }
+  }
+  return "";
+}
+
+function asyncWorkflowResultDetail(extras) {
+  if (extras === null || typeof extras !== "object") return "";
+  var keys = ["result", "value", "resultText"];
+  for (var i = 0; i < keys.length; i += 1) {
+    if (Object.prototype.hasOwnProperty.call(extras, keys[i])) {
+      var value = extras[keys[i]];
+      if (value === undefined) return "";
+      return asyncRawDetail(value);
+    }
+  }
+  return "";
+}
+
+function asyncWorkflowRunNoteOf(t, data) {
+  var lines = [];
+  var starts = new Map();
+  var children = new Set();
+  var complete = true;
+  var activity = Array.isArray(data.activity) ? data.activity : [];
+  for (var i = 0; i < activity.length; i += 1) {
+    var item = activity[i];
+    if (item === null || typeof item !== "object") continue;
+    if (item.type === "agent-start") {
+      if (!Number.isSafeInteger(item.seq) || item.seq < 1 || typeof item.childId !== "string" || !item.childId) complete = false;
+      else if (starts.get(item.seq) === item.childId) continue;
+      else if (starts.has(item.seq) || children.has(item.childId)) complete = false;
+      else { starts.set(item.seq, item.childId); children.add(item.childId); }
+      var seqText = item.seq !== undefined && item.seq !== null ? String(item.seq) : "";
+      var label = typeof item.label === "string" ? item.label : "";
+      lines.push(label !== ""
+        ? t("workflow.agentStartNamed").replace("{序号}", seqText).replace("{名称}", label)
+        : t("workflow.agentStart").replace("{序号}", seqText));
+    } else if (item.type === "agent-end") {
+      if (!starts.has(item.seq)) complete = false;
+      var endSeq = item.seq !== undefined && item.seq !== null ? String(item.seq) : "";
+      lines.push(t("workflow.agentEnd").replace("{序号}", endSeq)
+        .replace("{状态}", asyncWorkflowOutcomeLabel(t, item.outcome)));
+    }
+  }
+  var extras = data.extras !== null && typeof data.extras === "object" ? data.extras : {};
+  var stopReason = data.stopReason;
+  if (stopReason !== undefined && stopReason !== null) {
+    if (stopReason === "completed") {
+      var started = starts.size;
+      starts.forEach(function (_, seq) { if (seq > started) complete = false; });
+      lines.push(!complete || extras.confirmedStarts !== started ? t("workflow.finished")
+        : started === 1 ? t("workflow.completedOne") : t("workflow.completed").replace("{数量}", String(started)));
+      if (extras.resultMissing === true || extras.resultState === "missing" || extras.noValue === true) {
+        lines.push(t("workflow.noValue"));
+      } else if (extras.resultUnserializable === true || extras.resultState === "unserializable"
+        || extras.unserializable === true) {
+        lines.push(t("workflow.unserializable"));
+      } else {
+        var resultDetail = asyncWorkflowResultDetail(extras);
+        if (resultDetail !== "") lines.push(resultDetail);
+      }
+    } else if (stopReason === "cancelled") {
+      if (extras.stopRequested === true || extras.requestedStop === true) {
+        lines.push(t("workflow.stopRequested"));
+        lines.push(t("workflow.stopped"));
+      } else {
+        lines.push(t("workflow.stopped"));
+      }
+    } else if (stopReason === "error" || stopReason === "failed") {
+      lines.push(t("workflow.failed"));
+      if (extras.agentLimit === true) lines.push(t("workflow.agentLimit"));
+    } else {
+      lines.push(t("workflow.unknownStop").replace("{状态码}", String(stopReason)));
+    }
+  }
+  if (extras.replayIncomplete === true || extras.replayWarning === true
+    || (typeof extras.replayWarning === "string" && extras.replayWarning !== "")) {
+    lines.push(t("workflow.replayWarning"));
+  }
+  var name = typeof data.name === "string" ? data.name : "";
+  return {
+    title: name !== "" ? t("workflow.title").replace("{名称}", name) : "",
+    lines: lines,
+    rawError: [asyncWorkflowErrorDetail(extras), extras.errorCode].filter(Boolean).join("\n")
+  };
+}
+
+function AsyncToolsMessageNodeView(props) {
+  var uiLang = useUiLang(props.atsSettings);
+  var t = makeTranslator(uiLang, props.t);
+  var data = props.node !== undefined && props.node !== null
+    && props.node.data !== undefined && props.node.data !== null ? props.node.data : {};
+  var source = data.source !== undefined ? data.source : data;
+  var note = asyncChatNoteOf(t, source);
+  if (note === null) note = { title: t("msg.update"), lines: [] };
+  var questionNotice = note.kind === "ask-status" || note.kind === "late" || note.kind === "reminder";
+  var contentText = questionNotice && typeof source?.text === "string" ? source.text
+    : note.kind === "reminder" ? "" : asyncContentTextOf(data.content);
+  if (contentText !== "" && note.kind === "late" && note.title !== "") {
+    // 服务端迟到通知正文首行是 Agent 共用的事实标题（题号进入正文，语言随
+    // agentLang）；界面已单独渲染折叠标题，这里去掉重复首行，正文其余事实保持不变。
+    var contentParts = contentText.split(/\r?\n/);
+    var sourceForNumber = source !== null && typeof source === "object" ? source : {};
+    var numberForTitle = sourceForNumber.questionNumber !== undefined ? sourceForNumber.questionNumber
+      : sourceForNumber.questionId !== undefined ? sourceForNumber.questionId
+        : sourceForNumber.number !== undefined ? sourceForNumber.number : "";
+    var titleKey = note.skip ? "ask.late.skipTitle" : "ask.late.title";
+    var duplicateTitles = [note.title];
+    for (var dictIndex = 0; dictIndex < 2; dictIndex += 1) {
+      var dictRow = DICTIONARIES[dictIndex === 0 ? "zh" : "en"];
+      if (dictRow !== null && dictRow !== undefined && typeof dictRow[titleKey] === "string") {
+        duplicateTitles.push(dictRow[titleKey].replace("{题号}", () => String(numberForTitle)));
+      }
+    }
+    if (contentParts.length > 1 && duplicateTitles.indexOf(contentParts[0]) >= 0) {
+      contentText = contentParts.slice(1).join("\n");
+    }
+  }
+  var lines = contentText !== "" ? [contentText] : note.lines;
+  if (lines.length === 0) {
+    var summary = source !== null && typeof source === "object" ? asyncSourceText(source.summary) : "";
+    if (summary !== "") lines = [summary];
+  }
+  if (note.kind === "reminder" && lines.length === 1 && lines[0] === note.title) lines = [];
+  return React.createElement("div", {
+    className: "ats-chat-note", "data-ats-message": "true", "data-ats-message-kind": "async-tools-message"
+  },
+    note.title ? React.createElement("div", { className: "ats-chat-note-title" }, note.title) : null,
+    lines.length === 0 ? null : React.createElement("div", { className: "ats-chat-note-body" },
+      lines.map(function (line, index) {
+        return React.createElement("p", { key: index }, line);
+      })));
+}
+
+function AsyncWorkflowRunNodeView(props) {
+  var uiLang = useUiLang(props.atsSettings);
+  var t = makeTranslator(uiLang, props.t);
+  var data = props.node !== undefined && props.node !== null
+    && props.node.data !== undefined && props.node.data !== null ? props.node.data : {};
+  var note = asyncWorkflowRunNoteOf(t, data);
+  if (note.title === "" && note.lines.length === 0) return null;
+  return React.createElement("section", {
+    className: "ats-workflow-run", "data-ats-workflow": "true"
+  },
+    note.title === "" ? null : React.createElement("div", { className: "ats-workflow-run-title" }, note.title),
+    note.lines.length === 0 ? null : React.createElement("div", { className: "ats-workflow-run-body" },
+      note.lines.map(function (line, index) {
+        return React.createElement("p", { key: index, className: "ats-workflow-run-line", style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, line);
+      })),
+    !note.rawError ? null : React.createElement("details", null,
+      React.createElement("summary", null, t("workflow.originalError")),
+      React.createElement("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, note.rawError)));
+}
+
+function asyncWorkflowToolMetaOf(block) {
+  var meta;
+  if (block !== null && typeof block === "object" && block.args !== null && block.args !== undefined) {
+    try {
+      if (typeof block.args.value === "function") meta = block.args.value("meta");
+    } catch (error) { meta = undefined; }
+    if (meta === undefined && typeof block.args.text === "function") {
+      var rawText = block.args.text("meta");
+      if (typeof rawText === "string" && rawText !== "") {
+        try { meta = JSON.parse(rawText); } catch (error) { meta = undefined; }
+      }
+    }
+  }
+  if ((meta === undefined || meta === null) && block !== null && typeof block === "object") {
+    var rawCall = block.call !== null && block.call !== undefined && typeof block.call.argsRaw === "string"
+      ? block.call.argsRaw : typeof block.argsRaw === "string" ? block.argsRaw : "";
+    if (rawCall !== "") {
+      try {
+        var parsed = JSON.parse(rawCall);
+        if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) meta = parsed.meta;
+      } catch (error) { meta = undefined; }
+    }
+  }
+  if (block !== null && typeof block === "object") {
+    var argsObject = block.args !== null && typeof block.args === "object" && !Array.isArray(block.args)
+      && typeof block.args.value !== "function" && typeof block.args.text !== "function"
+      ? block.args
+      : (block.call !== null && block.call !== undefined && block.call.args !== null
+        && typeof block.call.args === "object" && !Array.isArray(block.call.args)
+        && typeof block.call.args.value !== "function" ? block.call.args : undefined);
+    if (argsObject !== undefined && argsObject.meta !== null && typeof argsObject.meta === "object"
+      && !Array.isArray(argsObject.meta)) meta = argsObject.meta;
+  }
+  if (meta !== null && typeof meta === "object" && !Array.isArray(meta)) return meta;
+  return {};
+}
+
+function asyncWorkflowToolRawArgsOf(block) {
+  if (block === null || typeof block !== "object") return "";
+  if (typeof block.argsRaw === "string" && block.argsRaw !== "") return block.argsRaw;
+  if (block.call !== null && block.call !== undefined && typeof block.call.argsRaw === "string"
+    && block.call.argsRaw !== "") return block.call.argsRaw;
+  if (block.call !== null && block.call !== undefined && block.call.args !== null
+    && block.call.args !== undefined && typeof block.call.args !== "function") {
+    try {
+      var callArgs = block.call.args;
+      if (typeof callArgs === "object" && typeof callArgs.value !== "function"
+        && typeof callArgs.text !== "function") return JSON.stringify(callArgs, null, 2);
+    } catch (error) { /* 参数不可序列化时不展示原文 */ }
+  }
+  return "";
+}
+
+function AsyncWorkflowToolRow(props) {
+  var uiLang = useUiLang(props.atsSettings);
+  var t = makeTranslator(uiLang, props.t);
+  // 宿主工具卡文案（row.*、tool.title.generic）位于 conversation 命名空间；
+  // props.t 绑定的是本插件 settings.async-tools 命名空间，不能用于宿主的键。
+  var hostT = typeof props.atsHostT === "function" ? props.atsHostT
+    : (typeof props.t === "function" ? props.t : t);
+  var block = props.block !== null && props.block !== undefined ? props.block : {};
+  var meta = asyncWorkflowToolMetaOf(block);
+  var name = typeof meta.name === "string" ? meta.name : "";
+  var description = typeof meta.description === "string" ? meta.description : "";
+  var phase = props.phase === "result" || props.phase === "start" || props.phase === "preparing"
+    ? props.phase
+    : (block.kind === "tool-result" || block.phase === "result" ? "result"
+      : (block.phase === "preparing" ? "preparing" : "start"));
+  var isResult = phase === "result";
+  var title = name !== "" ? t("workflow.title").replace("{名称}", name) : hostT("tool.title.generic");
+  var resultText = isResult ? asyncContentTextOf(block.content) : "";
+  var errorText = "";
+  if (isResult && block.error !== null && typeof block.error === "object") {
+    errorText = asyncRawDetail(block.error);
+  } else if (isResult && typeof block.error === "string") {
+    errorText = block.error;
+  }
+  var outputText = resultText;
+  if (isResult && block.isError === true && errorText !== "" && errorText !== resultText) {
+    outputText = resultText === "" ? errorText : resultText + "\n" + errorText;
+  } else if (isResult && resultText === "" && errorText !== "") {
+    outputText = errorText;
+  }
+  var rawArgsText = asyncWorkflowToolRawArgsOf(block);
+  var interrupted = isResult && block.error !== null && typeof block.error === "object"
+    && block.error.code === "interrupted";
+  var stateText = phase === "preparing" ? hostT("row.preparing")
+    : phase === "start" ? hostT("row.running")
+      : interrupted ? hostT("row.stopped")
+        : block.isError === true ? hostT("row.failed") : "";
+  var summaryText = description;
+  if (isResult && block.isError === true && outputText !== "") {
+    summaryText = outputText.split(/\r?\n/)[0];
+  }
+  var openState = React.useState(false);
+  var open = openState[0];
+  var setOpen = openState[1];
+  var expandable = rawArgsText !== "" || outputText !== "";
+  var headChildren = [
+    React.createElement("span", { key: "title", className: "ats-tool-row-title" }, title),
+    summaryText !== "" ? React.createElement("span", { key: "summary", className: "ats-tool-row-summary" }, summaryText) : null,
+    stateText !== "" ? React.createElement("span", { key: "state", className: "ats-tool-row-state" }, stateText) : null
+  ];
+  var inspect = typeof props.inspect === "function" ? React.createElement("button", {
+    key: "inspect",
+    type: "button",
+    className: "ats-tool-row-inspect",
+    "aria-label": hostT("row.inspect"),
+    onClick: function (event) {
+      if (event !== null && event !== undefined && typeof event.stopPropagation === "function") {
+        event.stopPropagation();
+      }
+      props.inspect();
+    }
+  }, hostT("row.inspect")) : null;
+  var row;
+  if (expandable) {
+    row = React.createElement("button", {
+      type: "button",
+      className: "ats-tool-row-head",
+      "aria-expanded": open ? "true" : "false",
+      onClick: function () { setOpen(!open); }
+    }, headChildren);
+  } else {
+    row = React.createElement("div", { className: "ats-tool-row-head" }, headChildren);
+  }
+  var body = null;
+  if (expandable && open) {
+    var parts = [];
+    if (rawArgsText !== "") {
+      parts.push(React.createElement("div", { key: "input-label", className: "ats-tool-row-io-label" }, hostT("row.input")));
+      parts.push(React.createElement("pre", { key: "input", className: "ats-tool-row-pre" }, rawArgsText));
+    }
+    if (outputText !== "") {
+      parts.push(React.createElement("div", { key: "output-label", className: "ats-tool-row-io-label" }, hostT("row.output")));
+      parts.push(React.createElement("p", { key: "output", className: "ats-tool-row-output" }, outputText));
+    }
+    body = React.createElement("div", { className: "ats-tool-row-body" }, parts);
+  }
+  var head = inspect === null ? row : React.createElement("div", { className: "ats-tool-row-line" }, row, inspect);
+  return React.createElement("div", {
+    className: "ats-tool-row", "data-ats-tool": "async_workflow", "data-inspect-scope": "true"
+  }, head, body);
+}
+
+var inject = ["slots", "locale", "configForms", "remote", "uiSession", "uiConversation", "sessions", "remoteAccess", "conversation"];
 function apply(ctx) {
   ctx.effect(function () {
     return ctx.locale.register(NS, DICTIONARIES);
   }, "async-tools: dictionaries");
+  var settingsRuntime = createSettingsRuntime();
+  var conversationT = typeof ctx.locale.bind === "function" ? ctx.locale.bind("conversation") : undefined;
+  // ── 会话消息与工作流活动记录：ConversationNode 定义 + 聊天节点视图 ───────────
+  // 0.3.0 宿主把非 source.kind==='user' 的 user/message 归为 context 节点，不会触发
+  // conversation.chat.user.before；本包用 exclusive 节点定义接管自己的记录，并注册
+  // 同名 keyed 视图。宿主 workflow-run 对非本包记录保留。
+  if (ctx.uiConversation !== undefined && ctx.uiConversation !== null
+    && ctx.uiConversation.events !== undefined && ctx.uiConversation.events !== null
+    && typeof ctx.uiConversation.events.register === "function") {
+    ctx.effect(function () {
+      return ctx.uiConversation.events.register(asyncToolsMessageDefinition);
+    }, "async-tools: chat message definition");
+    ctx.effect(function () {
+      return ctx.uiConversation.events.register(asyncWorkflowRunDefinition);
+    }, "async-tools: workflow run definition");
+  }
+  if (ctx.slots !== undefined && ctx.slots !== null && typeof ctx.slots.inject === "function") {
+    ctx.slots.inject("conversation.chat.node", function () {
+      return ctx.slots.register({
+        name: "conversation.chat.node",
+        key: "async-tools-message",
+        locale: NS,
+        inject: function () { return { atsSettings: settingsRuntime.store }; }
+      }, AsyncToolsMessageNodeView);
+    });
+    ctx.slots.inject("conversation.chat.node", function () {
+      return ctx.slots.register({
+        name: "conversation.chat.node",
+        key: "async-workflow-run",
+        locale: NS,
+        inject: function () { return { atsSettings: settingsRuntime.store }; }
+      }, AsyncWorkflowRunNodeView);
+    });
+    // async_workflow 工具卡：宿主工具卡没有专门标题，用 5.7.9 文案替换通用行。
+    ctx.slots.inject("tool.call.toolview", function () {
+      return ctx.slots.register({
+        name: "tool.call.toolview",
+        key: "async_workflow",
+        locale: NS,
+        inject: function () { return { atsSettings: settingsRuntime.store, atsHostT: conversationT }; }
+      }, AsyncWorkflowToolRow);
+    });
+  }
   // ── 预设功能绑定与两个状态模型（需求 9.4.2／5.7.4／3.6.2）：目录模型 + 动态注入 + 变更通知 ────────────
   // inject 清单**不加** `remote.agentPresets`——把该服务声明为必需依赖（inject
   // 硬性等待）会让服务缺席的部署整卡不装。改为设置卡 whileServed 条件内
@@ -9760,15 +8717,59 @@ function apply(ctx) {
   // 服务在场 → catalog.attach 触发首读；永不到场 → 停在 error 态（服务缺席
   // 文案＋重试），设置卡与其余字段不受影响，已存绑定仍可查看与取消。
   var presetCatalog = createPresetCatalog();
-  // 两个状态模型先于设置卡登记创建：whileServed 在设置镜像已装载时同步调用
-  // 登记回调（宿主 config-form.ts），卡片在那一刻取模型；放到后面创建会让
-  // 卡片拿到 undefined 而退到中性 store（停用侧恒「读取失败」、授权提示行恒
-  // 不显示）。
-  var goalAuth = createGoalAuth();
-  var tokenStopStateModel = createTokenStopState();
-  // 运行时设置状态模型（READOUT-01）：与上面两个模型一同先于设置卡创建——卡片
-  // 在 whileServed 同步登记那一刻取到它；缺席时退中性 idle（读数未知）。
-  var settingsRuntime = createSettingsRuntime();
+
+  // 设置保存出口的服务代理（动态注入取得；根 ctx.remote 的属性访问受省略
+  // 注入规则约束，不能直接在保存时读 `ctx.remote['async-tools-settings']`）。
+  var settingsRemoteHolder = { current: null };
+  // 宿主设置描述的动态注入代理（设置冲突后立即重读当前生效值；缺席时仅依赖
+  // 宿主文档事件刷新）。
+  var hostSettingsDescribeHolder = { current: null };
+  ctx.effect(function () {
+    return ctx.configForms.whileServed([ENTRY], function () {
+      var fiber = ctx.inject(["remote.settings"], function (scope) {
+        hostSettingsDescribeHolder.current = scope.remote.settings;
+        return function () {
+          if (hostSettingsDescribeHolder.current === scope.remote.settings) {
+            hostSettingsDescribeHolder.current = null;
+          }
+        };
+      });
+      return function () {
+        if (fiber !== null && typeof fiber.dispose === "function") fiber.dispose();
+        fiber = null;
+        hostSettingsDescribeHolder.current = null;
+      };
+    });
+  }, "async-tools: host settings refresh");
+  function refreshHostSettingsAfterConflict() {
+    var remoteSettings = hostSettingsDescribeHolder.current;
+    if (remoteSettings === null || remoteSettings === undefined
+      || typeof remoteSettings.describe !== "function") return undefined;
+    return Promise.resolve().then(function () {
+      return remoteSettings.describe();
+    }).then(function (response) {
+      var view = response !== null && response !== undefined && response.ok === true
+        ? response.value
+        : (response !== null && response !== undefined && response.ok === undefined
+          && Array.isArray(response.namespaces) ? response : undefined);
+      if (view === null || view === undefined || !Array.isArray(view.namespaces)) return;
+      var nsView = null;
+      for (var i = 0; i < view.namespaces.length; i += 1) {
+        if (view.namespaces[i] !== null && view.namespaces[i] !== undefined
+          && view.namespaces[i].ns === ENTRY) {
+          nsView = view.namespaces[i];
+          break;
+        }
+      }
+      if (nsView === null) return;
+      var face = ctx.configForms !== undefined && ctx.configForms !== null
+        && typeof ctx.configForms.describe === "function" ? ctx.configForms.describe() : null;
+      if (face !== null && face !== undefined && typeof face.acceptView === "function") {
+        face.acceptView(nsView);
+      }
+      return nsView;
+    }, function () { /* 宿主刷新失败时保持原错误反馈 */ });
+  }
   ctx.effect(function () {
     return ctx.configForms.whileServed([ENTRY], function () {
       // fiber 生命周期（ACCEPT-CLIENT-INJECT-01 设计 §5.3）：`ctx.inject` 同步
@@ -9787,22 +8788,11 @@ function apply(ctx) {
       };
     });
   }, "async-tools: preset catalog service");
-  // 变更通知（设计 §5.5，宿主成例 dsh-client-ui-agent-preset 的 settings
-  // refresh）：宿主无专门的预设增删事件，可用通知 = `settings/document-updated`
-  //（命名空间 `agent-preset-registry`——预设声明的增删改走设置文档）＋
-  // `connection/reset`；纯内存态变化不被通知覆盖的缺口由绑定块的手动刷新按钮
-  // 承接（需求 9.4.2「通过宿主可用的变更通知更新列表」按此口径满足）。
+  // 预设声明和插件装载都可能改变目录及各预设的工具供应。
   ctx.effect(function () {
-    var disposers = [
-      ctx.remote.$on("settings/document-updated", function (ns) {
-        if (ns !== "agent-preset-registry") return;
-        presetCatalog.load();
-      }),
-      ctx.on("connection/reset", function () { presetCatalog.load(); })
-    ];
-    return function () {
-      for (var i = 0; i < disposers.length; i += 1) disposers[i]();
-    };
+    return subscribePresetChanges(ctx, function () {
+      refreshSettingsStatus(presetCatalog, settingsRuntime);
+    });
   }, "async-tools: preset catalog notices");
 
   // 宿主行在服务这个命名空间之前不注册卡片（部署无痕语义）。
@@ -9814,16 +8804,17 @@ function apply(ctx) {
           name: "plugins.bundle.config",
           key: PACKAGE_NAME,
           locale: NS
-        }, makeBundleCard(ctx, presetCatalog, goalAuth, tokenStopStateModel, settingsRuntime));
+        }, makeBundleCard(ctx, presetCatalog, settingsRuntime, function () {
+          return settingsRemoteHolder.current;
+        }, refreshHostSettingsAfterConflict));
       });
     });
   }, "async-tools: plugins.bundle.config section");
 
-  // ── 提问接管（需求 §4.2）：remote 命名空间挂载 + 待答模型 + 两座位 ──────────
+  // ── 提问接管（需求 §4.2）：remote 命名空间挂载 + 待答模型 + 面板槽位 ──────────
   // $mount 纯客户端：只装本地命名空间与描述符，不向宿主登记 strict
-  // 定义，宿主侧 SRC 回退照常认领 `AskTakeoverService`。挂载失败丢待答界面、
-  // 授权提示行与停用目录（三者共用这一份贡献），不拖垮设置卡（catch 后 stderr
-  // 一行，模块照常装载）。
+  // 定义，宿主侧 SRC 回退照常认领 `AskTakeoverService`。挂载失败丢待答界面
+  // 与装配状态，不拖垮设置卡（catch 后 stderr 一行，模块照常装载）。
   // 自 mount 的命名空间**不能**直接读
   // `ctx.remote[ns]`——运行时按 inject 清单放行属性访问（"cannot get property
   // without inject"），voice-input 的成例是 `$mount` 完成后**动态**
@@ -9839,161 +8830,42 @@ function apply(ctx) {
     };
   }, "async-tools: ask remote namespace");
 
-  /**
-   * 会话面板 + uiSession 域装配（拿到命名空间代理之后才可调用，设计 §4.3）：
-   * - `ctx.uiSession.registerPendingInteraction(precedence)` 拿待回答域的 publish
-   *   函数（precedence 固定 -1：只评本域载体，低于原生审批 0/普通提问 1/计划
-   *   评审 2——宿主聚合取较大值，原生交互不被夺走，ASK-APPROVAL-VISIBILITY-01）；
-   * - `conversation.input.dock` 独立槽 entry（五版 dsh-client-ui-conversation 的
-   *   session list 槽；ConversationContent 在默认 composer 体内渲染它）：面板
-   *   随每个会话视图常驻渲染（不依赖聚合赢家、不与原生卡互斥），AskPanel 按
-   *   ownerProps.sessionId 过滤会话域快照；`inject` 选项把 ask 模型递进 entry
-   *   组件。list 槽登记带 `id`＝包名、`order: 30`（与宿主 todo 0／forge 5／
-   *   goal 10／queue 20 同列排序，面板在最靠近输入栏的一行）；`inject(sessionId)`
-   *   首参是会话作用域键，面板不靠它取会话。宿主若替换输入栏使此槽不可达，
-   *   按设计 §4.3 登记版本布局缺口。
-   * @param {object} ctx - 客户端上下文。
-   * @param {object} remoteNs - `remote.async-tools-ask` 命名空间代理。
-   * @returns {Function} 处置器（槽注销 + 域解绑 + 模型 dispose）。
-   */
-  function wireAskPanel(ctx, remoteNs) {
-    var ask = createAskModel(ctx, remoteNs);
-    var publish;
-    try {
-      publish = ctx.uiSession.registerPendingInteraction(function (interaction) {
-        if (!(interaction instanceof AtsAskInteraction)) return 0;
-        // 固定 -1（设计 §4.3）：低于原生审批/提问/计划评审——待回答徽标只在
-        // 无任何原生待答交互时由本包载体点亮。
-        return -1;
-      });
-    } catch (error) {
-      // 域注册抛错时已建的 ask 模型（订阅＋轮询）无人收拾——先 dispose 再上抛
-      //（「不留半套」对「模型在、域全无」的形态同样成立，需求 7.2）。
-      ask.dispose();
-      throw error;
-    }
-    try {
-      ask.bindDomain(publish);
-    } catch (error) {
-      ask.dispose();
-      throw error;
-    }
-    var disposeSlot;
-    try {
-      disposeSlot = ctx.slots.inject("conversation.input.dock", function () {
-        // list 槽登记合约：`id` 是条目身份（缺 id 宿主抛「list slot … requires
-        // options.id」），`key` 对 list 槽只存不用；`order` 与宿主自带条目
-        // todo 0／forge 5／goal 10／queue 20 同列升序，30 落在最靠近输入栏的一行。
-        return ctx.slots.register({
-          name: "conversation.input.dock",
-          id: PACKAGE_NAME,
-          order: 30,
-          locale: NS,
-          inject: function () { return { ask: ask }; }
-        }, AskPanel);
-      });
-    } catch (error) {
-      // 登记被拒才到这里：槽已声明但 options 不合合约（如 list 槽缺 id），或
-      // 会话域／槽系统抛错。宿主没有声明这个槽时 `slots.inject` 只是等待声明、
-      // 回调不跑也不抛错，不进本分支。不炸整卡——记装配不可用旗标与诊断行，
-      // 模型保留轮询（域载体仍发布，宿主侧待回答状态点在；面板渲染面缺席由
-      // 旗标口径如实暴露——设计 §4.3 布局缺口登记），后续处置照常清理。
-      ask.setAssemblyUnavailable(true);
-      (window.console && window.console.error) && window.console.error(
-        "[dsh-async-tools] ask input dock slot unavailable", error);
-    }
-    // 处置器上挂模型引用（`wired.model`，探测用）：服务状态探测取已登记会话
-    // 用，不另开对模型的公开通道。
-    var wired = function () {
-      if (typeof disposeSlot === "function") disposeSlot();
-      ask.unbindDomain();
-      ask.dispose();
-    };
-    wired.model = ask;
-    return wired;
-  }
+  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+    name: 'conversation.chat.node', key: ASK_RECORD_KIND, locale: NS,
+    inject: () => ({ atsSettings: settingsRuntime.store, atsLocale: ctx.locale })
+  }, AskRecordView));
+  ctx.effect(() => {
+    let cancelled = false, fiber;
+    askMount.then(() => {
+      if (cancelled) return;
+      fiber = ctx.inject(['remote.' + ASK_NAMESPACE], scope =>
+        installAskRecords(scope, scope.remote[ASK_NAMESPACE]));
+    }, () => {});
+    return () => { cancelled = true; fiber?.dispose(); };
+  }, 'async-tools: ask records');
 
-  // 待答模型与链槽 entry 都在 whileServed 条件内：宿主行不服务这个命名空间时
-  // 整套消失（部署无痕语义与设置卡同款）。载体发布只由成功读取驱动（设计
-  // §4.3），关闭/撤下时域解绑＋载体全撤（unbindDomain 在处置器里）。
+  const page = {};
+  ctx.effect(() => observeAskInput(page), 'async-tools: question input activity');
+  function wireAskPanel(ctx, remoteNs) {
+    const ask = createAskModel(ctx, remoteNs, page, settingsRuntime.store);
+    let dispose;
+    try {
+      dispose = ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+        name: 'conversation.input.dock', id: PACKAGE_NAME, order: 30, locale: NS, inject: () => ({ ask })
+      }, AskPanel));
+    } catch (error) { ask.dispose(); throw error; }
+    return () => { dispose(); ask.dispose(false); };
+  }
+  ctx.effect(() => askDropAllDrafts, 'async-tools: clear tab data on unload');
   ctx.effect(function () {
     return ctx.configForms.whileServed([ENTRY], function () {
-      // fiber 生命周期（同上方 preset catalog 的 ACCEPT-CLIENT-INJECT-01 口径，
-      // SOL-REQ-02）：`ctx.inject` 同步返回 fiber 本体——句柄必须保存并在停用
-      // 时 `dispose()`（pending 也可 dispose，迟到完成由 fiber 覆盖）；句柄
-      // 丢弃会让每次启用都向宿主命名空间多挂一份注入接线。注入回调可重入
-      //（服务实现变化时 fiber 先拆旧 episode、重跑回调）：重入先释放上一套
-      // 面板接线再装新的——覆盖丢弃会同时滞留旧 ask 模型的轮询、设置订阅与
-      // 槽注册（各自翻倍累积，需求 7.2 生命周期释放）。
-      var inner = null;
-      var fiber = null;
-      var cancelled = false;
-      // 最近一次注入回调的命名空间代理（撤下承接探测的目标）。
-      var lastNs = null;
-      // 依赖撤下空窗的幂等承接（设计 §4.3）：`connection/reset` 不直接回收，
-      // 只触发一次服务状态探测——回收只以**证实的宿主行服务缺席**为信号：
-      // - 探测返回 `gateway/invocation-unavailable`（宿主服务代理对「不可服务」
-      //   的明确判别码）＝证实缺席，幂等回收本期接线（ask 模型的轮询定时器、
-      //   设置订阅、域载体与链槽 entry 注册——执行 inner 清理并置空），等待条
-      //   件恢复或注入回调重入时按既有装配路径重建，重复证实零副作用；
-      // - 探测成功（服务在场）＝零回收——瞬态闪断重连后面板自动恢复；
-      // - 其余读取失败（传输未稳、服务再注册滞后）＝未决：不回收、不推断
-      //   成因，下一次 `connection/reset` 重探、仍按结果分判（定时轮询的自动
-      //   重试保留，服务恢复时按既有路径重建）。
-      var probing = false;
-      function probeAskService() {
-        if (inner === null || lastNs === null) return;
-        if (probing) return;
-        probing = true;
-        // 探测快照（§4.3 竞态防护）：记录探测发起时的接线与命名空间代理——
-        // 请求完成时任一已变（注入回调重入重建了接线／换了代理）即作废，旧
-        // 代理的迟到缺席响应不得拆掉新接线。
-        var probedInner = inner;
-        var probedNs = lastNs;
-        // 探测载荷（设计 §4.3）：会话域 envelope 的最小合法形（state 只必填
-        // action＋sessionId）。会话取本客户端已渲染面板登记的首个真实会话（网关
-        // 对会话资源按归属授权——真实会话才能穿过授权层到达服务注册判定）；
-        // 无已登记会话时用占位身份：服务缺席＝invocation-unavailable 照常可辨，
-        // 服务在场时最坏按未决处理（不回收），三态分判不受影响。
-        var probeSession = probedInner !== null && probedInner.model
-          && typeof probedInner.model.firstWatchedSession === "function"
-          && probedInner.model.firstWatchedSession() !== null
-          ? probedInner.model.firstWatchedSession()
-          : "__probe__";
-        Promise.resolve().then(function () {
-          return probedNs.state({ action: "state", sessionId: probeSession });
-        }).then(function (result) {
-          probing = false;
-          if (inner === null || inner !== probedInner) return;
-          if (result !== null && typeof result === "object" && result.ok === true) return;
-          if (result !== null && typeof result === "object" && result.ok !== true
-            && result.error !== null && typeof result.error === "object"
-            && result.error.code === "gateway/invocation-unavailable") {
-            inner();
-            inner = null;
-          }
-          // 其余形态＝未决：保持接线，下一次 connection/reset 重探。
-        }, function () {
-          probing = false; // 传输失败＝未决：不回收、不推断成因。
-        });
-      }
-      var offReset = typeof ctx.on === "function"
-        ? ctx.on("connection/reset", probeAskService)
-        : null;
-      // 顺序：$mount 先落（失败则面板不装）。单链 .catch 兼承两类失败：
-      // $mount 拒绝与 onFulfilled 内的同步抛错（如 ctx.inject 抛错）——双参
-      // .then 的 onRejected 只承接挂载自身拒绝，fulfillment 内抛错会落入无人
-      // 处理的派生 Promise 拒绝，诊断行不打印（SOL-REQ-02 诊断可见性口径）。
+      let fiber, cancelled = false;
       Promise.resolve(askMount).then(function () {
         if (cancelled) return;
-        fiber = ctx.inject(["remote." + ASK_NAMESPACE], function (scope) {
-          // 重入先拆旧（回调重跑前旧 episode 仍在册）；迟到激活（停用后回调
-          // 才跑）立即回收，不留无人引用的活模型。
-          if (inner !== null) { inner(); inner = null; }
-          lastNs = scope.remote[ASK_NAMESPACE];
-          var wired = wireAskPanel(ctx, lastNs);
-          if (cancelled) { wired(); return; }
-          inner = wired;
+        fiber = ctx.inject(["remote." + ASK_NAMESPACE], scope => {
+          // 由当前注入周期持有面板。依赖撤回和插件卸载都由 Cordis 释放一次。
+          if (cancelled) return;
+          return wireAskPanel(ctx, scope.remote[ASK_NAMESPACE]);
         });
         if (fiber && typeof fiber.catch === "function") {
           fiber.catch(function (error) {
@@ -10006,83 +8878,22 @@ function apply(ctx) {
       });
       return function () {
         cancelled = true;
-        if (typeof offReset === "function") offReset();
-        if (inner !== null) { inner(); inner = null; }
         if (fiber && typeof fiber.dispose === "function") fiber.dispose();
         fiber = null;
-        lastNs = null;
       };
     });
   }, "async-tools: ask takeover panel");
 
-  // ── 目标继续授权状态（需求 5.7.4，设计 §3.7.2）──────────────────────────
-  // 与目录同款动态注入接线：服务在场 → attach 触发首读；挂载失败或宿主未提供
-  // 服务 → 停在 error 并记诊断行（不显示提示行），设置卡其余部分不受影响。附加
-  // 功能最后装（预设/设置/ask 之后的末位 whileServed）。模型已在上方与预设目录
-  // 一同创建（先于设置卡登记）。
-  ctx.effect(function () {
-    return ctx.configForms.whileServed([ENTRY], function () {
-      var fiber = ctx.inject(["remote." + GOAL_NAMESPACE], function (scope) {
-        goalAuth.attach(scope.remote[GOAL_NAMESPACE]);
-        return function () { goalAuth.detach(); };
-      });
-      return function () {
-        if (fiber !== null && typeof fiber.dispose === "function") fiber.dispose();
-        fiber = null;
-      };
-    });
-  }, "async-tools: goal auth state service");
-  // 重读触发：本包宿主行设置文档更新与重连（设计 §3.7.2「只是重读触发」）。
-  ctx.effect(function () {
-    var disposers = [
-      ctx.remote.$on("settings/document-updated", function (ns) {
-        if (ns !== "async-tools-host" && ns !== "dsh-async-tools") return;
-        goalAuth.load();
-      }),
-      ctx.on("connection/reset", function () { goalAuth.load(); })
-    ];
-    return function () {
-      for (var i = 0; i < disposers.length; i += 1) disposers[i]();
-    };
-  }, "async-tools: goal auth notices");
-
-  // Token 停用目录状态服务（TOKEN-STOP-01，需求 3.6.2 反馈通道）：与 goalAuth
-  // 同款动态注入＋重读触发——保存（设置文档更新）与重连都重读目录与应用状态
-  // （应用状态是异步确认的只读投影，保存后需重读才能看到 confirmed/failed）。
-  // 模型已在上方与预设目录一同创建（先于设置卡登记）。
-  ctx.effect(function () {
-    return ctx.configForms.whileServed([ENTRY], function () {
-      var fiber = ctx.inject(["remote." + TOKEN_STOP_NAMESPACE], function (scope) {
-        tokenStopStateModel.attach(scope.remote[TOKEN_STOP_NAMESPACE]);
-        return function () { tokenStopStateModel.detach(); };
-      });
-      return function () {
-        if (fiber !== null && typeof fiber.dispose === "function") fiber.dispose();
-        fiber = null;
-      };
-    });
-  }, "async-tools: token stop state service");
-  ctx.effect(function () {
-    var disposers = [
-      ctx.remote.$on("settings/document-updated", function (ns) {
-        if (ns !== "async-tools-host" && ns !== "dsh-async-tools") return;
-        tokenStopStateModel.load();
-      }),
-      ctx.on("connection/reset", function () { tokenStopStateModel.load(); })
-    ];
-    return function () {
-      for (var i = 0; i < disposers.length; i += 1) disposers[i]();
-    };
-  }, "async-tools: token stop notices");
-
-  // 运行时设置状态服务（READOUT-01，设计 §4.2）：与 goal／token-stop 同款动态
-  // 注入＋重读触发。保存结局的显式重读在 makeSettingsScopeView 的 noteOutcome
-  // 里（页面提交被拒不改文档、没有 document-updated，只有那条路能带出说明）。
+  // 保存成功时采用设置服务的回执；保存未确认时由卡片主动重读。
   ctx.effect(function () {
     return ctx.configForms.whileServed([ENTRY], function () {
       var fiber = ctx.inject(["remote." + SETTINGS_NAMESPACE], function (scope) {
+        settingsRemoteHolder.current = scope.remote[SETTINGS_NAMESPACE];
         settingsRuntime.attach(scope.remote[SETTINGS_NAMESPACE]);
-        return function () { settingsRuntime.detach(); };
+        return function () {
+          settingsRuntime.detach();
+          settingsRemoteHolder.current = null;
+        };
       });
       return function () {
         if (fiber !== null && typeof fiber.dispose === "function") fiber.dispose();
@@ -10095,8 +8906,7 @@ function apply(ctx) {
       ctx.remote.$on("settings/document-updated", function (ns) {
         if (ns !== "async-tools-host" && ns !== "dsh-async-tools") return;
         settingsRuntime.load();
-      }),
-      ctx.on("connection/reset", function () { settingsRuntime.load(); })
+      })
     ];
     return function () {
       for (var i = 0; i < disposers.length; i += 1) disposers[i]();
@@ -10120,22 +8930,29 @@ module.exports = {
   flagFieldSpec: flagFieldSpec,
   presetBindingFieldSpec: presetBindingFieldSpec,
   decodeBoundDraft: decodeBoundDraft,
-  tokenChoicesFieldSpec: tokenChoicesFieldSpec,
-  decodeTokenDraft: decodeTokenDraft,
-  TokenChoicesBlock: TokenChoicesBlock,
+  normalizeGuidanceTools: normalizeGuidanceTools,
+  decodeGuidanceDraft: decodeGuidanceDraft,
+  guidanceToolsProblem: guidanceToolsProblem,
+  GuidanceToolsBlock: GuidanceToolsBlock,
+  asyncChatNoteOf: asyncChatNoteOf,
+  asyncContentTextOf: asyncContentTextOf,
+  asyncToolsMessageDefinition: asyncToolsMessageDefinition,
+  asyncWorkflowRunDefinition: asyncWorkflowRunDefinition,
+  asyncWorkflowRunNoteOf: asyncWorkflowRunNoteOf,
+  AsyncToolsMessageNodeView: AsyncToolsMessageNodeView,
+  AsyncWorkflowRunNodeView: AsyncWorkflowRunNodeView,
+  AsyncWorkflowToolRow: AsyncWorkflowToolRow,
+  AsyncChatNoteView: AsyncChatNoteView,
   makeSpecs: makeSpecs,
   FieldShell: FieldShell,
   resolveCopy: resolveCopy,
   createCardModel: createCardModel,
-  makeSettingsScopeView: makeSettingsScopeView,
   settingsLayerOf: settingsLayerOf,
   createPresetCatalog: createPresetCatalog,
   PresetBindingBlock: PresetBindingBlock,
   createAskModel: createAskModel,
   AskPanel: AskPanel,
   AskItem: AskItem,
-  AskAnnouncer: AskAnnouncer,
-  AskResultAnnouncer: AskResultAnnouncer,
   AtsAskInteraction: AtsAskInteraction,
   formatDeadline: formatDeadline,
   askTranslator: askTranslator,
@@ -10143,60 +8960,38 @@ module.exports = {
   ASK_REMOTE: ASK_REMOTE,
   ASK_NAMESPACE: ASK_NAMESPACE,
   ASK_SERVICE_KEY: ASK_SERVICE_KEY,
-  ASK_STATE_POLL_MS: ASK_STATE_POLL_MS,
-  /** 对账项：与 `lib/ask-constants.mjs` 同值（two-planes 测试断言相等）。 */
-  ASK_RECEIPT_TIMEOUT_MS: ASK_RECEIPT_TIMEOUT_MS,
-  /** 对账项：与 `lib/ask-constants.mjs` 同值（two-planes 测试断言相等）。 */
-  ASK_EXTEND_BATCH_LIMIT: ASK_EXTEND_BATCH_LIMIT,
-  /** 待答面板样式表原文（VIS-INPUT-01/VIS-BADGE-01 的浏览器外判据：测试
-   *  从这里分区解析两档字号/命中区档位/槽宽，钉住 24px 辅助档与 44px 操作档
-   *  的档位处理与徽标窄列几何）。 */
+  askMoreBelow: askMoreBelow,
   ASK_CSS: ASK_CSS,
   ASK_WAIT_ICON_MS: ASK_WAIT_ICON_MS,
   ASK_UNCONFIRMED_HINT_MS: ASK_UNCONFIRMED_HINT_MS,
-  ASK_RESULT_NOTE_MS: ASK_RESULT_NOTE_MS,
+
+  ASK_RECONNECTED_MIN_MS: ASK_RECONNECTED_MIN_MS,
   /** 字段壳、自绘控件与预设条目样式表原文（同 ASK_CSS 成例，供浏览器外
    *  解析规则声明表：钉住停用行的换行、说明独占整行与长标识折行）。 */
   ENUM_CSS: ENUM_CSS,
   passthroughCodec: passthroughCodec,
   DICTIONARIES: DICTIONARIES,
   FIELDS: FIELDS,
-  /** 设计 §5.5 七组渐进披露的组结构（组序/默认开合/字段归属——测试按组序核对
-   *  DOM 里值字段的呈现顺序；FIELDS 顺序保持与 lib/config.js 对账不变）。 */
+  /** 设置组顺序、默认开合与字段归属。 */
   FIELD_GROUPS: FIELD_GROUPS,
-  /** Token 优化 16 条纪律的客户端运行副本（注入序；与 lib 侧 TOKEN_GUIDANCE_IDS
-   *  及需求 5.7.13 表行三方互锚——two-planes 测试锁定）。 */
-  TOKEN_GUIDANCE_IDS: TOKEN_GUIDANCE_IDS,
-  /** 停用候选呈现表（设计 §3.8.2；服务端目录驱动——测试按表核对组内渲染出
-   *  的条目与原因行/开关行）。 */
-  TOKEN_STOP_ITEMS: TOKEN_STOP_ITEMS,
-  /** 停用动作的行身份锚客户端副本（与 `lib/token-stop.js` 的 STOP_CATALOG ref
-   *  同值，two-planes 测试断言相等）。 */
-  TOKEN_STOP_REFS: TOKEN_STOP_REFS,
-  /** 级联联动锚（workflow-ptc ⇒ async-workflow；测试锚定联动关系）。 */
-  TOKEN_STOP_CASCADES: TOKEN_STOP_CASCADES,
-  /** Token 停用目录状态模型工厂（goalAuth 同款 store 纪律；测试注入伪服务）。 */
-  createTokenStopState: createTokenStopState,
-  /** 目标继续授权状态模型工厂（与 createTokenStopState 同款 store 纪律；测试注入伪服务驱动诊断行）。 */
-  createGoalAuth: createGoalAuth,
+  /** 工作指引与工具的 16 条纪律 ID（注入序；与需求 5.7.13 表行一致）。 */
+  GUIDANCE_IDS: GUIDANCE_IDS,
   /** 运行时设置状态模型工厂（READOUT-01；重读不清值、在途合并补读）。 */
   createSettingsRuntime: createSettingsRuntime,
   SETTINGS_NAMESPACE: SETTINGS_NAMESPACE,
   SETTINGS_SERVICE_KEY: SETTINGS_SERVICE_KEY,
-  /** 对账项：与 `lib/budget-limits.js` 同值（test/two-planes.test.mjs T23c 断言相等）。 */
+  /** 对账项：与 `lib/budget-limits.js` 同值。 */
   MS_FIELD_LIMIT: MS_FIELD_LIMIT,  RESULT_CHARS_LIMIT: RESULT_CHARS_LIMIT,
   ASK_TIMEOUT_LIMIT: ASK_TIMEOUT_LIMIT,
   ASK_EXTEND_LIMIT: ASK_EXTEND_LIMIT,
   FIELD_MAX: FIELD_MAX,
   FIELD_MIN: FIELD_MIN,
-  /** 设计 §5.4 对账项：与 `lib/budget-limits.js` 的 CHAIN_INEQUALITIES 同组（T23c 断言相等）。 */
+  /** 设计 §5.4 对账项：与 `lib/budget-limits.js` 的 CHAIN_INEQUALITIES 同组。 */
   CHAIN_PAIRS: CHAIN_PAIRS,
   /** 设计 §5.4 对账项：链式字段与数值字段的 schema 默认值（与 resolveConfig({}) 对账）。 */
   SCHEMA_DEFAULTS: SCHEMA_DEFAULTS,
   /** CFG-STARTUP-RECOVERY-022：全部 22 字段的出厂默认（nextValue/clientIssues 基座）。 */
   FIELD_DEFAULTS: FIELD_DEFAULTS,
-  /** 完整下一值求值（设计 §5.6；测试直接喂 projectCardState 的中间状态）。 */
-  nextValueOf: nextValueOf,
   /** 页面侧判据（设计 §5.6；与服务端判据源同判据的客户端副本）。 */
   clientIssues: clientIssues,
   /** 阻止保存字段清单（草稿非法 ∪ 下一值仍不合法；顺序 = FIELDS）。 */
@@ -10211,6 +9006,17 @@ module.exports = {
   LANG_KEYS: LANG_KEYS,
   ENTRY: ENTRY,
   PACKAGE_NAME: PACKAGE_NAME,
+  formatSeconds: formatSeconds,
+  draftReadout: draftReadout,
+  composeHint: composeHint,
+  readoutText: readoutText,
+  splitListCopy: splitListCopy,
+  nestedReasonKey: nestedReasonKey,
+  repairLines: repairLines,
+  WhyDetails: WhyDetails,
+  makeSaveFailureNode: makeSaveFailureNode,
+  makeBundleCard: makeBundleCard,
+  repairLocationNodes: repairLocationNodes,
   SLOT_NAME: "plugins.bundle.config",
   SLOT_KEY: PACKAGE_NAME
 };

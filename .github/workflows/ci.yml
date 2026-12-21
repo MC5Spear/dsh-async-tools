@@ -1,247 +1,73 @@
-# CI：两个形态、一条兼容线
-#
-# 为什么是**两个形态**：
-#
-# - `with-host`：按支持集合展开**宿主矩阵**（0.2.2 适配线五成员：rc.1／rc.2／
-#   rc.3／rc.4／rc.5；新增成员时先扩 peer 集合再在矩阵加项），每个作业显式安装
-#   该精确宿主版本，跑**全量**测试套件与全部检查器。集合里的一个宿主通过不等于
-#   集合通过，所以矩阵按成员逐个展开，不能用一个宿主的绿代替集合其余成员
-#   （rc.4/rc.5 与 rc.3 的逐包哈希一致属证据复用判断，CI 不据此减作业）。
-# - `offline`：**故意不装**宿主，跑离线形态——需要宿主锚的用例必须**自跳过并打印理由**，
-#   而不是整片崩掉。守卫的唯一来源是 `test/_host-gate.mjs`（动态 import 只吞
-#   `@deepseek-ai/` 的 `ERR_MODULE_NOT_FOUND`，其余错误原样红，防假跳过）；
-#   静态看守 `test/offline-import-guard.test.mjs` 在两种形态都拦截「测试文件
-#   顶层静态 import 宿主链模块」的漏网。离线作业的合格读数：fail = 0、
-#   pass + skip = 在线形态总用例数、每条 skip 都带统一理由。
-#
-# **十条 dsh peer 必须逐个钉到 `matrix.dsh`，别删这项，也别少写一个名字。**
-# 本包十个 `@deepseek-ai/dsh*` 的 peer 声明是**支持集合**（当前＝
-# `0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5` 的 OR
-# 原文，十条逐字符相同）。交给
-# npm 从集合里自选时它会取最高的一个——装出「低成员的 dsh + 最高成员的其余
-# 九个」这种混代树，用例照样跑，读数却不属于任何单个宿主版本。所以这里把十
-# 个包全部写成 `@<版本>` 显式安装（并带 `--no-save`，否则 npm 会把精确版本写
-# 回包清单、把支持集合改成作业版本），装完后逐个核对版本，再用
-# `tools/check-host-compat.mjs` 断言十个 peer 与配套 peer 在宿主树上同代同树。
-#
-# 名单以包清单的 dsh peer 为准，安装、清单未改写断言、版本全等断言三处写同
-# 一份名字；新增 dsh peer 时三处同步，`test/ci-workflow.test.mjs` 把三处名单
-# 与包清单逐名比对。`dsh-scope` 曾被漏写：它经 dsh-tools 等宿主包的非可选
-# peer 被 npm 间接带入，版本恰好正确时全程不红，漏掉的只是它在跑套件之前的
-# 显式钉版本与核对。
-#
-# **`--legacy-peer-deps` 是离线作业的防护，别删。**
-# 十二条 peer（十个 `@deepseek-ai/dsh*`＋cordis＋timer）在 `peerDependenciesMeta`
-# 里全部标记 `optional`——npm 不会自动安装 optional peer，本仓的 `npm install`
-# 因此只装 dependencies（schemastery／zod／@standard-schema）。保留该开关是
-# **防漂移**：optional 标记一旦被误删，npm 7+ 会重新自动补齐整棵宿主树（约
-# 230 个包），离线作业静默失效且从绿上看不出来；开关在场时这一退化直接报错。
-# 「断言宿主锚不在场」步骤核实 `node_modules/@deepseek-ai/dsh-tools` 确实缺席。
-#
-# 两个作业都在跑测试**之前**断言自己的前提（见各自的「断言」步骤）——
-# 前提是要验的，不是假定的：少了它，宿主锚缺席时接线用例会全部自跳过，
-# 作业照样绿，而它其实什么都没测。
-#
-# 为什么用 windows-latest：本包的行为范围里有 Windows 特有的部分（沙箱提权键、
-# 捕获形命令的静默失败、PowerShell 的行尾与编码），那些判据在 Linux 上不成立。
 name: CI
-
-on:
-  push:
-  pull_request:
-  workflow_dispatch:
-
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  with-host:
-    name: 全量测试套件（宿主锚 ${{ matrix.dsh }} / Node ${{ matrix.node }}）
+  verify:
     runs-on: windows-latest
+    # One runner per entry: offline and each admitted host version run the
+    # full suite in their own processes, never sharing a module tree.
     strategy:
       fail-fast: false
       matrix:
-        # Node 24（测试工具链口径）：测试命令需要 `--test-isolation`（Node 22 线无此
-        # flag）与 `node --test "test/*.test.mjs"` 的 glob 位置参数（Node 21+ 才支持）；
-        # 开发与本机基线即 24。engines >=24.9.0（0.2.2 线）是插件运行时口径，
-        # 不约束 CI 测试工具链。
-        node: ['24']
-        # 支持集合的精确宿主（需求 7.3；0.2.2 适配线五成员：rc.1–rc.5）。
-        # 矩阵成员必须属于包清单十条 peer 的 OR 原文；新增成员时先扩 peer 集合，
-        # 再在这里加一项（由「断言包清单未被安装改写」步骤核对 OR 原文含矩阵成员）。
-        dsh: ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5']
+        dsh: ['offline', '0.3.0-rc.4', '0.3.0-rc.3', '0.3.0-rc.2', '0.3.0-rc.1']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
-
-      # 十个 dsh 包逐个钉到精确版本；不能只钉 `@deepseek-ai/dsh`，集合一旦
-      # 扩展成 OR 原文，其余九个会按集合取最高项，装出混代树（文件头有完整理由）。
-      # **`--no-save` 不可少**：不加它，npm 会把实际装的精确版本写回包清单的
-      # peerDependencies，支持集合原文当场被改成作业版本（单值时代际无差，集合
-      # 扩展后即失真），T15 与安装说明随之失真。
-      # 安装只改 node_modules，不改包清单；下一步核对这一点。
-      - name: 装依赖（十个 dsh 包显式钉到 ${{ matrix.dsh }}）
+          node-version: '24.22.3'
+      - name: Record environment and check source
         shell: pwsh
         run: |
-          $dsh = '${{ matrix.dsh }}'
-          $names = @('dsh', 'dsh-jobs', 'dsh-llm', 'dsh-sandbox', 'dsh-scope',
-            'dsh-shell', 'dsh-shell-env', 'dsh-subagent',
-            'dsh-typert-protocol', 'dsh-tools')
-          $packages = $names | ForEach-Object { "@deepseek-ai/$_@$dsh" }
-          npm install --no-save --ignore-scripts @packages
-          if ($LASTEXITCODE -ne 0) { throw "安装 $dsh 依赖失败（exit $LASTEXITCODE）" }
-
-      - name: 断言包清单未被安装改写（十条 peer 同值＝OR 原文且含 ${{ matrix.dsh }}）
+          git rev-parse HEAD
+          if ($LASTEXITCODE) { throw 'missing source revision' }
+          node -p 'process.execPath + " " + process.version'
+          if ($LASTEXITCODE) { throw 'node failed' }
+          npm --version
+          if ($LASTEXITCODE) { throw 'npm failed' }
+          "DSH_HOME=$env:RUNNER_TEMP/dsat-home" >> $env:GITHUB_ENV
+          "DSAT_TEST_ROOT=$env:RUNNER_TEMP/dsat-tests" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory "$env:RUNNER_TEMP/dsat-home"
+          npm run check
+          if ($LASTEXITCODE) { throw 'syntax check failed' }
+          npm run check:encoding
+      - name: Install declared dependencies without peers
+        if: matrix.dsh == 'offline'
         shell: pwsh
         run: |
-          $dsh = '${{ matrix.dsh }}'
-          $manifest = Get-Content 'package.json' -Raw | ConvertFrom-Json
-          $declared = $manifest.peerDependencies.'@deepseek-ai/dsh'
-          $members = @($declared -split '\s*\|\|\s*')
-          $bad = @()
-          # OR 时代不再要求原文等于单值；改为核对：①十条逐字符相同（下述循环）；
-          # ②OR 原文的成员都是精确版本串（无范围/通配）；③本作业的矩阵版本属于
-          # 该精确集合（不在集合内的宿主不得因本作业通过冒充准入）。
-          foreach ($member in $members) {
-            if ($member -notmatch '^0\.2\.2(-rc\.\d+)?$') { $bad += "OR 成员不是精确版本串：$member" }
+          if (Test-Path package-lock.json) {
+            Get-FileHash package-lock.json
+            npm ci --ignore-scripts --legacy-peer-deps
+          } else {
+            npm install --ignore-scripts --legacy-peer-deps
           }
-          if ($members -notcontains $dsh) { $bad += "矩阵版本 $dsh 不在 peer 集合原文内：$declared" }
-          foreach ($name in @('dsh', 'dsh-jobs', 'dsh-llm', 'dsh-sandbox', 'dsh-scope',
-            'dsh-shell', 'dsh-shell-env', 'dsh-subagent',
-            'dsh-typert-protocol', 'dsh-tools')) {
-            $range = $manifest.peerDependencies."@deepseek-ai/$name"
-            if ($range -ne $declared) { $bad += "peer @deepseek-ai/$name 与 dsh 不一致：$range" }
-          }
-          if ($bad.Count -gt 0) { throw "作业改写了包清单或矩阵越界：$($bad -join '；')" }
-          Write-Host "包清单未被改写 ✔ 十条 peer 同值＝OR 原文，且矩阵版本 $dsh 属于该集合"
-
-      - name: 断言宿主锚在场且十个 dsh 包版本全等 ${{ matrix.dsh }}
-        shell: pwsh
-        run: |
-          $dsh = '${{ matrix.dsh }}'
-          $anchor = 'node_modules/@deepseek-ai/dsh-tools/package.json'
-          if (-not (Test-Path $anchor)) {
-            throw "宿主锚缺席（$anchor）——接线用例会全部自跳过，这个作业就白跑了"
-          }
-          $names = @('dsh', 'dsh-jobs', 'dsh-llm', 'dsh-sandbox', 'dsh-scope',
-            'dsh-shell', 'dsh-shell-env', 'dsh-subagent',
-            'dsh-typert-protocol', 'dsh-tools')
-          $bad = @()
-          foreach ($name in $names) {
-            $version = (Get-Content "node_modules/@deepseek-ai/$name/package.json" -Raw | ConvertFrom-Json).version
-            if ($version -ne $dsh) { $bad += "$name=$version" }
-          }
-          if ($bad.Count -gt 0) {
-            throw "宿主树混代：本次作业期望 $dsh，实际 $($bad -join '；')"
-          }
-          Write-Host "宿主锚在场 ✔ 十个 dsh 包全等 $dsh"
-
-      # 解析钩子按 DSAT_HOST_MODULES 找锚。这里用 Actions 的 env 给，
-      # **不要**用 --env-file：Node 的 --env-file 不覆盖已存在的同名环境变量。
-      - name: 测试套件（全量）
-        run: npm run test:inproc
-        env:
-          DSAT_HOST_MODULES: ${{ github.workspace }}/node_modules
-
-      # 兼容声明与解析来源：显式给宿主根与本次作业安装的精确版本，支持集合与
-      # 集合外拒载由包清单的十条 peer 原文判定。
-      - name: 兼容声明与解析来源（${{ matrix.dsh }}）
-        shell: pwsh
-        run: |
-          node tools/check-host-compat.mjs --host-root node_modules --host-version '${{ matrix.dsh }}'
-          if ($LASTEXITCODE -ne 0) { throw "兼容检查失败（exit $LASTEXITCODE）" }
-
-      # 一段里连跑多条命令时，后面命令的成功可能盖掉前面的失败。逐项检查退出码，
-      # 防止后续成功覆盖失败：任一项非零即整段失败（不中断后续项，收尾统一 throw）。
-      - name: 检查器
-        shell: pwsh
-        env:
-          DSAT_HOST_MODULES: ${{ github.workspace }}/node_modules
-        run: |
-          $checks = @(
-            'check',
-            'check:public-surface',
-            'check:preset',
-            'check:encoding',
-            'check:docs',
-            'check:alias-tokens',
-            'check:agent-policy',
-            'check:model-text'
-          )
-          $failed = @()
-          foreach ($name in $checks) {
-            npm run $name
-            if ($LASTEXITCODE -ne 0) { $failed += "$name（exit $LASTEXITCODE）" }
-          }
-          if ($failed.Count -gt 0) { throw "检查器失败：$($failed -join '；')" }
-          Write-Host "检查器全绿：$($checks.Count) 项"
-
-  offline:
-    name: 离线形态（无宿主锚 ${{ matrix.node }}）
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # Node 24（测试工具链口径）：测试命令需要 `--test-isolation`（Node 22 线无此
-        # flag）与 `node --test "test/*.test.mjs"` 的 glob 位置参数（Node 21+ 才支持）；
-        # 开发与本机基线即 24。engines >=24.9.0（0.2.2 线）是插件运行时口径，
-        # 不约束 CI 测试工具链。
-        node: ['24']
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-
-      # `--legacy-peer-deps` 见文件头：peer 全部 optional，本就不自动安装；开关与
-      # 下面的断言共同防止 optional 标记漂移后离线形态静默失效。
-      - name: 装本包依赖（**不装 peer**）
-        run: npm install --ignore-scripts --legacy-peer-deps
-
-      - name: 断言宿主锚确实不在场
-        shell: pwsh
-        run: |
-          if (Test-Path 'node_modules/@deepseek-ai/dsh-tools/package.json') {
-            throw "离线作业的前提被破坏：宿主锚在场（optional peer 标记漂移或自动补齐回来了？）"
-          }
-          Write-Host "宿主锚不在场 ✔ 离线形态成立"
-
-      - name: 测试套件（离线）
+          if ($LASTEXITCODE) { throw 'dependency install failed' }
+          npm ls --all
+      - name: Check offline manifest and both absence diagnostics
+        if: matrix.dsh == 'offline'
+        run: npm run check:offline
+      - name: Run offline cases and check approved skips
+        if: matrix.dsh == 'offline'
         run: npm run test:offline
-
-      # 兼容检查在没有宿主树时按环境不足退出 2：这是离线形态的正常读数，不是失败，
-      # 也不能借它通过四宿主矩阵的判据。
-      # 预期非零必须在段内**归一化**：pwsh 步骤的收尾退出码取自最后一条原生命令，
-      # 不显式 `exit 0` 的话，已核对过的 2 仍会让作业红（实测就是「打印跳过 ✔ 后
-      # Process completed with exit code 1」）。核对 → 记日志 → `exit 0`，三步都不能少。
-      - name: 兼容检查在离线形态按环境不足退出
+      - name: Install the selected release separately
+        if: matrix.dsh != 'offline'
         shell: pwsh
         run: |
-          node tools/check-host-compat.mjs --host-root node_modules
-          if ($LASTEXITCODE -ne 2) { throw "离线形态下应以环境不足（2）退出，实际 $LASTEXITCODE" }
-          Write-Host "兼容检查跳过 ✔ 环境不足与判据失败分开记录"
-          exit 0
-
-      # 公开层边界与编码体检不依赖宿主，两种形态都要过。逐项检查退出码，防止后续
-      # 成功覆盖失败（理由同上）。
-      - name: 检查器（不需宿主锚的那几个）
-        shell: pwsh
-        run: |
-          $checks = @(
-            'check:public-surface',
-            'check:encoding',
-            'check:docs'
-          )
-          $failed = @()
-          foreach ($name in $checks) {
-            npm run $name
-            if ($LASTEXITCODE -ne 0) { $failed += "$name（exit $LASTEXITCODE）" }
-          }
-          if ($failed.Count -gt 0) { throw "检查器失败：$($failed -join '；')" }
-          Write-Host "检查器全绿：$($checks.Count) 项"
+          $version = '${{ matrix.dsh }}'
+          $root = "$env:RUNNER_TEMP/dsat-host"
+          New-Item -ItemType Directory $root
+          npm install --prefix $root --ignore-scripts --legacy-peer-deps "@deepseek-ai/dsh@$version"
+          if ($LASTEXITCODE) { throw 'host install failed' }
+          "DSAT_HOST_MODULES=$root/node_modules" >> $env:GITHUB_ENV
+          "DSAT_HOST_VERSION=$version" >> $env:GITHUB_ENV
+          Get-FileHash "$root/package-lock.json"
+          npm ls --prefix $root --depth=0
+      - if: matrix.dsh != 'offline'
+        run: npm run check:host-compat
+      - if: matrix.dsh != 'offline'
+        run: npm run check:preset
+      - if: matrix.dsh != 'offline'
+        run: npm test

@@ -1,0 +1,25 @@
+# 真实样本：rc.2 只读会话中失败命令的 stderr 原文（5.1 默认视图，UTF-8，CRLF，1221 字节）。
+# 原始样本 SHA-256：de2513922f6f9548208bdce42b81fea4396fd6c956d0b1661a390affe78dba17。
+# 仓库要求 LF，本文件已把 CRLF 归一为 LF；用例再按真实字节转回 CRLF 核对。
+# 末尾的 [exit code: 1] 是工具结果的状态标记，不属于 stderr，已从夹具去掉；退出码由用例单独给出。
+Cannot create type. Only core types are supported in this language mode.
+At line:1 char:1
++ [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false);  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (:) [], RuntimeException
+    + FullyQualifiedErrorId : CannotCreateTypeConstrainedLanguage
+ 
+Cannot create type. Only core types are supported in this language mode.
+At line:1 char:70
++ ... ew($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false) ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (:) [], RuntimeException
+    + FullyQualifiedErrorId : CannotCreateTypeConstrainedLanguage
+ 
+Cannot invoke method. Method invocation is supported only on core types in this language mode.
+At line:1 char:129
++ ... m.Text.UTF8Encoding]::new($false); [System.IO.File]::ReadAllText('x')
++                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 

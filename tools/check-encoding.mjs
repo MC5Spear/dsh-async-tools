@@ -11,7 +11,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { inspectText } from './_encoding-core.mjs';
-import { LOCAL_DIR } from './_local-config.mjs';
+
+const LOCAL_DIR = '.local';
 
 /**
  * 不扫的目录名。

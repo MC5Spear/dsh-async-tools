@@ -25,12 +25,13 @@
 源码文档不一定随安装包分发。请从对应版本的源码中阅读下列文件：
 
 ```text
-CONTRIBUTING.md       参与指南
+CONTRIBUTING.md       参与指南（验证命令的入口与分类）
 docs/requirements.md 产品需求
 docs/design.md       设计说明
-verify/README.md     验证说明
 CHANGELOG.md         更新日志
 ```
+
+验证命令由包清单的 `scripts` 定义；各项检查的前提、副作用和当前未验范围见参与指南与[已知问题与验证缺口](<issues.md>)。
 
 AI 署名用于说明制作信息。它不能代替版权声明，也不是兼容或验证结论。
 

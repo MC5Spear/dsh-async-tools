@@ -1,132 +1,49 @@
-# `dsh-async-create` 预设：创造侧 Agent（cordis 基线），改用异步 shell，
-# 派生入口唯一（有界等待取回）。
-#
-# 结构（设计 §3.5）：本文件是 `dsh.bundle.patch` 数组的一项——一条预设声明行
-# （`@deepseek-ai/dsh-agent-preset`），config.plugins 是完整子清单。预设生命周期由
-# loader 拥有：本包从 bundles 移除即预设消失，无清理代码（设计 §7.1）。
-#
-# 基线 = 随支持集合内宿主发布的 shipped 创造模式（cordis）预设补丁（需求 §7.3；
-# 基线位置由 tools/validate-preset.mjs 按需求读取）。当前受支持宿主为
-# 0.2.2-rc.1／rc.2／rc.3／rc.4／rc.5 五版同包（设计 §7.4）：rc.2 至 rc.5 基线
-# 逐字节相同，相对 rc.1 的基线漂移两处（persona 第二句、control 行 interrupt:false），按
-# 条件适配分歧 D2／D3 处理（见下方改动项 5 与 control 行注释）。0.2.2 基线自身
-# 相对旧线的四处漂移按基线逐字随迁、不算本包
-# 改动：tool-fs 行新增 config.applyPatch: false（补丁写路径默认关闭）；delegation
-# 组不再挂 tool-subagent-list-agents 行；tool-subagent 行 config 的
-# modelSelectionSettings 键改为 modelSelection＋modelDiscovery；standard 基线的
-# 插件管理 manager 行表达式化（cordis 基线两行本就是表达式、无形态变化）。相对
-# 基线的改动（设计 §3.5"两者相对基线的共同差异"，逐条给依据）：
-#   1. tool-bash 无条件 disabled: true——禁同步 shell（需求 §3.1），两平台工具清单
-#      一致（需求 §3.3）；
-#   2. 不挂 tool-pwsh 行——前台同步 shell 到期杀进程树，与异步语义冲突（需求 §3.1）；
-#   3. tool-bash 之后连续成组新增四个 dsh-async-tools 顶层行（toolName 分派；其中
-#      async_list_subagent_models 是顶层只读行，需求 §2.3.4；各行携带
-#      owningPreset 行身份声明——非 volatile 的装载期事实，供组合文件与诊断
-#      指认；防护内容按「会话实际预设 ∈ boundPresets」判定，与行声明无关）；
-#   4. tool-subagent 系委托入口（单发 / fork）置 disabled: true、config 逐字保留
-#      （需求 §3.1：派生入口唯一 = async_agent，结构性禁用强于提示词约束）；管理侧
-#      tool-subagent-control 与引擎服务 workflow-ptc 保持在场——
-#      tool-subagent-list-agents 行随 0.2.2 基线整行移除，本包按基线随迁；
-#   4b. tool-workflow 置 disabled: true（需求 §3.1：编排只走 async_workflow）；
-#      async_workflow 插 delegation 组内 tool-workflow 行后——编排引擎是组内隔离服务，
-#      组外行取不到（需求 §3.2 末条、设计 §3.4）；workflow-ptc（引擎服务，提供编排引擎）
-#      保留。失去宿主 workflow 工具的脚本编排参数集合——出路 = async_workflow（同引擎、
-#      异步语义），或按宿主规则换预设开新会话（需求 §3.1 末条）；
-#   5. persona 与基线逐字一致（D2 例外见下）：prefix 保留基线身份句（宿主原生身份句
-#      不承载本包内容）；rc.2+ cordis 基线 persona 增第二句用途陈述（You help the
-#      user customize DeepSeek Harness itself.），统一两句携带——该句对 rc.1 的本
-#      预设用途同样为真、无行为差异面，rc.1 上较其基线多一句，登记为条件适配分歧
-#      D2（设计 §7.4.5、§7.4.9）；异步纪律、后台委托强制规则与提问角色纪律（ASK-01）由
-#      宿主半边注册的 systemPrompt section 运行时注入——语言档随设置 agentLang
-#      （需求 §5.3），变体按本预设选择（委托纪律差异句：宿主创建入口已禁用、
-#      不要调用），锚句同样被 tools/validate-preset.mjs 锁死在两语表（en＋zh）×
-#      两变体的词典键里。基线 persona 无 `{{cwd}}` suffix——工作目录由
-#      working-directory 服务经系统提示提供，本预设不复活失效模板变量；
-#   6. 预设行不带 disabled 护栏（与 dsh-async 补丁同款，理由见该文件头注）；
-#   7. 其余行与基线逐字一致（含组内整段 config、plan-mode 文案、tool-cordis 行、
-#      skill-filesystem 的 customSkillDirs 表达式与行序——cordis 的 skill 系行在尾部，
-#      不在 tool-jobs 之后）。插件管理两行（tool-plugin-manager /
-#      tool-plugin-market）保持 cordis 基线的 profileContext 条件表达式逐字——
-#      创造上下文中插件管理与市场入口按基线启用（需求 §3.1、§7.3.2）；与
-#      dsh-async 的形态差异随各自 0.2.2 基线（standard 的 manager 行同为表达式、
-#      market 行布尔；cordis 两行均表达式）。
-# 创作指导不写回 persona：基线把它交给 skill 系行承载（需求 §3.1"保留插件和预设
-# 创作功能及对应 skill 工具"）。
+# Agent preset dsh-async-create: dsh-async-tools built-in preset based on the shipped cordis baseline.
 - insert:
     - id: preset-dsh-async-create
-      # 声明模块指本包私有装配入口（Token 停用，设计 §1.1/§1.5）：与宿主
-      # dsh-agent-preset 同构，差别只在注册内容经基线克隆＋停用覆盖合成。
-      name: dsh-async-tools/lib/preset-assembly
+      name: '@deepseek-ai/dsh-agent-preset'
+      inject: [asyncToolsHost]
       config:
         id: dsh-async-create
-        name: 异步创造模式
-        description: 适合开发 DSH 插件和预设，支持在后台运行任务。
-        order: 6
+        order: 5
+        name: "异步创造模式"
+        description: "适合开发 DSH 插件和预设，支持在后台运行任务。"
         plugins:
-          # ── Identity (change item 5: persona prefix and baseline identity sentence verbatim identical,
-          #    discipline goes through runtime-time
-          #    section——see header change item 5. D2 (design §7.4.5): rc.2+ cordis baseline persona
-          #    adds a second usage sentence, carried over verbatim as a whole——the second sentence is
-          #    equally true for rc.1 (this preset is originally for plugin/preset creation), a unified two-sentence
-          #    form has no behavioral difference surface; rc.1 has one extra sentence compared to its baseline,
-          #    registered as a conditional adaptation divergence)──
+          # The dsh-doc skill owns plugin implementation and authorization guidance.
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: You are a coding agent powered by the {{model}} model. You help the user customize DeepSeek Harness itself.
+              prefix: >-
+                You are a coding agent powered by the {{model}} model.
+                You help the user customize DeepSeek Harness itself.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
               maxBytes: 65536
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
-          # ── 同步 shell（改动项 1/2/3）──
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: true
-          # 作业管理三件套（基线原行，位置保持在本包交付类行之前——行序对账
-          # 判据的既定形态，job_output 的隐藏挂在 agent/created、按名册判定，
-          # 与行序无关（需求 9.3.5、设计 §3.5.1）；同 dsh-async 补丁）。
-          - id: tool-jobs
-            name: '@deepseek-ai/dsh-tool-jobs'
-          - id: async-run
-            name: dsh-async-tools
-            config:
-              toolName: async_run
-              owningPreset: dsh-async-create
-          - id: async-wait
-            name: dsh-async-tools
-            config:
-              toolName: async_wait
-              owningPreset: dsh-async-create
-          - id: async-agent
-            name: dsh-async-tools
-            config:
-              toolName: async_agent
-              owningPreset: dsh-async-create
-          # 顶层只读行：路由查询工具（需求 §2.3.4；只消费宿主全局服务，不进
-          # delegation 组，理由同 dsh-async 补丁）。
-          - id: async-list-models
-            name: dsh-async-tools
-            config:
-              toolName: async_list_subagent_models
-              owningPreset: dsh-async-create
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: true
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
-            config:
-              # 0.2.2 基线形态：补丁写路径默认关闭（applyPatch:false 随基线逐字）。
-              applyPatch: false
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+            config:
+              inlineOutputBytes: 0
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
           - id: command-goal
             name: '@deepseek-ai/dsh-command-goal'
           - id: tool-goal
             name: '@deepseek-ai/dsh-tool-goal'
-          # ── planning（与基线逐字一致）──
           - id: planning
             name: cordis:group
             group: true
@@ -148,7 +65,6 @@
                     Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
 
                     When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
-          # ── compaction（与基线逐字一致）──
           - id: compaction
             name: cordis:group
             group: true
@@ -166,22 +82,16 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
-          # ── delegation（改动项 4/4b 在此组）──
           - id: delegation
             name: cordis:group
             group: true
             isolate:
               workflowEngine: true
             config:
-              # D3 (design §7.4.5): rc.2+ baseline adds config.interrupt:false to this row—**not carried over**,
-              # retain interrupt_agent registration (requirement §3.1 non-blocking stop management); same registration divergence as the dsh-async patch. wait_agent
-              # (new in rc.2+) is hidden via code by preset identity (D5, lib/index.js).
               - id: tool-subagent-control
                 name: '@deepseek-ai/dsh-tool-subagent-control'
-              # 宿主单发／派生委托入口禁用（需求 §3.1：派生入口唯一 = async_agent，
-              # 结构性禁用强于提示词约束；config 逐字保留以便翻转）。config 键随
-              # 0.2.2 基线改为 modelSelection＋modelDiscovery（旧键
-              # modelSelectionSettings 在 0.2.2 宿主 Config 中不存在）。
+                config:
+                  interrupt: true
               - id: tool-subagent
                 name: '@deepseek-ai/dsh-tool-subagent'
                 disabled: true
@@ -200,17 +110,35 @@
                 name: '@deepseek-ai/dsh-workflow-ptc'
                 config:
                   provider: spawn
+                  maxConcurrentAgents: 8
               - id: tool-workflow
                 name: '@deepseek-ai/dsh-tool-workflow'
                 disabled: true
-              # async_workflow 插在 delegation 组内（tool-workflow 行后）——
-              # 编排引擎是组内隔离服务，组外行取不到（需求 §3.2 末条、设计 §3.4/§3.5）。
-              - id: async-workflow
+              - id: async_workflow
                 name: dsh-async-tools
+                inject: [tools, jobs, workflowEngine, agentPresets]
                 config:
                   toolName: async_workflow
-                  owningPreset: dsh-async-create
-          # ── 其余面向模型的行（与基线逐字一致）──
+          - id: async_run
+            name: dsh-async-tools
+            inject: [tools, jobs, shell, shellEnv, workingDirectory]
+            config:
+              toolName: async_run
+          - id: async_wait
+            name: dsh-async-tools
+            inject: [tools, jobs, agents, subagents, agentPresets]
+            config:
+              toolName: async_wait
+          - id: async_agent
+            name: dsh-async-tools
+            inject: [tools, subagents, agents, agentPresets]
+            config:
+              toolName: async_agent
+          - id: async_list_subagent_models
+            name: dsh-async-tools
+            inject: [tools, agentPresets]
+            config:
+              toolName: async_list_subagent_models
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
           - id: tool-todo
@@ -231,10 +159,10 @@
                 - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
+            config:
+              excludedSkills: [official-plugins, personalized-pages]
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
-          # ── 插件管理两行：cordis 基线条件表达式逐字（profileContext 在场即启用，
-          #    需求 §3.1、§7.3.2）──
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: !!js "!ctx.get('profileContext')"

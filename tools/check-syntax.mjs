@@ -26,8 +26,7 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 export const TARGETS = [
   ['lib', '.js'],
   ['test', '.mjs'],
-  ['tools', '.mjs'],
-  ['verify', '.mjs']
+  ['tools', '.mjs']
 ];
 
 /**
@@ -79,7 +78,7 @@ export function main() {
     }
     const result = spawnSync(process.execPath, ['--check', join(ROOT, file)], { encoding: 'utf8' });
     if (result.status !== 0) {
-      failures.push({ file, output: `${result.stdout ?? ''}${result.stderr ?? ''}`.trim() });
+      failures.push({ file, output: `${result.error ? String(result.error.message ?? result.error) : ''}${result.stdout ?? ''}${result.stderr ?? ''}`.trim() });
       continue;
     }
     console.log(`OK    ${file}`);
