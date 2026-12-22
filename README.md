@@ -39,7 +39,7 @@ github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
 
 > 用 `async_run` 在后台运行 `Start-Sleep -Seconds 30; Write-Output LONG_DONE`，首次等待 20 秒。拿到作业编号后先告诉我，完成后再汇报结果。
 
-约 20 秒后 Agent 会收到作业编号，约 30 秒后 `LONG_DONE` 会送回原会话；几秒内能跑完的短命令则会直接返回结果。
+在 Linux 上用 Bash 时，把命令换成 `sleep 30 && echo LONG_DONE`。按默认设置，约 20 秒后 Agent 会收到作业编号，约 30 秒后 `LONG_DONE` 会送回原会话。几秒内就能完成的短命令会直接返回结果。
 
 | 工具 | 作用 |
 | --- | --- |

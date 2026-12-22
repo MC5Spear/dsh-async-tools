@@ -30,7 +30,7 @@
 
 开始使用前，先留意几项当前范围与习惯：
 
-- **平台验证范围**：四个 RC 均在 Windows 实测安装与更新；Linux 下运行、停止命令和单次提权还未实测。macOS 与远程执行环境不在验证范围内。
+- **平台验证范围**：四个 RC 均在 Windows 实测安装与更新，在 Debian 13 虚拟机实测安装、运行命令、取回后台结果、单独停止作业和单次提权。Linux 测试使用真实的 DSH、插件和沙箱，由本地程序发起工具调用并应答审批，未验证浏览器操作或外部模型推理。macOS 与远程执行环境不在验证范围内。
 - **共享会话**：暂勿让权限不同的用户在本版共享提问操作。若已知另一会话的提问批次标识，被拒绝的计时请求也可能返回另一会话的题干。
 - **异步提问**：单选题或纯文本题不能只取消自定义选择并保留文字。点末题「跳过」还可能发出前题草稿。请先[核对选择再提交或跳过](<#作答切题和跳过>)。
 - **重要输出及时保存**：取消工具调用或超长输出截短时，插件提供有限的[恢复副本](<#调用结果可能未送达请求恢复副本>)（最多保留 30 分钟），但重启、卸载或清理会话后不保证可取。
@@ -115,7 +115,9 @@ dsh plugin --profile web add github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f
 
 > 请演示后台执行，不改文件、不联网、不建子代理。先用 `async_run` 执行 `Write-Output SHORT_OK`，再执行 `Start-Sleep -Seconds 30; Write-Output LONG_DONE`（`yield_ms=20000`）。拿到 `job_id` 后先告诉我，再用 `async_wait` 等它完成（`wait_ms=30000`），最后汇报两个结果与退出码。
 
-对应的 Agent 工具调用形式如下（不是终端命令）：
+在 Linux 上用 Bash 时，把上面两条命令分别换成 `echo SHORT_OK` 和 `sleep 30 && echo LONG_DONE`，等待参数不变。
+
+以下是 Windows 示例对应的 Agent 工具调用形式（不是终端命令）：
 
 ```text
 async_run(command="Write-Output SHORT_OK", description="Print a harmless test marker")

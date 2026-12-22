@@ -39,7 +39,7 @@ For example, on Windows, ask the agent:
 
 > Use `async_run` to run `Start-Sleep -Seconds 30; Write-Output LONG_DONE` in the background with a 20-second initial wait. Tell me the job ID when it arrives, then report the result once it finishes.
 
-After about 20 seconds the agent gets a job ID, and after about 30 seconds `LONG_DONE` arrives in the original session. Short commands return directly in one call.
+For Bash on Linux, use `sleep 30 && echo LONG_DONE` instead. With the default settings, the agent gets a job ID after about 20 seconds and `LONG_DONE` arrives in the original session after about 30 seconds. Short commands return directly in one call.
 
 | Tool | Purpose |
 | --- | --- |

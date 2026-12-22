@@ -30,7 +30,7 @@ The plugin reuses dependencies already shipped with DSH (such as `@deepseek-ai/s
 
 A few boundaries to keep in mind before relying on this alpha:
 
-- **Platform coverage:** All four RCs were installed and updated on Windows. Running and stopping commands and requesting one-time permission on Linux remain unverified. macOS and remote execution are outside the tested scope.
+- **Platform coverage:** All four RCs were tested for installation and updates on Windows. On a Debian 13 VM, all four were tested for installation, command execution, background results, stopping individual jobs and one-time permission changes. The Linux tests used the actual DSH host, plugin and sandbox. A local program issued tool calls and answered approval requests; browser interactions and external model inference weren’t tested on Linux. macOS and remote execution are outside the tested scope.
 - **Shared sessions:** Do not enable shared question controls for people with different permissions on this build. A rejected timer request could include question text from another session if its batch identifier is already known.
 - **Async questions:** On a single-choice or text-only question, there is no separate control to deselect a custom answer while keeping the text. On the last question, **Skip** can also send earlier drafts. [Review your choices before submitting or skipping](<#answer-navigate-and-skip>).
 - **Save important outputs early:** If a call is cancelled or output is truncated, the plugin keeps a temporary [recovery copy](<#a-tool-result-may-not-have-arrived-request-a-recovery-copy>) (up to 30 minutes), which does not survive restarts, uninstalls, or session cleanup.
@@ -115,7 +115,9 @@ On Windows PowerShell, try asking the agent:
 
 > Demonstrate background execution without modifying files, accessing the network, or creating subagents. Run `Write-Output SHORT_OK` with `async_run`, then run `Start-Sleep -Seconds 30; Write-Output LONG_DONE` with `yield_ms=20000`. Tell me the `job_id`, wait for it with `async_wait` (`wait_ms=30000`), and report both outputs and exit codes.
 
-Those are agent tool calls, not terminal commands:
+For Bash on Linux, use `echo SHORT_OK` and `sleep 30 && echo LONG_DONE` instead. Keep the same wait arguments.
+
+Here are the agent tool calls for the Windows example, not terminal commands:
 
 ```text
 async_run(command="Write-Output SHORT_OK", description="Print a harmless test marker")
