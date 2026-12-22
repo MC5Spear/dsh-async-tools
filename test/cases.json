@@ -1,5 +1,5 @@
 {
-  "ask-client.test.mjs": "2e2a9ca40af6175fbd37354030b490753644039c180cd5565f6fac7a8ec10095",
+  "ask-client.test.mjs": "15c252aaa13574937145b6068795ec8e24611d35c340a130c137f4375cedfa94",
   "ask-notice-view.test.mjs": "295535696b3ed0a104566bf5082198eda4f56157f757fb1dd5e9be46894bfcc7",
   "ask-record-ui.test.mjs": "338255f6cd03e8aaa06a45476a31aa75af439b7126c7c318cbd400c0a89549e5",
   "ask-records.test.mjs": "55dad40a62f7743ebe4a22d09fc1142211439517ab3b5cee89e6e9e0b8098942",
@@ -29,7 +29,7 @@
   "settings-layers.test.mjs": "65af7e4543db553464684ca6480786012e142cdfce703b57c3e7fb08557ef652",
   "settings-position.test.mjs": "0f5ead67f7313519acf52a73155bde6692d7e99c6e8adc5347ae08c6ef8cc90b",
   "settings-remount.test.mjs": "68cb24e140819cd3babd2e888c43848f8130e11a0a53ae29a860f132b5d9f1ec",
-  "settings-save.test.mjs": "073a0bce5836b8d0cd207d47138dad9fe530734a81f6b5cb9c8ca0c9e61949e0",
+  "settings-save.test.mjs": "dad25c67ac066b616d23eb75a4cdc68dfc453994c587bda73f4f39e2effd97af",
   "settings-sparse.test.mjs": "d0483e0a54b7694ef2aca083cc173b274e69a763a6ac3ec1065026dc71e35b6c",
   "tool-refresh.test.mjs": "05fd104a23a366cbff9d85e588a91136836dcbdf97b269fe938dbe3e0fe98eab",
   "validate-preset.test.mjs": "60c6a9b7c278305de303c3414852c1e7753076f416f80cd0716c5c1a0050d413",

@@ -1526,6 +1526,63 @@ test('ASK-01B: blank selected custom answer is invalid even with presets; toggle
   assert.equal(String(nodes().find(n => n?.props?.className === 'ats-ask-customtoggle').props['aria-pressed']), 'false');
 });
 
+test('ASK-01B: draft changes notify immediately on the visible projection signature and not per non-empty keystroke', async t => {
+  for (const multi of [true, false]) {
+    const question = multi ? item('multi', 'q', { multiSelect: true })
+      : { ...item('custom-only'), options: [] };
+    const h = setup(t, { state: frame([question]) });
+    h.mount(); await flush(); openPanel(h);
+    let notifications = 0;
+    let latest = null;
+    h.model.store.subscribe(() => {
+      notifications += 1;
+      latest = h.render();
+    });
+    const toggle = () => cardNodes(h).find(node => node?.props?.className === 'ats-ask-customtoggle');
+    const latestSubmit = () => flatten(latest).find(node => node?.props?.className === 'ats-ask-submit');
+    let expected = 0;
+    if (multi) {
+      flatten(h.ui.AskItem(currentCard(h).props))
+        .filter(node => node?.props?.className === 'ats-ask-opt')[0].props.onClick({ isTrusted: false });
+      expected += 1;
+      assert.equal(notifications, expected);
+      assert.equal(latestSubmit().props.disabled, false);
+    } else {
+      assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, true);
+    }
+    toggle().props.onClick({ isTrusted: false });
+    expected += 1;
+    assert.equal(notifications, expected);
+    assert.equal(latestSubmit().props.disabled, true, 'blank custom disables the parent submit immediately on the same snapshot');
+    toggle().props.onClick({ isTrusted: false });
+    expected += 1;
+    assert.equal(notifications, expected);
+    assert.equal(latestSubmit().props.disabled, multi ? false : true);
+    toggle().props.onClick({ isTrusted: false });
+    expected += 1;
+    assert.equal(notifications, expected);
+    assert.equal(latestSubmit().props.disabled, true);
+
+    let textarea = cardNodes(h).find(node => node?.type === 'textarea');
+    textarea.props.onChange({ isTrusted: false, target: { value: 'a' } });
+    expected += 1;
+    assert.equal(notifications, expected);
+    assert.equal(latestSubmit().props.disabled, false, 'non-empty custom text makes the parent submit available immediately');
+    textarea = cardNodes(h).find(node => node?.type === 'textarea');
+    textarea.props.onChange({ isTrusted: false, target: { value: 'ab' } });
+    textarea = cardNodes(h).find(node => node?.type === 'textarea');
+    textarea.props.onChange({ isTrusted: false, target: { value: 'ab ' } });
+    assert.equal(notifications, expected, 'continuing non-empty text and trailing whitespace do not notify per keystroke');
+
+    textarea = cardNodes(h).find(node => node?.type === 'textarea');
+    textarea.props.onChange({ isTrusted: false, target: { value: '' } });
+    expected += 2;
+    assert.equal(notifications, expected, 'clearing notifies for non-empty and custom-off signature changes');
+    assert.equal(latestSubmit().props.disabled, multi ? false : true,
+      multi ? 'presets remain selected after clearing custom text' : 'plain-text custom clearing disables submit');
+  }
+});
+
 test('ASK-01B: a custom-only question stays invalid while blank and becomes valid with non-blank custom text', async t => {
   const h = setup(t, { state: frame([{ ...item('custom-only'), options: [] }]) });
   h.mount(); await flush(); openPanel(h);

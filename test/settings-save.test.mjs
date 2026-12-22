@@ -1758,7 +1758,9 @@ test('SET-02: the save bar is hidden for a clean read-only page, appears for a s
   const readOnlyClean = renderCard('en');
   const readOnlyForm = elementsOf(readOnlyClean).find(node => node.type === api.SettingsShell);
   assert.equal(readOnlyForm.children[1], null, 'a clean read-only page still has no save bar');
-  assert.equal(api.ENUM_CSS.includes('.ats-save-bar{position:sticky;bottom:0'), true);
+  assert.match(api.ENUM_CSS, /\.ats-save-bar\{position:sticky;bottom:0/);
+  assert.match(api.ENUM_CSS, /\.ats-save-bar-slot\{[^}]*width:100%;max-width:960px[^}]*position:sticky;bottom:0;z-index:2\}/);
+  assert.match(api.ENUM_CSS, /\.ats-save-bar-slot>\.ats-save-bar\{position:static;bottom:auto;z-index:auto;width:100%;margin:0;box-sizing:border-box\}/);
 });
 
 test('polish: numeric readouts are omitted only for clean verifiable same-value inputs', async () => {
@@ -1849,6 +1851,269 @@ test('polish: custom token entries default empty and per-preset select-all / cle
   assert.equal(previews, before, 'removing all nested edits needs no preview');
   const cleared = JSON.parse(state().fields.guidanceAndTools.text);
   assert.equal(Object.values(cleared.presets.A.guidance).filter(Boolean).length, 0);
+});
+
+function fakeDomElement(tag, doc) {
+  const classes = new Set();
+  const attrs = {};
+  const element = {
+    tagName: String(tag).toUpperCase(), nodeType: 1, ownerDocument: doc, parentNode: null,
+    children: [], isConnected: true,
+    setAttribute(key, value) { attrs[key] = String(value); },
+    getAttribute(key) { return Object.prototype.hasOwnProperty.call(attrs, key) ? attrs[key] : null; },
+    hasAttribute(key) { return Object.prototype.hasOwnProperty.call(attrs, key); },
+    get className() { return [...classes].join(' '); },
+    set className(value) { classes.clear(); for (const item of String(value).split(/\s+/)) if (item) classes.add(item); },
+    get lastChild() { return element.children.length ? element.children[element.children.length - 1] : null; },
+    appendChild(child) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+      child.parentNode = element;
+      element.children.push(child);
+      return child;
+    },
+    removeChild(child) {
+      const index = element.children.indexOf(child);
+      if (index >= 0) element.children.splice(index, 1);
+      if (child.parentNode === element) child.parentNode = null;
+      return child;
+    },
+    closest(selector) {
+      let node = element;
+      while (node) {
+        if (selector.includes('data-plugin-detail')
+          && node.getAttribute('data-plugin-detail') === 'dsh-async-tools') return node;
+        if (selector.includes('data-plugin-body') && node.hasAttribute('data-plugin-body')) return node;
+        node = node.parentNode;
+      }
+      return null;
+    },
+  };
+  return element;
+}
+
+function fakePortalDom() {
+  const doc = { documentElement: null, defaultView: null, createElement(tag) { return fakeDomElement(tag, doc); } };
+  doc.documentElement = fakeDomElement('html', doc);
+  const body = doc.createElement('div');
+  body.setAttribute('data-plugin-body', '');
+  const detail = doc.createElement('div');
+  detail.setAttribute('data-plugin-detail', 'dsh-async-tools');
+  const root = doc.createElement('div');
+  root.className = 'ats-settings-shell';
+  doc.documentElement.appendChild(body);
+  body.appendChild(detail);
+  detail.appendChild(root);
+  return { doc, body, detail, root };
+}
+
+function portalHooks(apiRef, root) {
+  const slots = [];
+  const effects = [];
+  let cursor = 0;
+  let pending = [];
+  const sameDeps = (a, b) => Array.isArray(a) && Array.isArray(b)
+    && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
+  const react = {
+    createElement(type, props, ...children) {
+      if (type === 'div' && props?.className === 'ats-settings-shell' && props.ref) props.ref.current = root;
+      return { type, props, children };
+    },
+    useRef(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = { current: initial };
+      return slots[index];
+    },
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = initial;
+      return [slots[index], next => {
+        slots[index] = typeof next === 'function' ? next(slots[index]) : next;
+      }];
+    },
+    useLayoutEffect(fn, deps) { pending.push({ index: cursor++, fn, deps }); },
+    useEffect(fn, deps) { pending.push({ index: cursor++, fn, deps }); },
+  };
+  function render(props) {
+    cursor = 0;
+    pending = [];
+    const node = apiRef().SettingsShell(props);
+    for (const item of pending) {
+      const previous = effects[item.index];
+      if (previous && sameDeps(previous.deps, item.deps)) continue;
+      if (typeof previous?.cleanup === 'function') previous.cleanup();
+      const cleanup = item.fn();
+      effects[item.index] = { deps: item.deps, cleanup: typeof cleanup === 'function' ? cleanup : null };
+    }
+    return node;
+  }
+  function unmount() {
+    for (const entry of effects) if (typeof entry?.cleanup === 'function') entry.cleanup();
+    effects.length = 0;
+  }
+  return { react, render, unmount };
+}
+
+test('SET-02 portal: the save bar lives in a last-child sticky slot of the plugin scroll body', () => {
+  const dom = fakePortalDom();
+  const observers = [];
+  class FakeMutationObserver {
+    constructor(callback) { this.callback = callback; this.target = null; this.options = null; this.disconnected = false; observers.push(this); }
+    observe(target, options) { this.target = target; this.options = options; }
+    disconnect() { this.disconnected = true; }
+    trigger() { if (!this.disconnected) this.callback([], this); }
+  }
+  dom.doc.defaultView = { MutationObserver: FakeMutationObserver };
+  let api = null;
+  const hooks = portalHooks(() => api, dom.root);
+  const created = setup(undefined, undefined, () => {}, {
+    react: hooks.react,
+    reactDom: { createPortal: (children, container) => ({ __portal: true, children, container }) },
+    window: { MutationObserver: FakeMutationObserver },
+  });
+  api = created.api;
+  const t = key => api.DICTIONARIES.en[key] ?? key;
+  const makeBar = () => api.makeSaveBar({ t, dirty: true, invalid: false, blocking: [], saving: false,
+    onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  const shellProps = (bar, extra = {}) => ({ available: true, writable: true,
+    labels: { unavailable: 'Unavailable', readOnly: 'Read only' }, onSave() {}, onDiscard() {},
+    children: [{ type: 'div', props: { className: 'fields' }, children: ['fields'] }, bar], ...extra });
+  const bar = makeBar();
+  let node = hooks.render(shellProps(bar));
+  node = hooks.render(shellProps(bar));
+  assert.equal(dom.body.lastChild.hasAttribute('data-ats-save-bar-slot'), true);
+  const slot = dom.body.lastChild;
+  assert.equal(slot.className, 'ats-save-bar-slot');
+  assert.equal(observers.length, 1);
+  assert.equal(observers[0].target, dom.body);
+  assert.equal(observers[0].options.childList, true);
+  assert.equal(observers[0].disconnected, false);
+  assert.equal(node.children[1].__portal, true);
+  assert.equal(node.children[1].container, slot);
+  assert.equal(node.children[1].children, bar);
+  assert.equal(node.children.length, 2, 'portal replaces the inline fallback while active');
+
+  const hosted = dom.doc.createElement('section');
+  dom.body.appendChild(hosted);
+  assert.notEqual(dom.body.lastChild, slot, 'host appends its own content after the slot');
+  observers[0].trigger();
+  assert.equal(dom.body.lastChild, slot, 'the slot returns to the last direct child');
+
+  dom.body.removeChild(slot);
+  observers[0].trigger();
+  assert.equal(slot.parentNode, dom.body);
+  assert.equal(dom.body.lastChild, slot, 'a host re-render that removes the slot reconnects it');
+
+  dom.body.removeChild(slot);
+  dom.body.appendChild(dom.doc.createElement('aside'));
+  observers[0].trigger();
+  assert.equal(dom.body.lastChild, slot);
+
+  hooks.unmount();
+  assert.equal(slot.parentNode, null);
+  assert.equal(observers[0].disconnected, true);
+  assert.equal(dom.body.children.some(child => child.hasAttribute?.('data-ats-save-bar-slot')), false);
+});
+
+test('SET-02 portal: hiding the bar removes the slot and remounting attaches one slot; exceptions fall back inline', () => {
+  const dom = fakePortalDom();
+  const observers = [];
+  class FakeMutationObserver {
+    constructor(callback) { this.callback = callback; this.disconnected = false; observers.push(this); }
+    observe(target, options) { this.target = target; this.options = options; }
+    disconnect() { this.disconnected = true; }
+    trigger() { if (!this.disconnected) this.callback([], this); }
+  }
+  dom.doc.defaultView = { MutationObserver: FakeMutationObserver };
+  let api = null;
+  const hooks = portalHooks(() => api, dom.root);
+  const created = setup(undefined, undefined, () => {}, {
+    react: hooks.react,
+    reactDom: { createPortal: (children, container) => ({ __portal: true, children, container }) },
+    window: { MutationObserver: FakeMutationObserver },
+  });
+  api = created.api;
+  const t = key => api.DICTIONARIES.en[key] ?? key;
+  const bar = api.makeSaveBar({ t, dirty: true, invalid: false, blocking: [], saving: false,
+    onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  const shellProps = saveBar => ({ available: true, writable: true,
+    labels: { unavailable: 'Unavailable', readOnly: 'Read only' }, onSave() {}, onDiscard() {},
+    children: [{ type: 'div', props: { className: 'fields' }, children: ['fields'] }, saveBar] });
+  let node = hooks.render(shellProps(bar));
+  node = hooks.render(shellProps(bar));
+  const slot = node.children[1].container;
+  assert.equal(slot.parentNode, dom.body);
+  assert.equal(dom.body.lastChild, slot);
+
+  node = hooks.render(shellProps(null));
+  assert.equal(slot.parentNode, null, 'a clean/hidden bar removes its slot');
+  assert.equal(observers[0].disconnected, true);
+  assert.equal(dom.body.children.some(child => child.hasAttribute?.('data-ats-save-bar-slot')), false);
+  assert.equal(node.children[1], null);
+
+  node = hooks.render(shellProps(bar));
+  node = hooks.render(shellProps(bar));
+  assert.equal(dom.body.lastChild.hasAttribute('data-ats-save-bar-slot'), true);
+  assert.notEqual(dom.body.lastChild, slot);
+  assert.equal(observers.length, 2);
+  assert.equal(node.children[1].__portal, true);
+
+  const second = fakePortalDom();
+  second.doc.defaultView = { MutationObserver: FakeMutationObserver };
+  let secondApi = null;
+  const throwingHooks = portalHooks(() => secondApi, second.root);
+  const throwing = setup(undefined, undefined, () => {}, {
+    react: throwingHooks.react,
+    reactDom: { createPortal() { throw new Error('portal unavailable'); } },
+    window: { MutationObserver: FakeMutationObserver },
+  });
+  secondApi = throwing.api;
+  const throwingBar = secondApi.makeSaveBar({ t: key => secondApi.DICTIONARIES.en[key] ?? key,
+    dirty: true, invalid: false, blocking: [], saving: false, onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  const throwingProps = { available: true, writable: true, labels: {}, onSave() {}, onDiscard() {},
+    children: [{ type: 'div', props: {}, children: [] }, throwingBar] };
+  let fallback = null;
+  assert.doesNotThrow(() => {
+    fallback = throwingHooks.render(throwingProps);
+    fallback = throwingHooks.render(throwingProps);
+  });
+  assert.equal(fallback.children[1], throwingBar, 'a throwing createPortal leaves the inline fallback');
+  assert.equal(second.body.children.some(child => child.hasAttribute?.('data-ats-save-bar-slot')), false);
+});
+
+test('SET-02 portal: a slot is deduplicated per scroll body and missing/no-portal environments fall back inline', () => {
+  const dom = fakePortalDom();
+  let api = null;
+  const created = setup(undefined, undefined, () => {}, {
+    reactDom: { createPortal: () => ({ __portal: true }) },
+    window: { MutationObserver: class { observe() {} disconnect() {} } },
+  });
+  api = created.api;
+  const root1 = dom.root;
+  const root2 = dom.doc.createElement('div');
+  root2.className = 'ats-settings-shell';
+  dom.detail.appendChild(root2);
+  const binding1 = api.attachSaveBarBinding(root1, {}, () => {});
+  assert.ok(binding1);
+  assert.equal(dom.body.lastChild, binding1.slot);
+  const binding2 = api.attachSaveBarBinding(root2, {}, () => {});
+  assert.ok(binding2);
+  assert.equal(dom.body.children.filter(child => child.hasAttribute?.('data-ats-save-bar-slot')).length, 1);
+  assert.equal(binding1.slot.parentNode, null, 'the previous slot is removed when a second instance takes the body');
+  assert.equal(binding2.slot.parentNode, dom.body);
+  assert.equal(dom.body.lastChild, binding2.slot);
+  api.removeSaveBarBinding(binding1);
+  assert.equal(binding2.slot.parentNode, dom.body, 'stale cleanup does not remove the current slot');
+  api.removeSaveBarBinding(binding2);
+  assert.equal(dom.body.children.some(child => child.hasAttribute?.('data-ats-save-bar-slot')), false);
+
+  const plain = setup();
+  const t = key => plain.api.DICTIONARIES.en[key] ?? key;
+  const bar = plain.api.makeSaveBar({ t, dirty: true, invalid: false, blocking: [], saving: false,
+    onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  const fallback = plain.api.SettingsShell({ available: true, writable: true, labels: {},
+    onSave() {}, onDiscard() {}, children: ['content', bar] });
+  assert.equal(fallback.children[0].props.className, 'ats-settings-content');
+  assert.equal(fallback.children[1], bar, 'without DOM or createPortal the bar stays inline at the shell end');
 });
 
 test('polish: preset refresh and collapsed ask styles use the approved layout', () => {

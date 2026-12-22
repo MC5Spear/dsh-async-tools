@@ -9,7 +9,7 @@ const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 const host = hostRoot && join(packageRoot('@deepseek-ai/dsh-client-ui-primitives'), 'src/client/settings-form/form-model.ts');
 export const test = await hostTestByProbe(!host);
 
-export function setup(save, refresh, configure = () => {}) {
+export function setup(save, refresh, configure = () => {}, options = {}) {
   const ts = readFileSync(host, 'utf8').replace(/^import .*$/m, '').replaceAll('export ', '');
   const primitives = runInNewContext(stripTypeScriptTypes(ts, { mode: 'transform' }) + '\n;({ SettingsFormModel, settingsTextField, settingsNumberField })', {
     createSnapshotStore: value => ({ set(next) { value = next; }, getSnapshot: () => value }),
@@ -32,12 +32,13 @@ export function setup(save, refresh, configure = () => {}) {
     },
     useRef: value => ({ current: value }), useEffect: () => {},
     begin() { hookPos = 0; },
-    resetHooks() { hookSlots = []; hookPos = 0; } };
+    resetHooks() { hookSlots = []; hookPos = 0; },
+    ...(options.react ?? {}) };
   let api;
-  const window = { navigator: { onLine: true }, __ModuleLoader__: { load({ factory }) {
-    api = factory(id => id === 'react' ? react : primitives);
+  const window = { navigator: { onLine: true }, ...(options.window ?? {}), __ModuleLoader__: { load({ factory }) {
+    api = factory(id => id === 'react' ? react : id === 'react-dom' ? (options.reactDom ?? {}) : primitives);
   } } };
-  runInNewContext(source.replace('return module.exports; } });', 'return {helpRequest, CopyRequest, SplitNotice, itemControls, repairNodes, PolicyDetails, hasSplitRestriction, createCardModel, createSettingsRuntime, fieldNodeOf, useUiLang, uiLangOf, PresetBindingBlock, TokenGuidanceBlock, TokenModeControl, legacyRepairNodes, SettingsShell, makeSaveBar, makeSaveBlock, normalizeTokenGuidance, normalizeGuidanceTools, tokenGuidanceProblem, saveFailureLabel, makeRuntimeDegradedNoteNode, issueReasonText, makeSaveFailureNode, makeBundleCard, repairLocationNodes, WhyDetails, nestedReasonKey, repairLines, readoutText, splitListCopy, formatSeconds, secondsTextOf, parseSecondsToMs, draftReadout, composeHint, pathLabel, GroupShell, ENUM_CSS, FIELD_BY_KEY, DICTIONARIES, FIELDS, TOKEN_MODES, PRESET_MODES, MODE_PATH, makeSpecs, fieldDefaultOf, collectNestedIssues}; } });'), { window });
+  runInNewContext(source.replace('return module.exports; } });', 'return {helpRequest, CopyRequest, SplitNotice, itemControls, repairNodes, PolicyDetails, hasSplitRestriction, createCardModel, createSettingsRuntime, fieldNodeOf, useUiLang, uiLangOf, PresetBindingBlock, TokenGuidanceBlock, TokenModeControl, legacyRepairNodes, SettingsShell, makeSaveBar, saveBarBodyOf, attachSaveBarBinding, removeSaveBarBinding, makeSaveBlock, normalizeTokenGuidance, normalizeGuidanceTools, tokenGuidanceProblem, saveFailureLabel, makeRuntimeDegradedNoteNode, issueReasonText, makeSaveFailureNode, makeBundleCard, repairLocationNodes, WhyDetails, nestedReasonKey, repairLines, readoutText, splitListCopy, formatSeconds, secondsTextOf, parseSecondsToMs, draftReadout, composeHint, pathLabel, GroupShell, ENUM_CSS, FIELD_BY_KEY, DICTIONARIES, FIELDS, TOKEN_MODES, PRESET_MODES, MODE_PATH, makeSpecs, fieldDefaultOf, collectNestedIssues}; } });'), { window });
   const settings = Object.fromEntries(api.FIELDS.map(({ key }) => [key, api.fieldDefaultOf(key)]));
   settings.guidanceAndTools = api.normalizeGuidanceTools({ enabled: true, presets: { A: {}, B: {} } });
   const snapshot = { revision: 1, writable: true, status: 'ready', value: { settings }, user: { settings: { jobKind: 'custom' } } };

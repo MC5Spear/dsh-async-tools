@@ -1216,6 +1216,12 @@ var ENUM_CSS = ""
   + "color:var(--dsw-alias-label-secondary)}"
   // 吸底保存条（需求 5.4、5.7.4；设计 §13.1）：干净时不存在；背景取宿主 layer-1，
   // 上边框取分隔线变量。状态句独占 `role=status`，清单/离开提示/按钮按 DOM 顺序。
+  // portal 模式下槽位是 `[data-plugin-body]` 最后直系子项并承担 sticky；槽位内
+  // 保存条回到正常流，避免与槽位双重 sticky 或外层 margin 造成底部缝隙。
+  + ".ats-save-bar-slot{flex:none;width:100%;max-width:960px;align-self:center;"
+  + "box-sizing:border-box;position:sticky;bottom:0;z-index:2}"
+  + ".ats-save-bar-slot>.ats-save-bar{position:static;bottom:auto;z-index:auto;"
+  + "width:100%;margin:0;box-sizing:border-box}"
   + ".ats-save-bar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;"
   + "align-items:center;gap:8px 12px;padding:10px 12px;"
   + "border-top:.5px solid var(--dsw-alias-border-l2);"
@@ -4649,35 +4655,185 @@ function makeSaveBar(props) {
  * 宿主页脚不吸底、不提供「放弃」，所以不再把 `P.SettingsForm` 用作外壳。
  * props 形状保留 `state/labels/onSave/onDiscard`，便于保存卡沿用宿主语义。
  */
+function saveBarReactDom() {
+  try {
+    if (typeof require !== "function") return null;
+    var dom = require("react-dom");
+    return dom && typeof dom.createPortal === "function" ? dom : null;
+  } catch { return null; }
+}
+var saveBarBindings = typeof WeakMap === "function" ? new WeakMap() : null;
+function saveBarBodyOf(root) {
+  try {
+    if (!root || typeof root.closest !== "function") return null;
+    var detail = root.closest('[data-plugin-detail="dsh-async-tools"]');
+    if (!detail || typeof detail.closest !== "function") return null;
+    return detail.closest("[data-plugin-body]");
+  } catch { return null; }
+}
+function saveBarDocOf(root, body) {
+  return (root && root.ownerDocument) || (body && body.ownerDocument)
+    || (typeof document !== "undefined" ? document : null);
+}
+function saveBarConnected(root, doc) {
+  if (!root) return false;
+  if (typeof root.isConnected === "boolean") return root.isConnected;
+  var node = root;
+  while (node) {
+    if (node === doc || node === doc.documentElement) return true;
+    node = node.parentNode;
+  }
+  return saveBarBodyOf(root) !== null;
+}
+function saveBarSlotLast(binding) {
+  var body = binding && binding.body;
+  var slot = binding && binding.slot;
+  if (!body || !slot) return;
+  try {
+    if (slot.parentNode === body && body.lastChild === slot) return;
+    if (slot.parentNode === body) body.removeChild(slot);
+    body.appendChild(slot);
+  } catch { /* 宿主 DOM 异常时保持原状，不阻断页面。 */ }
+}
+function removeSaveBarBinding(binding) {
+  if (!binding) return;
+  try {
+    if (binding.observer && typeof binding.observer.disconnect === "function") binding.observer.disconnect();
+  } catch { /* 观察器清理失败不阻断。 */ }
+  binding.observer = null;
+  try {
+    if (binding.slot && binding.slot.parentNode) binding.slot.parentNode.removeChild(binding.slot);
+  } catch { /* 宿主已移除槽位。 */ }
+  try {
+    if (saveBarBindings && saveBarBindings.get(binding.body) === binding) saveBarBindings.delete(binding.body);
+  } catch { /* WeakMap 清理失败不影响页面。 */ }
+}
+function reconcileSaveBarBinding(binding, root, setTarget) {
+  if (!binding || !binding.body || !root) return;
+  try {
+    if (saveBarBindings && saveBarBindings.get(binding.body) !== binding) return;
+    var doc = saveBarDocOf(root, binding.body);
+    if (!doc || !saveBarConnected(root, doc) || saveBarBodyOf(root) !== binding.body) {
+      removeSaveBarBinding(binding);
+      if (setTarget) setTarget(function (previous) { return previous === binding.slot ? null : previous; });
+      return;
+    }
+    saveBarSlotLast(binding);
+  } catch { /* 定位异常回退到清理，不让观察器抛出。 */ }
+}
+function attachSaveBarBinding(root, owner, setTarget) {
+  try {
+    if (!root || !saveBarReactDom()) return null;
+    var body = saveBarBodyOf(root);
+    if (!body) return null;
+    var doc = saveBarDocOf(root, body);
+    if (!doc || typeof doc.createElement !== "function") return null;
+    var existing = saveBarBindings ? saveBarBindings.get(body) : null;
+    if (existing && existing.owner === owner) {
+      saveBarSlotLast(existing);
+      return existing;
+    }
+    if (existing) removeSaveBarBinding(existing);
+    var slot = doc.createElement("div");
+    slot.className = "ats-save-bar-slot";
+    if (typeof slot.setAttribute === "function") slot.setAttribute("data-ats-save-bar-slot", "");
+    var binding = { owner: owner, body: body, slot: slot, observer: null };
+    if (saveBarBindings) saveBarBindings.set(body, binding);
+    saveBarSlotLast(binding);
+    var MO = (doc.defaultView && doc.defaultView.MutationObserver)
+      || (typeof window !== "undefined" && window.MutationObserver)
+      || (typeof MutationObserver !== "undefined" ? MutationObserver : null);
+    if (typeof MO === "function") {
+      try {
+        binding.observer = new MO(function () {
+          reconcileSaveBarBinding(binding, root, setTarget);
+        });
+        binding.observer.observe(body, { childList: true });
+      } catch { binding.observer = null; }
+    }
+    return binding;
+  } catch { return null; }
+}
+function makeSaveBarPortalNode(bar, target, bindingRef) {
+  if (!bar || !target) return null;
+  var dom = saveBarReactDom();
+  if (!dom) return null;
+  try { return dom.createPortal(bar, target); }
+  catch {
+    var binding = bindingRef && bindingRef.current;
+    if (binding && binding.slot === target) {
+      bindingRef.current = null;
+      removeSaveBarBinding(binding);
+    }
+    return null;
+  }
+}
+
 function SettingsShell(props) {
   var discard = React.useRef(props.onDiscard);
   discard.current = props.onDiscard;
-  React.useEffect(function () {
-    return function () { discard.current(); };
-  }, []);
   var labels = props.labels || {};
-  if (props.available !== true) {
-    return React.createElement("p", { className: "ats-settings-unavailable", role: "status" },
-      labels.unavailable);
-  }
   var parts = props.children === undefined ? []
     : Array.isArray(props.children) ? props.children : [props.children];
   var saveBar = null;
   var content = parts;
   if (parts.length > 0) {
     var last = parts[parts.length - 1];
-    if (last === null || (last !== undefined && last.type === "div" && last.props?.className === "ats-save-bar")) {
-      saveBar = last;
+    if (last === null || last === undefined
+      || (last.type === "div" && last.props?.className === "ats-save-bar")) {
+      saveBar = last ?? null;
       content = parts.slice(0, -1);
     }
   }
-  return React.createElement("div", { className: "ats-settings-shell", "data-ats-settings": "true" },
-    React.createElement("div", { className: "ats-settings-content" },
-      props.writable === false
-        ? React.createElement("p", { className: "ats-settings-readonly", role: "status" }, labels.readOnly)
-        : null,
-      content),
-    saveBar);
+  var barPresent = props.available === true && saveBar !== null;
+  var shellRef = React.useRef(null);
+  var ownerRef = React.useRef(null);
+  if (ownerRef.current === null) ownerRef.current = {};
+  var bindingRef = React.useRef(null);
+  var targetPair = React.useState(null);
+  var portalTarget = targetPair[0];
+  var setPortalTarget = targetPair[1];
+  var useLayout = typeof React.useLayoutEffect === "function" ? React.useLayoutEffect : React.useEffect;
+  useLayout(function () {
+    if (!barPresent) {
+      var stale = bindingRef.current;
+      bindingRef.current = null;
+      if (stale) removeSaveBarBinding(stale);
+      setPortalTarget(function (previous) { return previous === null ? previous : null; });
+      return undefined;
+    }
+    var binding = attachSaveBarBinding(shellRef.current, ownerRef.current, setPortalTarget);
+    if (!binding) {
+      var old = bindingRef.current;
+      bindingRef.current = null;
+      if (old) removeSaveBarBinding(old);
+      setPortalTarget(function (previous) { return previous === null ? previous : null; });
+      return undefined;
+    }
+    bindingRef.current = binding;
+    setPortalTarget(binding.slot);
+    return function () {
+      if (bindingRef.current === binding) bindingRef.current = null;
+      removeSaveBarBinding(binding);
+    };
+  }, [barPresent]);
+  React.useEffect(function () {
+    return function () { discard.current(); };
+  }, []);
+  if (props.available !== true) {
+    return React.createElement("p", { className: "ats-settings-unavailable", role: "status" },
+      labels.unavailable);
+  }
+  var portal = barPresent ? makeSaveBarPortalNode(saveBar, portalTarget, bindingRef) : null;
+  var inlineBar = barPresent && portal === null ? saveBar : null;
+  var contentNode = React.createElement("div", { className: "ats-settings-content" },
+    props.writable === false
+      ? React.createElement("p", { className: "ats-settings-readonly", role: "status" }, labels.readOnly)
+      : null,
+    content);
+  return React.createElement("div", { className: "ats-settings-shell", "data-ats-settings": "true", ref: shellRef },
+    contentNode,
+    portal !== null ? portal : inlineBar);
 }
 
 /**
@@ -6189,6 +6345,14 @@ function answerDraftValid(draft) {
   if (draft.custom === true) return typeof draft.draft === 'string' && draft.draft.trim() !== '';
   return selected.length > 0;
 }
+function askDraftSignature(draft) {
+  const selected = Array.isArray(draft?.selected) ? draft.selected : [];
+  const unique = [];
+  for (const value of selected) if (!unique.includes(value)) unique.push(value);
+  unique.sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  return JSON.stringify([unique, draft?.custom === true, draft?.skipped === true,
+    typeof draft?.draft === 'string' && draft.draft.trim() !== '']);
+}
 /** 已确认成功的操作：成功回执，或完成且无失败/未确认结果且无故障说明。 */
 function askOpConfirmedSuccess(op) {
   if (op.outcome === 'returned') return true;
@@ -6962,10 +7126,12 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
     noteDraft(item, changes) {
       const s = sessions.get(item.sessionId);
       if (s && current(s) && s.frame?.items.includes(item)) {
-        s.drafts.set(askKey(item), { ...actions.draftOf(item), ...changes });
+        const oldDraft = actions.draftOf(item);
+        const nextDraft = { ...oldDraft, ...changes };
+        s.drafts.set(askKey(item), nextDraft);
         const failed = !!s.storageFailed;
         saveAsk(s);
-        if (failed !== s.storageFailed) notify();
+        if (failed !== s.storageFailed || askDraftSignature(oldDraft) !== askDraftSignature(nextDraft)) notify();
       }
     },
     answer(item, selected, custom, done) {
@@ -9595,6 +9761,9 @@ module.exports = {
   legacyRepairNodes: legacyRepairNodes,
   SettingsShell: SettingsShell,
   makeSaveBar: makeSaveBar,
+  saveBarBodyOf: saveBarBodyOf,
+  attachSaveBarBinding: attachSaveBarBinding,
+  removeSaveBarBinding: removeSaveBarBinding,
   secondsTextOf: secondsTextOf,
   parseSecondsToMs: parseSecondsToMs,
   MODE_PATH: MODE_PATH,
