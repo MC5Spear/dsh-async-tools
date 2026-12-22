@@ -232,6 +232,31 @@ test('record title redraws after the settings store uiLang changes', () => {
   assert.match(summary(view()), /Question record: 1 of 3 answered/);
 });
 
+test('clean all-answered records render no node; skipped, expired, incomplete or ambiguous records keep one', async t => {
+  const answered = (extra = {}) => ({ id: 'one', question: 'Pick one', state: 'answered',
+    options: [{ label: 'A' }, { label: 'B' }], selected: [0], ...extra });
+  async function nodeOf(row) {
+    const event = result(70);
+    const h = harness([event]);
+    t.after(ui.installAskRecords(h.ctx, h.remote));
+    h.calls[0].reply({ seq: 70, kind: 'direct', ...row }); await flush();
+    return h.node(event);
+  }
+  assert.equal(await nodeOf({ questions: [answered(), { ...answered(), id: 'two' }] }), null,
+    'all answered without ambiguity relies on the native reply bubble');
+  const cases = [
+    [{ questions: [answered({ state: 'skipped', selected: [] })] }, true, 'a skipped question keeps the record'],
+    [{ questions: [answered({ state: 'expired', selected: [] })] }, true, 'an expired question keeps the record'],
+    [{ questions: [] }, false, 'an empty verified row is rejected before the record card'],
+    [{ incomplete: true, questions: [answered()] }, true, 'an incomplete row keeps the record'],
+    [{ questions: [answered({ selected: [0], options: [{ label: 'A', description: 'first' }, { label: 'A', description: 'second' }] })] },
+      true, 'same labels with different descriptions keep the record'],
+    [{ questions: [answered({ selected: [0], options: [{ label: 'A', description: 'same' }, { label: 'A', description: 'same' }] })] },
+      false, 'same labels with the same description need no disambiguation card'],
+  ];
+  for (const [row, kept, message] of cases) assert.equal(!!(await nodeOf(row)), kept, message);
+});
+
 const hostTest = await hostTestFor('@deepseek-ai/cordis');
 hostTest('Cordis re-entry starts from the existing page and releases all subscriptions on withdrawal', async () => {
   const { Context } = await import('@deepseek-ai/cordis');
