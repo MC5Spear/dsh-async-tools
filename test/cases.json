@@ -1,7 +1,7 @@
 {
   "ask-client.test.mjs": "cd17ef08853f2f5c70eefa7951bdee92cc250bef96652144deee0167479e67c2",
-  "ask-notice-view.test.mjs": "47d76b32fefb7ecc0d456209e1c3776d1e0e15522357554cdb1d9723d9205617",
-  "ask-record-ui.test.mjs": "b318f97ddbc2b8cfed4517ecbedfcd34471c0a33cb4003cb1871dd3d46dc7a33",
+  "ask-notice-view.test.mjs": "6e59f2441a41d8d2ab4bab2f005688ab823849eff56e55b25f1ae73f081a19cb",
+  "ask-record-ui.test.mjs": "338255f6cd03e8aaa06a45476a31aa75af439b7126c7c318cbd400c0a89549e5",
   "ask-records.test.mjs": "55dad40a62f7743ebe4a22d09fc1142211439517ab3b5cee89e6e9e0b8098942",
   "ask-server.test.mjs": "933d769378dd64a2ac47d4b9845fce23739454ba85ed59f461bf2310d4e967e9",
   "baseline.test.mjs": "8a192bc2bbc0eae9303c4d424b01bd86d431cff9a6cfb2fa800acb9f1e3e2928",
