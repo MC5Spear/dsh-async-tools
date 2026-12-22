@@ -2,22 +2,22 @@
 
 [中文](<user-reference.md>) · [English home](<../README.en.md>)
 
-This guide covers `0.2.14-alpha.2+dsh.0.3.0`. Because this is an alpha preview, test it in an isolated instance and browse the [known issues (Chinese)](<issues.md>) first. Packages and settings from DSH 0.2.x are not compatible with this line.
+This guide covers `0.2.15-alpha.1+dsh.0.3.0`. This local candidate has not passed acceptance. Use it only in isolation. Read the [known issues (Chinese)](<issues.md>) before installing. Settings from DSH 0.2.x are not migrated.
 
 Jump to a topic:
 
 - [Installation and prerequisites](<#1-installation-identity-and-prerequisites>) · [First task and settings](<#2-first-use-and-settings>)
 - [Five core tools and `async_goal`](<#3-tool-arguments-and-results-for-the-five-tools>) · [Wait states, continuation, and recovery](<#4-wait-states-and-direct-delivery>)
 - [Model discovery and subagent delegation](<#5-model-catalogs-authorization-and-inheritance>) · [Async questions and silent failures](<#6-question-takeover-and-silent-failures>)
-- [Goal continuation](<#resume-a-paused-goal>) · [Guidance and tools](<#guidance-and-tools>)
+- [Goal continuation](<#resume-a-paused-goal>) · [Token optimization for lightweight models](<#token-optimization-for-lightweight-models>)
 - [Custom presets and file config](<#7-advanced-composition>) · [Disable, uninstall, and bug reports](<#8-disable-recover-and-report-problems>)
 
 ## 1. Installation identity and prerequisites
 
 | Item | Requirement |
 | --- | --- |
-| Plugin version | `0.2.14-alpha.2+dsh.0.3.0` (branch `adapt/dsh-0.3.0-alpha`) |
-| Supported DSH versions | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4` (same archive; later RCs and final `0.3.0` are not included) |
+| Plugin version | `0.2.15-alpha.1+dsh.0.3.0` (local candidate, not pushed) |
+| DSH versions allowed to load the plugin | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4` (same archive; later RCs and final `0.3.0` are not included) |
 | Node.js | `^24.22.3 \|\| >=26.13.1` (Node 25 is not supported) |
 
 ### Prerequisites for reusing host dependencies
@@ -30,14 +30,18 @@ The plugin reuses dependencies already shipped with DSH (such as `@deepseek-ai/s
 
 A few boundaries to keep in mind before relying on this alpha:
 
-- **Platform coverage:** Live host testing across all four RCs ran on Windows. Linux command execution and one-time escalation have not yet been tested on a real machine; macOS and remote environments are outside the tested scope.
+- **Platform coverage:** All four RCs were installed and updated on Windows. Running and stopping commands and requesting one-time permission on Linux remain unverified. macOS and remote execution are outside the tested scope.
+- **Shared sessions:** Do not enable shared question controls for people with different permissions on this build. A rejected timer request could include question text from another session if its batch identifier is already known.
+- **Async questions:** On a single-choice or text-only question, there is no separate control to deselect a custom answer while keeping the text. On the last question, **Skip** can also send earlier drafts. [Review your choices before submitting or skipping](<#answer-navigate-and-skip>).
 - **Save important outputs early:** If a call is cancelled or output is truncated, the plugin keeps a temporary [recovery copy](<#a-tool-result-may-not-have-arrived-request-a-recovery-copy>) (up to 30 minutes), which does not survive restarts, uninstalls, or session cleanup.
 - **Continue reading instead of rerunning:** If a background command finished with truncated output or a read error, follow up with the original `job_id` or check the session transcript instead of rerunning commands with side effects.
 - See [known issues (Chinese)](<issues.md>) for the full status list.
 
 ### Install, pin a source, and check the version
 
-Open **Plugins** → **Add plugin**, paste one of the GitHub addresses below into **Package name or address**, click **Install**, then **Enable now**:
+**Use a local archive for this candidate.** Open **Plugins** → **Add plugin**, paste the absolute `.tgz` path into **Package name or address**, click **Install**, then **Enable now**. If you have this candidate’s source, run `npm pack --ignore-scripts` at its root to build the archive. See [CLI installation](<../README.en.md#install-and-enable>) for the command-line alternative.
+
+**These GitHub sources install published builds, not this local candidate.** Enter an address in place of the local path, then use the documentation for the version shown at the top of the plugin details.
 
 - **Latest alpha:**
   ```text
@@ -60,12 +64,14 @@ dsh plugin --profile web add github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f
 
 To pin a different build, copy its 40-character commit ID from the [branch commit history](<https://github.com/MC5Spear/dsh-async-tools/commits/adapt/dsh-0.3.0-alpha>) and put it after `#`.
 
-**Local `.tgz` archive:** Enter the absolute path to the `.tgz` file in **Package name or address**, or pass the quoted path in the CLI command. To build an archive yourself, check out the commit and run `npm pack --ignore-scripts`.
-
 ### Update the plugin on this line
 
-- **GitHub installs** do not auto-update with the branch. Note your current version and address in the plugin’s source details; if DSH says it’s already installed, finish active tasks and [uninstall the old build](<#8-disable-recover-and-report-problems>), then install the new one.
-- **Local `.tgz` archives:** Back up your profile config, finish active tasks, and stop the isolated instance, then run the command below against the same `DSH_HOME` and profile (if upgrading from `0.2.13-alpha.3`, update the plugin on `rc.1`/`rc.2` before upgrading DSH):
+**Review tools you turned off before updating.** The plugin no longer hides scheduling, workflow, plugin management, marketplace or Cordis tools based on per-preset `tools` entries. Check your preset and DSH permissions first if you need to restrict access. Saved guidance choices carry over; see [Token optimization for lightweight models](<#token-optimization-for-lightweight-models>).
+
+**Before either type of update**, finish active tasks, save important results and drafts, note the installed version and source, and keep the old archive or pinned commit. Back up any `cordis.patch.yml` files in the current profile and shared DSH user configuration. To roll back, reinstall the old build in the same profile and restore the matching settings without overwriting later changes for other profiles. Check whether the old tool restrictions apply again.
+
+- **GitHub installs** do not auto-update with the branch. If DSH says the plugin is already installed, [uninstall the old build](<#8-disable-recover-and-report-problems>), then install the new one.
+- **Local `.tgz` archives:** Stop the isolated instance, then run the command below with the same `DSH_HOME` and profile. Replace `web` with your profile name if different. If upgrading from `0.2.13-alpha.3`, update the plugin on `rc.1`/`rc.2` before upgrading DSH.
 
   ```powershell
   dsh plugin --profile web add --ignore-scripts --save-exact "<absolute path to the new archive>"
@@ -124,26 +130,30 @@ The short command returns `SHORT_OK` immediately. The long command returns a `jo
 
 1. Open the plugin in **Plugins** and scroll to **Async tool settings**.
 2. Click any group heading to expand or collapse it, and click **?** for inline help.
-3. Click **Save** at the bottom. If validation flags a field, use **Go to first error** to jump straight to it.
-4. Once **Settings saved** appears, changes apply to subsequent actions without restarting DSH.
+3. After editing, use the bar at the bottom of the settings area. Click **Save** to apply changes or **Discard** to undo unsaved edits. If a value is invalid, use **Go to first error** to check the field.
+4. Check that the pending indicator clears and reopen settings to verify the saved value. Ordinary changes don’t require restarting DSH. If the bar hides a preset name, scroll until you can see the name and its options together.
+
+If the page says you can only view settings, don’t keep trying to save even if the bar asks you to fix them. Check the reason beside the field. A launch configuration may control the value; ask the instance administrator if you can’t change it.
 
 Settings merge in descending priority: **user overrides** (shared DSH user config takes precedence over the current profile) → composition defaults → factory defaults. Click **Clear custom value** beside a field (or empty a customized input) and save to return to its inherited value.
 
 Writes go only through DSH’s local loopback address. If a launch patch fixes a value or settings span multiple files, see [Settings stored in multiple files](<#settings-stored-in-multiple-files>).
 
-### 2.1 All 22 settings shown in the interface
+### 2.1 Settings and configuration keys
 
-The settings page has eight groups: **Presets**, **Pending questions**, **Commands and waits**, **What the agent receives**, **Guidance and tools**, **Goal continuation**, **Advanced settings**, and **Language**. All 22 keys are listed below for reference:
+**Commands and waits** and **Language** start collapsed. **Enter waits and extensions in seconds**, including fractions. Saving multiplies by 1,000 and rounds to whole milliseconds, so `12.5` seconds becomes `12500`. Readouts show up to two decimal places, or **Less than 0.01 s** for smaller positive values. Only the subagent status check interval under **Advanced settings** still takes milliseconds.
+
+The table lists **file values** and ranges. The `yield_ms` and `wait_ms` tool arguments still take milliseconds. The legacy `defaultWaitMs` key is not an editable field.
 
 | # | Group | Key | Chinese label | English label | Default | Type | Saved range & unit | When it applies |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Commands and waits | `defaultYieldMs` | 默认首次等待（毫秒） | Default first wait (ms) | `20000` | number | 1–2147483647, ms | First-wait budget when `async_run`/`async_workflow` omits `yield_ms` |
-| 2 | Commands and waits | `minYieldMs` | 首次等待下限（毫秒） | Minimum first wait (ms) | `20000` | number | Same | First-wait floor; requires `minYieldMs ≤ defaultYieldMs ≤ maxYieldMs` |
-| 3 | Commands and waits | `maxYieldMs` | 首次等待上限（毫秒） | Maximum first wait (ms) | `600000` | number | Same | First-wait ceiling; paired with #1 and #2 |
-| 4 | Commands and waits | `defaultWaitMs` | 等待示例中的时长（毫秒） | Duration shown in wait examples (ms) | `30000` | number | Same | Updates `async_wait` examples only (`wait_ms` stays required); requires `minWaitMs ≤ defaultWaitMs ≤ maxWaitMs` |
-| 5 | Commands and waits | `minWaitMs` | 单次等待下限（毫秒） | Minimum wait per call (ms) | `20000` | number | Same | Positive `async_wait` floor; `wait_ms=0` is not clamped up |
-| 6 | Commands and waits | `maxWaitMs` | 单次等待上限（毫秒） | Maximum wait per call (ms) | `600000` | number | Same | Positive wait ceiling; `pollIntervalMs` cannot exceed it |
-| 7 | Commands and waits | `pollIntervalMs` | 子代理状态检查间隔（毫秒） | Subagent status check interval (ms) | `500` | number | Same | Fallback status check interval, requires `pollIntervalMs ≤ maxWaitMs` (suspended checks are at least 50 ms apart) |
+| 1 | Commands and waits | `defaultYieldMs` | 默认首次等待（秒） | Default first wait (s) | `20000` | number | 1–2147483647 ms | 20 seconds when `async_run` or `async_workflow` omits `yield_ms` |
+| 2 | Commands and waits | `minYieldMs` | 首次等待下限（秒） | Minimum first wait (s) | `20000` | number | Same | 20 seconds by default; earlier completion returns immediately |
+| 3 | Commands and waits | `maxYieldMs` | 首次等待上限（秒） | Maximum first wait (s) | `600000` | number | Same | 600 seconds by default; unfinished jobs continue running |
+| 4 | Compatibility only | `defaultWaitMs` | — | — | `30000` | number | Same | Examples use this value within the current limits. `wait_ms` is still required |
+| 5 | Commands and waits | `minWaitMs` | 单次等待下限（秒） | Minimum wait per call (s) | `20000` | number | Same | 20 seconds by default; `wait_ms=0` is unaffected |
+| 6 | Commands and waits | `maxWaitMs` | 单次等待上限（秒） | Maximum wait per call (s) | `600000` | number | Same | 600 seconds by default |
+| 7 | Advanced settings | `pollIntervalMs` | 子代理状态检查间隔（毫秒） | Subagent status check interval (ms) | `500` | number | Same | Fallback checks during a wait are at least 50 ms apart |
 | 8 | What the agent receives | `maxResultChars` | 结果字符上限 | Result character limit | `12000` | integer | 1–1000000 (`String.length`) | Shared character budget per result batch (up to 10 entries), see section 4 |
 | 9 | What the agent receives | `workflowProgressLog` | 向 Agent 发送工作流进度 | Send workflow progress to the agent | `false` | boolean | `true` / `false` | Include stage progress in background workflow results; UI records stay intact |
 | 10 | What the agent receives | `fullCommandEcho` | 向 Agent 附上命令和脚本原文 | Attach the original command or script for the agent | `false` | boolean | `true` / `false` | Attach command/script text to background results (leave off for sensitive args) |
@@ -152,15 +162,15 @@ The settings page has eight groups: **Presets**, **Pending questions**, **Comman
 | 13 | Advanced settings | `silentFailureGuard` | 提醒检查没有输出的命令 | Warn when a command may not have run | `false` | boolean | `true` / `false` | Checked presets only; empty-output diagnostics and warning, see section 6 |
 | 14 | Language | `uiLang` | 插件界面语言 | Plugin interface language | `auto` | enum | `auto` / `zh` / `en` | Settings page, question panel, and other plugin UI (`auto` follows DSH) |
 | 15 | Language | `agentLang` | 发给 Agent 的提示语言 | Language for agent instructions | `en` | enum | `en` / `zh` | Tool descriptions, parameter help, errors, and optional guidance; independent of `uiLang` |
-| 16 | Presets | `boundPresets` | 适用预设 | Presets | `dsh-async`, `dsh-async-create` | string[] | Unique nonempty preset IDs (may be empty) | Selects which presets receive async rules, diagnostics, async questions, and Guidance and tools |
+| 16 | Presets | `boundPresets` | 适用预设 | Presets | `dsh-async`, `dsh-async-create` | string[] | Unique nonempty preset IDs (may be empty) | Selects presets for async instructions, diagnostics, async questions and lightweight-model guidance |
 | 17 | Pending questions | `askTakeover` | 启用异步提问 | Enable async questions | `false` | boolean | `true` / `false` | Checked presets’ root-agent ordinary questions only; approvals/plan reviews stay with DSH |
-| 18 | Pending questions › Time limits and extensions | `askTimeoutMs` | 初始等待时间（毫秒） | Initial wait for answers (ms) | `180000` | number | 10000–600000, ms | Initial deadline for new question batches |
-| 19 | Pending questions › Time limits and extensions | `askExtendMs` | 每次手动加时（毫秒） | Time added per manual extension (ms) | `180000` | number | 1–2147483647, ms | Added to all active batches in the session on each manual extend |
-| 20 | Pending questions › Time limits and extensions | `askAutoExtendMs` | 作答时自动加时（毫秒） | Time added when you start answering (ms) | `180000` | number | 1–2147483647, ms | Added once per batch when you first start answering, see section 6 |
+| 18 | Pending questions › Time limits and extensions | `askTimeoutMs` | 初始等待时间（秒） | Initial wait for answers (s) | `180000` | number | 10000–600000 ms | 180 seconds by default. Enter 10–600 seconds for new batches |
+| 19 | Pending questions › Time limits and extensions | `askExtendMs` | 每次手动加时（秒） | Time added per manual extension (s) | `180000` | number | 1–2147483647 ms | Adds 180 seconds by default to each running timer in this session |
+| 20 | Pending questions › Time limits and extensions | `askAutoExtendMs` | 作答时自动加时（秒） | Time added when you start answering (s) | `180000` | number | 1–2147483647 ms | Up to once per batch, 180 seconds by default. See section 6 |
 | 21 | Goal continuation | `agentManageGoal` | 允许 Agent 继续已暂停的目标 | Let the agent resume a paused goal | `false` | boolean | `true` / `false` | Lets top-level agent resume a paused goal (including user-paused); independent of **Presets** |
-| 22 | Guidance and tools | `guidanceAndTools` | 总开关「应用所选设置」 | Apply selected settings | Off; no guidance or disabled tools | object | Boolean master switch + per-preset choices | Applies per-preset guidance and tool disabling for checked presets on the next step |
+| 22 | Token optimization for lightweight models | `guidanceAndTools` | 关闭／全部开启／按预设自定义 | Off / On for all / Per preset | `mode: off` | object | `off` / `all` / `perPreset` and individual choices | Applies to checked presets starting with the agent’s next step |
 
-Note: 1000 ms = 1 second. Call-level wait arguments clamp to the active min/max bounds. Saved settings must satisfy `minYieldMs ≤ defaultYieldMs ≤ maxYieldMs`, `minWaitMs ≤ defaultWaitMs ≤ maxWaitMs`, and `pollIntervalMs ≤ maxWaitMs`.
+Requests outside the configured range use the nearest limit. Keep `minYieldMs ≤ defaultYieldMs ≤ maxYieldMs`, `minWaitMs ≤ maxWaitMs`, and `pollIntervalMs ≤ maxWaitMs`. Compare the last two in the same unit: a maximum wait of `1` second allows a status check interval of at most `1000` milliseconds.
 
 ### Applicable presets: the list and feature switches
 
@@ -171,7 +181,7 @@ Note: 1000 ms = 1 second. Call-level wait arguments clamp to the active min/max 
 | Async operating instructions (system prompt) | Preset is checked |
 | Silent-command-failure diagnostics | Preset is checked and **Warn when a command may not have run** is on |
 | Async question panel | Preset is checked and **Enable async questions** is on |
-| Guidance and tools | Preset is checked and **Apply selected settings** is on |
+| Token optimization for lightweight models | Preset is checked and the chosen mode enables applicable guidance for it |
 
 Checking a preset does not install tools—[mount the tools](<#7-advanced-composition>) first on custom presets. Clearing all presets and saving returns new questions to DSH without stopping running jobs or removing open questions in the panel. Goal continuation is independent of this list.
 
@@ -188,17 +198,25 @@ After a DSH crash or model quota reset, an agent may resume running while its go
 
 If a goal stayed paused, check its status and remaining rounds in the goal bar, and confirm the setting doesn’t show **Current: Unknown** (config error or disconnect). Switching back to the default model or re-enabling the package does not require resaving the switch.
 
-### Guidance and tools
+### Token optimization for lightweight models
 
-Check presets under **Presets**, then turn on **Apply selected settings** under **Guidance and tools** and edit each preset before saving together (master switch is off by default):
+These instructions can help lightweight models avoid reading the same file repeatedly or making separate calls for independent work. They may hinder stronger models. The text draws on [dsh-flash-presets](<https://github.com/LarryE135/dsh-flash-presets>). For the full feature set, including earlier context compression, install that project directly.
 
-- **Agent guidance:** Pick guidelines to inject and preview their `agentLang` wording. If both general and PTC call-grouping guidelines are checked, direct mode sends only the general line and PTC sends only the PTC line; if only the general line is checked, both modes send it.
-- **Disable rarely used tools:** Checking an entry removes that tool from the preset’s available tool list (scheduling tools offer **Don’t disable any**, **Keep queries only**, or **Disable all**). This trims tool lists rather than acting as access control—it won’t disable plugins or interrupt running tasks.
-- **Timing and reset:** Changes apply on the agent’s next step in the session. Turning off the master switch or unchecking a preset keeps your saved choices while lifting guidance and restrictions on the next step. Use **Clear guidance and tool settings for all presets** to wipe choices across all presets.
+Select your presets under **Presets** and save them first. Then choose a mode:
+
+- **Off** (default): Add no optional guidance. Saved per-preset choices are kept.
+- **On for all**: For every checked preset, apply whichever of the 16 guidelines fit the current step. Expand **View all 16 guidelines** to read them.
+- **Per preset**: Choose **Off**, **All on**, or **Custom** for each row. Choose **Custom** to select individual guidelines and **Text** to preview the wording. For example, choose **All on** for a preset you use with a lightweight model and leave others off.
+
+Click **Save**. Changes apply on the agent’s next step in existing sessions. An enabled legacy configuration maps to **Per preset**; a disabled one stays off. Unchecking a preset stops its guidance but keeps the choices for later. To remove choices across all presets, click **Clear custom token optimization settings**, confirm, and save.
+
+Guidance uses `agentLang`. Instructions that require a tool are omitted when that tool is unavailable. With both call-grouping guidelines selected, direct calls get only the general wording and programmatic tool calling (PTC) gets only the PTC wording. If only the general guideline is selected, both modes can use it.
 
 ### Settings warnings and recovery
 
-Configuration errors are handled per field: invalid values fall back to defaults at startup or keep their last valid value at runtime while valid fields still apply (an invalid goal switch never reuses a prior enabled value). Fix the flagged field and save again.
+When the plugin detects an invalid value, it uses the default at startup or the last valid value at runtime. Other valid settings still apply. An invalid goal switch never reuses a previously enabled value. **defaultWaitMs (internal compatibility only)** refers to an invalid wait example from an older configuration, not the maximum wait. Check the source, clear the invalid override in the repair section and save.
+
+If you edited a file, check that the minimum wait does not exceed the maximum. The service may miss this conflict. If **Go to first error** fails to locate an invalid preset mode, inspect **Per preset** and double-check the global mode before saving.
 
 If a config file contains multiple `async-tools-host` entries, clearing one value may reveal an earlier entry; check the effective value before clearing again. For cross-file limits, see [Settings stored in multiple files](<#settings-stored-in-multiple-files>).
 
@@ -282,12 +300,15 @@ Scripts coordinate subagents without filesystem, network, timer, or Node.js APIs
 | `phase(title)` | Marks current stage (matching `meta.phases` `title`) |
 | `log(message)` | Logs progress (included in background results only when `workflowProgressLog` is on) |
 
-For structured output, pass an object-rooted JSON Schema in `opts.schema` (`type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `oneOf`, plus `description`/`title`/`default`/`examples`); the child must submit via `structured_output`. Example:
+For structured output, pass an object-rooted JSON Schema in `opts.schema` (`type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `oneOf`, plus `description`/`title`/`default`/`examples`); the child must submit via `structured_output`. The example keeps a `null` for an ordinary failure so results stay in the order of `args.items`. Structured workflow results have not been verified with a live model on this candidate.
 
 ```javascript
-const results = await pipeline(args.items,
-  async (_, item) => agent(`Review this item: ${item}`, { label: 'Review item' }));
-return results.filter(value => value !== null);
+const schema = {
+  type: 'object', properties: { summary: { type: 'string' } },
+  required: ['summary'], additionalProperties: false
+};
+return await pipeline(args.items,
+  async (_, item) => agent(`Summarize this item: ${item}`, { label: 'Summarize item', schema }));
 ```
 
 Missing `return` fails at runtime (use `return null` for an empty result). Hook misuse, unknown options, unsupported schemas, or exceeding total limits stops the script; after a concurrency failure, inspect started tasks before retrying.
@@ -298,7 +319,7 @@ Read-only browser and search for DSH’s subagent model catalog and per-tool sel
 
 | Argument | Type | Required / default | Notes |
 | --- | --- | --- | --- |
-| `provider` | string | Optional | Exact provider ID; omit to list providers or search across all |
+| `provider` | string | Optional | An exact ID reads only that provider’s model catalog. Omit to list providers or search across all |
 | `model` | string | Optional | Requires `provider`; returns exact details and reasoning efforts (omit `query`) |
 | `query` | string | Optional | Case-insensitive match across IDs and names |
 | `target_tool` | string | Optional | Creation tool to check (e.g. `async_agent`); optional if only one is recognizable |
@@ -310,7 +331,7 @@ async_list_subagent_models(query="coding", target_tool="async_agent", page_size=
 async_list_subagent_models(provider="<exact ID>", model="<exact ID>", target_tool="async_agent")
 ```
 
-Inspect each entry’s `verdict` (`allowed`, `notAllowed`, `unconfirmed`), `basis`, and `complete` (`failed_providers` lists providers that failed to load). Allowlisted IDs missing from the catalog can still be queried directly.
+Check each model’s `verdict` (`allowed`, `notAllowed`, or `unconfirmed`). The query’s `basis` explains the decision. If `complete` is `false`, `failed_providers` lists providers that failed to load. Allowlisted IDs missing from the catalog can still be queried directly.
 
 ### 3.6 async_goal
 
@@ -346,7 +367,7 @@ Open the background tasks list at the top of the session, expand the job, click 
 
 ### Normal results arrive directly
 
-Outputs arrive directly in the initial return, an `async_wait` return, or a completion message—no separate retrieval tool is needed. Normal output is delivered once, so save important results early. On a read error, recheck the same `job_id` or inspect the session log instead of rerunning commands with side effects.
+Use the session’s top bar to check running jobs and subagents. Output arrives with the initial call, an `async_wait` result or a completion message. No separate retrieval tool is needed. Completion cards show job status and ID in the interface language; task descriptions and command output stay as written. **If one card lists several jobs, don’t infer which output belongs to which job from the order alone.** Check the original call and `job_id`. Normal output is delivered once, so save important results early. On a read error, recheck the same ID instead of rerunning a command with side effects.
 
 ### Shortened output or deferred entries: continue reading
 
@@ -408,32 +429,38 @@ See [child defaults and selectable presets](<#child-defaults-and-selectable-pres
 
 ### Enable the panel and find questions
 
-By default DSH handles questions. Check your preset under **Presets**, enable **Enable async questions**, and save to handle root-agent ordinary questions above the session’s message box. Subagent questions, plan reviews, approvals, Computer Use first-use notices (`0.3.0-rc.3`/`rc.4`), and third-party host-timed requests stay on DSH’s native controls.
+DSH handles questions by default. Select a preset under **Presets**, turn on **Enable async questions**, and save. The main agent’s ordinary questions will appear above the message box in the session where they were asked. Subagent questions, plan reviews, approvals, Computer Use first-use notices (`0.3.0-rc.3`/`rc.4`), and third-party host-timed requests stay on DSH’s native controls.
 
-- Click **Questions** above the message box to expand or collapse; collapsing keeps the countdown running and never submits answers.
-- You can keep typing and queueing chat messages while questions are open; queued messages go to the next turn and won’t submit or extend questions.
+- Click **Questions** above the message box to expand the panel and **Collapse question panel** to hide it. Collapsing neither pauses the timer nor submits answers.
+- You can keep typing and queueing messages for the next turn without submitting or extending questions. Switching questions or collapsing the panel keeps your drafts. After reloading the same tab, check the restored choices and text before acting.
 - If a native approval temporarily hides the message box, check the session again once the approval closes.
-- **Stop current turn** cancels the active question batch without stopping background jobs.
+- Normally, use the stop icon next to the message box. If a draft hides it and **Stop current turn** appears in the panel, click once to read the consequences and again to confirm. This cancels the waiting batch without stopping background jobs.
 
-### Answer or ignore
+### Answer, navigate and skip
 
-- **Single/multiple choice & custom answers:** Single-choice picks one option or a custom answer; multiple-choice can combine options with an independent custom answer. Nothing starts preselected, including recommended items.
-- **Typing & submitting:** Clicking the custom field or typing nonblank text selects it automatically; Enter adds a newline and the button submits. Submission pauses during IME composition—confirm your text and click Submit again. Click **Skip** to leave a question unanswered.
-- **Checking records:** DSH’s native summary counts received answers only. When questions were skipped or timed out, expand this plugin’s **Question record** in the same step to verify the full batch. Keep a local backup before submitting very long answers in case DSH stores only a preview.
+The panel shows one question at a time. Use the arrows beside the question number to move back and forth. **Review earlier drafts before clicking Skip on the last question.** If every other question has an answer or a skip marked, this button sends the entire batch without a separate **Submit** click.
+
+1. **Single choice:** Clicking an option advances to the next question. Recommended options aren’t preselected. Use the left arrow to change a previous choice.
+2. **Multiple choice or custom text:** Select several options, type a separate answer in **Type your answer**, or do both. Clicking the text field selects the custom answer. Enter inserts a line break. Finish composing your text before clicking **Next**. To exclude custom text on a multiple-choice question, clear its check mark instead of just deleting the text.
+3. **Submit:** On the last question, click **Submit** to send the batch. For a single question, **Submit** sends your answer and **Skip** immediately declines to answer. On earlier questions, **Skip** marks a draft decision. Go back and edit the answer to undo it.
+4. **Check the result:** For complete, on-time answers with distinct options, look at the reply bubble. For skips, timeouts or duplicate labels, expand **Question record** to check the status, option numbers and descriptions when the wait ended. Later answers don’t rewrite that record. Look for the subsequent **Late answer** or **Skipped after time ran out** notice. Save very long answers separately before submitting; DSH may retain only a preview.
 
 ### Deadlines, extensions, and late answers
 
-- Questions asked together share one deadline (180 seconds by default). When time runs out, only submitted answers return; skips and timeouts are reported separately and never count as permission.
-- **Manual extension:** Click **Extend wait** to add 180 seconds (default) to all batches currently waiting in that session.
-- **Automatic extension:** Each batch gets one automatic 180-second extension the first time you interact with an answer control or start typing; manual extensions don’t consume this chance.
-- **Late answers:** Expired questions remain available under **Can still answer**; answering or skipping sends a **Late answer** or **Skipped after time ran out** notice to the original session (waking an idle session). Old expired records over 24 hours past deadline are cleared when a new batch arrives; restarts, disabling, or uninstalling also clears them—just reply directly in the session if still needed.
+Questions asked together share a timer (180 seconds by default). Drafts and navigation aren’t submissions. Only submitted answers are returned at the deadline. Skips and timeouts are reported separately and never grant permission.
+
+- **Pause:** **Paused · waiting for answer** means this batch’s countdown has stopped. You can answer or click **Resume**. Pausing doesn’t extend the outer program’s deadline or prevent cancellation. Don’t leave the timer paused if you expect the agent to move on while you’re away.
+- **Extend:** The time button adds three minutes by default to each running timer in that session. You can extend repeatedly. Paused and expired batches are unaffected.
+- **Automatic extension:** The first focus, selection or edit adds time once per batch (180 seconds by default), unless you already extended manually or paused. Focusing or typing never pauses the timer.
+- **Late answers:** Expand **Can still answer** to answer or skip. The original session gets a notice that can wake an idle agent; the original wait does not resume. This build requires a decision on all remaining questions in that batch. If you haven’t decided on the others, send the answer you know in chat rather than marking the others skipped.
+- A new batch clears unresolved questions that expired more than 24 hours ago. Restarting, disabling or uninstalling also clears temporary questions. You can still reply in the original session.
 - **Timed PTC programs:** Extending a question does not extend an outer PTC script’s time limit. Ask for distinct option labels if a script branches immediately on the answer.
 
 ### Missing acknowledgement or failed submission
 
-- “Submitted” confirms acceptance of one question; verify whole-batch delivery in the session’s question record or late-answer notice.
+- **Answer submitted** confirms acceptance of one answer only. A blank selected custom answer on a multiple-choice question can still leave the button enabled. That answer will be rejected, but others may already have been accepted. Check each result and correct only pending questions. Verify the reply or late-answer notice in the original session.
 - **On disconnect or unconfirmed actions**, keep your draft and don’t click repeatedly. After reconnecting or reloading the same tab, the panel checks the previous action read-only without auto-resending; retry only if confirmed unsent.
-- If a question leaves the panel, read-only **Answer draft** / **Unsubmitted answer draft** lets you copy text into a normal reply or delete the draft.
+- If the question disappears, **Answer draft** shows what you selected and typed. It may already have been sent. Don’t resend it just because it’s visible. Only **Unsubmitted answer draft** confirms it wasn’t submitted. You can copy that text into the original session if still needed, then click **Delete draft** and confirm.
 - Whole-batch rejection usually means `questions` wasn’t an array or one question had duplicate options with identical labels and descriptions.
 
 ### A command should have produced output, but did not
@@ -510,7 +537,7 @@ agentOptions:
 
 ### Development links
 
-Check out the matching commit on `adapt/dsh-0.3.0-alpha` and link it only in a dedicated test instance—never point a daily instance at an actively edited tree.
+For a published build, check out its commit on `adapt/dsh-0.3.0-alpha`. For this local candidate, use the source provided with the archive. Use development links only in a dedicated test instance. Never point your daily instance at a working tree under active editing.
 
 ## 8. Disable, recover, and report problems
 

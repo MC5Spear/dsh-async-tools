@@ -4,38 +4,32 @@
 
 让 DSH 的 Agent 在后台运行长命令和子代理，不必一直干等结果。任务运行时，Agent 可以先处理其他工作，你也可以随时插话，完成后结果会自动送回原会话。
 
-| 插件版本 | 适用 DSH 版本 | Node.js 要求 |
+| 插件版本 | 允许安装的 DSH 版本 | Node.js 要求 |
 | --- | --- | --- |
-| `0.2.14-alpha.2+dsh.0.3.0` | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4` | `24.22.3+` 或 `26.13.1+` |
+| `0.2.15-alpha.1+dsh.0.3.0` | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4` | Node 24 从 `24.22.3` 起，或 `26.13.1` 及以上 |
+
+**这是未通过验收的本地候选版，尚未推送到 GitHub。** 仅供隔离验证。启用异步提问后，在最后一题点「跳过」可能一并发出前面几题的草稿。请先看[已知问题](<docs/issues.md>)。
+
+从本线旧版更新时，原先在插件里关闭的工具将重新按预设和 DSH 权限提供。更新前请[保存任务结果并备份设置](<docs/user-reference.md#更新本线的插件包>)。
 
 ## 安装与启用
 
-### 在 DSH 界面安装
+请使用本版的 `.tgz` 安装包。如果拿到的是本版源码，在源码根目录运行 `npm pack --ignore-scripts` 生成安装包。两种安装方法任选一种：
 
-打开「插件」→「添加插件」，把下面任一地址粘贴到「包名或地址」，点「安装」后点「立即启用」：
-
-- **最新 0.3.0 alpha 版**：
-  ```text
-  github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
-  ```
-- **固定 `0.2.14-alpha.2` 版本**：
-  ```text
-  github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f48afce4019498a0a6df55
-  ```
-
-### 用命令行安装
-
-以 `web` 配置方案为例，任选一条执行：
+- **界面**：打开「插件」→「添加插件」，在「包名或地址」中填安装包的绝对路径，点「安装」后点「立即启用」。
+- **命令行**：以 `web` 配置方案为例，将下方引号内的路径换成实际路径。
 
 ```powershell
-# 最新 alpha 版
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
-
-# 固定 0.2.14-alpha.2 版本
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f48afce4019498a0a6df55
+dsh plugin --profile web add --ignore-scripts --save-exact "<安装包绝对路径>"
 ```
 
-安装完成后，在插件详情确认「异步工具」已启用且能看到「异步工具设置」。如果 DSH 弹出安装脚本授权提示，请先查看[安装脚本授权排查](<docs/user-reference.md#安装脚本授权排查>)。
+在插件详情页顶端核对完整版本号，确认「异步工具」已启用且能看到「异步工具设置」。如果 DSH 弹出安装脚本授权提示，请先查看[安装脚本授权排查](<docs/user-reference.md#安装脚本授权排查>)。
+
+如需安装**已公开的 alpha 版**而非本地候选，可在「包名或地址」中填入以下来源，再按[实际版本核对安装结果](<docs/user-reference.md#安装固定来源与版本核对>)：
+
+```text
+github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+```
 
 ## 快速上手
 
@@ -55,15 +49,15 @@ dsh plugin --profile web add github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f
 | `async_workflow` | 用 JavaScript 编排多个并行或分阶段子代理任务 |
 | `async_list_subagent_models` | 查询子代理可用的模型供应商、模型与推理强度 |
 
-需要停止运行中的作业时，在会话顶部的后台任务列表展开对应作业，点击停止图标并确认即可。
+在会话顶部的后台任务列表里可以查看进度，展开作业后点停止图标并确认即可停止。完成卡片按界面语言显示状态和作业编号，命令输出保留原文。
 
 ## 常用可选功能
 
-在「异步工具设置」中按需调整后点「保存」生效：
+在「异步工具设置」中修改后，用底部操作条保存或放弃。等待与加时按秒填写；「高级设置」中的子代理状态检查间隔仍用毫秒。
 
 - **[异步提问](<docs/user-reference.md#开启并找到问题>)**：为「适用预设」中勾选的预设接管主 Agent 提问。问题出现在输入框上方，不打断你写消息，超时后 Agent 可继续工作，你之后仍可补答。
 - **[目标继续](<docs/user-reference.md#继续已暂停的目标>)**：默认关闭。开启后，原会话再次运行时 Agent 可自动继续「已暂停」的目标（包括你手动暂停的目标），适合无人值守的长任务。
-- **[工作指引与工具](<docs/user-reference.md#工作指引与工具>)**：按预设添加精简工作指引，或关闭不常用的工具。
+- **[轻量模型 Token 消耗优化](<docs/user-reference.md#轻量模型-token-消耗优化>)**：为勾选的预设添加精简工作指引，帮助轻量模型减少重复操作。默认关闭，强模型不一定受益。
 
 更多用法：[更新插件](<docs/user-reference.md#更新本线的插件包>) · [停用与卸载](<docs/user-reference.md#8-停用恢复与报障>) · [源码与更新日志](<https://github.com/MC5Spear/dsh-async-tools/tree/adapt/dsh-0.3.0-alpha>)
 

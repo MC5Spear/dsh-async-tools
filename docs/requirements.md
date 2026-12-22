@@ -841,6 +841,7 @@ DSH 异常退出或模型额度耗尽后，Agent 即使再次被唤醒，原目�
 - 已暂存清除时，原位置改为「撤销清除」／“Undo clear”。可访问名称按本项名称区分；涉及 Token 优化整组时用「撤销清除 Token 优化的自定义设置」／“Undo clearing custom token optimization settings”。撤销不影响其他修改。
 - 已暂存改值，但对应控件已不可编辑时，按项提供「撤销修改」／“Undo change”。可访问名称为「撤销对『{名称}』的修改」／“Undo the change to “{名称}””。涉及预设时，名称须区分预设和设置项。撤销这一项不改变其他修改或预设的勾选状态。
 - 没有自定义值且留空未产生修改：「此项没有自定义值，留空不会保存修改。」／“This setting has no custom value, so leaving it blank saves no change.”
+- 仅在按 5.1 提示修复无效的旧配置 `defaultWaitMs` 时，名称用「旧版等待示例时长」／“Legacy wait example duration”。配置项详情保留键名 `defaultWaitMs`。这不是新的时长输入项，正常设置仍按 5.2 显示。
 - 整个设置对象损坏时用「整份设置」／“All settings”。可展开的诊断用「查看原因」／“See why”，可访问名称为`查看「{名称}」需要修正的原因`／`See why “{名称}” needs fixing`。原值或生效值过长时分别用「查看完整原值」／“View the full saved value”、「查看完整生效值」／“View the full current value”。
 - 单个预设的指引格式不合法：「工作指引应按项填写 true 或 false，也可以填写指引 ID 列表。」／“Set each guidance item to true or false, or supply a list of guidance IDs.” 列表含重复项：「同一条工作指引只能选一次。」／“Select each guidance item only once.” 预设键确为空时用「预设 ID 不能为空。」／“A preset ID can’t be empty.”
 - 编辑期间保存位置改变，剩余修改需要用户重新核对时，在保存前显示「保存位置已改为{位置}。请核对这些修改是否适用于新位置。」／“The save location changed to {位置}. Check that these edits belong there.” 可能影响其他方案时，另附上表对应的范围说明。用户确认这些修改适用于新位置的操作用「按新位置核对修改」／“Review edits for the new location”。核对时不写入，仍须点「保存」才提交。
