@@ -1129,7 +1129,7 @@ test('untargeted waits do not treat a child state change as a message while anot
 
 test('host denial has one retry instruction and runner failure has none, even if the stream resembles denial', async () => {
   const { processOutcome } = await import('../lib/jobs-common.js')
-  const { text } = await import('../lib/text.js')
+  const { namedText } = await import('../lib/text.js')
   for (const runnerFailed of [true, false]) {
     const { agent, jobs, settle, shared, settings, ctx } = await setup(100)
     agent.ctx = {}
@@ -1142,7 +1142,7 @@ test('host denial has one retry instruction and runner failure has none, even if
     jobs.read = id => result({ ...completed(id), ...processOutcome(proc, escalationModes) }, 'Failed to run: Access is denied')
     settle('j')
     const body = agent.inbox.nextStep[0].content[0].text
-    assert.equal(body.includes(text('en', '5.7.9', 0, 4)), false, body)
+    assert.equal(body.includes(namedText('en', 'job.retryRequest')), false, body)
     // The denial line is "The command didn't start." only for the zero-launch
     // runner-failed form; the host sandbox marker decides, not the stream text.
     const started = body.includes('The command didn\u2019t start.') || body.includes('The command didn\'t start.')

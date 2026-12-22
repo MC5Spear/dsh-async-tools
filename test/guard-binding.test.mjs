@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { hostTestFor } from './_host-gate.mjs'
 import { DEFAULTS } from '../lib/config.js'
-import { permissionRestrictionLine, promptTexts, text } from '../lib/text.js'
+import { permissionRestrictionLine, promptTexts, namedText } from '../lib/text.js'
 
 const test = await hostTestFor('../lib/index.js')
 
@@ -82,7 +82,7 @@ test('guard follows live composition and settings across shared run declarations
   const args = { targets: [{ kind: 'job', id: job.id }], wait_ms: 0 }
   const check = async (bound, enabled, peerEnabled = false) => {
     const lang = settings.agentLang
-    const warning = text(lang, '5.8.2', 0, 6)
+    const warning = namedText(lang, 'run.warning')
     const p = promptTexts(lang)
     assert.equal(tools.getAll(agent)[0], run)
     assert.equal(run.description.includes(warning), enabled)

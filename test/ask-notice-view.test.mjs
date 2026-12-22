@@ -7,7 +7,7 @@ const react = { createElement: (_, props, ...children) => children.flat(Infinity
 let view
 const load = ({factory}) => { view = factory(id => id === 'react' ? react : {}) }
 runInNewContext(readFileSync(new URL('../client.js',import.meta.url),'utf8').replace('return module.exports; } });','return (data, settings) => AsyncToolsMessageNodeView({ ...data, atsSettings: settings, t: key => DICTIONARIES.en[key] }); } });'), {window:{__ModuleLoader__:{load}}})
-test('question notices render actual service facts without machine origins or job headings', async () => {
+test('question notices render structured uiLang status cards while late notices keep their body facts', async () => {
   const {AskNotices} = await import('../lib/ask-notices.js')
   const queue = []
   const agent = {status:'running',inject:m=>queue.push(m),steer:m=>queue.push(m),whenIdle:()=>new Promise(()=>{})}
@@ -17,15 +17,20 @@ test('question notices render actual service facts without machine origins or jo
   notices.initial(batch)
   notices.late(batch,{...questions.get(0),state:'answered',custom:'actual answer',multiSelect:false},{})
   const [initial,late]=queue.map(data=>view({node:{data},t:key=>key}))
-  assert.match(initial,/second/)
-  for (const body of [initial, late]) assert.match(body, /CSV\nitem0\nEncoding/)
-  assert.doesNotMatch(initial, /waiting to be viewed/)
-  notices.late(batch, {...questions.get(0), id:'q$&', state:'skipped'}, {})
-  const literal = view({node:{data:queue.at(-1)}})
-  assert.equal(literal.split('Skipped after time ran out · Question q$&').length, 2, literal)
+  assert.match(initial, /Question results: 1 of 3 answered/)
+  assert.match(initial, /Here is the outcome for each question \(answered, skipped, or timed out\)\./)
+  assert.match(initial, /CSV · Question: item0[\s\S]*Encoding[\s\S]*Timed out \(no answer\)/)
+  assert.match(initial, /Question: item1[\s\S]*Skipped/)
+  assert.match(initial, /Question: item2[\s\S]*Answered[\s\S]*2\. A — second/)
+  assert.match(initial, /same label/)
+  assert.doesNotMatch(initial, /Skipped by the user|DSH summary|"system":true/)
+  assert.match(late, /CSV\nitem0\nEncoding/)
   assert.doesNotMatch(initial+late,/job results|作业结果|"system":true/i)
   assert.equal(late.match(/Late answer · Question q0/g)?.length,1,late)
   assert.match(late,/actual answer/)
+  notices.late(batch, {...questions.get(0), id:'q$&', state:'skipped'}, {})
+  const literal = view({node:{data:queue.at(-1)}})
+  assert.equal(literal.split('Skipped after time ran out · Question q$&').length, 2, literal)
   assert.match(queue[0].content[0].text,/"system":true/)
 })
 
@@ -47,7 +52,7 @@ test('completion cards redraw the status line in uiLang and delete the agentLang
   const data = completion({
     content: '作业 abc：已完成\n第一行结果\n第二行结果',
     jobs: [{ jobId: 'abc', label: 'build', status: 'completed' }],
-    entries: [{ jobId: 'abc', label: 'build', status: 'completed', statusLine: '作业 abc：已完成', text: '第一行结果\n第二行结果' }],
+    entries: [{ jobId: 'abc', label: 'build', status: 'completed', statusLine: '作业 abc：已完成', text: '作业 abc：已完成\n第一行结果\n第二行结果' }],
   })
   const body = textOf(view(data, settingsStore('en')))
   assert.match(body, /Job result: build/)
@@ -60,12 +65,12 @@ test('completion cards redraw the status line in uiLang and delete the agentLang
   assert.match(zh, /第一行结果\n第二行结果/)
 })
 
-test('completion cards remove note status lines and add one uiLang line per unique job, keeping entry indexes', async () => {
+test('completion cards remove note status lines and add one uiLang line per unique job', async () => {
   const data = completion({
     content: '作业 abc：已完成\n正文\n作业 def：状态未知\n结尾',
     jobs: [{ jobId: 'abc', label: 'build', status: 'completed' }],
-    entries: [{ jobId: 'abc', label: 'build', status: 'completed', statusLine: '作业 abc：已完成', text: '正文\n结尾' }],
-    noteEntries: [{ jobId: 'def', label: 'later', status: 'unknown', statusLine: '作业 def：状态未知', text: '结尾' }],
+    entries: [{ jobId: 'abc', label: 'build', status: 'completed', statusLine: '作业 abc：已完成', text: '作业 abc：已完成\n正文' }],
+    noteEntries: [{ jobId: 'def', status: 'unknown', statusLine: '作业 def：状态未知', text: '作业 def：状态未知\n结尾' }],
   })
   const body = textOf(view(data, settingsStore('en')))
   assert.match(body, /Job result: build/)
@@ -73,8 +78,36 @@ test('completion cards remove note status lines and add one uiLang line per uniq
   assert.match(body, /Job def: Status unknown/)
   assert.equal(body.match(/Job abc: Finished/g)?.length, 1)
   assert.equal(body.match(/Job def: Status unknown/g)?.length, 1)
-  assert.match(body, /正文\n结尾/)
+  assert.match(body, /正文/)
+  assert.match(body, /结尾/)
   assert.doesNotMatch(body, /作业 abc：已完成|作业 def：状态未知/)
+})
+
+test('completion groups pair each job name, id and status directly above its own body', async () => {
+  const entries = [
+    { jobId: 'a', label: 'build', status: 'completed', statusLine: 'Job a: Finished', text: 'Job a: Finished\nfirst part' },
+    { jobId: 'a', label: 'build', status: 'completed', text: 'second part' },
+    { jobId: 'b', label: '', status: 'failed', statusLine: 'Job b: Failed', text: 'Job b: Failed\nerror output' },
+  ]
+  const noteEntries = [{ jobId: 'c', status: 'unknown', statusLine: 'Job c: Status unknown', text: 'Job c: Status unknown\nlater body' }]
+  const notes = ['Job c: Status unknown\nlater body', '2 job results can be read later']
+  const content = entries.map(e => e.text).join('\n') + '\n' + notes.join('\n')
+  const data = completion({
+    content,
+    jobs: [{ jobId: 'a', label: 'build', status: 'completed' }, { jobId: 'b', label: 'b', status: 'failed' }],
+    entries,
+    noteEntries,
+  })
+  const body = textOf(view(data, settingsStore('zh')))
+  assert.equal(body.match(/作业 a：已结束/g)?.length, 1)
+  assert.match(body, /build[\s\S]*作业 a：已结束[\s\S]*first part[\s\S]*second part/)
+  assert.equal(body.match(/作业 b：/g)?.length, 1, 'a missing label uses the job id once')
+  assert.match(body, /error output/)
+  assert.match(body, /作业 c：状态未确认[\s\S]*later body/)
+  assert.ok(body.indexOf('later body') < body.indexOf('2 job results can be read later'), 'extra notes follow every job group')
+  assert.doesNotMatch(body, /Job a: Finished\nfirst part\nJob b|second part\nJob b/)
+  assert.ok(body.indexOf('first part') < body.indexOf('second part'))
+  assert.ok(body.indexOf('error output') < body.indexOf('later body'))
 })
 
 test('old messages without statusLine keep their body unchanged and draw no uiLang job lines', async () => {
@@ -88,10 +121,9 @@ test('statusLine removal is exact by newline and never rewrites CRLF', async () 
   const data = completion({
     content: '作业 abc：已完成\r\n正文',
     jobs: [{ jobId: 'abc', label: 'build', status: 'completed' }],
-    entries: [{ jobId: 'abc', label: 'build', status: 'completed', statusLine: '作业 abc：已完成', text: '正文' }],
+    entries: [{ jobId: 'abc', label: 'build', status: 'completed', statusLine: '作业 abc：已完成', text: '作业 abc：已完成\r\n正文' }],
   })
   const body = textOf(view(data, settingsStore('en')))
   assert.match(body, /Job abc: Finished/)
   assert.match(body, /作业 abc：已完成\r\n正文/, 'the CRLF line did not equal the LF-free status line and is preserved')
 })
-

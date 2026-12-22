@@ -47,7 +47,8 @@ test('late answer and skipped notices carry number, question, options, choice mo
   assert.match(enSkip, /Question: Pick one/);
   assert.match(enSkip, /Options:\nA: first, B: second/);
   assert.match(enSkip, /Choose one or more/);
-  assert.match(enSkip, /Skipped by the user/);
+  assert.match(enSkip, /^Skipped$/m);
+  assert.doesNotMatch(enSkip, /Skipped by the user/);
   assert.match(enSkip, /5 s after the question was asked/);
 
   const zhCustom = askPatchFromText('zh', 'ask.lateAnswer', {
@@ -175,6 +176,36 @@ agentHost('async_agent row config validates presets/options and rejects malforme
     agentPreset: undefined,
     allowedAgentPresets: undefined,
   });
+});
+
+test('COPY-01 source uses named copy keys and the generated approved tables keep the revised wording', async () => {
+  assert.equal(textMod.text, undefined);
+  assert.equal(typeof textMod.namedText, 'function');
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const rootDir = fileURLToPath(new URL('../', import.meta.url));
+  const files = (dir, ext) => readdirSync(join(rootDir, dir), { recursive: true })
+    .filter(name => String(name).endsWith(ext)).map(name => [dir + '/' + String(name).replaceAll('\\', '/'),
+      readFileSync(join(rootDir, dir, String(name)), 'utf8')]);
+  for (const [file, source] of [...files('lib', '.js'), ...files('test', '.mjs')]) {
+    assert.doesNotMatch(source, /\btext\s*\(\s*[^,]+,\s*['"]5\.[78]\.\d+['"]/, `${file} indexes a numeric copy row`);
+    assert.doesNotMatch(source, /\.rows\s*\[/, `${file} indexes table rows numerically`);
+    assert.doesNotMatch(source, /\b(copyRow|textRow|rowText)\s*\(/, `${file} uses a numeric copy helper`);
+  }
+  const { COPY } = await import('../lib/copy-tables.js');
+  const named = (section, key) => COPY[section]?.named?.[key];
+  assert.match(named('5.7.8', 'record.title').zh, /提问结果：共 \{总题数\} 题，已答 \{已答题数\} 题/);
+  assert.match(named('5.7.8', 'record.title').en, /^Question results: \{已答题数\} of \{总题数\} answered$/);
+  assert.match(named('5.7.8', 'record.summary').zh, /每道题的实际结果如下（已回答、已跳过或已超时）。/);
+  assert.equal(named('5.7.8', 'record.skipped').zh, '已跳过');
+  assert.equal(named('5.7.8', 'record.skipped').en, 'Skipped');
+  assert.equal(named('5.7.8', 'record.expired').zh, '已超时（未作答）');
+  assert.equal(named('5.7.8', 'record.expired').en, 'Timed out (no answer)');
+  assert.equal(named('5.7.8', 'record.skipTitle').zh, '用户选择不答 · 问题 {题号}');
+  assert.equal(named('5.7.10', 'job.line').en.includes('{作业编号}'), true);
+  assert.equal(named('5.7.10', 'job.resultTitle').en.includes('Job result'), true);
+  assert.match(textMod.guidanceSentence('en', 'reuseMaterial'), /the current decision/);
 });
 
 const settingsMod = await loadOfflineSafe('../lib/settings-state.js');

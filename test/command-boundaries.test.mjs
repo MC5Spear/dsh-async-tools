@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { hostTestFor } from './_host-gate.mjs'
 import { DEFAULTS } from '../lib/config.js'
-import { text } from '../lib/text.js'
+import { namedText } from '../lib/text.js'
 const test = await hostTestFor('../lib/jobs.js', '../lib/delivery.js')
 
 async function runFixture() {
@@ -99,7 +99,7 @@ test('admission rejection reports the actual limit and only owned active work', 
   ctx.jobs.list = () => [{ id: 'live', owner: 'a', status: 'running' }, { id: 'stopping', owner: 'a', status: 'stopping' },
     { id: 'done', owner: 'a', status: 'completed' }, { id: 'foreign', owner: 'b', status: 'running' }]
   await assert.rejects(run(), e => {
-    assert.ok(e.message.includes(text('en', '5.7.11', 0, 3, undefined, { 上限: 2 })))
+    assert.ok(e.message.includes(namedText('en', 'job.waitLimit', undefined, { 上限: 2 })))
     assert.match(e.message, /live[\s\S]*stopping/)
     assert.doesNotMatch(e.message, /foreign|done/)
     return true
@@ -122,7 +122,7 @@ test('never policy prevents requests and retry hints without suppressing denial 
   const notes = retryAvailable => silentFailureNotes({ ...guard, guard: true, lang: 'en', retryAvailable,
     proc: { exitCode: 1, sandbox: { denied: false } }, collector: { text: () => 'Failed to run because Access is denied' } })
   assert.equal(notes(guard.retryAvailable).length, 1)
-  assert.deepEqual(notes(true), [...notes(false), text('en', '5.7.9', 0, 4)])
+  assert.deepEqual(notes(true), [...notes(false), namedText('en', 'job.retryRequest')])
 })
 
 test('host denial and runner failure survive one-character output limits with guard off', async () => {

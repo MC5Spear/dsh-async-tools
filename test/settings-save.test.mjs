@@ -1259,12 +1259,17 @@ test('preset layout uses the two-column grid and the defined checkbox column', (
   assert.match(api.ENUM_CSS, /--ats-check-col:13\.33px/);
   assert.match(api.ENUM_CSS, /\.ats-preset-item\{[^}]*display:grid;grid-template-columns: var\(--ats-check-col\) 1fr/);
   assert.match(api.ENUM_CSS, /\.ats-preset-note\{grid-column: 2/);
-  assert.match(api.ENUM_CSS, /\.ats-preset-summary,\.ats-preset-draft,\.ats-preset-status,\.ats-preset-reason\{padding-left:calc\(var\(--ats-check-col\) \+ 8px\)\}/);
+  assert.doesNotMatch(api.ENUM_CSS, /\.ats-preset-summary,\.ats-preset-draft,\.ats-preset-status,\.ats-preset-reason\{padding-left:calc\(var\(--ats-check-col\) \+ 8px\)\}/);
+  assert.match(api.ENUM_CSS, /\.ats-preset-summary-row\{display:flex/);
+  assert.match(api.ENUM_CSS, /\.ats-preset-refresh\{flex:none;border:\.5px solid var\(--dsw-alias-border-l4\)/);
   assert.match(api.ENUM_CSS, /\.ats-guidance-check\{display:grid[^}]*font-weight:400/);
   assert.match(api.ENUM_CSS, /\.ats-saved-note\{text-align:right/);
   assert.match(api.ENUM_CSS, /\[data-plugin-detail="dsh-async-tools"\] \[data-detail-document\] > \[role="region"\]\{max-height:min\(320px,40vh\)\}/);
   assert.match(api.ENUM_CSS, /\.ats-save-bar\{position:sticky;bottom:0/);
-  assert.match(api.ENUM_CSS, /\.ats-settings-form\{[^}]*padding-bottom:64px/);
+  assert.doesNotMatch(api.ENUM_CSS, /\.ats-settings-form\{[^}]*padding-bottom:64px/);
+  assert.match(api.ENUM_CSS, /\.ats-settings-content\{padding-bottom:12px\}/);
+  assert.match(api.ENUM_CSS, /section\[data-plugin-panel\] div\[data-plugin-body\]:has\(\[data-plugin-detail="dsh-async-tools"\]\)\{padding-bottom:0\}/);
+  assert.match(api.ENUM_CSS, /\[data-plugin-detail="dsh-async-tools"\]\{padding-bottom:48px\}/);
   assert.doesNotMatch(api.ENUM_CSS, /\.ats-settings-form > div:last-child > div:last-child/);
 });
 
@@ -1607,5 +1612,256 @@ test('settings errors name accepted values and locate nested errors without blam
       k => copy[k]), null);
     assert.equal(api.tokenGuidanceProblem({ enabled: 'not-a-boolean', presets: {} }, k => copy[k]), null);
   }
+});
+
+test('SET-03: minWaitMs <= maxWaitMs is enforced in config, budget limits and the client settings page', async () => {
+  const config = await import('../lib/config.js');
+  const budget = await import('../lib/budget-limits.js');
+  assert.ok(config.CHAIN_INEQUALITIES.some(item => item.lower === 'minWaitMs' && item.upper === 'maxWaitMs'));
+  assert.ok(budget.CHAIN_INEQUALITIES.some(row => row[0] === 'minWaitMs' && row[1] === 'maxWaitMs'));
+  const clean = config.validateSettings({ ...config.DEFAULTS });
+  assert.deepEqual(clean, []);
+  const bad = config.validateSettings({ ...config.DEFAULTS, minWaitMs: 30000, maxWaitMs: 20000 });
+  const relation = bad.find(issue => Array.isArray(issue.path)
+    && issue.path[0] === 'minWaitMs' && issue.path[1] === 'maxWaitMs');
+  assert.ok(relation, JSON.stringify(bad));
+  assert.equal(relation.kind, 'conflict');
+  assert.equal(relation.reason, 'must not exceed maxWaitMs');
+  const { api, actions, state, remote, card } = setup();
+  remote.preview = request => {
+    const value = remote.state().value;
+    for (const op of request.ops) {
+      if (op.op !== 'set' || op.path[0] !== 'settings') continue;
+      const path = op.path.slice(1);
+      let target = value.settings;
+      for (let i = 0; i < path.length - 1; i += 1) target = target[path[i]] ??= {};
+      target[path.at(-1)] = op.value;
+    }
+    return { ok: true, value };
+  };
+  actions.edit('minWaitMs', '30');
+  await settle();
+  actions.edit('maxWaitMs', '20');
+  await settle();
+  assert.equal(state().shell.validationInvalid, true);
+  assert.equal(state().shell.invalid, true);
+  const t = key => api.DICTIONARIES.en[key] ?? key;
+  const field = elementsOf(api.fieldNodeOf(state(), card.model, t, api.FIELD_BY_KEY.minWaitMs))
+    .find(node => node.props?.hint !== undefined);
+  assert.equal(field.props.invalid, true);
+  assert.match(field.props.invalidLabel, /Maximum wait per call/);
+  actions.edit('maxWaitMs', '31');
+  await settle();
+  assert.equal(state().shell.validationInvalid, false);
+  assert.equal(state().shell.invalid, false);
+});
+
+test('SET-01: a newly checked draft preset accepts mode and guidance edits and saves them with the checked list', async () => {
+  const calls = [];
+  const modePath = ['settings', 'guidanceAndTools', 'presets', 'C', 'mode'];
+  const guidancePath = ['settings', 'guidanceAndTools', 'presets', 'C', 'guidance', 'stayInScope'];
+  const { actions, state, data, sync, remote } = setup(request => {
+    calls.push(request);
+    return { ok: false, error: { code: 'async-tools/settings-save-failed', message: 'probe' } };
+  }, undefined, ({ data }) => {
+    data.newPreset = { canSet: true, canUnset: false, writeLayer: 'profile' };
+    data.fields = [];
+    data.settings.guidanceAndTools = { mode: 'perPreset',
+      presets: { A: { mode: 'off', guidance: {} }, B: { mode: 'off', guidance: {} } } };
+  });
+  const applyPreview = request => {
+    const value = remote.state().value;
+    for (const op of request.ops) {
+      if (op.op !== 'set' || op.path[0] !== 'settings') continue;
+      const path = op.path.slice(1);
+      let target = value.settings;
+      for (let i = 0; i < path.length - 1; i += 1) target = target[path[i]] ??= {};
+      target[path.at(-1)] = op.value;
+    }
+    return { ok: true, value };
+  };
+  remote.preview = applyPreview;
+  sync();
+  actions.edit('boundPresets', '["A","B","C"]');
+  await settle();
+  actions.setLeaf(modePath, 'custom');
+  await settle();
+  actions.setLeaf(guidancePath, true);
+  await settle();
+  assert.equal(state().fields.guidanceAndTools.invalid, false);
+  const draft = JSON.parse(state().fields.guidanceAndTools.text);
+  assert.equal(draft.presets.C.mode, 'custom');
+  assert.equal(draft.presets.C.guidance.stayInScope, true);
+  assert.equal(data.settings.guidanceAndTools.presets.C, undefined, 'the edit stays a draft, not a runtime overwrite');
+  await actions.save();
+  await settle();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(structuredClone(calls[0].ops), [
+    { op: 'set', path: ['settings', 'boundPresets'], value: ['A', 'B', 'C'] },
+    { op: 'set', path: ['settings', 'guidanceAndTools', 'presets', 'C', 'mode'], value: 'custom' },
+    { op: 'set', path: ['settings', 'guidanceAndTools', 'presets', 'C', 'guidance', 'stayInScope'], value: true },
+  ]);
+});
+
+test('SET-01: checking a new preset without setting its mode does not write a preset record', async () => {
+  const calls = [];
+  const { actions, state, sync } = setup(request => {
+    calls.push(request);
+    return { ok: false, error: { code: 'async-tools/settings-save-failed', message: 'probe' } };
+  }, undefined, ({ data }) => {
+    data.newPreset = { canSet: true, canUnset: false, writeLayer: 'profile' };
+    data.fields = [];
+  });
+  sync();
+  actions.edit('boundPresets', '["A","B","C"]');
+  await settle();
+  assert.equal(state().plan.some(item => item.nested), false);
+  await actions.save();
+  await settle();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(structuredClone(calls[0].ops),
+    [{ op: 'set', path: ['settings', 'boundPresets'], value: ['A', 'B', 'C'] }]);
+});
+
+test('SET-02: the save bar is hidden for a clean read-only page, appears for a surviving draft and disables saving', async () => {
+  const { api, actions, state, data, sync, renderCard } = setup();
+  const t = key => api.DICTIONARIES.en[key] ?? key;
+  assert.equal(api.makeSaveBar({ t, dirty: false, invalid: false, blocking: [], saving: false,
+    writable: false, onSave() {}, onDiscard() {}, onGoToFirst() {} }), null);
+  const cleanInvalid = api.makeSaveBar({ t, dirty: false, invalid: true,
+    blocking: [{ key: 'minWaitMs', label: t('minWaitMs'), reason: t('invalidNumber') }],
+    saving: false, writable: false, onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  assert.ok(cleanInvalid);
+  assert.equal(elementsOf(cleanInvalid).find(node => node.type === 'button' && visibleTextOf(node) === t('save')).props.disabled, true);
+  const cleanForm = elementsOf(renderCard('en')).find(node => node.type === api.SettingsShell);
+  assert.equal(cleanForm.children[1], null);
+  actions.edit('jobKind', 'read-only draft');
+  await settle();
+  data.writable = false;
+  sync();
+  assert.equal(state().hostWritable, false);
+  assert.equal(state().shell.writable, false);
+  assert.equal(state().shell.validationInvalid, false);
+  assert.equal(state().shell.invalid, true);
+  const saveBar = api.makeSaveBar({ t, dirty: true, invalid: state().shell.validationInvalid,
+    blocking: [], saving: false, writable: state().hostWritable,
+    onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  assert.ok(saveBar);
+  const save = elementsOf(saveBar).find(node => node.type === 'button' && visibleTextOf(node) === t('save'));
+  assert.equal(save.props.disabled, true);
+  const shell = api.SettingsShell({ ...cleanForm.props, writable: false, children: ['content', saveBar] });
+  assert.equal(shell.props.className, 'ats-settings-shell');
+  const [content, bar] = shell.children;
+  assert.equal(content.props.className, 'ats-settings-content');
+  assert.ok(elementsOf(content).some(node => node.type === 'p' && node.props.className === 'ats-settings-readonly'));
+  assert.equal(bar, saveBar);
+  const readOnlyClean = renderCard('en');
+  const readOnlyForm = elementsOf(readOnlyClean).find(node => node.type === api.SettingsShell);
+  assert.equal(readOnlyForm.children[1], null, 'a clean read-only page still has no save bar');
+  assert.equal(api.ENUM_CSS.includes('.ats-save-bar{position:sticky;bottom:0'), true);
+});
+
+test('polish: numeric readouts are omitted only for clean verifiable same-value inputs', async () => {
+  const { api, state, card, actions, data, sync } = setup();
+  const t = key => api.DICTIONARIES.en[key] ?? key;
+  const yieldField = api.FIELD_BY_KEY.defaultYieldMs;
+  assert.equal(api.composeHint(t, yieldField, 20000, '20', false, false), t('hint.defaultYieldMs'));
+  assert.equal(api.composeHint(t, api.FIELD_BY_KEY.maxResultChars, 12000, '12000', false, false), t('hint.maxResultChars'));
+  assert.equal(api.composeHint(t, api.FIELD_BY_KEY.minWaitMs, 20000, '20', false, false), undefined);
+  const withDraft = api.composeHint(t, yieldField, 20000, '20', true, true);
+  assert.ok(Array.isArray(withDraft));
+  assert.match(visibleTextOf(withDraft), /20 s/);
+  for (const options of [{ fieldError: true }, { hasPlan: true }, { sourceChanged: true }]) {
+    const hint = api.composeHint(t, yieldField, 20000, '20', false, false, options);
+    assert.ok(Array.isArray(hint), JSON.stringify(options));
+    assert.match(visibleTextOf(hint), /20 s/);
+  }
+  const unknown = api.composeHint(t, yieldField, undefined, '20', false, true);
+  assert.ok(Array.isArray(unknown));
+  assert.match(visibleTextOf(unknown), /Unknown|未知/);
+  const crossUnit = api.composeHint(t, api.FIELD_BY_KEY.pollIntervalMs, 500, '500', false, false);
+  assert.ok(Array.isArray(crossUnit), 'pollIntervalMs keeps its ms-to-s conversion line');
+  assert.match(visibleTextOf(crossUnit), new RegExp(api.formatSeconds(500, t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  const tree = elementsOf(api.fieldNodeOf(state(), card.model, t, yieldField));
+  const fieldShell = tree.find(node => node.type === 'FieldShell' || node.props?.hint !== undefined);
+  assert.equal(fieldShell.props.hint, t('hint.defaultYieldMs'));
+  actions.edit('defaultYieldMs', '15');
+  await settle();
+  const dirtyTree = elementsOf(api.fieldNodeOf(state(), card.model, t, yieldField));
+  assert.ok(Array.isArray(dirtyTree.find(node => node.props?.hint !== undefined).props.hint));
+});
+
+test('polish: custom token entries default empty and per-preset select-all / clear-all batch one preview', async () => {
+  const { api, card, state, actions, remote, sync, react, data } = setup(undefined, undefined, ({ data }) => {
+    data.newPreset = { canSet: true, canUnset: false, writeLayer: 'profile' };
+    data.fields = [];
+    data.settings.boundPresets = ['A', 'B'];
+    data.settings.guidanceAndTools = { mode: 'perPreset',
+      presets: { A: { mode: 'custom', guidance: {} }, B: { mode: 'custom', guidance: {} } } };
+  });
+  sync();
+  let previews = 0;
+  const originalPreview = remote.preview;
+  remote.preview = request => {
+    previews += 1;
+    const value = originalPreview(request).value;
+    for (const op of request.ops) {
+      if (op.op !== 'set' || op.path[0] !== 'settings') continue;
+      const path = op.path.slice(1);
+      let target = value.settings;
+      for (let i = 0; i < path.length - 1; i += 1) target = target[path[i]] ??= {};
+      target[path.at(-1)] = op.value;
+    }
+    return { ok: true, value };
+  };
+  for (const key of ['guidance.selectAll', 'guidance.clearAll']) {
+    assert.equal(api.DICTIONARIES.zh[key], key === 'guidance.selectAll' ? '全选' : '清空');
+    assert.equal(api.DICTIONARIES.en[key], key === 'guidance.selectAll' ? 'Select all' : 'Clear all');
+  }
+  react.begin();
+  const tree = api.TokenGuidanceBlock({ state: state(), model: card.model,
+    t: key => api.DICTIONARIES.en[key] ?? key,
+    catalog: { store: { subscribe: () => () => {},
+      getSnapshot: () => ({ status: 'ready', items: ['A', 'B'].map(id => ({ id })) }) } } });
+  const buttons = elementsOf(tree).filter(node => node.type === 'button'
+    && (node.props.className?.includes('ats-token-selectall') || node.props.className?.includes('ats-token-clearall')));
+  assert.equal(buttons.length, 4, 'both custom presets expose select-all and clear-all');
+  const selectA = buttons.find(node => node.props.className.includes('ats-token-selectall'));
+  assert.ok(selectA);
+  assert.equal(selectA.props.disabled, false);
+  selectA.props.onClick();
+  await settle();
+  assert.equal(previews, 1, 'one preview for the whole batch');
+  const draft = JSON.parse(state().fields.guidanceAndTools.text);
+  assert.equal(Object.values(draft.presets.A.guidance).filter(Boolean).length, 16);
+  assert.equal(state().plan.some(item => item.nested), true);
+  const tree2 = api.TokenGuidanceBlock({ state: state(), model: card.model,
+    t: key => api.DICTIONARIES.en[key] ?? key,
+    catalog: { store: { subscribe: () => () => {},
+      getSnapshot: () => ({ status: 'ready', items: ['A', 'B'].map(id => ({ id })) }) } } });
+  const clearA = elementsOf(tree2).filter(node => node.type === 'button'
+    && node.props.className?.includes('ats-token-clearall'))
+    .find(node => node.props.disabled === false);
+  assert.ok(clearA, 'clear-all becomes available once entries are selected');
+  const before = previews;
+  clearA.props.onClick();
+  await settle();
+  assert.equal(previews, before, 'removing all nested edits needs no preview');
+  const cleared = JSON.parse(state().fields.guidanceAndTools.text);
+  assert.equal(Object.values(cleared.presets.A.guidance).filter(Boolean).length, 0);
+});
+
+test('polish: preset refresh and collapsed ask styles use the approved layout', () => {
+  const { api, bindings } = setup();
+  const t = key => api.DICTIONARIES.en[key] ?? key;
+  const tree = bindings();
+  const refresh = tree.find(node => node?.props?.className?.includes('ats-preset-refresh'));
+  assert.ok(refresh, 'the lightweight refresh button sits in the preset summary row');
+  assert.match(JSON.stringify(refresh.children ?? refresh.props), /refresh|Refresh|重新读取|刷新/i);
+  assert.equal(tree.some(node => node?.props?.className === 'ats-preset-summary-row'), true);
+  assert.match(api.ENUM_CSS, /\.ats-token-modes\{[^}]*display:inline-flex/);
+  assert.match(api.ENUM_CSS, /\.ats-token-mode-on\{/);
+  const askCss = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  assert.match(askCss, /\.ats-ask-collapse\{margin-left:auto\}/);
 });
 

@@ -118,16 +118,16 @@ test('a failed save and failed restore before adoption leave the running switch 
 })
 
 test('conflicting wait fields expose both originals and accept an explicit repair equal to fallback', async t => {
-  const f = await fixture(t, {}, { maxWaitMs: 10000, pollIntervalMs: 20000 })
+  const f = await fixture(t, {}, { maxWaitMs: 25000, pollIntervalMs: 30000 })
   const before = await f.service.state()
-  assert.deepEqual(before.issues.map(i => [i.key, i.raw]), [['pollIntervalMs', 20000], ['maxWaitMs', 10000]])
+  assert.deepEqual(before.issues.map(i => [i.key, i.raw]), [['pollIntervalMs', 30000], ['maxWaitMs', 25000]])
   assert.equal(before.settings.pollIntervalMs, 500)
   assert.equal(before.settings.maxWaitMs, 600000)
   await assert.rejects(f.service.save(request(before, set('uiLang', 'zh'))), { code: 'async-tools/settings-invalid' })
   const after = await f.service.save(request(before, set('pollIntervalMs', 500)))
   assert.deepEqual(after.issues, [])
-  assert.equal(after.settings.maxWaitMs, 10000)
-  assert.deepEqual(f.stored('profile'), { maxWaitMs: 10000, pollIntervalMs: 500 })
+  assert.equal(after.settings.maxWaitMs, 25000)
+  assert.deepEqual(f.stored('profile'), { maxWaitMs: 25000, pollIntervalMs: 500 })
 })
 
 const goal = 'agentManageGoal'

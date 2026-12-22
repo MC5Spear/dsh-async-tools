@@ -505,7 +505,11 @@ test('mixed direct and nested settlements use native result, initial notice and 
     assert.equal(receipt(a).outcome, 'returned')
     const message = agent.inbox.nextStep.shift()
     assert.deepEqual(message.source.questions.map(q => q.state), ['answered', 'skipped', 'expired'])
-    assert.match(message.content[0].text, /Selected options.*second[\s\S]*Skipped by the user[\s\S]*No answer before/)
+    assert.match(message.content[0].text, /Selected options.*second[\s\S]*^Skipped$[\s\S]*Timed out \(no answer\)/m)
+    assert.equal(message.source.records.length, 3)
+    assert.deepEqual(message.source.records.map(r => r.state), ['answered', 'skipped', 'expired'])
+    assert.deepEqual(message.source.records.map(r => r.question), ['Which?', 'Why?', 'Other?'])
+    assert.deepEqual(message.source.records[0].selectedOptions.map(o => [o.number, o.label, o.description]), [[2, 'A', 'second']])
     const content = [{ type: 'text', text: JSON.stringify(value) }]
     const event = ptc ? append('tool/ptc-dispatch', { ...child, content, isError: false }) : append('tool/result', { turn: 1, step,
       message: createToolResultMessage({ callId: 'r', isError: false, content }) }, { sourceEventSeqs: [start.seq], surfaceOp: 'append' })
@@ -517,6 +521,27 @@ test('mixed direct and nested settlements use native result, initial notice and 
     r.notices.stream(markAgentLoopRequest({ sessionId: 's', messages: [message] }))
     assert.deepEqual(r.gaps, [])
   }
+})
+
+test('ASK-02 cross-session pause/resume receipts never reveal the foreign batch or change it', async t => {
+  const { r, ask, state, write } = await fixture(t)
+  const pending = ask()
+  const batchId = state().items[0].batchId
+  const foreign = r.operate('owner', { generation: r.generation, sessionId: 'other', operationId: 'foreign-1',
+    action: 'pause', batchId })
+  assert.equal(foreign.status, 'rejected')
+  assert.deepEqual(foreign.results, [{ batchId, status: 'rejected' }])
+  for (const key of ['question', 'expiresAt', 'revision', 'remainingMs']) assert.equal(Object.hasOwn(foreign, key), false)
+  assert.equal(Object.hasOwn(foreign.results[0], 'question'), false)
+  assert.equal(Object.hasOwn(foreign.results[0], 'expiresAt'), false)
+  assert.equal(state().items[0].paused, false)
+  assert.equal(state().items[0].phase, 'open')
+  const own = write('pause', { batchId })
+  assert.equal(own.status, 'accepted')
+  assert.equal(own.results[0].question, 'Which?')
+  assert.equal(state().items[0].paused, true)
+  write('answer', { batchId, questionId: 'q', selected: [1] })
+  await pending
 })
 
 test('direct and PTC spill previews require a matching canonical result and never republish the original', async t => {

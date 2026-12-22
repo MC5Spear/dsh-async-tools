@@ -813,7 +813,7 @@ function resolveCopy(t, key) {
  * @returns {string|Array|undefined} 无读数且无说明 = undefined；有读数时 =
  *   说明行的 children（`[说明?, 换行?, 生效段] ++ (有草稿 ? [" · ", 输入段] : [])`）。
  */
-function composeHint(t, field, effectiveValue, stagedText, hasDraft, showEffective) {
+function composeHint(t, field, effectiveValue, stagedText, hasDraft, showEffective, options) {
   var hint = resolveCopy(t, "hint." + field.key);
   // 目标继续（需求 5.7.5）：常驻说明之后紧接已知限制，两段都在开关旁可见，
   // 无需另点问号。以空行分段，由 FieldShell 逐段渲染。
@@ -824,6 +824,15 @@ function composeHint(t, field, effectiveValue, stagedText, hasDraft, showEffecti
   var hasReadout = isDurationField(field) || field.key === "maxResultChars" || showEffective === true
     || (hasDraft === true && isPlainValueField(field));
   if (hasReadout !== true) return hint;
+  // 数值读数去复读：干净、可核实且未降级的同值数值框只留字段说明；
+  // 有草稿/暂存清除或恢复默认、字段有错、无法换算或降级时仍显示读数行。
+  // `pollIntervalMs` 是毫秒输入与秒读数的跨单位换算，始终保留换算行。
+  if (isNumericField(field) && field.key !== "pollIntervalMs" && hasDraft !== true && showEffective !== true
+    && options?.fieldError !== true && options?.hasPlan !== true && options?.sourceChanged !== true
+    && typeof effectiveValue === "number" && Number.isFinite(effectiveValue)) {
+    var cleanFormat = field.seconds === true ? secondsTextOf(effectiveValue) : String(effectiveValue);
+    if (typeof stagedText === "string" && cleanFormat !== "" && stagedText.trim() === cleanFormat.trim()) return hint;
+  }
   // 生效段只取运行时快照（READOUT-01／需求 5.4 行 632）：快照未 ready、缺席或
   // 值不可核实 → 「未知」文字（5.7.4），不以 `—` 冒充确证缺值，也不回退
   // describe 持久值。时长字段写本地化秒数（秒输入字段与输入框同一 format 文本）；
@@ -1024,8 +1033,16 @@ var ENUM_CSS = ""
   // 待保存句独立成段（设计 5 C）：与摘要段拉开 4px，主要文字色（未保存修改是
   // 独立陈述，不与 12px 次要色的生效句同层）。非法态配色由 .ats-sec-invalid 覆盖。
   + ".ats-enum-message.ats-preset-draft{margin-top:4px;color:var(--dsw-alias-label-primary)}"
-  // 读取状态行、原因行、摘要段与待保存段：与条目第二列（标签文字）同左缘（设计 5 B）。
-  + ".ats-preset-summary,.ats-preset-draft,.ats-preset-status,.ats-preset-reason{padding-left:calc(var(--ats-check-col) + 8px)}"
+  // 说明、摘要、待保存句和状态行与下方复选框列左缘对齐（设计 13.1.1 抛光）。
+  // 摘要行右侧放轻量次级按钮「刷新」（加载中禁用），错误态的「重试」同款。
+  + ".ats-preset-summary-row{display:flex;align-items:flex-start;gap:8px;min-width:0}"
+  + ".ats-preset-summary-row .ats-preset-summary{flex:1;min-width:0}"
+  + ".ats-preset-refresh{flex:none;border:.5px solid var(--dsw-alias-border-l4);border-radius:6px;"
+  + "padding:2px 9px;font:inherit;font-size:12px;line-height:1.5;"
+  + "background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);cursor:pointer}"
+  + ".ats-preset-refresh:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}"
+  + ".ats-preset-refresh:disabled{opacity:.55;cursor:default}"
+  + ".ats-preset-refresh:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}"
   // 待保存段的非法标记：类自 alpha.18 起就挂在 DOM 上，但一直没有配色规则
   // （非法主要靠字段原因行与控件描边表达）。这里补与错误文字一致的红色；
   // 深色主题同错误色提亮比例，避免 4.24:1 一类的暗色低对比。
@@ -1187,7 +1204,12 @@ var ENUM_CSS = ""
   // 插件详情页各分区的 12px；标题度量照宿主分区标题 `.sectionTitle`（14px／20px／500）。
   // 插件详情页各分区的 12px；底部留出与吸底保存条等高的内边距，滚到底时条停在
   // 自己的位置，不覆盖最后一个字段。旧页脚结构选择器随外壳替换一起删除。
-  + ".ats-settings-form{display:flex;flex-direction:column;gap:12px;padding-bottom:64px}"
+  + ".ats-settings-form{display:flex;flex-direction:column;gap:12px}"
+  + ".ats-settings-content{padding-bottom:12px}"
+  // 本包插件详情页：滚动容器自身底部内边距归零，避免 sticky 保存条悬在底边上方；
+  // 页面底部留白移到设置详情内容内。
+  + "section[data-plugin-panel] div[data-plugin-body]:has([data-plugin-detail=\"dsh-async-tools\"]){padding-bottom:0}"
+  + "[data-plugin-detail=\"dsh-async-tools\"]{padding-bottom:48px}"
   + ".ats-settings-title{margin:0;font-size:14px;line-height:20px;font-weight:500;"
   + "color:var(--dsw-alias-label-primary)}"
   + ".ats-settings-unavailable,.ats-settings-readonly{margin:0;font-size:13px;line-height:1.5;"
@@ -1195,7 +1217,7 @@ var ENUM_CSS = ""
   // 吸底保存条（需求 5.4、5.7.4；设计 §13.1）：干净时不存在；背景取宿主 layer-1，
   // 上边框取分隔线变量。状态句独占 `role=status`，清单/离开提示/按钮按 DOM 顺序。
   + ".ats-save-bar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;"
-  + "align-items:center;gap:8px 12px;margin-top:12px;padding:10px 12px;"
+  + "align-items:center;gap:8px 12px;padding:10px 12px;"
   + "border-top:.5px solid var(--dsw-alias-border-l2);"
   + "background:var(--dsw-alias-bg-layer-1)}"
   + ".ats-save-bar-status{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;"
@@ -1220,16 +1242,19 @@ var ENUM_CSS = ""
   // 轻量模型 Token 消耗优化（需求 5.7.13；设计 §13.1）：自绘三档分段、每预设
   // 三档分组、自选条目两列网格与「原文 ▾」展开区。选中用宿主 alias 变量画底纹
   // 和边框，不用原生 select 或旧式外框。
-  + ".ats-token-modes{display:inline-flex;flex-wrap:wrap;gap:0;margin:8px 0 4px;"
-  + "padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-3)}"
+  + ".ats-token-modes{display:inline-flex;flex-wrap:wrap;align-self:flex-start;width:fit-content;"
+  + "max-width:100%;gap:2px;margin:8px 0 4px;padding:3px;border-radius:8px;"
+  + "border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3)}"
   + ".ats-token-mode{appearance:none;border:.5px solid transparent;border-radius:6px;"
   + "background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;"
-  + "font-size:13px;line-height:1.5;padding:4px 10px;cursor:pointer;min-height:28px}"
-  + ".ats-token-mode[aria-checked='true']{background:var(--dsw-alias-bg-layer-1);"
-  + "border-color:var(--dsw-alias-border-l3);color:var(--dsw-alias-label-primary)}"
+  + "font-size:12.5px;line-height:1.5;padding:3px 10px;cursor:pointer;min-height:26px;white-space:nowrap}"
+  + ".ats-token-mode-on{background:var(--dsw-alias-bg-layer-1);"
+  + "border-color:var(--dsw-alias-border-l3);border-radius:6px;color:var(--dsw-alias-label-primary);"
+  + "font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}"
   + ".ats-token-mode:disabled{opacity:.55;cursor:default}"
   + ".ats-token-mode:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid "
   + "var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}"
+  + ".ats-token-preset-actions{display:inline-flex;align-items:center;gap:8px;flex:none}"
   + ".ats-token-badges{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 0}"
   + ".ats-token-preset{margin:10px 0 0;padding:8px 0 0;"
   + "border-top:.5px solid var(--dsw-alias-border-l2)}"
@@ -1299,6 +1324,10 @@ var ENUM_CSS = ""
   + ".ats-chat-note-body{margin-top:4px;color:var(--dsw-alias-label-primary);"
   + "white-space:pre-wrap;overflow-wrap:anywhere}"
   + ".ats-chat-note-body p{margin:0 0 4px;white-space:pre-wrap}"
+  + ".ats-chat-note-job{margin-top:6px}"
+  + ".ats-chat-note-job:first-child{margin-top:0}"
+  + ".ats-chat-note-job-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-size:12px}"
+  + ".ats-chat-note-job-body{margin:2px 0 0}"
   + ".ats-workflow-run{margin:8px 0;padding:6px 10px;"
   + "border-left:2px solid var(--dsw-alias-border-l4);color:var(--dsw-alias-label-primary);"
   + "font-size:13px;line-height:1.5}"
@@ -2012,11 +2041,20 @@ function leafDefaultOf(path) {
   return "off";
 }
 function needsPreview(item) { return item.nested || item.op?.op === "unset"; }
+function isNewPresetLeafPath(path) {
+  if (!Array.isArray(path) || path.length < 5 || path.length > 6) return false;
+  if (path[0] !== "settings" || path[1] !== "guidanceAndTools" || path[2] !== "presets") return false;
+  if (typeof path[3] !== "string" || path[3] === "") return false;
+  if (path.length === 5) return path[4] === "mode";
+  return path[4] === "guidance" && GUIDANCE_IDS.includes(path[5]);
+}
 function fieldAccess(view, path) {
   var id = pathKey(path);
   var known = view.fields?.find(function (field) { return pathKey(field.path) === id; });
   if (known) return known;
-  if (path.length === 6 && view.newPreset) return { ...view.newPreset, path: path, custom: false, canUnset: false };
+  if (isNewPresetLeafPath(path) && view.newPreset) {
+    return { ...view.newPreset, path: path, custom: false, canUnset: false };
+  }
   if (pathKey(PRESETS_PATH) === id) return { canUnset: view.canClearPresets, writeLayer: view.writeLayer };
 }
 function policyOf(state, path, issue) {
@@ -2620,13 +2658,15 @@ function createCardModel(ctx, settingsRuntime, saveRemoteOf, refreshHostSettings
       state.canReviewLocation = state.hostWritable && !saving && reviewingLocation !== epoch
         && !state.restricted.length && items.every(function (item) { return item.op?.op === "set"; });
     }
+    var validationInvalid = !!state.newLocation || !!state.restricted.length || !!state.blockingKeys.length || state.previewPending
+      || (state.corrupt && !state.clearRoot) || !!preview?.issues.length;
     state.shell = {
       available: !!runtime.settings || edits.size > 0,
       writable: state.hostWritable && !saving,
       dirty: items.length > 0, saving: saving,
       failed: feedback.outcome === "rejected" || feedback.outcome === "unconfirmed",
-      invalid: !state.hostWritable || !!state.newLocation || !!state.restricted.length || !!state.blockingKeys.length || state.previewPending
-        || (state.corrupt && !state.clearRoot) || !!preview?.issues.length
+      validationInvalid,
+      invalid: !state.hostWritable || validationInvalid
     };
     return cached = state;
   }
@@ -2796,6 +2836,31 @@ function createCardModel(ctx, settingsRuntime, saveRemoteOf, refreshHostSettings
     if (!plan().length) clear();
     requestPreview(true);
   }
+  /** 一次批量写入某预设的全部短句草稿，只触发一次预演（设计 13.1.1 抛光）。 */
+  function stageGuidanceGroup(presetId, on) {
+    if (saving || !writable()) return;
+    var batch = pathKey(PRESETS_PATH);
+    if (edits.has(batch)) return;
+    baseline ??= runtime;
+    var changed = false;
+    for (var gid of GUIDANCE_IDS) {
+      var path = PRESETS_PATH.concat([presetId, "guidance", gid]);
+      if (!isLeaf(path) || fieldAccess(runtime, path)?.canSet !== true) continue;
+      var id = pathKey(path);
+      var priorValue = readLeaf(editableValues(baseline), path);
+      if (priorValue === undefined) priorValue = leafDefaultOf(path);
+      if (!baseline.issues.some(function (i) { return pathKey(i.path) === id; }) && priorValue === on) {
+        if (edits.delete(id)) changed = true;
+      } else {
+        edits.set(id, { nested: true, path: path, op: { op: "set", path: path, value: on }, before: undefined });
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    feedback = {};
+    if (!plan().length) clear();
+    requestPreview(true);
+  }
   function undoField(key) {
     if (saving || disposed || !edits.has(key)) return;
     var removingStaleClear = plan().some(function (item) {
@@ -2915,6 +2980,7 @@ function createCardModel(ctx, settingsRuntime, saveRemoteOf, refreshHostSettings
     undoField: undoField,
     reviewLocation: reviewLocation,
     setLeaf: function (path, value) { stageLeaf(path, { op: "set", path: path, value: value }); },
+    setGuidanceGroup: stageGuidanceGroup,
     unsetLeaf: function (path) { stageLeaf(path, { op: "unset", path: path }); },
     clearInvalid: function (issue) { stageLeaf(issue.path, { op: "clearInvalid", issueId: issue.issueId }); },
     clearPresets: function () { stageLeaf(PRESETS_PATH, { op: "clearPresets" }); },
@@ -3484,12 +3550,7 @@ function PresetBindingBlock(props) {
     "aria-invalid": blockInvalid ? true : undefined
   },
     React.createElement("div", { className: "ats-enum-head" },
-      itemControls(state, t, actions, ["settings", "boundPresets"], t(FIELD_BY_KEY.boundPresets.label)),
-      catalogState.status === "error" ? null : React.createElement("button", {
-        type: "button", className: "ats-enum-reset",
-        disabled: catalogState.status === "loading",
-        onClick: props.refresh
-      }, t("preset.refresh"))),
+      itemControls(state, t, actions, ["settings", "boundPresets"], t(FIELD_BY_KEY.boundPresets.label))),
     // 生效值行（value 层的事实，与草稿分离——未保存的勾选不冒充生效）。
     needsFix === undefined ? null : React.createElement("p", {
       id: factId, className: "ats-enum-message ats-field-fact"
@@ -3501,12 +3562,18 @@ function PresetBindingBlock(props) {
     }, reason),
     // 说明与已保存范围各占一行（`ats-preset-summary`）：范围句是状态事实。待保存句
     // 独立成段 `ats-preset-draft`（设计 5 C）：未保存修改单独一段，主文字色与摘要区分。
-    React.createElement("p", { id: messageId, className: "ats-enum-message ats-preset-summary" },
-      hint === undefined ? null : React.createElement("span", null, hint),
-      hint === undefined ? null : React.createElement("br", null),
-      Array.isArray(state.effective.boundPresets) && effective.length > 0
-        ? listCopyNode(splitListCopy(t("preset.effectiveList")), effectiveText)
-        : effectiveText),
+    React.createElement("div", { className: "ats-preset-summary-row" },
+      React.createElement("p", { id: messageId, className: "ats-enum-message ats-preset-summary" },
+        hint === undefined ? null : React.createElement("span", null, hint),
+        hint === undefined ? null : React.createElement("br", null),
+        Array.isArray(state.effective.boundPresets) && effective.length > 0
+          ? listCopyNode(splitListCopy(t("preset.effectiveList")), effectiveText)
+          : effectiveText),
+      catalogState.status === "error" ? null : React.createElement("button", {
+        type: "button", className: "ats-preset-refresh",
+        disabled: catalogState.status === "loading",
+        onClick: props.refresh
+      }, t("preset.refresh"))),
     draftSummary === null ? null : React.createElement("p", {
       id: draftId, className: "ats-enum-message ats-preset-draft ats-sec-input"
     }, typeof draftSummary === "string" ? draftSummary : listCopyNode(draftSummary, draftNamesText)),
@@ -3528,7 +3595,7 @@ function PresetBindingBlock(props) {
             : t("preset.failed"),
           " ",
           React.createElement("button", {
-            type: "button", className: "ats-enum-reset",
+            type: "button", className: "ats-preset-refresh",
             onClick: props.refresh
           }, t("preset.retry"))),
         // 读取失败的原因详情（设计 2 B）：默认只显示失败原文与重试，原始诊断经
@@ -3793,12 +3860,27 @@ function TokenGuidanceBlock(props) {
           var name = presetNameOf(presetId);
           var modePath = PRESETS_PATH.concat([presetId, "mode"]);
           var rowDisabled = disabled || policyOf(state, modePath).canSet === false;
+          var batchDisabled = disabled || pendingClear || presetsRestricted;
+          var guidanceMap = entry.guidance && typeof entry.guidance === "object" ? entry.guidance : {};
+          var anyGuidance = GUIDANCE_IDS.some(function (id) { return guidanceMap[id] === true; });
+          var allGuidance = GUIDANCE_IDS.every(function (id) { return guidanceMap[id] === true; });
           modeRows.push(React.createElement("section", {
             key: "preset-" + presetId, className: "ats-token-preset"
           },
             React.createElement("div", { className: "ats-token-preset-head" },
               React.createElement("span", { className: "ats-token-preset-name" }, name),
-              itemControls(state, t, actions, modePath, name + " · " + title, undefined, shared, true)),
+              itemControls(state, t, actions, modePath, name + " · " + title, undefined, shared, true),
+              entry.mode === "custom" ? React.createElement("span", { className: "ats-token-preset-actions" },
+                React.createElement("button", {
+                  type: "button", className: "ats-enum-reset ats-token-selectall",
+                  disabled: batchDisabled || allGuidance,
+                  onClick: function () { actions.setGuidanceGroup(presetId, true); }
+                }, t("guidance.selectAll")),
+                React.createElement("button", {
+                  type: "button", className: "ats-enum-reset ats-token-clearall",
+                  disabled: batchDisabled || !anyGuidance,
+                  onClick: function () { actions.setGuidanceGroup(presetId, false); }
+                }, t("guidance.clearAll"))) : null),
             React.createElement(TokenModeControl, {
               t: t, modes: PRESET_MODES, labels: PRESET_MODE_LABELS,
               value: entry.mode, label: name, idPrefix: "ats-token-preset-" + presetId,
@@ -3937,7 +4019,14 @@ function fieldNodeOf(state, model, t, field, suppressShared) {
   // 暂存清除后按下一值显示读数：时长字段的下一值是毫秒，先换回输入框所用的秒文本
   // （`pollIntervalMs` 仍为毫秒文本），再交给 composeHint 的草稿分支。
   if (inherited && hasDraft && field.seconds === true) readout = secondsTextOf(state.nextValue[field.key]);
-  var hint = composeHint(t, field, effectiveValue, readout, hasDraft, showEffective);
+  var fieldHasError = fieldState.invalid === true || chainHitOf(state, field.key) !== null
+    || persistentBlockedOf(state, field.key) || corruptFieldMark(state, field.key)
+    || state.issueByKey?.[field.key] !== undefined;
+  var hint = composeHint(t, field, effectiveValue, readout, hasDraft, showEffective, {
+    fieldError: fieldHasError,
+    hasPlan: state.planEntries[field.key] !== undefined,
+    sourceChanged: state.newLocation !== undefined || state.shell?.locationChanged === true
+  });
   // 留空说明（设计 6.7）：文本与数值框留空、没有暂存任何修改时，在说明行之后加
   // 「此项没有自定义值，留空不会保存修改。」——交给 FieldShell 的 extraHint 单独成段，
   // 不并入读数段；有暂存清除（planEntries 含该键）时不加。开关、枚举没有留空状态。
@@ -4523,6 +4612,7 @@ function makeSaveBar(props) {
   var invalid = props.invalid === true;
   var saving = props.saving === true;
   var blocking = Array.isArray(props.blocking) ? props.blocking : [];
+  var writable = props.writable !== false;
   if (!dirty && !invalid && blocking.length === 0) return null;
   var statusText = blocking.length > 0 || invalid ? t("saveArea.fixFirst") : t("group.unsaved");
   var status = [];
@@ -4542,7 +4632,7 @@ function makeSaveBar(props) {
   }
   controls.push(React.createElement("button", {
     key: "save", type: "button", className: "ats-save-bar-save",
-    disabled: !dirty || invalid || saving, onClick: props.onSave
+    disabled: !dirty || invalid || saving || !writable, onClick: props.onSave
   }, t(saving ? "saving" : "save")));
   return React.createElement("div", { className: "ats-save-bar", key: "save-bar" },
     React.createElement("p", {
@@ -4570,11 +4660,24 @@ function SettingsShell(props) {
     return React.createElement("p", { className: "ats-settings-unavailable", role: "status" },
       labels.unavailable);
   }
+  var parts = props.children === undefined ? []
+    : Array.isArray(props.children) ? props.children : [props.children];
+  var saveBar = null;
+  var content = parts;
+  if (parts.length > 0) {
+    var last = parts[parts.length - 1];
+    if (last === null || (last !== undefined && last.type === "div" && last.props?.className === "ats-save-bar")) {
+      saveBar = last;
+      content = parts.slice(0, -1);
+    }
+  }
   return React.createElement("div", { className: "ats-settings-shell", "data-ats-settings": "true" },
-    props.writable === false
-      ? React.createElement("p", { className: "ats-settings-readonly", role: "status" }, labels.readOnly)
-      : null,
-    props.children);
+    React.createElement("div", { className: "ats-settings-content" },
+      props.writable === false
+        ? React.createElement("p", { className: "ats-settings-readonly", role: "status" }, labels.readOnly)
+        : null,
+      content),
+    saveBar);
 }
 
 /**
@@ -4928,10 +5031,12 @@ function makeBundleCard(ctx, catalog, settingsRuntime, saveRemoteOf, refreshHost
         })));
       }
     }
-    // 吸底保存条（设计 §13.1）：只在有修改或校验错误时渲染；干净时不存在。
+    // 吸底保存条（设计 §13.1）：只在有修改或真实校验错误时渲染；干净时不存在。
+    var validationInvalid = state.shell.validationInvalid === true || pairViolated(state) || blocking.length > 0;
     var invalid = state.shell.invalid === true || pairViolated(state) || blocking.length > 0;
     var saveBar = makeSaveBar({
-      t: t, dirty: anyDirty, invalid: invalid, blocking: blocking,
+      t: t, dirty: anyDirty, invalid: validationInvalid, blocking: blocking,
+      writable: state.hostWritable === true,
       saving: state.shell.saving === true,
       onSave: actions.save, onDiscard: actions.discard, onGoToFirst: goToFirstError
     });
@@ -4980,7 +5085,7 @@ var DICTIONARIES = {
     "split.tag": "已知限制",
     "split.clearSummary": "本插件的设置分别保存在当前配置方案和 DSH 用户配置中。本页一次只能写入其中一个文件，因此部分自定义值无法在此处清除。",
     "split.summary": "本插件的设置分别保存在当前配置方案和 DSH 用户配置中。本页一次只能写入其中一个文件。请查看各项旁的提示，了解哪些操作受限。",
-    "split.keep": "您可以继续使用当前设置，无需立即修改配置文件。",
+    "split.keep": "你可以继续使用当前设置，无需立即修改配置文件。",
     "split.expand": "查看原因和处理方法",
     "split.collapse": "收起说明",
     "split.cause": "为什么会这样？",
@@ -4995,7 +5100,7 @@ var DICTIONARIES = {
     "split.onlyText": "只复制文字，不会发送消息或修改设置。",
     "split.success": "已复制。请核对内容后再发送给 Agent。",
     "split.failed": "未能复制。请选中下方文字手动复制。",
-    "split.timeout": "无法确认是否已复制。您可以选中下方文字手动复制。",
+    "split.timeout": "无法确认是否已复制。你可以选中下方文字手动复制。",
     "split.intro": "我在 DSH 的异步工具插件中遇到了「设置分散保存」的限制。受影响的设置是「{名称}」。",
     "split.cannotClear": "我无法在设置页清除这项自定义值。",
     "split.cannotSet": "我无法在设置页修改这一项。",
@@ -5151,7 +5256,7 @@ var DICTIONARIES = {
     "ask.skipDraft": "已跳过这道题，提交后发送。",
     "ask.autoExtended": "已为你自动延长 {时间}",
     "ask.recommended": "推荐",
-    "ask.egg": "你真的一字不差敲了 `Skipped by the user`——想跳过直接点「跳过」就好；如果确实想发这句话给 Agent，也可以直接提交。",
+    "ask.egg": "你真的一字不差敲了「Skipped by the user」——想跳过直接点「跳过」就好；如果确实想发这句话给 Agent，也可以直接提交。",
     "ask.toggle.expand": "展开提问面板",
     "ask.toggle.collapse": "收起提问面板",
     "ask.summary.waiting": "{题数} 题待回答",
@@ -5188,8 +5293,8 @@ var DICTIONARIES = {
     "ask.deadline.unknown": "截止时间未确认",
     "ask.item.late": "可补答",
     "ask.item.lateNote": "Agent 已结束等待，你仍可回答这道题。",
-    "ask.transcriptExpired": "未作答（等待已结束）",
-    "ask.transcriptSkipped": "用户选择不答",
+    "ask.transcriptExpired": "已超时（未作答）",
+    "ask.transcriptSkipped": "已跳过",
     "ask.extend": "延长等待",
     "ask.extendRejected": "未能延长等待。",
     "ask.extendRejectedRefresh": "请查看刷新后的剩余时间。",
@@ -5203,6 +5308,9 @@ var DICTIONARIES = {
     "ask.choiceMulti": "多选",
     "ask.answer": "提交",
     "ask.ignore": "跳过",
+    "ask.skipAndSubmit": "跳过并提交",
+    "ask.skipThis": "跳过此题",
+    "ask.answerThis": "补答此题",
     "ask.submitted": "回答已提交。",
     "ask.skipped": "已跳过这道题。",
     "ask.needAnswer": "请选择一项，或填写自定义回答。",
@@ -5322,6 +5430,8 @@ var DICTIONARIES = {
     "guidance.text": "原文",
     "guidance.preview.unsavedLanguage": "预览使用的是尚未保存的提示语言。",
     "guidance.timing": "保存后，从原会话 Agent 的下一步起生效。",
+    "guidance.selectAll": "全选",
+    "guidance.clearAll": "清空",
     "guidance.clearAllWarning": "保存后，将恢复「轻量模型 Token 消耗优化」为默认关闭，并清除各预设的自定义条目。",
     "guidance.reassessEffort.label": "重新安排投入",
     "guidance.reassessEffort.text": "优先完成决定交付结果的步骤；投入明显超出预估时，根据已有结果重新安排下一步。",
@@ -5361,11 +5471,12 @@ var DICTIONARIES = {
     "ask.notice.pendingAnswer": "补答正在等待处理",
     "ask.notice.pendingSkip": "用户选择了不答，相关通知正在等待处理",
     "ask.notice.pendingUpdate": "有新的提问通知待查看",
-    "ask.record.title": "提问记录：共 {总题数} 题，已答 {已答题数} 题",
+    "ask.record.title": "提问结果：共 {总题数} 题，已答 {已答题数} 题",
     "ask.record.incomplete": "提问记录不完整，暂时无法核对回答原文。",
-    "ask.record.summary": "DSH 摘要只统计收到的答案。每道题的作答情况见这份记录。",
-    "ask.record.skipped": "用户选择不答",
-    "ask.record.expired": "未作答（等待已结束）",
+    "ask.record.summary": "每道题的实际结果如下（已回答、已跳过或已超时）。",
+    "ask.record.answered": "已回答",
+    "ask.record.skipped": "已跳过",
+    "ask.record.expired": "已超时（未作答）",
     "ask.record.duplicate": "DSH 可能把同名选项都标为已选。请按这份记录中的序号和说明核对答案。",
     "ask.record.question": "问题：{题目}",
     "ask.record.options": "可选项：",
@@ -5601,7 +5712,7 @@ var DICTIONARIES = {
     "ask.skipDraft": "Skipped; it will be sent when you submit.",
     "ask.autoExtended": "Wait extended by {时间}",
     "ask.recommended": "Recommended",
-    "ask.egg": "You typed `Skipped by the user` verbatim—use Skip if you meant to skip, or submit if you really want to send that phrase to the agent.",
+    "ask.egg": "You typed “Skipped by the user” verbatim—use Skip if you meant to skip, or submit if you really want to send that phrase to the agent.",
     "ask.toggle.expand": "Expand question panel",
     "ask.toggle.collapse": "Collapse question panel",
     "ask.summary.waiting": "{题数} questions waiting for answers",
@@ -5638,8 +5749,8 @@ var DICTIONARIES = {
     "ask.deadline.unknown": "Deadline not confirmed",
     "ask.item.late": "Can still answer",
     "ask.item.lateNote": "The wait has ended. You can still answer.",
-    "ask.transcriptExpired": "No answer before the wait ended",
-    "ask.transcriptSkipped": "Skipped by the user",
+    "ask.transcriptExpired": "Timed out (no answer)",
+    "ask.transcriptSkipped": "Skipped",
     "ask.extend": "Extend wait",
     "ask.extendRejected": "No time was added.",
     "ask.extendRejectedRefresh": "Check the remaining time after the panel refreshes.",
@@ -5653,6 +5764,9 @@ var DICTIONARIES = {
     "ask.choiceMulti": "Choose one or more",
     "ask.answer": "Submit",
     "ask.ignore": "Skip",
+    "ask.skipAndSubmit": "Skip & submit",
+    "ask.skipThis": "Skip this",
+    "ask.answerThis": "Answer this",
     "ask.submitted": "Answer submitted.",
     "ask.skipped": "Question skipped.",
     "ask.needAnswer": "Choose one option or enter a custom answer.",
@@ -5772,6 +5886,8 @@ var DICTIONARIES = {
     "guidance.text": "Text",
     "guidance.preview.unsavedLanguage": "Preview: unsaved instruction language",
     "guidance.timing": "Changes take effect on the agent’s next step in this session.",
+    "guidance.selectAll": "Select all",
+    "guidance.clearAll": "Clear all",
     "guidance.clearAllWarning": "Saving resets token optimization to Off and clears custom selections for all presets.",
     "guidance.reassessEffort.label": "Reassess effort",
     "guidance.reassessEffort.text": "Prioritize the steps that determine the outcome. When the work takes substantially more effort than expected, use what you’ve learned to decide what to do next.",
@@ -5811,11 +5927,12 @@ var DICTIONARIES = {
     "ask.notice.pendingAnswer": "A late answer is waiting to be processed",
     "ask.notice.pendingSkip": "A skip notice is waiting to be processed",
     "ask.notice.pendingUpdate": "A question update is waiting to be viewed",
-    "ask.record.title": "Question record: {已答题数} of {总题数} answered",
+    "ask.record.title": "Question results: {已答题数} of {总题数} answered",
     "ask.record.incomplete": "The question record is incomplete. The original answer can’t be verified.",
-    "ask.record.summary": "The DSH summary counts only the answers received. This record shows what happened to each question.",
-    "ask.record.skipped": "Skipped by the user",
-    "ask.record.expired": "No answer before the wait ended",
+    "ask.record.summary": "Here is the outcome for each question (answered, skipped, or timed out).",
+    "ask.record.answered": "Answered",
+    "ask.record.skipped": "Skipped",
+    "ask.record.expired": "Timed out (no answer)",
     "ask.record.duplicate": "DSH may mark all options with the same label as selected. Check the option numbers and descriptions in this record.",
     "ask.record.question": "Question: {题目}",
     "ask.record.options": "Options:",
@@ -6055,15 +6172,63 @@ function askInterval(sample, now = performance.now(), wall = Date.now()) {
   return { earliest: Math.floor(sample.serverNow + now - sample.end), latest: Math.ceil(sample.serverNow + now - sample.start) };
 }
 /**
- * 一题的草稿是否足以提交（13.2.2）：跳过为真即有效；否则要有一项选中，或
- * 选中自定义且文本去首尾空白后非空。空白检查只判有效性，不改写文本。
+ * 一题的草稿是否足以提交（13.2.2）：跳过为真即有效；否则选中了预设，或
+ * 选中自定义且文本去首尾空白后非空。空白自定义即使同时勾选多选预设也无效。
  */
 function askDraftValid(item, draft) {
   if (!draft) return false;
   if (draft.skipped === true) return true;
   const selected = Array.isArray(draft.selected) ? draft.selected : [];
-  if (selected.length > 0) return true;
-  return draft.custom === true && typeof draft.draft === 'string' && draft.draft.trim() !== '';
+  if (draft.custom === true) return typeof draft.draft === 'string' && draft.draft.trim() !== '';
+  return selected.length > 0;
+}
+/** 补答期的有效作答：跳过草稿不是作答，需编辑清除跳过或改点跳过（13.2.11）。 */
+function answerDraftValid(draft) {
+  if (!draft || draft.skipped === true) return false;
+  const selected = Array.isArray(draft.selected) ? draft.selected : [];
+  if (draft.custom === true) return typeof draft.draft === 'string' && draft.draft.trim() !== '';
+  return selected.length > 0;
+}
+/** 已确认成功的操作：成功回执，或完成且无失败/未确认结果且无故障说明。 */
+function askOpConfirmedSuccess(op) {
+  if (op.outcome === 'returned') return true;
+  if (op.complete !== true || op.outcome === 'failed' || op.outcome === 'unknown' || op.note) return false;
+  if (Array.isArray(op.results) && op.results.length > 0) {
+    return !op.results.some(function (row) { return ['rejected', 'uncertain', 'unknown'].includes(row?.status); });
+  }
+  return true;
+}
+/** 整批完成后的清理（13.2.11）：全部完成且无剩余题、无未确认/失败操作、无离场草稿
+ *  时清除成功记录并干净收起；面板因其他内容保留时只清掉过期成功行与过期轻提示。 */
+function tidyAskDone(s) {
+  if (!s.frame || s.failed || s.stale || s.offline) return false;
+  const ops = [...s.ops.values()];
+  const coveredByAccepted = ops.filter(op => op.accepted && (op.action === 'answer' || op.action === 'ignore'));
+  const remaining = s.frame.items.filter(item => !coveredByAccepted.some(op => askKey(op) === askKey(item)));
+  const successful = ops.filter(askOpConfirmedSuccess);
+  const clean = remaining.length === 0 && askDetachedDrafts(s).length === 0
+    && !ops.some(op => !askOpConfirmedSuccess(op));
+  if (clean) {
+    const removedKeys = new Set(successful.filter(op => op.accepted && (op.action === 'answer' || op.action === 'ignore'))
+      .map(op => askKey(op)));
+    for (const op of successful) { clearTimeout(op.timer); s.ops.delete(op.operationId); }
+    if (removedKeys.size) {
+      s.frame = { ...s.frame, items: s.frame.items.filter(item => !removedKeys.has(askKey(item))) };
+    }
+    s.toast = undefined;
+    s.open = false;
+    releaseAskFocus(s, true);
+    return true;
+  }
+  if (s.toast && s.toast.until <= Date.now()) s.toast = undefined;
+  for (const op of successful) {
+    if (op.outcome !== 'returned' || op.focused) continue;
+    if (op.until && op.until > Date.now()) continue;
+    if (s.frame.items.some(item => askKey(item) === askKey(op))) continue;
+    clearTimeout(op.timer);
+    s.ops.delete(op.operationId);
+  }
+  return false;
 }
 function askShowItems(s) {
   return (s.frame?.items || []).filter(item => item.phase !== 'expired'
@@ -6500,6 +6665,7 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
       if (moved) s.editing = null;
     }
     finishCalibration(s);
+    tidyAskDone(s);
     saveAsk(s);
     if (!s.checkedBaseline) { s.checkedBaseline = true; for (const op of s.ops.values()) check(s, op); }
     notify();
@@ -6665,6 +6831,7 @@ function createAskModel(ctx, remote, page = {}, scope = missingSettings) {
         for (const other of s.ops.values()) if (askKey(other) === askKey(op)) delete other.actionDraft;
       }
     }
+    tidyAskDone(s);
     saveAsk(s);
     notify();
     if (s.frame?.generation === op.generation && (op.complete || !op.refreshed)) { op.refreshed = true; refresh(s); }
@@ -6893,6 +7060,7 @@ var ASK_CSS = ""
   + 'color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;min-width:0;overflow-wrap:anywhere}'
   + '.ats-ask-panel[data-open="false"]{max-height:none}'
   + '.ats-ask-head{display:flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap;padding:12px 16px 0 20px}'
+  + '.ats-ask-collapse{margin-left:auto}'
   + '.ats-ask-panel[data-open="false"] .ats-ask-head{padding-bottom:12px}'
   + '.ats-ask-headrows{display:flex;flex-direction:column;gap:4px;flex:none;padding:6px 20px 0}'
   + '.ats-ask-toastrow{flex:none;padding:6px 20px 0;font-size:12px;color:var(--dsw-alias-label-secondary)}'
@@ -6967,10 +7135,18 @@ var ASK_CSS = ""
   + 'transition:background-color 120ms ease,border-color 120ms ease}'
   + '.ats-ask-customrow[data-selected="true"],.ats-ask-customrow:focus-within{'
   + 'background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l2)}'
-  + '.ats-ask-customblock{margin:0 12px;min-height:64px;flex-shrink:0;padding:8px 12px;'
+  + '.ats-ask-customblock{display:flex;align-items:flex-start;gap:8px;margin:0 12px;min-height:64px;flex-shrink:0;padding:8px 12px;'
   + 'border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-lg,10px);'
   + 'background:var(--dsw-alias-bg-module-platform)}'
   + '.ats-ask-customblock:focus-within{border-color:var(--dsw-alias-state-business-primary)}'
+  + '.ats-ask-customtoggle{flex:0 0 20px;width:20px;height:20px;margin-top:2px;display:grid;place-items:center;'
+  + 'border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-xs,4px);'
+  + 'background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-secondary);cursor:pointer;'
+  + 'font:inherit;font-size:12px;font-weight:500;line-height:18px;padding:0;box-sizing:border-box}'
+  + '.ats-ask-customtoggle[data-selected="true"],.ats-ask-customrow[data-selected="true"] .ats-ask-customtoggle,'
+  + '.ats-ask-customblock[data-selected="true"] .ats-ask-customtoggle'
+  + '{background:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-primary);color:var(--dsw-alias-label-primary-foreground)}'
+  + '.ats-ask-customtoggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}'
   + '.ats-ask-customrow .ats-ask-input,.ats-ask-customblock .ats-ask-input{flex:1;width:100%;min-height:72px;'
   + 'max-height:144px;resize:vertical;overflow-y:auto;white-space:pre-wrap;word-break:break-word;'
   + 'line-height:1.5;margin-bottom:0}'
@@ -7171,10 +7347,12 @@ function AskItem(props) {
   var presetCount = Array.isArray(item.options) ? item.options.length : 0;
   var customBlock = presetCount === 0;
   var selectedPresets = selection.presets;
-  // 有效性（需求 4.2.4）：无选中项，或选中的自定义文本去首尾空白后为空，都不可提交。
-  var hasAnswer = selectedPresets.size > 0 || selection.custom;
+  // 有效性（需求 4.2.4/设计 13.2.2）：跳过有效；否则选中自定义时文本去首尾空白后必须非空，
+  // 空白自定义即使同时勾选多选预设也不可提交。
   var customBlank = selection.custom && draft.trim() === "";
-  var valid = hasAnswer && !customBlank;
+  var valid = askDraftValid(item, {
+    skipped: skipped === true, selected: Array.from(selectedPresets), custom: selection.custom, draft: draft
+  });
   var placeholder = customBlock ? t("ask.customPlaceholder")
     : selection.custom ? t("ask.customPlaceholder") : t("ask.customEntry");
   var customOn = function () { dispatch({ type: "customOn", multiSelect: multi }); };
@@ -7251,29 +7429,30 @@ function AskItem(props) {
       var value = event.target.value;
       setDraft(value);
       if (value.trim() !== "") customOn();
+      else if (selection.custom) dispatch({ type: "customOff", multiSelect: multi });
     }
   });
+  // 所有题型共用同一个自定义开关：点击切换选中位并保留输入文字（13.2.3）。
+  var customToggle = React.createElement("button", {
+    key: "custom-toggle", type: "button", className: "ats-ask-customtoggle",
+    "aria-pressed": selection.custom ? "true" : "false",
+    "aria-label": t("ask.customAnswer"),
+    "aria-controls": ids.custom,
+    "data-selected": selection.custom ? "true" : "false",
+    title: t("ask.customAnswer"),
+    onClick(event) { edit(event);
+      dispatch({ type: selection.custom ? "customOff" : "customOn", multiSelect: multi });
+    }
+  }, selection.custom ? "✓" : "✎");
   var customNode = customBlock
     ? React.createElement("div", {
       key: "custom", className: "ats-ask-customblock",
       "data-selected": selection.custom ? "true" : "false", "data-multi": multi ? "true" : "false"
-    }, customInput)
+    }, customToggle, customInput)
     : React.createElement("div", {
       key: "custom", className: "ats-ask-customrow",
       "data-selected": selection.custom ? "true" : "false", "data-multi": multi ? "true" : "false"
-    },
-      multi
-        ? React.createElement("button", {
-          type: "button", className: "ats-ask-num", role: optionRole,
-          "aria-checked": selection.custom ? "true" : "false",
-          "aria-label": t("ask.customAnswer"),
-          "aria-controls": ids.custom,
-          onClick(event) { edit(event);
-            dispatch({ type: selection.custom ? "customOff" : "customOn", multiSelect: multi });
-          }
-        }, selection.custom ? "✓" : "")
-        : React.createElement("span", { className: "ats-ask-num", "aria-hidden": "true" }),
-      customInput);
+    }, customToggle, customInput);
   return React.createElement("section", {
     className: "ats-ask-q", "data-composing": composing ? "true" : "false",
     "data-attempted": props.attempted ? "true" : "false",
@@ -7520,6 +7699,14 @@ function AskPanel(props) {
   const currentDraft = current ? ask.actions.draftOf(current) : undefined;
   const currentSkipped = currentDraft?.skipped === true;
   const currentValid = current ? askDraftValid(current, currentDraft) : false;
+  const currentExpired = current?.phase === 'expired';
+  const currentAnswerValid = current ? (currentExpired ? answerDraftValid(currentDraft) : currentValid) : false;
+  const previous = current ? currentBatchItems.slice(0, currentIndexInBatch) : [];
+  const allPreviousValid = previous.length > 0
+    && previous.every(item => askDraftValid(item, ask.actions.draftOf(item)));
+  const skipLabelKey = currentExpired ? 'ask.skipThis'
+    : current?.phase === 'open' && lastInBatch && allPreviousValid ? 'ask.skipAndSubmit' : 'ask.ignore';
+  const mainLabelKey = currentExpired ? 'ask.answerThis' : lastInBatch ? 'ask.answer' : 'ask.next';
   const attempted = !!current && attemptedKey === askKey(current);
   const rows = receipt ? ops.flatMap(op => askFeedback(s, op, t, langTag)) : [];
   const manualRows = rows.filter(row => askIsBatchOp(row.op) && row.op.action !== 'autoExtend');
@@ -7760,6 +7947,17 @@ function AskPanel(props) {
   }
   function mainAction() {
     if (answerLocked || s.offline || s.stale) return;
+    if (currentExpired) {
+      if (composing) return;
+      if (!currentAnswerValid) {
+        if (!currentSkipped) setAttemptedKey(askKey(current));
+        return;
+      }
+      const draft = currentDraft ?? {};
+      ask.actions.answer(current, [...(draft.selected ?? [])],
+        draft.custom === true ? (draft.draft ?? '') : undefined, function () {});
+      return;
+    }
     if (lastInBatch && composing) return;
     if (!currentValid) { setAttemptedKey(askKey(current)); return; }
     if (!lastInBatch) {
@@ -7771,6 +7969,10 @@ function AskPanel(props) {
   }
   function skipCurrent() {
     if (answerLocked || s.offline || s.stale || !ignore || current.phase === 'settling') return;
+    if (currentExpired) {
+      ask.actions.ignore(current, function () {});
+      return;
+    }
     ask.actions.skip(s, current);
     const batchItems = shown.filter(item => item.batchId === current.batchId && item.phase !== 'settling'
       && !ops.some(op => op.accepted && askKey(op) === askKey(item)));
@@ -7804,9 +8006,9 @@ function AskPanel(props) {
         'aria-disabled': answerLocked || s.offline || restoring ? 'true' : undefined,
         'data-locked': s.offline ? 'offline' : (answerLocked || restoring || unverified) ? 'waiting' : undefined,
         'aria-describedby': askDescribedBy([...currentFaultIds, s.offline ? offlineId : null, restoring ? reconnectedId : null]) || undefined },
-        h('span', { className: 'ats-ask-label' }, t('ask.ignore'))),
+        h('span', { className: 'ats-ask-label' }, t(skipLabelKey))),
       h('button', { type: 'button', className: 'ats-ask-submit', onClick: mainAction,
-        disabled: !currentValid || (unverified && !restoring) || (lastInBatch && composing) || current.phase === 'settling',
+        disabled: !currentAnswerValid || (unverified && !restoring) || ((lastInBatch || currentExpired) && composing) || current.phase === 'settling',
         'aria-disabled': answerLocked || s.offline || restoring ? 'true' : undefined,
         'data-pending': awaited ? awaited.operationId : undefined,
         'data-locked': s.offline ? 'offline' : (answerLocked || restoring || unverified) ? 'waiting' : undefined,
@@ -7818,7 +8020,7 @@ function AskPanel(props) {
         ]) || undefined,
         onPointerDown() { if ((!currentValid && !currentSkipped) && lastInBatch && !composing) setAttemptedKey(askKey(current)); } },
         askWaitIcon(awaited && askStageOf(awaited.at, Date.now()) === 'waiting'),
-        h('span', { className: 'ats-ask-label' }, t(lastInBatch ? 'ask.answer' : 'ask.next'))))) : null;
+        h('span', { className: 'ats-ask-label' }, t(mainLabelKey))))) : null;
   const toast = toastActive ? h('div', { className: 'ats-ask-toastrow', role: 'status' },
     t('ask.autoExtended').replace('{时间}', formatDuration(s.toast.amount, t))) : null;
   return h(React.Fragment, null, live,
@@ -8112,14 +8314,77 @@ function asyncMessageModelOf(source) {
   return { kind: "result", data: src };
 }
 
+function asyncAskRecordStateLabel(t, state) {
+  if (state === "answered") return t("ask.record.answered");
+  if (state === "skipped") return t("ask.record.skipped");
+  return t("ask.record.expired");
+}
+
+function asyncAskStatusNote(t, data) {
+  var records = Array.isArray(data.records) ? data.records : [];
+  if (records.length > 0) {
+    var answered = records.filter(function (record) { return record?.state === "answered"; }).length;
+    var title = t("ask.record.title").replace("{总题数}", String(records.length)).replace("{已答题数}", String(answered));
+    var lines = [t("ask.record.summary")];
+    for (var i = 0; i < records.length; i += 1) {
+      var record = records[i];
+      if (record === null || typeof record !== "object") continue;
+      if (typeof record.question === "string" && record.question !== "") {
+        var header = typeof record.header === "string" && record.header !== "" ? record.header + " · " : "";
+        lines.push(header + t("ask.record.question").replace("{题目}", () => record.question));
+      }
+      if (typeof record.detail === "string" && record.detail !== "") lines.push(record.detail);
+      lines.push(asyncAskRecordStateLabel(t, record.state === "answered" ? "answered" : record.state === "skipped" ? "skipped" : "expired"));
+      var selectedOptions = Array.isArray(record.selectedOptions) ? record.selectedOptions : [];
+      if (selectedOptions.length > 0) {
+        lines.push(t("ask.record.selected") + " " + selectedOptions.map(function (option) {
+          var label = option && typeof option.label === "string" ? option.label : "";
+          var number = option && option.number !== undefined ? option.number : "";
+          return String(number) + ". " + label + (option && typeof option.description === "string" && option.description !== "" ? " — " + option.description : "");
+        }).join(t("list.sep")));
+      }
+      if (typeof record.custom === "string" && record.custom !== "") {
+        lines.push(t("ask.record.custom").replace("{回答}", () => record.custom));
+      }
+      if (record.ambiguous === true) lines.push(t("ask.record.duplicate"));
+    }
+    return { title: title, lines: lines, kind: "ask-status" };
+  }
+  // Old messages carry only entries/questions; show verifiable states in uiLang
+  // without inventing missing answers or exposing agentLang texts.
+  var oldEntries = Array.isArray(data.entries) ? data.entries : [];
+  var oldQuestions = Array.isArray(data.questions) ? data.questions : [];
+  var total = oldQuestions.length || oldEntries.length;
+  var answeredCount = oldQuestions.filter(function (question) { return question?.state === "answered"; }).length;
+  var oldTitle = total > 0 ? t("ask.record.title").replace("{总题数}", String(total)).replace("{已答题数}", String(answeredCount)) : "";
+  var oldLines = total > 0 ? [t("ask.record.summary")] : [];
+  for (var e = 0; e < oldEntries.length; e += 1) {
+    var entry = oldEntries[e];
+    if (entry === null || typeof entry !== "object") continue;
+    if (typeof entry.question === "string" && entry.question !== "") {
+      var entryHeader = typeof entry.header === "string" && entry.header !== "" ? entry.header + " · " : "";
+      oldLines.push(entryHeader + t("ask.record.question").replace("{题目}", () => entry.question));
+    }
+    var entryState = entry.state === "answered" ? "answered" : entry.state === "skipped" ? "skipped" : "expired";
+    oldLines.push(asyncAskRecordStateLabel(t, entryState));
+    if (entryState === "answered") oldLines.push(t("ask.record.duplicate"));
+  }
+  if (oldEntries.length === 0) {
+    for (var q = 0; q < oldQuestions.length; q += 1) {
+      var question = oldQuestions[q];
+      if (question === null || typeof question !== "object") continue;
+      var state = question.state === "answered" ? "answered" : question.state === "skipped" ? "skipped" : "expired";
+      oldLines.push((question.id !== undefined ? String(question.id) + " · " : "") + asyncAskRecordStateLabel(t, state));
+    }
+  }
+  return { title: oldTitle, lines: oldLines, kind: "ask-status" };
+}
+
 function asyncChatNoteOf(t, source) {
   var model = asyncMessageModelOf(source);
   if (model === null) return null;
   var data = model.data;
-  if (model.kind === "ask-status") {
-    return { title: "", kind: model.kind,
-      lines: Array.isArray(data.entries) ? data.entries.map(entry => entry?.text).filter(Boolean) : [] };
-  }
+  if (model.kind === "ask-status") return asyncAskStatusNote(t, data);
   if (model.kind === "reminder") {
     var reminderSummary = typeof data.summary === "string" && data.summary !== ""
       ? data.summary : t("ask.notice.pendingUpdate");
@@ -8693,6 +8958,108 @@ function asyncWorkflowRunNoteOf(t, data) {
   };
 }
 
+function asyncResultBodyText(text, statusLine) {
+  var body = asyncSourceText(text);
+  if (typeof statusLine !== "string" || statusLine === "") return body;
+  if (body === statusLine) return "";
+  if (body.length > statusLine.length && body.slice(0, statusLine.length + 1) === statusLine + "\n") {
+    return body.slice(statusLine.length + 1);
+  }
+  return body;
+}
+
+function asyncRemoveFirstText(haystack, needle) {
+  if (typeof needle !== "string" || needle === "") return haystack;
+  var at = haystack.indexOf(needle);
+  return at < 0 ? haystack : haystack.slice(0, at) + haystack.slice(at + needle.length);
+}
+
+function asyncRemoveFirstStatusLine(text, statusLine) {
+  if (typeof statusLine !== "string" || statusLine === "") return text;
+  var parts = text.split("\n");
+  var at = parts.indexOf(statusLine);
+  if (at < 0) return text;
+  parts.splice(at, 1);
+  return parts.join("\n");
+}
+
+/**
+ * Group completion entries and deferred notes by job (design 13.4, JOB-01).
+ * Each job group carries its own display name, status and body; notes that
+ * belong to no noteEntry stay as trailing additional text. Returns null when
+ * an entry without statusLine cannot be attributed to the preceding job, so
+ * the caller falls back to the previous flat rendering.
+ */
+function asyncResultCardOf(t, source, fullText) {
+  var entries = Array.isArray(source?.entries) ? source.entries : [];
+  var noteEntries = Array.isArray(source?.noteEntries) ? source.noteEntries : [];
+  var hasStatusLine = entries.some(function (entry) { return typeof entry?.statusLine === "string"; })
+    || noteEntries.some(function (entry) { return typeof entry?.statusLine === "string"; });
+  if (!hasStatusLine) return null;
+  var groups = [];
+  function addPart(item) {
+    if (item === null || typeof item !== "object") return false;
+    var rawId = item.jobId !== undefined ? item.jobId : item.id;
+    if (rawId === undefined || rawId === null || String(rawId) === "") return false;
+    var jobId = String(rawId);
+    var last = groups.length > 0 ? groups[groups.length - 1] : null;
+    if (typeof item.statusLine === "string" && item.statusLine !== "") {
+      var label = typeof item.label === "string" && item.label !== "" ? item.label : jobId;
+      var status = typeof item.status === "string" ? item.status : "unknown";
+      last = { jobId: jobId, label: label, status: status, texts: [] };
+      groups.push(last);
+    } else if (!last || last.jobId !== jobId) {
+      return false;
+    }
+    var body = asyncResultBodyText(item.text, item.statusLine);
+    if (body !== "") last.texts.push(body);
+    return true;
+  }
+  for (var i = 0; i < entries.length; i += 1) if (!addPart(entries[i])) return null;
+  for (var n = 0; n < noteEntries.length; n += 1) if (!addPart(noteEntries[n])) return null;
+  var rest = typeof fullText === "string" ? fullText : "";
+  for (var e = 0; e < entries.length; e += 1) {
+    rest = asyncRemoveFirstText(rest, asyncSourceText(entries[e]?.text));
+    rest = asyncRemoveFirstStatusLine(rest, entries[e]?.statusLine);
+  }
+  for (var k = 0; k < noteEntries.length; k += 1) {
+    rest = asyncRemoveFirstText(rest, asyncSourceText(noteEntries[k]?.text));
+    rest = asyncRemoveFirstStatusLine(rest, noteEntries[k]?.statusLine);
+  }
+  rest = rest.replace(/^\n+|\n+$/g, "");
+  return { groups: groups, extra: rest };
+}
+
+function asyncLegacyResultLines(t, source, contentText) {
+  var entries = Array.isArray(source?.entries) ? source.entries : [];
+  var noteEntries = Array.isArray(source?.noteEntries) ? source.noteEntries : [];
+  var contentParts = contentText.split("\n");
+  function removeStatusLine(statusLine) {
+    if (typeof statusLine !== "string" || statusLine === "") return;
+    var at = contentParts.indexOf(statusLine);
+    if (at >= 0) contentParts.splice(at, 1);
+  }
+  for (var entryIndex = 0; entryIndex < entries.length; entryIndex += 1) removeStatusLine(entries[entryIndex]?.statusLine);
+  for (var noteIndex = 0; noteIndex < noteEntries.length; noteIndex += 1) removeStatusLine(noteEntries[noteIndex]?.statusLine);
+  var statusJobs = [];
+  function addStatusJob(job) {
+    if (job === null || typeof job !== "object") return;
+    var jobId = job.jobId !== undefined ? job.jobId : job.id;
+    if (jobId === undefined || jobId === null || String(jobId) === "" || typeof job.status !== "string") return;
+    if (statusJobs.some(function (known) { return known.jobId === String(jobId); })) return;
+    statusJobs.push({ jobId: String(jobId), status: job.status });
+  }
+  var jobsForCard = Array.isArray(source?.jobs) ? source.jobs
+    : Array.isArray(source?.jobList) ? source.jobList : [];
+  for (var jobIndex = 0; jobIndex < jobsForCard.length; jobIndex += 1) addStatusJob(jobsForCard[jobIndex]);
+  for (var extraIndex = 0; extraIndex < noteEntries.length; extraIndex += 1) addStatusJob(noteEntries[extraIndex]);
+  var renderedStatus = statusJobs.map(function (job) {
+    return t("msg.job").replace("{作业编号}", job.jobId).replace("{状态}", asyncJobStatusLabel(t, job.status));
+  });
+  var remaining = contentParts.join("\n");
+  return remaining !== "" ? renderedStatus.concat([remaining]) : renderedStatus;
+}
+
 function AsyncToolsMessageNodeView(props) {
   var uiLang = useUiLang(props.atsSettings);
   var t = makeTranslator(uiLang, props.t);
@@ -8702,8 +9069,10 @@ function AsyncToolsMessageNodeView(props) {
   var note = asyncChatNoteOf(t, source);
   if (note === null) note = { title: t("msg.update"), lines: [] };
   var questionNotice = note.kind === "ask-status" || note.kind === "late" || note.kind === "reminder";
-  var contentText = questionNotice && typeof source?.text === "string" ? source.text
-    : note.kind === "reminder" ? "" : asyncContentTextOf(data.content);
+  var contentText;
+  if (note.kind === "ask-status") contentText = "";
+  else if (questionNotice && typeof source?.text === "string") contentText = source.text;
+  else contentText = note.kind === "reminder" ? "" : asyncContentTextOf(data.content);
   if (contentText !== "" && note.kind === "late" && note.title !== "") {
     // 服务端迟到通知正文首行是 Agent 共用的事实标题（题号进入正文，语言随
     // agentLang）；界面已单独渲染折叠标题，这里去掉重复首行，正文其余事实保持不变。
@@ -8725,54 +9094,50 @@ function AsyncToolsMessageNodeView(props) {
     }
   }
   var lines = contentText !== "" ? [contentText] : note.lines;
+  var resultCard = null;
   if (note.kind === "result") {
-    var entries = Array.isArray(source?.entries) ? source.entries : [];
-    var noteEntries = Array.isArray(source?.noteEntries) ? source.noteEntries : [];
-    var hasStatusLine = entries.some(function (entry) { return typeof entry?.statusLine === "string"; })
-      || noteEntries.some(function (entry) { return typeof entry?.statusLine === "string"; });
-    if (hasStatusLine) {
-      // 服务端状态行随 agentLang 留在正文里；卡片按 uiLang 重画。按 `\n` 拆开并在
-      // 整段正文中按顺序删除第一条完全相等的行（不用 /\r?\n/，也不改写 CRLF）。
-      var contentParts = contentText.split("\n");
-      function removeStatusLine(statusLine) {
-        if (typeof statusLine !== "string" || statusLine === "") return;
-        var at = contentParts.indexOf(statusLine);
-        if (at >= 0) contentParts.splice(at, 1);
-      }
-      for (var entryIndex = 0; entryIndex < entries.length; entryIndex += 1) removeStatusLine(entries[entryIndex]?.statusLine);
-      for (var noteIndex = 0; noteIndex < noteEntries.length; noteIndex += 1) removeStatusLine(noteEntries[noteIndex]?.statusLine);
-      var statusJobs = [];
-      function addStatusJob(job) {
-        if (job === null || typeof job !== "object") return;
-        var jobId = job.jobId !== undefined ? job.jobId : job.id;
-        if (jobId === undefined || jobId === null || String(jobId) === "" || typeof job.status !== "string") return;
-        if (statusJobs.some(function (known) { return known.jobId === String(jobId); })) return;
-        statusJobs.push({ jobId: String(jobId), status: job.status });
-      }
-      var jobsForCard = Array.isArray(source?.jobs) ? source.jobs
-        : Array.isArray(source?.jobList) ? source.jobList : [];
-      for (var jobIndex = 0; jobIndex < jobsForCard.length; jobIndex += 1) addStatusJob(jobsForCard[jobIndex]);
-      for (var extraIndex = 0; extraIndex < noteEntries.length; extraIndex += 1) addStatusJob(noteEntries[extraIndex]);
-      var renderedStatus = statusJobs.map(function (job) {
-        return t("msg.job").replace("{作业编号}", job.jobId).replace("{状态}", asyncJobStatusLabel(t, job.status));
-      });
-      var remaining = contentParts.join("\n");
-      lines = remaining !== "" ? renderedStatus.concat([remaining]) : renderedStatus;
-    }
+    var fullText = contentText !== "" ? contentText : asyncSourceText(source?.text);
+    resultCard = asyncResultCardOf(t, source, fullText);
+    var hasAnyStatusLine = (Array.isArray(source?.entries) && source.entries.some(function (entry) { return typeof entry?.statusLine === "string"; }))
+      || (Array.isArray(source?.noteEntries) && source.noteEntries.some(function (entry) { return typeof entry?.statusLine === "string"; }));
+    if (resultCard === null && hasAnyStatusLine && contentText !== "") lines = asyncLegacyResultLines(t, source, contentText);
   }
   if (lines.length === 0) {
     var summary = source !== null && typeof source === "object" ? asyncSourceText(source.summary) : "";
     if (summary !== "") lines = [summary];
   }
   if (note.kind === "reminder" && lines.length === 1 && lines[0] === note.title) lines = [];
+  var bodyNode = null;
+  if (resultCard !== null && resultCard.groups.length > 0) {
+    bodyNode = React.createElement("div", { className: "ats-chat-note-body" },
+      resultCard.groups.map(function (group, index) {
+        return React.createElement("div", {
+          key: "job-" + index, className: "ats-chat-note-job", "data-job-id": group.jobId
+        },
+          React.createElement("div", { className: "ats-chat-note-job-head" },
+            group.label !== group.jobId
+              ? React.createElement("strong", { key: "label", className: "ats-chat-note-job-name" }, group.label)
+              : null,
+            React.createElement("span", { key: "status", className: "ats-chat-note-job-status" },
+              t("msg.job").replace("{作业编号}", group.jobId).replace("{状态}", asyncJobStatusLabel(t, group.status)))),
+          group.texts.length > 0
+            ? React.createElement("p", { key: "body", className: "ats-chat-note-job-body" }, group.texts.join("\n"))
+            : null);
+      }),
+      resultCard.extra !== ""
+        ? React.createElement("p", { key: "extra", className: "ats-chat-note-job-extra" }, resultCard.extra)
+        : null);
+  } else if (lines.length > 0) {
+    bodyNode = React.createElement("div", { className: "ats-chat-note-body" },
+      lines.map(function (line, index) {
+        return React.createElement("p", { key: index }, line);
+      }));
+  }
   return React.createElement("div", {
     className: "ats-chat-note", "data-ats-message": "true", "data-ats-message-kind": "async-tools-message"
   },
     note.title ? React.createElement("div", { className: "ats-chat-note-title" }, note.title) : null,
-    lines.length === 0 ? null : React.createElement("div", { className: "ats-chat-note-body" },
-      lines.map(function (line, index) {
-        return React.createElement("p", { key: index }, line);
-      })));
+    bodyNode);
 }
 
 function AsyncWorkflowRunNodeView(props) {

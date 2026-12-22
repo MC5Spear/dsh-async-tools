@@ -595,7 +595,10 @@ test('submit validates the current question, locates the first unprocessed one, 
   const writes = h.calls.filter(r => ['answer','ignore'].includes(r.action));
   assert.equal(writes.length, 2);
   assert.notEqual(writes[0].operationId, writes[1].operationId);
-  assert.ok(textOf(h.render()).includes('Answer submitted.'));
+  await flush();
+  assert.equal(h.s.open, false, 'the completed batch collapses cleanly without a success row');
+  assert.equal(h.s.ops.size, 0, 'confirmed success operations are cleared on clean collapse');
+  assert.equal(textOf(h.render()).includes('Answer submitted.'), false);
 });
 
 test('one rejected question can be submitted again without touching its accepted sibling', async t => {
@@ -1048,7 +1051,7 @@ test('the egg appears only for the exact phrase and does not affect validity', a
   nodes.find(n => n?.type === 'textarea').props.onChange({ target: { value: 'Skipped by the user' }, isTrusted: true });
   await flush();
   let views = cardNodes(h);
-  assert.match(textOf(views), /You typed `Skipped by the user` verbatim/);
+  assert.match(textOf(views), /You typed “Skipped by the user” verbatim/);
   views.find(n => n?.type === 'textarea').props.onChange({ target: { value: 'Skipped by the use' }, isTrusted: true });
   await flush();
   assert.doesNotMatch(textOf(cardNodes(h)), /You typed/);
@@ -1074,25 +1077,47 @@ test('the panel dictionary uses the approved skip wording and keeps the four 5.7
   for (const lang of ['zh','en']) {
     const dict = h.ui.DICTIONARIES[lang];
     for (const key of Object.keys(dict).filter(key => key.startsWith('ask.')
-      && !['ask.record.skipped','ask.transcriptSkipped','ask.late.skipTitle','ask.notice.pendingSkip'].includes(key))) {
+      && !['ask.late.skipTitle','ask.notice.pendingSkip'].includes(key))) {
       for (const word of banned) assert.equal(dict[key].includes(word), false, key + ' contains ' + word);
     }
   }
   for (const [lang, expected] of [['zh', '已跳过这道题，提交后发送。'], ['en', 'Skipped; it will be sent when you submit.']]) {
     assert.equal(h.ui.DICTIONARIES[lang]['ask.skipDraft'], expected);
   }
-  for (const key of ['ask.record.skipped','ask.transcriptSkipped','ask.late.skipTitle','ask.notice.pendingSkip']) {
-    assert.match(h.ui.DICTIONARIES.zh[key], /不答/);
+  assert.equal(h.ui.DICTIONARIES.zh['ask.late.skipTitle'], '用户选择不答 · 问题 {题号}');
+  assert.equal(h.ui.DICTIONARIES.zh['ask.notice.pendingSkip'], '用户选择了不答，相关通知正在等待处理');
+  assert.equal(h.ui.DICTIONARIES.zh['ask.record.skipped'], '已跳过');
+  assert.equal(h.ui.DICTIONARIES.en['ask.record.skipped'], 'Skipped');
+  assert.equal(h.ui.DICTIONARIES.zh['ask.record.expired'], '已超时（未作答）');
+  assert.equal(h.ui.DICTIONARIES.en['ask.record.expired'], 'Timed out (no answer)');
+  assert.equal(h.ui.DICTIONARIES.zh['ask.transcriptSkipped'], '已跳过');
+  assert.equal(h.ui.DICTIONARIES.en['ask.transcriptSkipped'], 'Skipped');
+  assert.equal(h.ui.DICTIONARIES.zh['ask.transcriptExpired'], '已超时（未作答）');
+  assert.equal(h.ui.DICTIONARIES.en['ask.transcriptExpired'], 'Timed out (no answer)');
+  assert.equal(h.ui.DICTIONARIES.zh['ask.record.title'], '提问结果：共 {总题数} 题，已答 {已答题数} 题');
+  assert.equal(h.ui.DICTIONARIES.en['ask.record.title'], 'Question results: {已答题数} of {总题数} answered');
+  assert.equal(h.ui.DICTIONARIES.zh['ask.record.summary'], '每道题的实际结果如下（已回答、已跳过或已超时）。');
+  assert.equal(h.ui.DICTIONARIES.en['ask.record.summary'], 'Here is the outcome for each question (answered, skipped, or timed out).');
+  for (const lang of ['zh','en']) {
+    const dict = h.ui.DICTIONARIES[lang];
+    assert.equal(Object.values(dict).some(value => typeof value === 'string' && value.includes('DSH 摘要只统计收到的答案')), false);
+    assert.equal(Object.entries(dict).some(([key, value]) => key !== 'ask.egg' && typeof value === 'string' && value.includes('Skipped by the user')), false);
   }
   for (const [key, zh, en] of [
     ['ask.next','下一题','Next'], ['ask.prev','上一题','Previous'],
+    ['ask.skipAndSubmit','跳过并提交','Skip & submit'], ['ask.skipThis','跳过此题','Skip this'], ['ask.answerThis','补答此题','Answer this'],
     ['ask.pause','暂停','Pause'], ['ask.resume','恢复计时','Resume'],
     ['ask.paused','已暂停 · 等待回答','Paused · waiting for answer'],
     ['ask.countdown.seconds','{秒} 秒','{s}s'], ['ask.countdown.minutes','{分} 分 {两位秒} 秒','{m}m {ss}s'],
     ['ask.customEntry','输入你的答案','Type your answer'],
+    ['ask.egg','你真的一字不差敲了「Skipped by the user」——想跳过直接点「跳过」就好；如果确实想发这句话给 Agent，也可以直接提交。',
+      'You typed “Skipped by the user” verbatim—use Skip if you meant to skip, or submit if you really want to send that phrase to the agent.'],
     ['ask.pauseRejected','未能暂停计时。','Couldn’t pause the timer.'],
     ['ask.resumeFailed','暂时无法确认是否已恢复计时。','Couldn’t confirm whether the timer resumed.'],
-  ]) { assert.equal(h.ui.DICTIONARIES.zh[key], zh); assert.equal(h.ui.DICTIONARIES.en[key], en); }
+  ]) { assert.equal(h.ui.DICTIONARIES.zh[key], zh, key); assert.equal(h.ui.DICTIONARIES.en[key], en, key); }
+  assert.equal(h.ui.DICTIONARIES.zh['split.keep'].includes('您'), false);
+  assert.equal(h.ui.DICTIONARIES.zh['split.timeout'].includes('您'), false);
+  assert.match(h.ui.DICTIONARIES.en['guidance.reuseMaterial.text'], /the current decision/);
 });
 
 test('a question without pause permission renders no pause button', async t => {
@@ -1379,19 +1404,138 @@ test('read-only access and storage failure never leak writes', async t => {
   assert.match(textOf(full.render()), /wasn’t sent/);
 });
 
-test('Escape on the final receipt restores the same editor, never a replaced binding', async t => {
-  for (const replace of [false, true]) {
-    const h = setup(t, { state: frame([item('one')]), respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
-    h.mount(); await flush(); openPanel(h);
-    h.model.actions.ignore(h.s.frame.items[0], noop); await flush();
-    const row = flatten(h.render()).find(n => n?.props?.id?.includes('-result-'));
-    const panel = { getClientRects: () => [{}] };
-    const target = { contains: () => true, closest: selector => selector === '.ats-ask-panel' ? panel : target };
-    if (replace) h.binding = { ...h.binding };
-    let stopped = false;
-    row.props.onKeyDown({ key: 'Escape', currentTarget: target, stopPropagation() { stopped = true; } });
-    assert.ok(stopped); assert.equal(!!h.focusedInput, !replace);
-    assert.ok(!flatten(h.render()).some(n => n?.props?.className === 'ats-ask-panel'));
-    assert.equal(h.calls.filter(req => req.action === 'ignore').length, 1);
+test('a clean final receipt collapses without a row while a remaining question keeps its row', async t => {
+  const h = setup(t, { state: frame([item('one')]), respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
+  h.mount(); await flush(); openPanel(h);
+  const finalQuestion = h.s.frame.items[0];
+  h.state = frame([], 2);
+  h.model.actions.ignore(finalQuestion, noop); await flush();
+  assert.equal(h.s.open, false);
+  assert.equal(flatten(h.render()).some(n => n?.props?.id?.includes('-result-')), false);
+  assert.equal(flatten(h.render()).some(n => n?.props?.className === 'ats-ask-panel'), false);
+  assert.equal(h.s.ops.size, 0);
+  assert.equal(h.calls.filter(req => req.action === 'ignore').length, 1);
+  const multi = setup(t, { respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
+  multi.mount(); await flush(); openPanel(multi);
+  multi.model.actions.answer(multi.s.frame.items[0], [0], undefined, noop); await flush();
+  const row = flatten(multi.render()).find(n => n?.props?.id?.includes('-result-'));
+  assert.ok(row, 'a non-final completion keeps its confirmation row while another question remains');
+  assert.match(textOf(row), /Answer submitted/);
+});
+
+test('ASK-01A waiting window: Skip & submit only on the last open question after valid earlier answers', async t => {
+  const h = setup(t, { state: frame([item('same', 'q1', { phase: 'open' }), item('same', 'q2', { phase: 'open' })]),
+    respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
+  h.mount(); await flush(); openPanel(h);
+  const label = node => textOf(node).trim();
+  assert.equal(label(oneClass(h, 'ats-ask-skip')), 'Skip');
+  assert.equal(label(oneClass(h, 'ats-ask-submit')), 'Next');
+  const firstOption = () => flatten(h.ui.AskItem(currentCard(h).props))
+    .find(n => n?.props?.className === 'ats-ask-opt');
+  firstOption().props.onClick({ isTrusted: false }); await flush();
+  oneClass(h, 'ats-ask-submit').props.onClick(); await flush();
+  assert.equal(h.s.cursor, key(h.s.frame.items[1]));
+  assert.equal(label(oneClass(h, 'ats-ask-skip')), 'Skip & submit');
+  const q2 = h.s.frame.items[1];
+  firstOption().props.onClick({ isTrusted: false }); await flush();
+  const q1 = h.s.frame.items[0];
+  h.model.actions.noteDraft(q1, { selected: [], draft: '', custom: false }); await flush();
+  assert.equal(label(oneClass(h, 'ats-ask-skip')), 'Skip', 'invalid earlier answers restore the plain skip label');
+  h.model.actions.noteDraft(q1, { selected: [0], draft: '', custom: false }); await flush();
+  assert.equal(label(oneClass(h, 'ats-ask-skip')), 'Skip & submit');
+  // Complete the batch with the final skip: sends the earlier answer and only the current ignore.
+  h.state = frame([], 2);
+  oneClass(h, 'ats-ask-skip').props.onClick(); await flush();
+  const writes = h.calls.filter(req => req.action === 'answer' || req.action === 'ignore');
+  assert.deepEqual(writes.map(req => [req.questionId, req.action]), [['q1', 'answer'], ['q2', 'ignore']]);
+  assert.equal(h.s.open, false);
+});
+
+test('ASK-01A late answers offer per-question Answer this / Skip this and act only on the current question', async t => {
+  for (const mode of ['skip', 'answer']) {
+    const h = setup(t, { state: frame([]),
+      respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned', late: true }) });
+    h.mount(); await flush();
+    const expired = (questionId) => ({ ...item('b', questionId, { phase: 'expired', canAnswer: true }) });
+    h.follow.push(frame([expired('q1'), expired('q2')], 2)); await flush();
+    h.model.actions.toggle(h.s); h.s.lateOpen.add('b'); await flush();
+    assert.equal(textOf(oneClass(h, 'ats-ask-skip')).trim(), 'Skip this');
+    assert.equal(textOf(oneClass(h, 'ats-ask-submit')).trim(), 'Answer this');
+    const [q1, q2] = h.s.frame.items;
+    assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, true);
+    h.model.actions.noteDraft(q1, { selected: [0], draft: '', custom: false });
+    h.model.actions.noteDraft(q2, { selected: [1], draft: 'kept for q2', custom: true });
+    await flush();
+    assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, false);
+    if (mode === 'skip') oneClass(h, 'ats-ask-skip').props.onClick();
+    else oneClass(h, 'ats-ask-submit').props.onClick();
+    await flush();
+    if (mode === 'skip') {
+      assert.deepEqual(h.calls.filter(r => r.action === 'ignore').map(r => r.questionId), ['q1']);
+      assert.equal(h.calls.some(r => r.action === 'answer'), false, 'skipping a late question sent no answer');
+      assert.equal(h.model.actions.draftOf(q1)?.skipped, undefined, 'the late skip button did not write a skipped draft');
+    } else {
+      const answers = h.calls.filter(r => r.action === 'answer');
+      assert.deepEqual(answers.map(r => r.questionId), ['q1']);
+      assert.deepEqual([...answers[0].selected], [1]);
+      assert.equal(h.calls.some(r => r.action === 'ignore'), false);
+    }
+    assert.equal(h.model.actions.draftOf(q2).draft, 'kept for q2', 'the operation did not read or alter another draft');
   }
+});
+
+test('ASK-01B: blank selected custom answer is invalid even with presets; toggle cancels without losing text', async t => {
+  const h = setup(t, { state: frame([item('multi', 'q', { multiSelect: true })]),
+    respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
+  h.mount(); await flush(); openPanel(h);
+  const nodes = () => cardNodes(h);
+  const submit = () => oneClass(h, 'ats-ask-submit');
+  assert.equal(submit().props.disabled, true);
+  flatten(h.ui.AskItem(currentCard(h).props)).filter(n => n?.props?.className === 'ats-ask-opt')[0].props.onClick({ isTrusted: false });
+  await flush();
+  assert.equal(submit().props.disabled, false, 'a preset selection makes the question valid');
+  let toggle = nodes().find(n => n?.props?.className === 'ats-ask-customtoggle');
+  assert.ok(toggle, 'the custom toggle is present for multi-select too');
+  assert.equal(String(toggle.props['aria-pressed']), 'false');
+  toggle.props.onClick({ isTrusted: false }); await flush();
+  assert.equal(h.model.actions.draftOf(h.s.frame.items[0]).custom, true);
+  assert.equal(submit().props.disabled, true, 'blank custom invalidates even with a selected preset');
+  assert.match(textOf(nodes()), /Enter a custom answer or deselect it/);
+  toggle = nodes().find(n => n?.props?.className === 'ats-ask-customtoggle');
+  assert.equal(String(toggle.props['aria-pressed']), 'true');
+  toggle.props.onClick({ isTrusted: false }); await flush();
+  assert.equal(h.model.actions.draftOf(h.s.frame.items[0]).custom, false);
+  assert.equal(submit().props.disabled, false);
+  toggle = nodes().find(n => n?.props?.className === 'ats-ask-customtoggle');
+  let textarea = nodes().find(n => n?.type === 'textarea');
+  textarea.props.onChange({ isTrusted: false, target: { value: 'keep me' } }); await flush();
+  const kept = h.model.actions.draftOf(h.s.frame.items[0]);
+  assert.equal(kept.draft, 'keep me');
+  assert.equal(kept.custom, true);
+  toggle = nodes().find(n => n?.props?.className === 'ats-ask-customtoggle');
+  toggle.props.onClick({ isTrusted: false }); await flush();
+  assert.equal(h.model.actions.draftOf(h.s.frame.items[0]).draft, 'keep me');
+  assert.equal(h.model.actions.draftOf(h.s.frame.items[0]).custom, false);
+  toggle = nodes().find(n => n?.props?.className === 'ats-ask-customtoggle');
+  toggle.props.onClick({ isTrusted: false }); await flush();
+  assert.equal(h.model.actions.draftOf(h.s.frame.items[0]).custom, true);
+  textarea = nodes().find(n => n?.type === 'textarea');
+  textarea.props.onChange({ isTrusted: false, target: { value: '' } }); await flush();
+  const erased = h.model.actions.draftOf(h.s.frame.items[0]);
+  assert.equal(erased.custom, false, 'erasing the custom text unselects custom');
+  assert.equal(String(nodes().find(n => n?.props?.className === 'ats-ask-customtoggle').props['aria-pressed']), 'false');
+});
+
+test('ASK-01B: a custom-only question stays invalid while blank and becomes valid with non-blank custom text', async t => {
+  const h = setup(t, { state: frame([{ ...item('custom-only'), options: [] }]) });
+  h.mount(); await flush(); openPanel(h);
+  const toggle = () => cardNodes(h).find(n => n?.props?.className === 'ats-ask-customtoggle');
+  toggle().props.onClick({ isTrusted: false }); await flush();
+  assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, true);
+  assert.match(textOf(cardNodes(h)), /Enter an answer before submitting\./);
+  const textarea = cardNodes(h).find(n => n?.type === 'textarea');
+  textarea.props.onChange({ isTrusted: false, target: { value: '  ' } }); await flush();
+  assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, true, 'whitespace-only custom text stays invalid');
+  textarea.props.onChange({ isTrusted: false, target: { value: 'actual text' } }); await flush();
+  assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, false);
 });

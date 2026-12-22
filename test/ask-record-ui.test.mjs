@@ -172,23 +172,24 @@ test('read-only bilingual summary counts questions, not picks; preserves origina
   const row = record(555);
   const view = flatten(render(row, 'zh'));
   const summary = flatten(view.find(n => n?.type === 'summary')).join('');
-  assert.match(summary, /提问记录：共 3 题，已答 1 题/);
-  assert.match(summary, /DSH 摘要只统计收到的答案/);
+  assert.match(summary, /提问结果：共 3 题，已答 1 题/);
+  assert.match(summary, /每道题的实际结果如下（已回答、已跳过或已超时）。/);
   const text = view.filter(v => typeof v === 'string').join('');
   assert.match(text, /one · 问题：\$&\?/);
   assert.match(text, /已选答案：2\. A — second3\. B/);
   assert.match(text, /DSH 可能把同名选项都标为已选/);
   assert.match(text, /自定义回答：\$&\nA/);
-  assert.match(text, /CSV · 问题：Encoding\?Data file.*用户选择不答.*XML · 问题：Encoding\?Index file.*未作答（等待已结束）/);
+  assert.match(text, /CSV · 问题：Encoding\?Data file.*已跳过.*XML · 问题：Encoding\?Index file.*已超时（未作答）/);
   assert.ok(!view.some(n => ['button', 'input', 'textarea'].includes(n?.type)));
   assert.equal(render(row, 'en', { sessionId: 'b' }), null);
   assert.equal(render(row, 'en', { useAccess: path => path !== 'async-tools-ask/record' }), null);
   row.questions[0] = { ...row.questions[2], id: 'one' };
   const en = flatten(render(row, 'en')).join('');
-  assert.match(en, /Question record: 0 of 3 answered/);
-  assert.match(en, /Skipped by the user/);
-  assert.match(en, /No answer before the wait ended/);
-  assert.doesNotMatch(en, /Custom answer|Selected answers|same label/);
+  assert.match(en, /Question results: 0 of 3 answered/);
+  assert.match(en, /Here is the outcome for each question \(answered, skipped, or timed out\)\./);
+  assert.match(en, /Skipped/);
+  assert.match(en, /Timed out \(no answer\)/);
+  assert.doesNotMatch(en, /Skipped by the user|DSH summary|Custom answer|Selected answers|same label/);
 });
 
 test('incomplete records still show verified counts, choices and states without exposing custom text', () => {
@@ -197,7 +198,7 @@ test('incomplete records still show verified counts, choices and states without 
     const nodes = flatten(render(row, lang));
     const summary = flatten(nodes.find(n => n?.type === 'summary'));
     assert.ok(summary.includes(ui.DICTIONARIES[lang]['ask.record.incomplete']));
-    assert.ok(summary.includes(lang === 'zh' ? '提问记录：共 3 题，已答 1 题' : 'Question record: 1 of 3 answered'));
+    assert.ok(summary.includes(lang === 'zh' ? '提问结果：共 3 题，已答 1 题' : 'Question results: 1 of 3 answered'));
     assert.ok(nodes.includes(ui.DICTIONARIES[lang]['ask.record.skipped']));
     assert.ok(nodes.includes(ui.DICTIONARIES[lang]['ask.record.expired']));
     assert.ok(nodes.includes(ui.DICTIONARIES[lang]['ask.record.selected']));
@@ -226,10 +227,10 @@ test('record title redraws after the settings store uiLang changes', () => {
   const view = () => flatten(ui.AskRecordView({ sessionId: 'a', useAccess: () => true,
     node: { data: { sessionId: 'a', row }, anchorSeq: row.seq }, atsSettings: settings }));
   const summary = nodes => flatten(nodes.find(n => n?.type === 'summary')).join('');
-  assert.match(summary(view()), /提问记录：共 3 题，已答 1 题/);
+  assert.match(summary(view()), /提问结果：共 3 题，已答 1 题/);
   assert.equal(settings.listeners.size, 1, 'the record view subscribes to the settings store instead of reading it once');
   settings.set({ confirmed: true, settings: { uiLang: 'en' } });
-  assert.match(summary(view()), /Question record: 1 of 3 answered/);
+  assert.match(summary(view()), /Question results: 1 of 3 answered/);
 });
 
 test('clean all-answered records render no node; skipped, expired, incomplete or ambiguous records keep one', async t => {
