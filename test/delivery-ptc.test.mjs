@@ -219,5 +219,5 @@ test('completionMessage lists one card line per job, passes note status lines, a
   assert.equal(message.source.entries[0].statusLine, 'Job job-1: Finished')
   assert.equal(message.source.entries[1].statusLine, undefined)
   assert.equal(message.source.entries[2].statusLine, 'Job job-2: Failed')
-  assert.deepEqual(message.source.noteEntries, [{ jobId: 'job-3', status: 'completed', statusLine: 'Job job-3: Finished' }])
+  assert.deepEqual(message.source.noteEntries, [{ jobId: 'job-3', label: 'job-3', status: 'completed', statusLine: 'Job job-3: Finished' }])
 })

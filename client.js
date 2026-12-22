@@ -2664,7 +2664,8 @@ function createCardModel(ctx, settingsRuntime, saveRemoteOf, refreshHostSettings
       state.canReviewLocation = state.hostWritable && !saving && reviewingLocation !== epoch
         && !state.restricted.length && items.every(function (item) { return item.op?.op === "set"; });
     }
-    var validationInvalid = !!state.newLocation || !!state.restricted.length || !!state.blockingKeys.length || state.previewPending
+    var pendingPreview = state.previewPending === true;
+    var validationInvalid = !!state.newLocation || !!state.restricted.length || !!state.blockingKeys.length
       || (state.corrupt && !state.clearRoot) || !!preview?.issues.length;
     state.shell = {
       available: !!runtime.settings || edits.size > 0,
@@ -2672,7 +2673,8 @@ function createCardModel(ctx, settingsRuntime, saveRemoteOf, refreshHostSettings
       dirty: items.length > 0, saving: saving,
       failed: feedback.outcome === "rejected" || feedback.outcome === "unconfirmed",
       validationInvalid,
-      invalid: !state.hostWritable || validationInvalid
+      pendingPreview,
+      invalid: !state.hostWritable || pendingPreview || validationInvalid
     };
     return cached = state;
   }
@@ -4615,7 +4617,8 @@ function makeSaveBlock(t, blocking) {
 function makeSaveBar(props) {
   var t = props.t;
   var dirty = props.dirty === true;
-  var invalid = props.invalid === true;
+  var invalid = props.invalid === true || props.validationInvalid === true;
+  var pendingPreview = props.pendingPreview === true || props.previewPending === true;
   var saving = props.saving === true;
   var blocking = Array.isArray(props.blocking) ? props.blocking : [];
   var writable = props.writable !== false;
@@ -4638,7 +4641,7 @@ function makeSaveBar(props) {
   }
   controls.push(React.createElement("button", {
     key: "save", type: "button", className: "ats-save-bar-save",
-    disabled: !dirty || invalid || saving || !writable, onClick: props.onSave
+    disabled: !dirty || invalid || pendingPreview || saving || !writable, onClick: props.onSave
   }, t(saving ? "saving" : "save")));
   return React.createElement("div", { className: "ats-save-bar", key: "save-bar" },
     React.createElement("p", {
@@ -5192,6 +5195,7 @@ function makeBundleCard(ctx, catalog, settingsRuntime, saveRemoteOf, refreshHost
     var invalid = state.shell.invalid === true || pairViolated(state) || blocking.length > 0;
     var saveBar = makeSaveBar({
       t: t, dirty: anyDirty, invalid: validationInvalid, blocking: blocking,
+      pendingPreview: state.shell.pendingPreview === true,
       writable: state.hostWritable === true,
       saving: state.shell.saving === true,
       onSave: actions.save, onDiscard: actions.discard, onGoToFirst: goToFirstError

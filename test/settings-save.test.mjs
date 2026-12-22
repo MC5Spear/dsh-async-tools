@@ -985,6 +985,53 @@ test('the save bar appears only for edits or errors and carries no duplicate fai
   assert.ok(elementsOf(saving).some(node => node.type === 'button' && visibleTextOf(node) === t('saving')));
 });
 
+test('SET-02: pending preview disables saving without a validation error and recovers when preview settles', async () => {
+  const { api, actions, state, remote } = setup();
+  const t = key => api.DICTIONARIES.en[key] ?? key;
+  const pending = api.makeSaveBar({ t, dirty: true, invalid: false, pendingPreview: true,
+    blocking: [], saving: false, onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  assert.ok(pending);
+  assert.match(visibleTextOf(pending), new RegExp(t('group.unsaved')));
+  assert.equal(visibleTextOf(pending).includes(t('saveArea.fixFirst')), false);
+  assert.equal(elementsOf(pending).some(node => node.type === 'button' && node.props?.className === 'ats-save-bar-go'), false);
+  assert.equal(elementsOf(pending).find(node => node.type === 'button' && visibleTextOf(node) === t('save')).props.disabled, true);
+  assert.equal(api.makeSaveBar({ t, dirty: false, invalid: false, pendingPreview: true,
+    blocking: [], saving: false, onSave() {}, onDiscard() {}, onGoToFirst() {} }), null,
+  'pending preview alone does not render the save bar');
+
+  let release;
+  remote.preview = () => new Promise(resolve => { release = resolve; });
+  actions.resetField('jobKind');
+  assert.equal(state().shell.dirty, true);
+  assert.equal(state().previewPending, true);
+  assert.equal(state().shell.pendingPreview, true);
+  assert.equal(state().shell.validationInvalid, false);
+  assert.equal(state().shell.invalid, true);
+  const projected = api.makeSaveBar({ t, dirty: true, invalid: state().shell.validationInvalid,
+    pendingPreview: state().shell.pendingPreview, blocking: [], saving: false,
+    writable: state().hostWritable, onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  assert.ok(projected);
+  assert.match(visibleTextOf(projected), new RegExp(t('group.unsaved')));
+  assert.equal(visibleTextOf(projected).includes(t('saveArea.fixFirst')), false);
+  assert.equal(elementsOf(projected).find(node => node.type === 'button' && visibleTextOf(node) === t('save')).props.disabled, true);
+  const shell = api.SettingsShell({ available: true, writable: true, labels: {},
+    onSave() {}, onDiscard() {}, children: ['content', projected] });
+  assert.match(visibleTextOf(shell), new RegExp(t('group.unsaved')));
+  assert.equal(visibleTextOf(shell).includes(t('saveArea.fixFirst')), false);
+  assert.equal(elementsOf(shell).some(node => node.type === 'button' && node.props?.className === 'ats-save-bar-go'), false);
+
+  release({ ok: true, value: remote.state().value });
+  await settle();
+  assert.equal(state().shell.pendingPreview, false);
+  assert.equal(state().shell.validationInvalid, false);
+  assert.equal(state().shell.invalid, false);
+  const ready = api.makeSaveBar({ t, dirty: true, invalid: state().shell.validationInvalid,
+    pendingPreview: state().shell.pendingPreview, blocking: [], saving: false,
+    writable: state().hostWritable, onSave() {}, onDiscard() {}, onGoToFirst() {} });
+  const readySave = elementsOf(ready).find(node => node.type === 'button' && visibleTextOf(node) === t('save'));
+  assert.equal(readySave.props.disabled, false, 'a successful preview with no validation error re-enables saving');
+});
+
 test('an unconfirmed save says whether the page is offline or the result is unknown', async () => {
   const { api, state, actions, window } = setup(async () => ({ ok: false, error: { code: 'gateway/offline', message: 'socket closed' } }));
   window.navigator.onLine = false;

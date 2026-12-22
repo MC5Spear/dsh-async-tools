@@ -70,12 +70,12 @@ test('completion cards remove note status lines and add one uiLang line per uniq
     content: '作业 abc：已完成\n正文\n作业 def：状态未知\n结尾',
     jobs: [{ jobId: 'abc', label: 'build', status: 'completed' }],
     entries: [{ jobId: 'abc', label: 'build', status: 'completed', statusLine: '作业 abc：已完成', text: '作业 abc：已完成\n正文' }],
-    noteEntries: [{ jobId: 'def', status: 'unknown', statusLine: '作业 def：状态未知', text: '作业 def：状态未知\n结尾' }],
+    noteEntries: [{ jobId: 'def', label: 'sync', status: 'unknown', statusLine: '作业 def：状态未知', text: '作业 def：状态未知\n结尾' }],
   })
   const body = textOf(view(data, settingsStore('en')))
   assert.match(body, /Job result: build/)
   assert.match(body, /Job abc: Finished/)
-  assert.match(body, /Job def: Status unknown/)
+  assert.match(body, /sync\nJob def: Status unknown[\s\S]*结尾/)
   assert.equal(body.match(/Job abc: Finished/g)?.length, 1)
   assert.equal(body.match(/Job def: Status unknown/g)?.length, 1)
   assert.match(body, /正文/)
@@ -89,7 +89,7 @@ test('completion groups pair each job name, id and status directly above its own
     { jobId: 'a', label: 'build', status: 'completed', text: 'second part' },
     { jobId: 'b', label: '', status: 'failed', statusLine: 'Job b: Failed', text: 'Job b: Failed\nerror output' },
   ]
-  const noteEntries = [{ jobId: 'c', status: 'unknown', statusLine: 'Job c: Status unknown', text: 'Job c: Status unknown\nlater body' }]
+  const noteEntries = [{ jobId: 'c', label: 'nightly', status: 'unknown', statusLine: 'Job c: Status unknown', text: 'Job c: Status unknown\nlater body' }]
   const notes = ['Job c: Status unknown\nlater body', '2 job results can be read later']
   const content = entries.map(e => e.text).join('\n') + '\n' + notes.join('\n')
   const data = completion({
@@ -103,11 +103,29 @@ test('completion groups pair each job name, id and status directly above its own
   assert.match(body, /build[\s\S]*作业 a：已结束[\s\S]*first part[\s\S]*second part/)
   assert.equal(body.match(/作业 b：/g)?.length, 1, 'a missing label uses the job id once')
   assert.match(body, /error output/)
-  assert.match(body, /作业 c：状态未确认[\s\S]*later body/)
+  assert.match(body, /nightly[\s\S]*作业 c：状态未确认[\s\S]*later body/)
+  assert.equal(body.match(/作业 c：状态未确认/g)?.length, 1, 'a named deferred note keeps one status line')
+  assert.equal(body.match(/Job c: Status unknown/g), null)
   assert.ok(body.indexOf('later body') < body.indexOf('2 job results can be read later'), 'extra notes follow every job group')
   assert.doesNotMatch(body, /Job a: Finished\nfirst part\nJob b|second part\nJob b/)
   assert.ok(body.indexOf('first part') < body.indexOf('second part'))
   assert.ok(body.indexOf('error output') < body.indexOf('later body'))
+})
+
+test('deferred completion cards fall back to the job id for missing or empty labels and keep bodies paired', async () => {
+  const content = 'Job d: Status unknown\nfallback body\nJob e: Finished\ne body'
+  const data = completion({
+    content,
+    noteEntries: [
+      { jobId: 'd', label: '', status: 'unknown', statusLine: 'Job d: Status unknown', text: 'Job d: Status unknown\nfallback body' },
+      { jobId: 'e', label: '  named  ', status: 'completed', statusLine: 'Job e: Finished', text: 'Job e: Finished\ne body' },
+    ],
+  })
+  const body = textOf(view(data, settingsStore('en')))
+  assert.match(body, /Job d: Status unknown\nfallback body/)
+  assert.match(body, /  named  \nJob e: Finished\ne body/)
+  assert.equal(body.match(/Job d: Status unknown/g)?.length, 1)
+  assert.equal(body.match(/undefined/g), null)
 })
 
 test('old messages without statusLine keep their body unchanged and draw no uiLang job lines', async () => {
