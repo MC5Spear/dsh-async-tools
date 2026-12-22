@@ -7502,7 +7502,7 @@ function AskPanel(props) {
     refocusTitle.current = false;
     if (s && !s.open) panelRef.current?.querySelector?.('.ats-ask-title')?.focus?.();
   });
-  if (!s || !s.mounted) return null;
+  if (!s || !s.mounted || !s.frame) return null;
   const lang = resolveAskLang(uiLangOf(ask.scope.getSnapshot()), ask.ctx.locale);
   const langTag = lang === 'zh' ? 'zh-CN' : 'en-US';
   const t = askTranslator(lang, ask.ctx.locale);

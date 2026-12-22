@@ -212,6 +212,17 @@ function stateful(h) {
   h.render = () => { cursor = 0; return original(); };
 }
 
+test('a mounted session without a first frame renders no panel instead of crashing', async t => {
+  const h = setup(t);
+  h.mount();
+  await flush();
+  h.s.frame = undefined;
+  assert.ok(h.s.mounted);
+  assert.equal(h.s.frame, undefined);
+  assert.doesNotThrow(() => h.render());
+  assert.equal(flatten(h.render()).some(n => n?.props?.className === 'ats-ask-panel'), false);
+});
+
 test('one reveal decision per arrival: discovery remembers editing, detail remembers IME, hidden views never replay', async t => {
   const h = setup(t, { state: frame([]) }); h.mount(); await flush();
   assert.equal(flatten(h.render()).some(n => n?.props?.className === 'ats-ask-panel'), false);
