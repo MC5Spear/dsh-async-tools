@@ -10,13 +10,13 @@ Run long commands and subagents in the background so your DSH agent can keep wor
 | --- | --- | --- |
 | `0.2.15-alpha.1+dsh.0.3.0` | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4` | Node 24 from `24.22.3`, or `26.13.1` and later |
 
-**This local candidate has not passed acceptance and is not on GitHub.** Use it only in isolation. With async questions enabled, **Skip** on the last question can send drafts from earlier questions as well.
+**This is an alpha trial candidate.** Try it in an isolated instance first; before updating, save tasks, drafts and a settings backup, and review [known issues (Chinese)](<docs/issues.md>).
 
 Before [updating](<docs/user-reference.en.md#update-the-plugin-on-this-line>), save task results and back up your settings. Tools you previously turned off through this plugin will again be available if allowed by the preset and DSH permissions.
 
 ## Install and enable
 
-Use this build’s `.tgz` archive. If you have the source for this candidate, run `npm pack --ignore-scripts` in its root directory. Choose one of these installation methods:
+Use this build’s `.tgz` archive, or install the published GitHub alpha from the address below. If you have the source for this build, run `npm pack --ignore-scripts` in its root directory. Choose one of these installation methods:
 
 - **Interface:** Open **Plugins** → **Add plugin**, enter the absolute archive path in **Package name or address**, click **Install**, then **Enable now**.
 - **CLI:** Replace the path in quotes below. This example uses the `web` profile.
@@ -27,7 +27,7 @@ dsh plugin --profile web add --ignore-scripts --save-exact "<absolute path to th
 
 Check the full version at the top of the plugin details, confirm **Async tools** is enabled and look for **Async tool settings**. If DSH requests permission to run scripts, see [installation script troubleshooting](<docs/user-reference.en.md#installation-script-approval-troubleshooting>) first.
 
-To install the **published alpha** instead of this candidate, paste the following source into **Package name or address**, then [check the installed version](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>):
+You can also install the published alpha from GitHub: paste the following source into **Package name or address**, then [check the installed version](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>):
 
 ```text
 github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
@@ -51,15 +51,15 @@ For Bash on Linux, use `sleep 30 && echo LONG_DONE` instead. With the default se
 | `async_workflow` | Orchestrate parallel or staged subagents with JavaScript |
 | `async_list_subagent_models` | Browse available subagent providers, models, and reasoning effort levels |
 
-Check progress in the background tasks list at the top of the session. To stop a job, expand it, click the stop icon and confirm. Completion cards show the status and job ID in the interface language and keep command output as written.
+Check progress in the background tasks list at the top of the session. To stop a job, expand it, click the stop icon and confirm. Completion cards show each job’s name, status and ID in the interface language directly above its output, and keep command output as written.
 
 ## Common optional features
 
-After editing **Async tool settings**, use the bottom bar to save or discard changes. Enter waits and extensions in seconds. The subagent status check interval under **Advanced settings** still uses milliseconds.
+After editing **Async tool settings**, use the bar at the bottom of the page to save or discard changes; it stays flush with the visible bottom edge and does not cover the last item when you scroll to the bottom. Enter waits and extensions in seconds. The subagent status check interval under **Advanced settings** still uses milliseconds.
 
-- **[Async questions](<docs/user-reference.en.md#enable-the-panel-and-find-questions>)**: Handles main-agent questions for checked presets in a panel above the message box, so you can keep typing. If time runs out, the agent moves on and you can still answer later.
+- **[Async questions](<docs/user-reference.en.md#enable-the-panel-and-find-questions>)**: Handles main-agent questions for checked presets in a panel above the message box, so you can keep typing. On the last question, **Skip & submit** can send earlier answers; after a timeout you can answer or skip one question at a time.
 - **[Goal continuation](<docs/user-reference.en.md#resume-a-paused-goal>)**: Off by default. Lets the agent resume a paused goal automatically (including goals you paused yourself) the next time the session runs—useful for unattended long runs.
-- **[Token optimization for lightweight models](<docs/user-reference.en.md#token-optimization-for-lightweight-models>)**: Add concise instructions to selected presets to reduce repeated work. Off by default; stronger models may work better without them.
+- **[Token optimization for lightweight models](<docs/user-reference.en.md#token-optimization-for-lightweight-models>)**: Add concise instructions to selected presets to reduce repeated work; choose all guidelines or a custom set per preset. Off by default; stronger models may work better without them.
 
 More guides: [Update the plugin](<docs/user-reference.en.md#update-the-plugin-on-this-line>) · [Disable and uninstall](<docs/user-reference.en.md#8-disable-recover-and-report-problems>) · [Source and changelog](<https://github.com/MC5Spear/dsh-async-tools/tree/adapt/dsh-0.3.0-alpha>)
 
