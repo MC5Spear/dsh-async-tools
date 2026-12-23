@@ -4,38 +4,37 @@
 
 [![CI](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml/badge.svg?branch=adapt%2Fdsh-0.3.0-alpha)](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml?query=branch%3Aadapt%2Fdsh-0.3.0-alpha)
 
-**请暂缓更新到这个候选版。** 开启异步提问后，刚改完就补答，可能发出改动前的文字；输入法还在选词时按下提交，也可能误发。提交时断线还可能使同批其他题无法补答。[查看影响和处理办法](<docs/issues.md>)
-
 异步工具让 DSH 的 Agent 在后台运行长命令和子代理。任务运行时，Agent 可以先处理其他工作，你也可以随时插话。任务完成后，结果会自动送回原会话。
 
 | 插件版本 | 允许安装的 DSH 版本 | Node.js 要求 |
 | --- | --- | --- |
 | `0.2.15-alpha.1+dsh.0.3.0` | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4` | Node 24 从 `24.22.3` 起，或 `26.13.1` 及以上 |
 
-**已装本版**：在「异步工具设置 → 待答问题」关闭「启用异步提问」并保存。只有新问题会交回 DSH，已有问题和答案请按[答题注意事项](<docs/user-reference.md#提交未确认或失败>)核对。
-
 **从旧版更新前，请检查预设和 DSH 权限。** 以前在本插件里关闭的工具可能重新可用。请先结束活动任务，[保存重要结果和草稿，并备份设置](<docs/user-reference.md#更新本线的插件包>)。
 
 ## 安装与启用
 
-如果需要在隔离实例复查表中的候选版，请使用对应的 `.tgz` 安装包。拿到本版源码后，也可以在源码根目录运行 `npm pack --ignore-scripts` 自行打包。**下方的 GitHub 分支指向最近一次公开的 alpha 版，可能与本页版本不同。**
+推荐直接从 GitHub 安装最新的公开 alpha 版（如需固定到具体提交，见[安装、固定来源与版本核对](<docs/user-reference.md#安装固定来源与版本核对>)）：
 
-安装本地包时，任选一种方法：
+- **界面**：打开「插件」→「添加插件」，在「包名或地址」中填入下方地址，点「安装」后点「立即启用」。
 
-- **界面**：打开「插件」→「添加插件」，在「包名或地址」中填安装包的绝对路径，点「安装」后点「立即启用」。
-- **命令行**：以 `web` 配置方案为例，将下方引号内的路径换成实际路径。
+```text
+github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+```
+
+- **命令行**（以 `web` 配置方案为例）：
+
+```powershell
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+```
+
+如果使用本地 `.tgz` 安装包（或在源码根目录运行 `npm pack --ignore-scripts` 自行打包），同样可以在「包名或地址」中填入 `.tgz` 的绝对路径，或运行：
 
 ```powershell
 dsh plugin --profile web add --ignore-scripts --save-exact "<安装包绝对路径>"
 ```
 
-在插件详情页顶端核对完整版本号，确认「异步工具」已启用且能看到「异步工具设置」。如果 DSH 弹出安装脚本授权提示，请先查看[安装脚本授权排查](<docs/user-reference.md#安装脚本授权排查>)。
-
-也可以从 GitHub 安装已公开的 alpha 版：在「包名或地址」中填入以下来源，再按[实际版本核对安装结果](<docs/user-reference.md#安装固定来源与版本核对>)：
-
-```text
-github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
-```
+安装后在插件详情页顶端核对完整版本号，确认「异步工具」已启用且能看到「异步工具设置」。如果 DSH 弹出安装脚本授权提示，请先查看[安装脚本授权排查](<docs/user-reference.md#安装脚本授权排查>)。
 
 ## 快速上手
 
@@ -59,9 +58,9 @@ github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
 
 ## 常用可选功能
 
-在「异步工具设置」中修改后，用页面底部的操作条保存或放弃；操作条会贴住可见底边，滚到页面下方也不遮挡最后一项。等待与加时按秒填写；「高级设置」中的子代理状态检查间隔仍用毫秒。
+在「异步工具设置」中修改后，用页面底部的操作条保存或放弃。等待与加时按秒填写，「高级设置」中的子代理状态检查间隔仍用毫秒。
 
-- **[异步提问](<docs/user-reference.md#开启并找到问题>)**：默认关闭，本版建议保持关闭。开启后，勾选预设的主 Agent 在输入框上方提问，不打断你写消息。末题可「跳过并提交」，超时后改为逐题补答。
+- **[异步提问](<docs/user-reference.md#开启并找到问题>)**：默认关闭。开启后，所选预设的主 Agent 在输入框上方提问，不打断你写消息。末题点「跳过并提交」会一并发送前面的答案。超时后，每题可以单独补答或跳过。
 - **[目标继续](<docs/user-reference.md#继续已暂停的目标>)**：默认关闭。开启后，原会话再次运行时 Agent 可自动继续「已暂停」的目标（包括你手动暂停的目标），适合无人值守的长任务。
 - **[轻量模型 Token 消耗优化](<docs/user-reference.md#轻量模型-token-消耗优化>)**：为勾选的预设添加精简工作指引，帮助轻量模型减少重复操作；可按预设选择全部或自选条目。默认关闭，强模型不一定受益。
 
@@ -69,6 +68,6 @@ github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
 
 ## 项目信息与许可
 
-本项目是个人维护的第三方 DSH 插件，与 DeepSeek 官方无关。欢迎在 [GitHub Issues](<https://github.com/MC5Spear/dsh-async-tools/issues>) 反馈问题（提交前请先移除令牌、密钥等敏感信息）；暂不接受外部 PR。主要 AI 协作者包括 `gpt-6.1-sol`、`kimi k3`、`glm-5.3` 和 `deepseek-v4.1-flash`。
+本项目是个人维护的第三方 DSH 插件，与 DeepSeek 官方无关。欢迎在 [GitHub Issues](<https://github.com/MC5Spear/dsh-async-tools/issues>) 反馈问题（提交前请先移除令牌、密钥等敏感信息）；暂不接受外部 PR。主要 AI 协作者包括 `gpt-6.1-sol`、`gpt-6.3-astra`、`kimi k3`、`glm-5.3`、`glm-5.4`、`deepseek-v4.1-flash` 和 `Gemini Neon`。
 
 [MIT 许可](<LICENSE>) · [第三方通知](<THIRD_PARTY_NOTICES.md>) · [文档原则](<docs/documentation-principles.md>)

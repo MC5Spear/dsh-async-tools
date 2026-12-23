@@ -2,7 +2,7 @@
 
 [中文](<user-reference.md>) · [English home](<../README.en.md>)
 
-This guide covers `0.2.15-alpha.1+dsh.0.3.0`. **Hold off on updating to this candidate.** Async questions can send the wrong draft, and losing the connection can block late answers. If you’ve already installed it, read [how to check and correct answers](<#missing-acknowledgement-or-failed-submission>). Settings from DSH 0.2.x are not migrated.
+This guide covers `0.2.15-alpha.1+dsh.0.3.0`. Before updating, [check your presets and tool permissions and back up your settings](<#update-the-plugin-on-this-line>). Settings from DSH 0.2.x are not migrated.
 
 Jump to a topic:
 
@@ -16,7 +16,7 @@ Jump to a topic:
 
 | Item | Requirement |
 | --- | --- |
-| Plugin version | `0.2.15-alpha.1+dsh.0.3.0` (alpha trial candidate) |
+| Plugin version | `0.2.15-alpha.1+dsh.0.3.0` (alpha trial) |
 | DSH versions allowed to load the plugin | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4` (same archive; later RCs and final `0.3.0` are not included) |
 | Node.js | `^24.22.3 \|\| >=26.13.1` (Node 25 is not supported) |
 
@@ -30,15 +30,15 @@ The plugin reuses dependencies already shipped with DSH (such as `@deepseek-ai/s
 
 A few boundaries to keep in mind before relying on this alpha:
 
-- **Platform coverage:** All four RCs retained saved settings after a stopped-instance update from `0.2.14-alpha.2` on Windows, a Debian 13 VM, Docker and rootless Podman. Tests with a live model on `rc.4` covered questions in all four environments and background command results on Windows and both container engines. Linux model tests used the service interface. Browser checks confirmed saving and reloading settings on `rc.4` in the Debian VM and rootless Podman, but not in Docker. The Linux checks didn’t cover answering questions in a browser. Tests don’t cover macOS or remote execution.
-- **Async questions:** On the last question, **Skip & submit** sends your earlier choices too. Use the arrows to review them first. To keep custom text without sending it, deselect the toggle to its left. See [Answer, navigate and skip](<#answer-navigate-and-skip>).
+- **Platform coverage:** Stopped-instance updates and settings retention from `0.2.14-alpha.2` were verified across all four RCs on Windows, a Debian 13 VM, Docker, and rootless Podman, with live-model question checks on `rc.4` (plus background command checks on Windows and both container engines). The updated web UI and IME composition guard were tested primarily in Chrome on Windows, while Linux question checks ran through the service interface; saving settings in Docker, background commands on the non-container Debian VM, macOS, and remote execution remain unverified.
+- **Async questions:** On the last question, **Skip & submit** sends your earlier choices too. Use the arrows to review them first. See [Answer, navigate and skip](<#answer-navigate-and-skip>).
 - **Save important results early:** For truncated output, [continue reading the missing part](<#shortened-output-or-deferred-entries-continue-reading>). A [recovery copy](<#a-tool-result-may-not-have-arrived-request-a-recovery-copy>) may be available only when delivery is uncertain, for up to 30 minutes. Don’t rely on it after restarting, uninstalling or clearing a session.
 - **Continue reading instead of rerunning:** If a background command finished with truncated output, a pending-result notice, or a read error, follow up with the original `job_id` or check the session transcript. Don’t infer output from the job name, and avoid rerunning commands with side effects.
 - See [known issues (Chinese)](<issues.md>) for the full status list.
 
 ### Install, pin a source, and check the version
 
-You can use a local `.tgz` archive or install the published alpha from the GitHub source below. For a local archive, open **Plugins** → **Add plugin**, paste the absolute `.tgz` path into **Package name or address**, click **Install**, then **Enable now**. If you have the source, run `npm pack --ignore-scripts` at its root to build the archive. See [CLI installation](<../README.en.md#install-and-enable>) for the command-line alternative. After installation, use the documentation for the version shown at the top of the plugin details.
+You can install the published alpha directly from the GitHub source below or use a local `.tgz` archive (open **Plugins** → **Add plugin**, paste the GitHub address or absolute `.tgz` path into **Package name or address**, click **Install**, then **Enable now**). To build an archive from source, run `npm pack --ignore-scripts` at the repository root. See [Install and enable](<../README.en.md#install-and-enable>) for CLI examples. After installation, follow the documentation for the version shown at the top of the plugin details.
 
 - **Latest alpha:**
   ```text
@@ -68,7 +68,7 @@ To pin a different build, copy its 40-character commit ID from the [branch commi
 **Before either type of update**, finish active tasks, save important results and drafts, note the installed version and source, and keep the old archive or pinned commit. Back up any `cordis.patch.yml` files in the current profile and shared DSH user configuration. To roll back, reinstall the old build in the same profile and restore the matching settings without overwriting later changes for other profiles. Check whether the old tool restrictions apply again.
 
 - **GitHub installs** do not auto-update with the branch. If DSH says the plugin is already installed, [uninstall the old build](<#8-disable-recover-and-report-problems>), then install the new one.
-- **Local `.tgz` archives:** Stop the isolated instance, then run the command below with the same `DSH_HOME` and profile. Replace `web` with your profile name if different. If upgrading from `0.2.13-alpha.3`, update the plugin on `rc.1`/`rc.2` before upgrading DSH.
+- **Local `.tgz` archives:** Stop the DSH instance you’re updating, then run the command below with the same `DSH_HOME` and profile. Replace `web` with your profile name if different. If upgrading from `0.2.13-alpha.3`, update the plugin on `rc.1`/`rc.2` before upgrading DSH.
 
   ```powershell
   dsh plugin --profile web add --ignore-scripts --save-exact "<absolute path to the new archive>"
@@ -130,7 +130,7 @@ The short command returns `SHORT_OK` immediately. The long command returns a `jo
 1. Open the plugin in **Plugins** and scroll to **Async tool settings**.
 2. Click any group heading to expand or collapse it, and click **?** for inline help.
 3. After editing, use the bar at the bottom of the settings area. Click **Save** to apply changes or **Discard** to undo unsaved edits. If a value is invalid, use **Go to first error** to check the field.
-4. Check that the pending indicator clears and reopen settings to verify the saved value. Ordinary changes don’t require restarting DSH. The save bar stays flush with the visible bottom edge as you scroll through the page, so you can still save or discard there without covering the last item.
+4. Check that the pending indicator clears and reopen settings to verify the saved value. Ordinary changes don’t require restarting DSH.
 
 If you see **Settings are read-only here**, don’t keep trying to save. For a configuration error, check which source supplies the affected setting. An extra file passed at startup can control the value. If you can’t identify the source or change it, ask the instance administrator.
 
@@ -301,7 +301,7 @@ Scripts coordinate subagents without filesystem, network, timer, or Node.js APIs
 | `phase(title)` | Marks current stage (matching `meta.phases` `title`) |
 | `log(message)` | Logs progress (included in background results only when `workflowProgressLog` is on) |
 
-For structured output, pass an object-rooted JSON Schema in `opts.schema` (`type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `oneOf`, plus `description`/`title`/`default`/`examples`); the child must submit via `structured_output`. The example keeps a `null` for an ordinary failure so results stay in the order of `args.items`. Structured workflow results have not been verified with a live model on this candidate.
+For structured output, pass an object-rooted JSON Schema in `opts.schema` (`type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `oneOf`, plus `description`/`title`/`default`/`examples`); the child must submit via `structured_output`. The example keeps a `null` for an ordinary failure so results stay in the order of `args.items`. Structured workflow results have not been verified with a live model in this release.
 
 ```javascript
 const schema = {
@@ -432,7 +432,9 @@ See [child defaults and selectable presets](<#child-defaults-and-selectable-pres
 
 ### Enable the panel and find questions
 
-DSH handles questions by default. **Leave this feature off in this candidate** because of the [submission problems](<#missing-acknowledgement-or-failed-submission>). To test it in an isolated instance, select a preset under **Presets**, turn on **Enable async questions**, and save. The main agent’s ordinary questions will appear above the message box in the session where they were asked. Subagent questions, plan reviews, approvals, Computer Use first-use notices (`0.3.0-rc.3`/`rc.4`), and third-party host-timed requests stay on DSH’s native controls.
+DSH handles questions by default. To use the async panel, select the presets you use under **Async tool settings → Presets**. Under **Pending questions**, turn on **Enable async questions** and save. The main agent’s questions appear above the message box in the original session.
+
+DSH still handles subagent questions, plan reviews, approvals, Computer Use first-use notices (`0.3.0-rc.3`/`rc.4`), and requests from other plugins that set their own deadlines.
 
 - Click **Questions** above the message box to expand the panel and **Collapse question panel** to hide it. Collapsing neither pauses the timer nor submits answers.
 - You can keep typing and queueing messages for the next turn without submitting answers or extending the timer.
@@ -444,10 +446,12 @@ DSH handles questions by default. **Leave this feature off in this candidate** b
 
 The panel shows one question at a time. Use the arrows by the question number to review your choices. **Moving to another question doesn’t send your answers.** Submit the batch before the timer runs out, or [answer one question at a time afterwards](<#deadlines-extensions-and-late-answers>).
 
-- **Single choice:** Clicking a listed option advances to the next question if there is one. If a keyboard selection leaves you on the same question, choose **Next** to continue. Recommendations aren’t preselected. Selecting a custom answer replaces your previous choice. Clearing the text won’t restore that choice.
-- **Multiple choice:** You can select listed options and a custom answer together. Click **Next** to move on.
-- **Write your own answer:** Click **Type your answer** or type in the text box. Enter inserts a line break. Finish composing text with your input method before submitting.
-- **Keep text without sending it:** Deselect the toggle to the left of the text. Clicking the text box again or typing nonblank text reselects it. Clearing the text deselects it. **Next** and **Submit** stay disabled if you select a blank custom answer, even if you also chose a listed option. Fill in the text or deselect it and make sure another answer is selected.
+- **Single choice:** Before the deadline, clicking a listed option advances to the next question if there is one. After choosing with the keyboard, select **Next** to continue. Recommendations aren’t preselected. A custom answer replaces your previous choice. Clearing the text won’t restore that choice.
+- **Multiple choice:** You can select listed options and a custom answer together. Choose **Next** to move on and submit on the last question.
+- **No listed options:** Type directly in the box. There’s nothing to check. An empty or whitespace-only answer doesn’t count.
+- **Keep a draft on a question with options:** To keep custom text without sending it, deselect the toggle to its left. Clicking the text box or typing nonblank text selects it again. Clearing the text deselects it. If you select a blank custom answer, enter some text or deselect it to continue, even if you’ve also selected a listed option.
+
+Enter inserts a line break in the answer box. Pressing the submit button while choosing characters with an input method won’t send your answer. Finish composing, check the text, then click **Submit** or **Answer this** again.
 
 | What you want to do | What happens |
 | --- | --- |
@@ -466,22 +470,15 @@ Questions asked together share a timer (180 seconds by default). Drafts and navi
 - **Disconnects:** Losing the connection doesn’t pause an active timer or restart a paused one. The current offline message doesn’t distinguish the two. Check the panel once you reconnect.
 - **Extend:** The time button adds three minutes by default to each running timer in that session. You can extend repeatedly. Paused and expired batches are unaffected.
 - **Automatic extension:** The first focus, selection or edit adds time once per batch (180 seconds by default), unless you already extended manually or paused. Focusing or typing never pauses the timer.
-- **Late answers:** Expand the panel headed **1 question can still be answered** or **N questions can still be answered**. Choose an answer and click **Answer this**. **If a single choice takes you to the next question, it hasn’t been sent.** Go back with the left arrow, check the question and choice, then click **Answer this**. **Skip this** also applies only to the displayed question. Check that the count decreases and look for a notice in the original session. You can leave other questions for later.
-- **Late notices:** A notice can wake an idle agent without resuming the original wait. The **Options** list shows what was offered, not what you selected. **Custom answer** shows your own text and **Skipped** means you declined to answer. These details follow the agent instruction language.
+- **Late answers:** Expand the panel marked **1 question can still be answered** or **N questions can still be answered**. Choosing a single option keeps you on that question. Check the answer, then click **Answer this** to send it. **Skip this** also applies only to the current question. While you wait for confirmation, use the arrows to answer or skip other questions.
+- **Check a late answer:** Find the notice in the original session by its heading and question text. If some answers arrived before the deadline, the question numbers in late notices may differ from the original numbers. **Options** lists the choices you were offered. **Selected answers** and **Custom answer** show what you sent. **Skipped** means you declined to answer. The notice also shows how many seconds elapsed before your response arrived. It can wake an idle agent without restarting the original timer.
 - A new batch clears unresolved questions that expired more than 24 hours ago. Restarting, disabling or uninstalling also clears temporary questions. You can still reply in the original session.
 - **Timed PTC programs:** Extending a question does not extend an outer PTC script’s time limit. Ask for distinct option labels if a script branches immediately on the answer.
 
 ### Missing acknowledgement or failed submission
 
-**This candidate has three known problems with async questions.** Under **Async tool settings → Pending questions**, turn off **Enable async questions** and save to let DSH handle new questions. Questions already in the panel stay there.
-
-- Submitting a late answer just after editing nonblank text may send an older draft. For important decisions, name the question and give the answer in a regular message in the original session. This won’t update the panel’s status for that question.
-- Finish composing text and check it before pressing **Submit** or **Answer this**. Pressing either button during composition can send unfinished text when you release it, even if the button looked disabled.
-- If one late answer or skip remains unconfirmed, other questions in the batch may become inaccessible. Don’t resubmit the uncertain answer. Keep your drafts, check the session record and, if needed, answer the other questions in a regular message.
-
-If the wrong answer went out, identify it, correct it and check what has already happened. A queued message waits for the next turn. If it’s urgent, interrupt the agent or stop the turn, and [stop any related background jobs separately](<#stopping-a-job>). A correction doesn’t undo completed actions.
-
 - **Answer submitted** means the panel accepted one answer. It doesn’t confirm the agent received the entire batch. If you stopped the turn, check the delivery status in the original session.
+- **Need to correct an answer?** In the original session, identify the answer to disregard and give the correct one. A queued message waits for the next turn. If it’s urgent, interrupt the agent or stop the turn and [stop any related background jobs separately](<#stopping-a-job>). A correction doesn’t undo completed actions.
 - **Disconnected or not sure the action went through?** Don’t keep clicking Submit. After reconnecting or reloading the same tab, the panel checks the original action without resending it. Retry only if the panel confirms it didn’t take effect and allows another attempt.
 - **Identical option labels:** You can answer if the descriptions differ. DSH may show all options with that label as selected when you review the question. Check the numbers and descriptions in **Question results** instead.
 - **Across sessions:** Timer actions check the session that owns the batch; a request from another session is rejected, and its response does not disclose another session’s question text or deadline.
