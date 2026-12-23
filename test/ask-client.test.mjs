@@ -1685,8 +1685,10 @@ test('pure-text questions have no extra custom toggle; non-blank text alone is a
   assert.doesNotMatch(h.ui.ASK_CSS, /\.ats-ask-customblock:focus-within/,
     'the pure-text container does not add a second focus ring');
   assert.match(h.ui.ASK_CSS, /\.ats-ask-customblock \.ats-ask-input:focus\{outline:2px solid var\(--dsw-alias-state-business-primary\)/);
-  assert.doesNotMatch(h.ui.ASK_CSS, /(?<!\.ats-ask-customblock )\.ats-ask-input:focus\{/,
-    'preset custom rows keep their single row focus style');
+  assert.match(h.ui.ASK_CSS, /\.ats-ask-customrow \.ats-ask-input:focus\{outline:none\}/,
+    'preset custom rows keep only the row focus outline, not the browser input ring');
+  assert.doesNotMatch(h.ui.ASK_CSS, /(?:^|[},])\.ats-ask-input:focus\{/,
+    'no global preset input focus rule');
 });
 
 test('Token select-all/clear-all render as right-aligned secondary buttons', async t => {

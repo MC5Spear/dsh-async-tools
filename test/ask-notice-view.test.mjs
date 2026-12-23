@@ -38,6 +38,17 @@ test('question notices render structured uiLang status cards while late notices 
   assert.equal(literal.split('Skipped after time ran out · Question q$&').length, 2, literal)
   assert.match(queue[0].content[0].text,/"system":true/)
   assert.match(queue.at(-1).content[0].text, /q\$&/, 'the model-facing body keeps its original question identity')
+  const multiData = { content: [{ type: 'text', text: '模型正文保持原样' }], source: {
+    kind: 'async-tools', messageType: 'ask-status', text: 'raw',
+    records: [{ question: '多选颜色', state: 'answered', multiSelect: true, options: [
+      { label: '红色', description: '醒目。' }, { label: '绿色', description: '自然。' }],
+      selectedOptions: [
+        { number: 1, label: '红色', description: '醒目。' },
+        { number: 2, label: '绿色', description: '自然。' }] }] } }
+  const multi = view({node:{data:multiData}})
+  assert.match(multi, /1\. 红色 — 醒目。2\. 绿色 — 自然。/)
+  assert.doesNotMatch(multi, /。、/)
+  assert.doesNotMatch(multi, /模型正文保持原样/, 'question cards render structured records, not model text')
 })
 
 function settingsStore(uiLang) {
