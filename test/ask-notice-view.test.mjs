@@ -51,6 +51,46 @@ test('question notices render structured uiLang status cards while late notices 
   assert.doesNotMatch(multi, /模型正文保持原样/, 'question cards render structured records, not model text')
 })
 
+test('late cards keep $$ and $& literal and show each header/detail without changing model content', async () => {
+  const {AskNotices} = await import('../lib/ask-notices.js')
+  const queue = []
+  const agent = {status:'running',inject:m=>queue.push(m),steer:m=>queue.push(m),whenIdle:()=>new Promise(()=>{})}
+  const notices = new AskNotices({readSnapshot:()=>({agentLang:'en'}),agentOf:()=>agent,now:()=>12000,emit(){}})
+  const q1 = {id:'q1',question:'价格 $$ 与 $& 题目',context:{header:'Header A',detail:'Detail A'},state:'expired',selected:[],options:[]}
+  const q2 = {id:'q2',question:'价格 $$ 与 $& 题目',context:{header:'Header B',detail:'Detail B'},state:'expired',selected:[],options:[]}
+  const batch = {agent,sessionId:'s',batchId:'b',questions:new Map([['q1',q1],['q2',q2]]),receivedAt:0}
+  notices.initial(batch)
+  const initial = view({node:{data:queue[0]}})
+  assert.ok(initial.includes('Header A · Question: 价格 $$ 与 $& 题目'))
+  assert.ok(initial.includes('Detail A'))
+  assert.ok(initial.includes('Header B · Question: 价格 $$ 与 $& 题目'))
+  assert.ok(initial.includes('Detail B'))
+  assert.equal(initial.match(/Header A/g)?.length, 1, initial)
+  assert.equal(initial.match(/Header B/g)?.length, 1, initial)
+  notices.late(batch, {...q1,state:'answered',custom:'回答 $$ 和 $&'}, {})
+  notices.late(batch, {...q2,state:'answered',custom:'另一个 $&'}, {})
+  const [late1, late2] = [queue[1], queue[2]]
+  const raw1 = late1.content[0].text, raw2 = late2.content[0].text
+  const card1 = view({node:{data:late1}})
+  const card2 = view({node:{data:late2}})
+  assert.ok(card1.includes('Header A · Question: 价格 $$ 与 $& 题目'))
+  assert.ok(card1.includes('Detail A'))
+  assert.ok(card1.includes('Custom answer: 回答 $$ 和 $&'))
+  assert.ok(card2.includes('Header B · Question: 价格 $$ 与 $& 题目'))
+  assert.ok(card2.includes('Detail B'))
+  assert.ok(card2.includes('Custom answer: 另一个 $&'))
+  assert.ok(!card1.includes('Header B') && !card1.includes('Detail B'))
+  assert.ok(!card2.includes('Header A') && !card2.includes('Detail A'))
+  for (const card of [card1, card2]) {
+    assert.ok(!card.includes('{题目}') && !card.includes('{回答}'))
+    assert.ok(!card.includes('"system":true'))
+  }
+  assert.equal(late1.content[0].text, raw1, 'rendering the card does not mutate model-facing content')
+  assert.equal(late2.content[0].text, raw2, 'rendering the card does not mutate model-facing content')
+  assert.ok(raw1.includes('价格 $$ 与 $& 题目') && raw1.includes('回答 $$ 和 $&'))
+  assert.ok(raw2.includes('价格 $$ 与 $& 题目') && raw2.includes('另一个 $&'))
+})
+
 function settingsStore(uiLang) {
   return { getSnapshot: () => ({ confirmed: true, settings: { uiLang } }), subscribe: () => () => {} }
 }

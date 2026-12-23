@@ -8407,7 +8407,11 @@ function asyncAskRecordLines(t, data, isLate, skip) {
   var question = typeof data.question === "string" ? data.question
     : data.question && typeof data.question === "object" && typeof data.question.text === "string"
       ? data.question.text : asyncSourceText(data.questionText);
-  if (question !== "") lines.push(t("ask.record.question").replace("{题目}", question));
+  if (question !== "") {
+    var header = typeof data.header === "string" && data.header !== "" ? data.header + " · " : "";
+    lines.push(header + t("ask.record.question").replace("{题目}", () => question));
+  }
+  if (typeof data.detail === "string" && data.detail !== "") lines.push(data.detail);
   var options = Array.isArray(data.options) ? data.options
     : data.question && typeof data.question === "object" && Array.isArray(data.question.options)
       ? data.question.options : [];
@@ -8456,7 +8460,7 @@ function asyncAskRecordLines(t, data, isLate, skip) {
     if (selectedLabels.length > 0) lines.push(t("ask.record.selected") + " " + asyncJoinList(selectedLabels, t("list.sep")));
     var custom = asyncSourceText(data.custom);
     if (custom === "") custom = asyncSourceText(data.customText);
-    if (custom !== "") lines.push(t("ask.record.custom").replace("{回答}", custom));
+    if (custom !== "") lines.push(t("ask.record.custom").replace("{回答}", () => custom));
   }
   var elapsedMs = asyncElapsedMsOf(data);
   if (elapsedMs !== null) {
