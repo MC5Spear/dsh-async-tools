@@ -7356,8 +7356,9 @@ var ASK_CSS = ""
   + '.ats-ask-input{width:100%;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);'
   + 'border-radius:8px;background:var(--dsw-alias-bg-layer-3);font:inherit;'
   + 'font-size:16px;padding:6px 8px;color:var(--dsw-alias-label-primary);margin-bottom:6px}'
-  // 输入框自身只保留一层焦点描边；外层作答项不再同时亮出第二层蓝框。
-  + '.ats-ask-input:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}'
+  // 无预设的纯文本题只给输入框一层焦点描边；有预设的自定义行继续用整行焦点样式，
+  // 不在这里叠加第二层蓝框。
+  + '.ats-ask-customblock .ats-ask-input:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}'
   + '@media (pointer:fine) and (hover:hover){.ats-ask-input{font-size:13px}}'
   + '.ats-ask-text,.ats-ask-optlabel,.ats-ask-optdesc{white-space:pre-wrap}'
   + '.ats-ask-left{flex-wrap:wrap;min-width:0}'

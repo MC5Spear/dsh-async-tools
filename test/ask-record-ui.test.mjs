@@ -272,6 +272,19 @@ test('a matching ask-status message card suppresses the duplicate record card', 
   assert.equal(await nodeWithStatus(['one', 'two', 'three']), null,
     'the expanded ask-status card is the single result card for this mixed batch');
   assert.ok(await nodeWithStatus(['one']), 'a record card stays when no matching status message covers the batch');
+
+  const row = record(80), event = result(80);
+  const h = harness([event]);
+  t.after(ui.installAskRecords(h.ctx, h.remote));
+  h.calls[0].reply(row); await flush();
+  assert.ok(h.node(event), 'the record card exists before the status message is available');
+  const status = { type: 'user/message', seq: 81, data: { source: {
+    kind: 'dsh-async-tools', messageType: 'ask-status',
+    questions: row.questions.map(q => ({ id: q.id, state: q.state, selected: q.selected })) } } };
+  h.first.eventSource.set({ revision: 2, change: { kind: 'append', entries: [{ event: status }] },
+    entries: [{ event }, { event: status }] });
+  await flush();
+  assert.equal(h.node(event), null, 'a later status message removes the duplicate record card');
 });
 
 const hostTest = await hostTestFor('@deepseek-ai/cordis');
