@@ -258,6 +258,22 @@ test('clean all-answered records render no node; skipped, expired, incomplete or
   for (const [row, kept, message] of cases) assert.equal(!!(await nodeOf(row)), kept, message);
 });
 
+test('a matching ask-status message card suppresses the duplicate record card', async t => {
+  async function nodeWithStatus(questionIds) {
+    const row = record(70), event = result(70);
+    const status = { type: 'user/message', seq: 71, data: { source: {
+      kind: 'dsh-async-tools', messageType: 'ask-status',
+      questions: questionIds.map(id => ({ id, state: 'skipped', selected: [] })) } } };
+    const h = harness([event, status]);
+    t.after(ui.installAskRecords(h.ctx, h.remote));
+    h.calls[0].reply(row); await flush();
+    return h.node(event);
+  }
+  assert.equal(await nodeWithStatus(['one', 'two', 'three']), null,
+    'the expanded ask-status card is the single result card for this mixed batch');
+  assert.ok(await nodeWithStatus(['one']), 'a record card stays when no matching status message covers the batch');
+});
+
 const hostTest = await hostTestFor('@deepseek-ai/cordis');
 hostTest('Cordis re-entry starts from the existing page and releases all subscriptions on withdrawal', async () => {
   const { Context } = await import('@deepseek-ai/cordis');

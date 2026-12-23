@@ -1260,7 +1260,16 @@ var ENUM_CSS = ""
   + ".ats-token-mode:disabled{opacity:.55;cursor:default}"
   + ".ats-token-mode:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid "
   + "var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}"
-  + ".ats-token-preset-actions{display:inline-flex;align-items:center;gap:8px;flex:none}"
+  + ".ats-token-preset-actions{display:inline-flex;align-items:center;gap:8px;flex:none;margin-left:auto}"
+  // 「全选/清空」是轻量次级按钮，不是静态说明文字（UI 小修）。
+  + ".ats-token-selectall,.ats-token-clearall{border:.5px solid var(--dsw-alias-border-l4);"
+  + "border-radius:6px;padding:2px 9px;min-height:24px;box-sizing:border-box;"
+  + "background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);cursor:pointer}"
+  + ".ats-token-selectall:hover:not(:disabled),.ats-token-clearall:hover:not(:disabled)"
+  + "{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}"
+  + ".ats-token-selectall:disabled,.ats-token-clearall:disabled{opacity:.55;cursor:default}"
+  + ".ats-token-selectall:focus-visible,.ats-token-clearall:focus-visible"
+  + "{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}"
   + ".ats-token-badges{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 0}"
   + ".ats-token-preset{margin:10px 0 0;padding:8px 0 0;"
   + "border-top:.5px solid var(--dsw-alias-border-l2)}"
@@ -6338,16 +6347,30 @@ function askInterval(sample, now = performance.now(), wall = Date.now()) {
 function askDraftValid(item, draft) {
   if (!draft) return false;
   if (draft.skipped === true) return true;
+  const text = typeof draft.draft === 'string' ? draft.draft.trim() : '';
+  // 纯文本题（需求 4.2.2）：输入框非空白即有效，不依赖自定义开关位。
+  if (Array.isArray(item?.options) && item.options.length === 0) return text !== '';
   const selected = Array.isArray(draft.selected) ? draft.selected : [];
-  if (draft.custom === true) return typeof draft.draft === 'string' && draft.draft.trim() !== '';
+  if (draft.custom === true) return text !== '';
   return selected.length > 0;
 }
 /** 补答期的有效作答：跳过草稿不是作答，需编辑清除跳过或改点跳过（13.2.11）。 */
-function answerDraftValid(draft) {
+function answerDraftValid(item, draft) {
   if (!draft || draft.skipped === true) return false;
+  const text = typeof draft.draft === 'string' ? draft.draft.trim() : '';
+  if (Array.isArray(item?.options) && item.options.length === 0) return text !== '';
   const selected = Array.isArray(draft.selected) ? draft.selected : [];
-  if (draft.custom === true) return typeof draft.draft === 'string' && draft.draft.trim() !== '';
+  if (draft.custom === true) return text !== '';
   return selected.length > 0;
+}
+/** 某题的提交载荷：纯文本题只要文字非空白就按自定义回答发送。 */
+function askAnswerPayload(item, draft) {
+  const selected = Array.isArray(draft?.selected) ? [...draft.selected] : [];
+  const text = typeof draft?.draft === 'string' ? draft.draft : '';
+  const custom = Array.isArray(item?.options) && item.options.length === 0
+    ? (text.trim() !== '' ? text : undefined)
+    : draft?.custom === true ? text : undefined;
+  return { selected, custom };
 }
 function askDraftSignature(draft) {
   const selected = Array.isArray(draft?.selected) ? draft.selected : [];
@@ -7278,7 +7301,7 @@ var ASK_CSS = ""
   + '.ats-ask-opt:not([data-selected="true"]):hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}'
   + '.ats-ask-opt[data-selected="true"]{background:var(--dsw-alias-interactive-bg-hover);'
   + 'border-color:var(--dsw-alias-border-l2)}'
-  + '.ats-ask-opt:focus-visible,.ats-ask-customrow:focus-within,.ats-ask-customblock:focus-within,'
+  + '.ats-ask-opt:focus-visible,.ats-ask-customrow:focus-within,'
   + '.ats-ask-submit:focus-visible,.ats-ask-skip:focus-visible,.ats-ask-pagebtn:focus-visible,'
   + '.ats-ask-extend:focus-visible,.ats-ask-pause:focus-visible,.ats-ask-title:focus-visible,'
   + '.ats-ask-dismiss:focus-visible'
@@ -7308,7 +7331,6 @@ var ASK_CSS = ""
   + '.ats-ask-customblock{display:flex;align-items:flex-start;gap:8px;margin:0 12px;min-height:64px;flex-shrink:0;padding:8px 12px;'
   + 'border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-lg,10px);'
   + 'background:var(--dsw-alias-bg-module-platform)}'
-  + '.ats-ask-customblock:focus-within{border-color:var(--dsw-alias-state-business-primary)}'
   + '.ats-ask-customtoggle{flex:0 0 20px;width:20px;height:20px;margin-top:2px;display:grid;place-items:center;'
   + 'border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-xs,4px);'
   + 'background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-secondary);cursor:pointer;'
@@ -7334,6 +7356,8 @@ var ASK_CSS = ""
   + '.ats-ask-input{width:100%;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);'
   + 'border-radius:8px;background:var(--dsw-alias-bg-layer-3);font:inherit;'
   + 'font-size:16px;padding:6px 8px;color:var(--dsw-alias-label-primary);margin-bottom:6px}'
+  // 输入框自身只保留一层焦点描边；外层作答项不再同时亮出第二层蓝框。
+  + '.ats-ask-input:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}'
   + '@media (pointer:fine) and (hover:hover){.ats-ask-input{font-size:13px}}'
   + '.ats-ask-text,.ats-ask-optlabel,.ats-ask-optdesc{white-space:pre-wrap}'
   + '.ats-ask-left{flex-wrap:wrap;min-width:0}'
@@ -7517,9 +7541,11 @@ function AskItem(props) {
   var presetCount = Array.isArray(item.options) ? item.options.length : 0;
   var customBlock = presetCount === 0;
   var selectedPresets = selection.presets;
+  // 纯文本题的输入框本身就是答案，展示与提交都不依赖左侧开关位。
+  var customSelected = customBlock ? draft.trim() !== "" : selection.custom;
   // 有效性（需求 4.2.4/设计 13.2.2）：跳过有效；否则选中自定义时文本去首尾空白后必须非空，
-  // 空白自定义即使同时勾选多选预设也不可提交。
-  var customBlank = selection.custom && draft.trim() === "";
+  // 空白自定义即使同时勾选多选预设也不可提交。纯文本题只看输入框是否非空白。
+  var customBlank = !customBlock && selection.custom && draft.trim() === "";
   var valid = askDraftValid(item, {
     skipped: skipped === true, selected: Array.from(selectedPresets), custom: selection.custom, draft: draft
   });
@@ -7536,8 +7562,9 @@ function AskItem(props) {
       onClick(event) {
         edit(event);
         dispatch({ type: "preset", index, multiSelect: multi });
-        // 单选指针点选后自动切到本批下一题；键盘激活（detail === 0）不切。
-        if (!multi && event?.detail > 0) props.onAdvance?.();
+        // 等待窗口内单选指针点选后自动切到本批下一题；键盘激活（detail === 0）与
+        // 超时补答期都不切，避免误以为已发出（ASK-04）。
+        if (!multi && event?.detail > 0 && item.phase !== "expired") props.onAdvance?.();
       }
     },
       React.createElement("span", {
@@ -7560,9 +7587,7 @@ function AskItem(props) {
       "data-tone": props.attempted && !composing ? "error" : "guide"
     },
       t(composing ? "ask.composing"
-        : presetCount === 0
-          ? (!selection.custom && draft.trim() !== ""
-            ? "ask.noPresetNeedSelect" : "ask.noPresetNeedAnswer")
+        : presetCount === 0 ? "ask.noPresetNeedAnswer"
           : customBlank ? "ask.needCustom"
             : multi ? "ask.needAnswerMulti" : "ask.needAnswer"));
   var skipDraftNode = skipped
@@ -7614,11 +7639,12 @@ function AskItem(props) {
       dispatch({ type: selection.custom ? "customOff" : "customOn", multiSelect: multi });
     }
   }, selection.custom ? "✓" : "✎");
+  // 无预设的纯文本题只显示输入框，不额外放 ✎/✓ 开关（需求 4.2.2）。
   var customNode = customBlock
     ? React.createElement("div", {
       key: "custom", className: "ats-ask-customblock",
-      "data-selected": selection.custom ? "true" : "false", "data-multi": multi ? "true" : "false"
-    }, customToggle, customInput)
+      "data-selected": customSelected ? "true" : "false", "data-multi": multi ? "true" : "false"
+    }, customInput)
     : React.createElement("div", {
       key: "custom", className: "ats-ask-customrow",
       "data-selected": selection.custom ? "true" : "false", "data-multi": multi ? "true" : "false"
@@ -7818,10 +7844,51 @@ function AskPanel(props) {
   const [deleting, setDeleting] = React.useState(null);
   const [attemptedKey, setAttemptedKey] = React.useState(null);
   const [composing, setComposing] = React.useState(false);
+  // 组合期当前位与「开始于组合期的手势」位（ASK-IME-SUBMIT-01）：按下提交按钮时
+  // 抄录当时的组合状态；组合因失焦结束后，同一次抬起派发的 click 仍拒绝提交。
+  const composingLiveRef = React.useRef(false);
+  const gestureComposingRef = React.useRef(false);
+  const gesturePointerIdRef = React.useRef(null);
+  const gestureClearTimerRef = React.useRef(null);
   const refocusTitle = React.useRef(false);
   const view = React.useRef({ busy() { return this.occupied; }, visible() { return this.shown; } }).current;
   view.occupied = editing || !!(interaction && !(interaction instanceof AtsAskInteraction));
   view.shown = !!(open && (retained?.mainView || retained?.sidebarView || retained?.sidebarChat));
+  function rememberComposing(value) {
+    composingLiveRef.current = value === true;
+    setComposing(value === true);
+  }
+  function recordGestureComposing(event) {
+    if (typeof window !== "undefined" && gestureClearTimerRef.current !== null) {
+      window.clearTimeout(gestureClearTimerRef.current);
+    }
+    gestureClearTimerRef.current = null;
+    gestureComposingRef.current = composingLiveRef.current;
+    gesturePointerIdRef.current = event?.pointerId ?? null;
+  }
+  React.useEffect(() => {
+    if (typeof document === "undefined") return;
+    function scheduleGestureClear(event) {
+      // 只清同一指针的手势；click 在 pointerup 之后同步派发，清位排到宏任务。
+      if ((event?.pointerId ?? null) !== gesturePointerIdRef.current) return;
+      if (gestureClearTimerRef.current !== null) return;
+      gestureClearTimerRef.current = setTimeout(() => {
+        gestureClearTimerRef.current = null;
+        gestureComposingRef.current = false;
+        gesturePointerIdRef.current = null;
+      }, 0);
+    }
+    document.addEventListener("pointerup", scheduleGestureClear, true);
+    document.addEventListener("pointercancel", scheduleGestureClear, true);
+    return () => {
+      document.removeEventListener("pointerup", scheduleGestureClear, true);
+      document.removeEventListener("pointercancel", scheduleGestureClear, true);
+      if (gestureClearTimerRef.current !== null) {
+        clearTimeout(gestureClearTimerRef.current);
+        gestureClearTimerRef.current = null;
+      }
+    };
+  }, []);
   React.useSyncExternalStore(ask.store.subscribe, ask.store.getSnapshot);
   React.useLayoutEffect(() => {
     if (!read || !binding) return;
@@ -7845,7 +7912,7 @@ function AskPanel(props) {
     const timer = setTimeout(tick, delay);
     return () => clearTimeout(timer);
   });
-  React.useEffect(() => { setComposing(false); setAttemptedKey(null); }, [currentKey]);
+  React.useEffect(() => { composingLiveRef.current = false; setComposing(false); setAttemptedKey(null); }, [currentKey]);
   React.useLayoutEffect(() => {
     if (!refocusTitle.current) return;
     refocusTitle.current = false;
@@ -7870,7 +7937,7 @@ function AskPanel(props) {
   const currentSkipped = currentDraft?.skipped === true;
   const currentValid = current ? askDraftValid(current, currentDraft) : false;
   const currentExpired = current?.phase === 'expired';
-  const currentAnswerValid = current ? (currentExpired ? answerDraftValid(currentDraft) : currentValid) : false;
+  const currentAnswerValid = current ? (currentExpired ? answerDraftValid(current, currentDraft) : currentValid) : false;
   const previous = current ? currentBatchItems.slice(0, currentIndexInBatch) : [];
   const allPreviousValid = previous.length > 0
     && previous.every(item => askDraftValid(item, ask.actions.draftOf(item)));
@@ -7887,9 +7954,13 @@ function AskPanel(props) {
   const batches = new Set(runningItems.map(item => item.batchId));
   const lateItems = items.filter(item => item.phase === 'expired');
   const manual = askManualPending(s);
+  // 等待期整批操作共用一个在途锁；超时进入逐题补答后只锁当前题，其余可补答题
+  // 仍可翻页、补答或跳过（ASK-01A）。
   const awaited = ops.find(op => (op.action === 'answer' || op.action === 'ignore') && !op.complete && !op.accepted
-    && op.generation === s.frame.generation && (!current || op.batchId === current.batchId));
+    && op.generation === s.frame.generation && (!current
+      || (current.phase === 'expired' ? askKey(op) === askKey(current) : op.batchId === current.batchId)));
   const answerLocked = !!awaited;
+  const batchLocked = answerLocked && !currentExpired;
   const manualLocked = !!manual;
   const unverified = s.stale && !s.offline;
   const restoring = !!s.reconnected && !s.failed;
@@ -8083,7 +8154,7 @@ function AskPanel(props) {
       offline: s.offline, offlineId, restoring, reconnectedId,
       canAnswer: answer && current.phase !== 'settling', canIgnore: ignore && current.phase !== 'settling',
       langTag, serverNow: askServerTime(s.frame),
-      attempted, onEdited() { setAttemptedKey(null); }, onComposing(value) { setComposing(value); },
+      attempted, onEdited() { setAttemptedKey(null); }, onComposing: rememberComposing,
       faultNodes: currentRows.map(feedback), faultIds: currentFaultIds,
       answerRejected: currentRows.some(row => row.op.note === 'ask.answerRejected'),
       onEditing(value) { if (value) s.editing = askKey(current); else if (s.editing === askKey(current)) s.editing = null; },
@@ -8111,25 +8182,34 @@ function AskPanel(props) {
     for (const item of batchItems) {
       const draft = ask.actions.draftOf(item) ?? {};
       if (draft.skipped === true) ask.actions.ignore(item, function () {});
-      else ask.actions.answer(item, [...(draft.selected ?? [])],
-        draft.custom === true ? (draft.draft ?? '') : undefined, function () {});
+      else {
+        const payload = askAnswerPayload(item, draft);
+        ask.actions.answer(item, payload.selected, payload.custom, function () {});
+      }
     }
   }
   function mainAction() {
     if (answerLocked || s.offline || s.stale) return;
+    // 组合期按下提交按钮后，同一次抬起触发的 click 即使已失焦解锁也忽略；
+    // 清位后用户重新点击才提交（ASK-IME-SUBMIT-01）。
+    if (gestureComposingRef.current) { gestureComposingRef.current = false; return; }
+    // 按钮状态来自上一次渲染；点击时按现场草稿重新校验与取载荷（ASK-LATE-TEXT-01）。
+    const liveDraft = current ? ask.actions.draftOf(current) : undefined;
+    const liveValid = current ? askDraftValid(current, liveDraft) : false;
+    const liveAnswerValid = current ? (currentExpired
+      ? answerDraftValid(current, liveDraft) : liveValid) : false;
     if (currentExpired) {
-      if (composing) return;
-      if (!currentAnswerValid) {
-        if (!currentSkipped) setAttemptedKey(askKey(current));
+      if (composingLiveRef.current) return;
+      if (!liveAnswerValid) {
+        if (!(liveDraft && liveDraft.skipped === true)) setAttemptedKey(askKey(current));
         return;
       }
-      const draft = currentDraft ?? {};
-      ask.actions.answer(current, [...(draft.selected ?? [])],
-        draft.custom === true ? (draft.draft ?? '') : undefined, function () {});
+      const payload = askAnswerPayload(current, liveDraft);
+      ask.actions.answer(current, payload.selected, payload.custom, function () {});
       return;
     }
-    if (lastInBatch && composing) return;
-    if (!currentValid) { setAttemptedKey(askKey(current)); return; }
+    if (lastInBatch && composingLiveRef.current) return;
+    if (!liveValid) { setAttemptedKey(askKey(current)); return; }
     if (!lastInBatch) {
       const nextItem = currentBatchItems[currentIndexInBatch + 1];
       if (nextItem) ask.actions.moveCursor(s, askKey(nextItem));
@@ -8157,18 +8237,18 @@ function AskPanel(props) {
   const foot = s.open && current ? h('div', { className: 'ats-ask-foot' },
     shown.length > 1 && h('div', { className: 'ats-ask-pager' },
       h('button', { type: 'button', className: 'ats-ask-pagebtn', 'aria-label': t('ask.pager.prev').replace('{题号}', String(Math.max(1, cursorIndex))),
-        'aria-disabled': cursorIndex === 0 || answerLocked || s.offline ? 'true' : undefined,
-        'data-locked': answerLocked ? 'waiting' : (s.offline ? 'offline' : undefined),
+        'aria-disabled': cursorIndex === 0 || batchLocked || s.offline ? 'true' : undefined,
+        'data-locked': batchLocked ? 'waiting' : (s.offline ? 'offline' : undefined),
         disabled: cursorIndex === 0,
-        onClick() { if (answerLocked || s.offline) return; ask.actions.moveCursor(s, askKey(shown[cursorIndex - 1])); } },
+        onClick() { if (batchLocked || s.offline) return; ask.actions.moveCursor(s, askKey(shown[cursorIndex - 1])); } },
         h('span', { 'aria-hidden': 'true' }, '‹')),
       h('span', { className: 'ats-ask-progress', 'aria-live': 'polite', 'aria-atomic': 'true' },
         (cursorIndex + 1) + ' / ' + shown.length),
       h('button', { type: 'button', className: 'ats-ask-pagebtn', 'aria-label': t('ask.pager.next').replace('{题号}', String(Math.min(shown.length, cursorIndex + 2))),
-        'aria-disabled': cursorIndex === shown.length - 1 || answerLocked || s.offline ? 'true' : undefined,
-        'data-locked': answerLocked ? 'waiting' : (s.offline ? 'offline' : undefined),
+        'aria-disabled': cursorIndex === shown.length - 1 || batchLocked || s.offline ? 'true' : undefined,
+        'data-locked': batchLocked ? 'waiting' : (s.offline ? 'offline' : undefined),
         disabled: cursorIndex === shown.length - 1,
-        onClick() { if (answerLocked || s.offline) return; ask.actions.moveCursor(s, askKey(shown[cursorIndex + 1])); } },
+        onClick() { if (batchLocked || s.offline) return; ask.actions.moveCursor(s, askKey(shown[cursorIndex + 1])); } },
         h('span', { 'aria-hidden': 'true' }, '›'))),
     h('div', { className: 'ats-ask-foot-actions' },
       h('button', { type: 'button', className: 'ats-ask-skip', onClick: skipCurrent,
@@ -8188,7 +8268,8 @@ function AskPanel(props) {
           ...currentFaultIds,
           s.offline ? offlineId : null, restoring ? reconnectedId : null
         ]) || undefined,
-        onPointerDown() { if ((!currentValid && !currentSkipped) && lastInBatch && !composing) setAttemptedKey(askKey(current)); } },
+        onPointerDown(event) { recordGestureComposing(event);
+          if ((!currentValid && !currentSkipped) && lastInBatch && !composing) setAttemptedKey(askKey(current)); } },
         askWaitIcon(awaited && askStageOf(awaited.at, Date.now()) === 'waiting'),
         h('span', { className: 'ats-ask-label' }, t(mainLabelKey))))) : null;
   const toast = toastActive ? h('div', { className: 'ats-ask-toastrow', role: 'status' },
@@ -8285,11 +8366,25 @@ function asyncSelectedLabel(item) {
   if (typeof item === "string") return item;
   if (typeof item === "number") return String(item);
   if (item === null || typeof item !== "object") return "";
-  if (typeof item.label === "string") return item.label;
-  if (typeof item.text === "string") return item.text;
-  if (typeof item.value === "string") return item.value;
-  if (item.value !== undefined) return String(item.value);
-  return "";
+  var label = typeof item.label === "string" ? item.label
+    : typeof item.text === "string" ? item.text
+      : typeof item.value === "string" ? item.value
+        : item.value !== undefined ? String(item.value) : "";
+  if (label === "") return "";
+  var prefix = item.number !== undefined && item.number !== null ? String(item.number) + ". " : "";
+  var description = typeof item.description === "string" && item.description !== "" ? item.description
+    : typeof item.explain === "string" && item.explain !== "" ? item.explain : "";
+  return prefix + label + (description !== "" ? " — " + description : "");
+}
+/** 顿号、逗号等分隔符在上一项已以句末标点结束时不再连排，避免「。、」。 */
+function asyncJoinList(items, separator) {
+  var text = "";
+  for (var i = 0; i < items.length; i += 1) {
+    var item = String(items[i]);
+    if (i > 0 && !/[。！？.!?]\s*$/.test(String(items[i - 1]))) text += separator;
+    text += item;
+  }
+  return text;
 }
 
 function asyncElapsedMsOf(data) {
@@ -8331,7 +8426,7 @@ function asyncAskRecordLines(t, data, isLate, skip) {
       optionLabels.push(optionDesc !== "" ? label + colon + optionDesc : label);
     }
   }
-  if (optionLabels.length > 0) lines.push(t("ask.record.options") + " " + optionLabels.join(t("list.sep")));
+  if (optionLabels.length > 0) lines.push(t("ask.record.options") + " " + asyncJoinList(optionLabels, t("list.sep")));
   var multi = data.multi !== undefined ? data.multi
     : data.multiple !== undefined ? data.multiple
       : data.multiSelect !== undefined ? data.multiSelect
@@ -8356,7 +8451,7 @@ function asyncAskRecordLines(t, data, isLate, skip) {
       var picked = asyncSelectedLabel(selected[j]);
       if (picked !== "") selectedLabels.push(picked);
     }
-    if (selectedLabels.length > 0) lines.push(t("ask.record.selected") + " " + selectedLabels.join(t("list.sep")));
+    if (selectedLabels.length > 0) lines.push(t("ask.record.selected") + " " + asyncJoinList(selectedLabels, t("list.sep")));
     var custom = asyncSourceText(data.custom);
     if (custom === "") custom = asyncSourceText(data.customText);
     if (custom !== "") lines.push(t("ask.record.custom").replace("{回答}", custom));
@@ -8507,11 +8602,11 @@ function asyncAskStatusNote(t, data) {
       lines.push(asyncAskRecordStateLabel(t, record.state === "answered" ? "answered" : record.state === "skipped" ? "skipped" : "expired"));
       var selectedOptions = Array.isArray(record.selectedOptions) ? record.selectedOptions : [];
       if (selectedOptions.length > 0) {
-        lines.push(t("ask.record.selected") + " " + selectedOptions.map(function (option) {
+        lines.push(t("ask.record.selected") + " " + asyncJoinList(selectedOptions.map(function (option) {
           var label = option && typeof option.label === "string" ? option.label : "";
           var number = option && option.number !== undefined ? option.number : "";
           return String(number) + ". " + label + (option && typeof option.description === "string" && option.description !== "" ? " — " + option.description : "");
-        }).join(t("list.sep")));
+        }), t("list.sep")));
       }
       if (typeof record.custom === "string" && record.custom !== "") {
         lines.push(t("ask.record.custom").replace("{回答}", () => record.custom));
@@ -8563,9 +8658,11 @@ function asyncChatNoteOf(t, source) {
     return { title: reminderSummary, lines: reminderLines, kind: "reminder" };
   }
   if (model.kind === "late" || model.kind === "ask-state") {
+    // 标题优先用展示题号或题头，旧消息才退回内部 ID。
     var number = data.questionNumber !== undefined ? data.questionNumber
-      : data.questionId !== undefined ? data.questionId
-        : data.number !== undefined ? data.number : "";
+      : data.number !== undefined ? data.number
+        : typeof data.header === "string" && data.header !== "" ? data.header
+          : data.questionId !== undefined ? data.questionId : "";
     var title = model.kind === "late"
       ? t(model.skip ? "ask.late.skipTitle" : "ask.late.title").replace("{题号}", () => String(number))
       : t(model.skip ? "ask.transcriptSkipped" : "ask.transcriptExpired");
@@ -8714,6 +8811,26 @@ function askRecordClean(row) {
   return !row?.incomplete && Array.isArray(row?.questions) && row.questions.length > 0
     && row.questions.every(q => q.state === 'answered') && !row.questions.some(askQuestionAmbiguous);
 }
+/** 同一批混合结果已有可展开的 ask-status 消息卡时，不再在原调用旁重复生成
+ *  折叠记录卡；消息尚未到场或旧会话无可核消息时仍保留记录卡。 */
+function askRecordHasStatusCard(events, row) {
+  if (!events || typeof events.getSnapshot !== 'function' || !row) return false;
+  const window = events.getSnapshot();
+  const entries = Array.isArray(window?.entries) ? window.entries : [];
+  const ids = row.questions.map(question => question.id);
+  return entries.some(({ event }) => {
+    if (event?.type !== 'user/message') return false;
+    const source = event.data?.source;
+    if (source?.kind !== PACKAGE_NAME || source.messageType !== 'ask-status') return false;
+    const questions = Array.isArray(source.questions) ? source.questions : [];
+    return questions.length === ids.length && questions.every(question => ids.includes(question.id));
+  });
+}
+function askStatusMessageEvent(event) {
+  if (event?.type !== 'user/message') return false;
+  const source = event.data?.source;
+  return source?.kind === PACKAGE_NAME && source.messageType === 'ask-status';
+}
 function installAskRecords(ctx, remote) {
   const owners = new WeakMap(), bindings = new Map();
   let disposed = false, scheduled = false, unregister;
@@ -8728,8 +8845,9 @@ function installAskRecords(ctx, remote) {
     buildViewNode(context) {
       const entry = context.state;
       if (!entry?.row || !context.start) return null;
-      // 完整作答且无同名消歧时沿用原生回复气泡，不再显示只读记录（13.2.9）。
-      if (askRecordClean(entry.row)) return null;
+      // 完整作答且无同名消歧时沿用原生回复气泡，不再显示只读记录（13.2.9）；
+      // 已有同批 ask-status 消息卡时也不再叠加折叠记录卡（5.7.8 单卡）。
+      if (askRecordClean(entry.row) || askRecordHasStatusCard(entry.events, entry.row)) return null;
       return { key: context.key, kind: ASK_RECORD_KIND, id: context.id, target: 'chat',
         anchorSeq: context.start.event.seq, location: context.start.location,
         groupTree: 'turn', visibility: 'visible', data: entry };
@@ -8767,7 +8885,7 @@ function installAskRecords(ctx, remote) {
       for (const { event } of page) {
         const kind = askRecordCandidate(event);
         if (!kind || epoch.has(event)) continue;
-        epoch.set(event, { sessionId, kind });
+        epoch.set(event, { sessionId, kind, events: eventSource });
         candidates.set(event.seq, event);
       }
       const seqs = [...candidates.keys()];
@@ -8804,7 +8922,12 @@ function installAskRecords(ctx, remote) {
       const incremental = revision !== undefined && revision + 1 === window.revision;
       revision = window.revision;
       if (incremental && window.change.kind !== 'replace') {
-        if (['append', 'prepend'].includes(window.change.kind)) void query(window.change.entries);
+        if (['append', 'prepend'].includes(window.change.kind)) {
+          void query(window.change.entries);
+          // ask-status 消息可能晚于工具结果到达；重新登记节点定义，让已建记录卡
+          // 按「已有消息卡」判定收起（5.7.8 单卡）。
+          if (window.change.entries.some(entry => askStatusMessageEvent(entry.event))) publish();
+        }
         return;
       }
       clear();
@@ -9238,31 +9361,13 @@ function AsyncToolsMessageNodeView(props) {
   var source = data.source !== undefined ? data.source : data;
   var note = asyncChatNoteOf(t, source);
   if (note === null) note = { title: t("msg.update"), lines: [] };
-  var questionNotice = note.kind === "ask-status" || note.kind === "late" || note.kind === "reminder";
+  var questionNotice = note.kind === "ask-status" || note.kind === "late" || note.kind === "ask-state"
+    || note.kind === "reminder";
   var contentText;
-  if (note.kind === "ask-status") contentText = "";
-  else if (questionNotice && typeof source?.text === "string") contentText = source.text;
-  else contentText = note.kind === "reminder" ? "" : asyncContentTextOf(data.content);
-  if (contentText !== "" && note.kind === "late" && note.title !== "") {
-    // 服务端迟到通知正文首行是 Agent 共用的事实标题（题号进入正文，语言随
-    // agentLang）；界面已单独渲染折叠标题，这里去掉重复首行，正文其余事实保持不变。
-    var contentParts = contentText.split(/\r?\n/);
-    var sourceForNumber = source !== null && typeof source === "object" ? source : {};
-    var numberForTitle = sourceForNumber.questionNumber !== undefined ? sourceForNumber.questionNumber
-      : sourceForNumber.questionId !== undefined ? sourceForNumber.questionId
-        : sourceForNumber.number !== undefined ? sourceForNumber.number : "";
-    var titleKey = note.skip ? "ask.late.skipTitle" : "ask.late.title";
-    var duplicateTitles = [note.title];
-    for (var dictIndex = 0; dictIndex < 2; dictIndex += 1) {
-      var dictRow = DICTIONARIES[dictIndex === 0 ? "zh" : "en"];
-      if (dictRow !== null && dictRow !== undefined && typeof dictRow[titleKey] === "string") {
-        duplicateTitles.push(dictRow[titleKey].replace("{题号}", () => String(numberForTitle)));
-      }
-    }
-    if (contentParts.length > 1 && duplicateTitles.indexOf(contentParts[0]) >= 0) {
-      contentText = contentParts.slice(1).join("\n");
-    }
-  }
+  // 提问状态/补答/补答后不答的聊天卡按 uiLang 结构化展示；发给模型的
+  // source.text 与 data.content 保持原样，不进入用户卡片（ASK-MIXED-LANG-030）。
+  if (questionNotice) contentText = "";
+  else contentText = asyncContentTextOf(data.content);
   var lines = contentText !== "" ? [contentText] : note.lines;
   var resultCard = null;
   if (note.kind === "result") {

@@ -1484,6 +1484,94 @@ test('ASK-01A late answers offer per-question Answer this / Skip this and act on
   }
 });
 
+test('ASK-LATE-TEXT-01: an immediate late submit reads the live draft instead of the render closure', async t => {
+  const h = setup(t, { state: frame([]),
+    respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned', late: true }) });
+  h.mount(); await flush();
+  const expired = { ...item('b', 'q1', { phase: 'expired', canAnswer: true }) };
+  h.follow.push(frame([expired], 2)); await flush();
+  h.model.actions.toggle(h.s); h.s.lateOpen.add('b'); await flush();
+  const q = h.s.frame.items[0];
+  h.model.actions.noteDraft(q, { selected: [0], draft: '1', custom: true });
+  await flush();
+  const submit = oneClass(h, 'ats-ask-submit');
+  // 继续改字但不改签名（非空→非空），父组件不重绘；点击必须读取现场草稿。
+  h.model.actions.noteDraft(q, { draft: '120' });
+  await flush();
+  submit.props.onClick(); await flush();
+  const writes = h.calls.filter(r => r.action === 'answer');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].custom, '120');
+  assert.deepEqual([...writes[0].selected], [1]);
+});
+
+test('ASK-01A: a pending late answer locks only that question and leaves paging usable', async t => {
+  const pending = Promise.withResolvers();
+  const h = setup(t, { state: frame([]),
+    respond: req => req.action === 'answer' ? pending.promise
+      : receiptValue(req, { status: 'accepted', outcome: 'returned', late: true }) });
+  h.mount(); await flush();
+  const expired = id => ({ ...item('b', id, { phase: 'expired', canAnswer: true }) });
+  h.follow.push(frame([expired('q1'), expired('q2')], 2)); await flush();
+  h.model.actions.toggle(h.s); h.s.lateOpen.add('b'); await flush();
+  const [q1, q2] = h.s.frame.items;
+  h.model.actions.noteDraft(q1, { selected: [0], draft: '', custom: false });
+  h.model.actions.noteDraft(q2, { selected: [1], draft: '', custom: false });
+  await flush();
+  oneClass(h, 'ats-ask-submit').props.onClick(); await flush();
+  assert.equal(h.calls.filter(r => r.action === 'answer').length, 1);
+  const pager = byClass(h, 'ats-ask-pagebtn');
+  assert.equal(pager[1].props['aria-disabled'], undefined, 'paging is not locked by another question\'s pending answer');
+  pager[1].props.onClick(); await flush();
+  assert.equal(textOf(oneClass(h, 'ats-ask-progress')), '2 / 2');
+  assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, false, 'the other late question stays answerable');
+  oneClass(h, 'ats-ask-submit').props.onClick(); await flush();
+  const writes = h.calls.filter(r => r.action === 'answer');
+  assert.deepEqual(writes.map(r => r.questionId), ['q1', 'q2']);
+  pending.resolve(receiptValue({ action: 'answer', sessionId: 'a', generation: 'instance',
+    operationId: 'op-1', batchId: 'b', questionId: 'q1' }, { status: 'accepted', outcome: 'returned', late: true }));
+  await flush();
+});
+
+test('ASK-04: selecting a single-choice option during late answers does not advance', async t => {
+  const h = setup(t, { state: frame([]) });
+  h.mount(); await flush();
+  const expired = id => ({ ...item('b', id, { phase: 'expired', canAnswer: true }) });
+  h.follow.push(frame([expired('q1'), expired('q2')], 2)); await flush();
+  h.model.actions.toggle(h.s); h.s.lateOpen.add('b'); await flush();
+  const option = flatten(h.ui.AskItem(currentCard(h).props))
+    .find(n => n?.props?.className === 'ats-ask-opt');
+  option.props.onClick({ isTrusted: true, detail: 1 }); await flush();
+  assert.equal(textOf(oneClass(h, 'ats-ask-progress')), '1 / 2', 'late answers stay on the current question');
+  assert.equal(currentCard(h).props.item.questionId, 'q1');
+  assert.equal(h.calls.some(r => r.action === 'answer'), false, 'selection alone sends nothing');
+});
+
+test('ASK-IME-SUBMIT-01: a gesture begun during composition never submits on the same click', async t => {
+  for (const phase of ['waiting', 'expired']) {
+    const question = phase === 'expired'
+      ? { ...item('ime', 'q1', { phase: 'expired', canAnswer: true }) }
+      : item('ime', 'q1');
+    const h = setup(t, { state: frame([question]),
+      respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned', late: phase === 'expired' }) });
+    h.mount(); await flush(); openPanel(h);
+    if (phase === 'expired') h.s.lateOpen.add('ime');
+    h.model.actions.noteDraft(h.s.frame.items[0], { selected: [0], draft: '', custom: false });
+    await flush();
+    const tree = h.render();
+    const card = flatten(tree).find(n => n?.type === h.ui.AskItem);
+    const submit = flatten(tree).find(n => n?.props?.className === 'ats-ask-submit');
+    card.props.onComposing(true);
+    submit.props.onPointerDown({ isTrusted: true, pointerId: 7 });
+    card.props.onComposing(false);
+    submit.props.onClick(); await flush();
+    assert.equal(h.calls.filter(r => r.action === 'answer').length, 0, 'the same gesture must not submit');
+    assert.equal(h.model.actions.draftOf(h.s.frame.items[0]).selected[0], 0, 'the draft and selection stay');
+    submit.props.onClick(); await flush();
+    assert.equal(h.calls.filter(r => r.action === 'answer').length, 1, 'a new explicit click submits');
+  }
+});
+
 test('ASK-01B: blank selected custom answer is invalid even with presets; toggle cancels without losing text', async t => {
   const h = setup(t, { state: frame([item('multi', 'q', { multiSelect: true })]),
     respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
@@ -1527,72 +1615,80 @@ test('ASK-01B: blank selected custom answer is invalid even with presets; toggle
 });
 
 test('ASK-01B: draft changes notify immediately on the visible projection signature and not per non-empty keystroke', async t => {
-  for (const multi of [true, false]) {
-    const question = multi ? item('multi', 'q', { multiSelect: true })
-      : { ...item('custom-only'), options: [] };
-    const h = setup(t, { state: frame([question]) });
-    h.mount(); await flush(); openPanel(h);
-    let notifications = 0;
-    let latest = null;
-    h.model.store.subscribe(() => {
-      notifications += 1;
-      latest = h.render();
-    });
-    const toggle = () => cardNodes(h).find(node => node?.props?.className === 'ats-ask-customtoggle');
-    const latestSubmit = () => flatten(latest).find(node => node?.props?.className === 'ats-ask-submit');
-    let expected = 0;
-    if (multi) {
-      flatten(h.ui.AskItem(currentCard(h).props))
-        .filter(node => node?.props?.className === 'ats-ask-opt')[0].props.onClick({ isTrusted: false });
-      expected += 1;
-      assert.equal(notifications, expected);
-      assert.equal(latestSubmit().props.disabled, false);
-    } else {
-      assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, true);
-    }
-    toggle().props.onClick({ isTrusted: false });
-    expected += 1;
-    assert.equal(notifications, expected);
-    assert.equal(latestSubmit().props.disabled, true, 'blank custom disables the parent submit immediately on the same snapshot');
-    toggle().props.onClick({ isTrusted: false });
-    expected += 1;
-    assert.equal(notifications, expected);
-    assert.equal(latestSubmit().props.disabled, multi ? false : true);
-    toggle().props.onClick({ isTrusted: false });
-    expected += 1;
-    assert.equal(notifications, expected);
-    assert.equal(latestSubmit().props.disabled, true);
+  const question = item('multi', 'q', { multiSelect: true });
+  const h = setup(t, { state: frame([question]) });
+  h.mount(); await flush(); openPanel(h);
+  let notifications = 0;
+  let latest = null;
+  h.model.store.subscribe(() => {
+    notifications += 1;
+    latest = h.render();
+  });
+  const toggle = () => cardNodes(h).find(node => node?.props?.className === 'ats-ask-customtoggle');
+  const latestSubmit = () => flatten(latest).find(node => node?.props?.className === 'ats-ask-submit');
+  let expected = 0;
+  flatten(h.ui.AskItem(currentCard(h).props))
+    .filter(node => node?.props?.className === 'ats-ask-opt')[0].props.onClick({ isTrusted: false });
+  expected += 1;
+  assert.equal(notifications, expected);
+  assert.equal(latestSubmit().props.disabled, false);
+  toggle().props.onClick({ isTrusted: false });
+  expected += 1;
+  assert.equal(notifications, expected);
+  assert.equal(latestSubmit().props.disabled, true, 'blank custom disables the parent submit immediately on the same snapshot');
+  toggle().props.onClick({ isTrusted: false });
+  expected += 1;
+  assert.equal(notifications, expected);
+  assert.equal(latestSubmit().props.disabled, false);
+  toggle().props.onClick({ isTrusted: false });
+  expected += 1;
+  assert.equal(notifications, expected);
+  assert.equal(latestSubmit().props.disabled, true);
 
-    let textarea = cardNodes(h).find(node => node?.type === 'textarea');
-    textarea.props.onChange({ isTrusted: false, target: { value: 'a' } });
-    expected += 1;
-    assert.equal(notifications, expected);
-    assert.equal(latestSubmit().props.disabled, false, 'non-empty custom text makes the parent submit available immediately');
-    textarea = cardNodes(h).find(node => node?.type === 'textarea');
-    textarea.props.onChange({ isTrusted: false, target: { value: 'ab' } });
-    textarea = cardNodes(h).find(node => node?.type === 'textarea');
-    textarea.props.onChange({ isTrusted: false, target: { value: 'ab ' } });
-    assert.equal(notifications, expected, 'continuing non-empty text and trailing whitespace do not notify per keystroke');
+  let textarea = cardNodes(h).find(node => node?.type === 'textarea');
+  textarea.props.onChange({ isTrusted: false, target: { value: 'a' } });
+  expected += 1;
+  assert.equal(notifications, expected);
+  assert.equal(latestSubmit().props.disabled, false, 'non-empty custom text makes the parent submit available immediately');
+  textarea = cardNodes(h).find(node => node?.type === 'textarea');
+  textarea.props.onChange({ isTrusted: false, target: { value: 'ab' } });
+  textarea = cardNodes(h).find(node => node?.type === 'textarea');
+  textarea.props.onChange({ isTrusted: false, target: { value: 'ab ' } });
+  assert.equal(notifications, expected, 'continuing non-empty text and trailing whitespace do not notify per keystroke');
 
-    textarea = cardNodes(h).find(node => node?.type === 'textarea');
-    textarea.props.onChange({ isTrusted: false, target: { value: '' } });
-    expected += 2;
-    assert.equal(notifications, expected, 'clearing notifies for non-empty and custom-off signature changes');
-    assert.equal(latestSubmit().props.disabled, multi ? false : true,
-      multi ? 'presets remain selected after clearing custom text' : 'plain-text custom clearing disables submit');
-  }
+  textarea = cardNodes(h).find(node => node?.type === 'textarea');
+  textarea.props.onChange({ isTrusted: false, target: { value: '' } });
+  expected += 2;
+  assert.equal(notifications, expected, 'clearing notifies for non-empty and custom-off signature changes');
+  assert.equal(latestSubmit().props.disabled, false, 'presets remain selected after clearing custom text');
 });
 
-test('ASK-01B: a custom-only question stays invalid while blank and becomes valid with non-blank custom text', async t => {
-  const h = setup(t, { state: frame([{ ...item('custom-only'), options: [] }]) });
+test('pure-text questions have no extra custom toggle; non-blank text alone is a valid answer', async t => {
+  const h = setup(t, { state: frame([{ ...item('custom-only'), options: [] }]),
+    respond: req => receiptValue(req, { status: 'accepted', outcome: 'returned' }) });
   h.mount(); await flush(); openPanel(h);
-  const toggle = () => cardNodes(h).find(n => n?.props?.className === 'ats-ask-customtoggle');
-  toggle().props.onClick({ isTrusted: false }); await flush();
+  assert.equal(cardNodes(h).some(n => n?.props?.className === 'ats-ask-customtoggle'), false,
+    'a question without preset options shows no ✎/✓ switch');
   assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, true);
   assert.match(textOf(cardNodes(h)), /Enter an answer before submitting\./);
-  const textarea = cardNodes(h).find(n => n?.type === 'textarea');
+  let textarea = cardNodes(h).find(n => n?.type === 'textarea');
   textarea.props.onChange({ isTrusted: false, target: { value: '  ' } }); await flush();
-  assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, true, 'whitespace-only custom text stays invalid');
+  assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, true, 'whitespace-only text stays invalid');
+  textarea = cardNodes(h).find(n => n?.type === 'textarea');
   textarea.props.onChange({ isTrusted: false, target: { value: 'actual text' } }); await flush();
   assert.equal(oneClass(h, 'ats-ask-submit').props.disabled, false);
+  oneClass(h, 'ats-ask-submit').props.onClick(); await flush();
+  const writes = h.calls.filter(r => r.action === 'answer');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].custom, 'actual text', 'non-blank text is sent even without an explicit custom selection');
+  assert.deepEqual([...writes[0].selected], []);
+  assert.doesNotMatch(h.ui.ASK_CSS, /\.ats-ask-customblock:focus-within/,
+    'the pure-text container does not add a second focus ring');
+  assert.match(h.ui.ASK_CSS, /\.ats-ask-input:focus\{outline:2px solid var\(--dsw-alias-state-business-primary\)/);
+});
+
+test('Token select-all/clear-all render as right-aligned secondary buttons', async t => {
+  const h = setup(t);
+  assert.match(h.ui.ENUM_CSS, /\.ats-token-preset-actions\{[^}]*margin-left:auto/);
+  assert.match(h.ui.ENUM_CSS, /\.ats-token-selectall,\.ats-token-clearall\{[^}]*border:/);
 });
