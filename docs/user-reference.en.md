@@ -2,7 +2,7 @@
 
 [中文](<user-reference.md>) · [English home](<../README.en.md>)
 
-This guide covers `0.2.15-alpha.1+dsh.0.3.0`. This is an alpha trial candidate; try it in an isolated instance first. Read the [known issues (Chinese)](<issues.md>) before installing. Settings from DSH 0.2.x are not migrated.
+This guide covers `0.2.15-alpha.1+dsh.0.3.0`. **Hold off on updating to this candidate.** Async questions can send the wrong draft, and losing the connection can block late answers. If you’ve already installed it, read [how to check and correct answers](<#missing-acknowledgement-or-failed-submission>). Settings from DSH 0.2.x are not migrated.
 
 Jump to a topic:
 
@@ -30,9 +30,9 @@ The plugin reuses dependencies already shipped with DSH (such as `@deepseek-ai/s
 
 A few boundaries to keep in mind before relying on this alpha:
 
-- **Platform coverage:** All four RCs were tested for installation and updates on Windows. On a Debian 13 VM, all four were tested for installation, command execution, background results, stopping individual jobs and one-time permission changes. The Linux tests used the actual DSH host, plugin and sandbox. A local program issued tool calls and answered approval requests; browser interactions and external model inference weren’t tested on Linux. macOS and remote execution are outside the tested scope.
-- **Async questions:** On the last question, **Skip & submit** can appear during the waiting window; review earlier drafts before clicking it. The button label and the jump back to an unanswered question distinguish it from a plain Skip. Single-choice, multiple-choice and text-only questions all have a custom toggle that deselects a custom answer while keeping its text. See [Answer, navigate and skip](<#answer-navigate-and-skip>).
-- **Save important outputs early:** If a call is cancelled or output is truncated, the plugin keeps a temporary [recovery copy](<#a-tool-result-may-not-have-arrived-request-a-recovery-copy>) (up to 30 minutes), which does not survive restarts, uninstalls, or session cleanup.
+- **Platform coverage:** All four RCs retained saved settings after a stopped-instance update from `0.2.14-alpha.2` on Windows, a Debian 13 VM, Docker and rootless Podman. Tests with a live model on `rc.4` covered questions in all four environments and background command results on Windows and both container engines. Linux model tests used the service interface. Browser checks confirmed saving and reloading settings on `rc.4` in the Debian VM and rootless Podman, but not in Docker. The Linux checks didn’t cover answering questions in a browser. Tests don’t cover macOS or remote execution.
+- **Async questions:** On the last question, **Skip & submit** sends your earlier choices too. Use the arrows to review them first. To keep custom text without sending it, deselect the toggle to its left. See [Answer, navigate and skip](<#answer-navigate-and-skip>).
+- **Save important results early:** For truncated output, [continue reading the missing part](<#shortened-output-or-deferred-entries-continue-reading>). A [recovery copy](<#a-tool-result-may-not-have-arrived-request-a-recovery-copy>) may be available only when delivery is uncertain, for up to 30 minutes. Don’t rely on it after restarting, uninstalling or clearing a session.
 - **Continue reading instead of rerunning:** If a background command finished with truncated output, a pending-result notice, or a read error, follow up with the original `job_id` or check the session transcript. Don’t infer output from the job name, and avoid rerunning commands with side effects.
 - See [known issues (Chinese)](<issues.md>) for the full status list.
 
@@ -46,7 +46,7 @@ You can use a local `.tgz` archive or install the published alpha from the GitHu
   ```
 - **Pin `0.2.14-alpha.2`:**
   ```text
-  github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f48afce4019498a0a6df55
+  github:MC5Spear/dsh-async-tools#381e6d8126fa00643754cdd13de265dc4d5ae2f5
   ```
 
 Or install from the CLI (using the `web` profile as an example):
@@ -56,7 +56,7 @@ Or install from the CLI (using the `web` profile as an example):
 dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
 
 # Pin 0.2.14-alpha.2
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#3505d5c80e72fb04e4f48afce4019498a0a6df55
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#381e6d8126fa00643754cdd13de265dc4d5ae2f5
 ```
 
 To pin a different build, copy its 40-character commit ID from the [branch commit history](<https://github.com/MC5Spear/dsh-async-tools/commits/adapt/dsh-0.3.0-alpha>) and put it after `#`.
@@ -110,7 +110,7 @@ Start a session with `dsh-async` (general coding) or `dsh-async-create` (include
 
 On Windows PowerShell, try asking the agent:
 
-> Demonstrate background execution without modifying files, accessing the network, or creating subagents. Run `Write-Output SHORT_OK` with `async_run`, then run `Start-Sleep -Seconds 30; Write-Output LONG_DONE` with `yield_ms=20000`. Tell me the `job_id`, wait for it with `async_wait` (`wait_ms=30000`), and report both outputs and exit codes.
+> Demonstrate background execution without modifying files, accessing the network, or creating subagents. Run `Write-Output SHORT_OK` with `async_run`, then run `Start-Sleep -Seconds 30; Write-Output LONG_DONE` with `yield_ms=20000`. Tell me the `job_id`, wait for it with `async_wait` (`wait_ms=30000`), and report the output and status of both commands. Include exit codes if shown.
 
 For Bash on Linux, use `echo SHORT_OK` and `sleep 30 && echo LONG_DONE` instead. Keep the same wait arguments.
 
@@ -123,7 +123,7 @@ async_run(command="Start-Sleep -Seconds 30; Write-Output LONG_DONE",
 async_wait(targets=[{kind:"job", id:"<returned job_id>"}], wait_ms=30000)
 ```
 
-The short command returns `SHORT_OK` immediately. The long command returns a `job_id` after 20 seconds, and `LONG_DONE` arrives once it finishes. `completed` means exit code 0; nonzero exits report `failed` along with the exit code.
+The short command returns `SHORT_OK` immediately. The long command returns a `job_id` after 20 seconds, and `LONG_DONE` arrives once it finishes. A successful command may show **Finished** without an explicit exit code of `0`. For a nonzero exit, check both the status and code to distinguish a failure from a job someone stopped.
 
 ### Edit and save settings
 
@@ -132,7 +132,7 @@ The short command returns `SHORT_OK` immediately. The long command returns a `jo
 3. After editing, use the bar at the bottom of the settings area. Click **Save** to apply changes or **Discard** to undo unsaved edits. If a value is invalid, use **Go to first error** to check the field.
 4. Check that the pending indicator clears and reopen settings to verify the saved value. Ordinary changes don’t require restarting DSH. The save bar stays flush with the visible bottom edge as you scroll through the page, so you can still save or discard there without covering the last item.
 
-If the page says you can only view settings, it shows no save bar or **Fix these settings first** message when nothing was edited. If a real configuration error is present, the bar lists it and keeps Save disabled; check the reason beside the field, since a launch configuration may control the value, and ask the instance administrator if you can’t change it.
+If you see **Settings are read-only here**, don’t keep trying to save. For a configuration error, check which source supplies the affected setting. An extra file passed at startup can control the value. If you can’t identify the source or change it, ask the instance administrator.
 
 Settings merge in descending priority: **user overrides** (shared DSH user config takes precedence over the current profile) → composition defaults → factory defaults. Click **Clear custom value** beside a field (or empty a customized input) and save to return to its inherited value.
 
@@ -205,9 +205,11 @@ Select your presets under **Presets**, then choose a mode. A newly checked prese
 
 - **Off** (default): Add no optional guidance. Saved per-preset choices are kept.
 - **On for all**: For every checked preset, apply whichever of the 16 guidelines fit the current step. Expand **View all 16 guidelines** to read them.
-- **Per preset**: Choose **Off**, **All on**, or **Custom** for each row. Choose **Custom** to select individual guidelines, starting with none selected; use **Select all** or **Clear all** to change the set at once, and **Text** to preview the wording in the current preview language. If you changed the preview language without saving, the preview says so. For example, choose **All on** for a preset you use with a lightweight model and leave others off.
+- **Per preset**: Choose **Off**, **All on**, or **Custom** for each row. Choose **Custom** to select individual guidelines. If there’s no saved selection, you start with none checked; use **Select all** or **Clear all** to change the set at once, and **Text** to preview the wording in the current preview language. If you changed the preview language without saving, the preview says so. For example, choose **All on** for a preset you use with a lightweight model and leave others off.
 
-Click **Save**. Changes apply on the agent’s next step in existing sessions. An enabled legacy configuration maps to **Per preset**; a disabled one stays off. Unchecking a preset stops its guidance but keeps the choices for later. To remove choices across all presets, click **Clear custom token optimization settings**, confirm, and save.
+Click **Save**. Changes apply on the agent’s next step in existing sessions. An enabled legacy configuration maps to **Per preset**; a disabled one stays off. Unchecking a preset stops its guidance but keeps the choices for later.
+
+**To stop using guidance, select Off and save. Don’t clear the group.** Clearing the group removes the top-level mode, per-preset choices, and any legacy switch and tool restrictions stored with them. Rolling back the plugin won’t restore deleted restrictions. [Back up your settings](<#update-the-plugin-on-this-line>), then save or discard other changes before using **Clear custom token optimization settings**. Confirm and save the clear operation separately. The button may be unavailable when settings span multiple files.
 
 Guidance uses `agentLang`. Instructions that require a tool are omitted when that tool is unavailable. With both call-grouping guidelines selected, direct calls get only the general wording and programmatic tool calling (PTC) gets only the PTC wording. If only the general guideline is selected, both modes can use it.
 
@@ -215,7 +217,7 @@ Guidance uses `agentLang`. Instructions that require a tool are omitted when tha
 
 When the plugin detects an invalid value, it uses the default at startup or the last valid value at runtime. Other valid settings still apply. An invalid goal switch never reuses a previously enabled value. **defaultWaitMs (internal compatibility only)** refers to an invalid wait example from an older configuration, not the maximum wait. Check the source, clear the invalid override in the repair section and save.
 
-If you edited a file, check that the minimum wait does not exceed the maximum. When the minimum is larger than the maximum, the page, configuration loading and save all report “The minimum wait per call cannot exceed the maximum wait per call” and block saving until you fix it. If **Go to first error** fails to locate an invalid preset mode, inspect **Per preset** and double-check the global mode before saving.
+If the minimum wait per call exceeds the maximum, lower the minimum or raise the maximum before saving. Files use milliseconds; the form uses seconds. For example, a saved wait value of `30000` marked for correction means 30 seconds, not 30,000. The input may already show the fallback in use, so check the original setting. If **Go to first error** doesn’t show the invalid preset mode, switch to **Per preset** to inspect it. Check the top-level mode again before saving.
 
 If a config file contains multiple `async-tools-host` entries, clearing one value may reveal an earlier entry; check the effective value before clearing again. For cross-file limits, see [Settings stored in multiple files](<#settings-stored-in-multiple-files>).
 
@@ -362,15 +364,17 @@ Child states `running` and `idle` aren’t final answers; `unknown` means unconf
 
 ### Stopping a job
 
-Open the background tasks list at the top of the session, expand the job, click the stop icon, and confirm the red **Stop** button (or ask the agent to call `job_kill`). Stopping one job doesn’t stop the session; stopping a workflow may cancel its children.
+Open **Background tasks** in the session (on the right in wide windows). Expand the job, click the stop icon, then click the red **Stop** button to confirm. You can also ask the agent to call `job_kill`. Check the final status for that job ID: a stop request alone doesn’t mean the job has stopped. Stopping one job doesn’t end the session. Stopping a workflow may also cancel its child tasks.
 
 ### Normal results arrive directly
 
-Use the session’s top bar to check running jobs and subagents. Output arrives with the initial call, an `async_wait` result or a completion message. No separate retrieval tool is needed. Completion cards show each job’s name, stable ID and status in the interface language directly above that job’s own output; this pairing also applies when one card lists several jobs or shows **Job results pending**. Task descriptions and command output stay as written, and content sent to the model stays in the agent language. Normal output is delivered once, so save important results early. On a read error, recheck the same ID instead of rerunning a command with side effects.
+Output arrives in the original session with the initial call, an `async_wait` result or a completion message. Each job’s name, ID and status appear above its output. Names can repeat, so use the ID to tell jobs apart. Titles and status lines follow the interface language. Command output stays as written; details such as exit codes may be explained in the agent instruction language. Normal output is delivered once, so save important results early.
 
 ### Shortened output or deferred entries: continue reading
 
-Each delivery batch shares `maxResultChars` (12,000 by default, up to 10 entries). When output is truncated or deferred, ask the agent to read more using zero wait (inserting middle chunks at their reported positions when start and end already arrived):
+If you see **Job result pending**, “characters omitted” or “Use async_wait”, there’s no need to type a command in a terminal. Tell the agent in the original session: “Use job ID … to read the missing part. Don’t rerun the job.” If you already have the beginning and end, the missing part goes in the middle. To adjust the limit for future results, open **Async tool settings → What the agent receives → Result character limit**.
+
+Each batch contains up to 10 entries sharing `maxResultChars` (12,000 by default). The agent can request the missing part like this:
 
 ```text
 async_wait(targets=[{kind:"job", id:"<job_id>"}], wait_ms=0)
@@ -428,37 +432,58 @@ See [child defaults and selectable presets](<#child-defaults-and-selectable-pres
 
 ### Enable the panel and find questions
 
-DSH handles questions by default. Select a preset under **Presets**, turn on **Enable async questions**, and save. The main agent’s ordinary questions will appear above the message box in the session where they were asked. Subagent questions, plan reviews, approvals, Computer Use first-use notices (`0.3.0-rc.3`/`rc.4`), and third-party host-timed requests stay on DSH’s native controls.
+DSH handles questions by default. **Leave this feature off in this candidate** because of the [submission problems](<#missing-acknowledgement-or-failed-submission>). To test it in an isolated instance, select a preset under **Presets**, turn on **Enable async questions**, and save. The main agent’s ordinary questions will appear above the message box in the session where they were asked. Subagent questions, plan reviews, approvals, Computer Use first-use notices (`0.3.0-rc.3`/`rc.4`), and third-party host-timed requests stay on DSH’s native controls.
 
 - Click **Questions** above the message box to expand the panel and **Collapse question panel** to hide it. Collapsing neither pauses the timer nor submits answers.
-- You can keep typing and queueing messages for the next turn without submitting or extending questions. Switching questions or collapsing the panel keeps your drafts. After reloading the same tab, check the restored choices and text before acting.
+- You can keep typing and queueing messages for the next turn without submitting answers or extending the timer.
+- **Answer drafts are local to the browser tab.** When you switch sessions and come back or reload the same tab, check the restored choices and text. A new tab can show the same questions without your draft. Continue in the original tab and save important text before closing it.
 - If a native approval temporarily hides the message box, check the session again once the approval closes.
 - Normally, use the stop icon next to the message box. If a draft hides it and **Stop current turn** appears in the panel, click once to read the consequences and again to confirm. This cancels the waiting batch without stopping background jobs.
 
 ### Answer, navigate and skip
 
-The panel shows one question at a time. Use the arrows beside the question number to move back and forth. During the waiting window, the last question’s Skip button follows earlier drafts: when every earlier question is answered or marked skipped, it reads **Skip & submit** and sends those confirmed answers plus the current skip; when an earlier question is still unanswered, it reads **Skip**, marks only the current question skipped and jumps back to the unanswered one, without sending the others.
+The panel shows one question at a time. Use the arrows by the question number to review your choices. **Moving to another question doesn’t send your answers.** Submit the batch before the timer runs out, or [answer one question at a time afterwards](<#deadlines-extensions-and-late-answers>).
 
-1. **Single choice:** Clicking an option advances to the next question. Recommended options aren’t preselected. Use the left arrow to change a previous choice.
-2. **Multiple choice or custom text:** Select several options, type a separate answer in **Type your answer**, or do both. Enter inserts a line break; finish composing your text before clicking **Next**. Single-choice, multiple-choice and text-only questions all have a custom toggle to the left of the text field. Clicking the field or toggle selects the custom answer; to exclude custom text, click the toggle to deselect it while keeping the typed text. Emptying the field also deselects the custom answer. While the custom answer is selected but blank, **Next / Submit** stays disabled and asks you to fill it in; filling it or deselecting the custom answer re-enables the button.
-3. **Submit:** On the last question, click **Submit** to send the batch. For a single question, **Submit** sends your answer and **Skip** immediately declines to answer. On earlier questions, **Skip** marks a draft decision. Go back and edit the answer to undo it.
-4. **Check the result:** For complete, on-time answers with distinct options, look at the reply bubble. For skips, timeouts or duplicate labels, the session shows a **Question results: M of N answered** card listing each question as **Answered**, **Skipped** or **Timed out (no answer)** with any verifiable options and custom answer; later answers don’t rewrite that record. Look for the subsequent **Late answer** or **Skipped after time ran out** notice; the panel keeps an entry while late questions remain. Save very long answers separately before submitting; DSH may retain only a preview.
+- **Single choice:** Clicking a listed option advances to the next question if there is one. If a keyboard selection leaves you on the same question, choose **Next** to continue. Recommendations aren’t preselected. Selecting a custom answer replaces your previous choice. Clearing the text won’t restore that choice.
+- **Multiple choice:** You can select listed options and a custom answer together. Click **Next** to move on.
+- **Write your own answer:** Click **Type your answer** or type in the text box. Enter inserts a line break. Finish composing text with your input method before submitting.
+- **Keep text without sending it:** Deselect the toggle to the left of the text. Clicking the text box again or typing nonblank text reselects it. Clearing the text deselects it. **Next** and **Submit** stay disabled if you select a blank custom answer, even if you also chose a listed option. Fill in the text or deselect it and make sure another answer is selected.
+
+| What you want to do | What happens |
+| --- | --- |
+| Respond to a single question | **Submit** sends the answer. **Skip** immediately declines to answer. |
+| Skip an earlier question | **Skip** marks it for now. You can go back and change your mind before submitting. |
+| Skip the last question | **Skip & submit** immediately sends earlier selected answers and skips along with your decision to skip this question. If you’ve missed a question, **Skip** marks only the last question and takes you back to the missing one. |
+| Send all answers | Click **Submit** on the last question. If anything is missing, answer or skip it and return to the last question to submit. |
+
+**Check the result:** For complete, on-time answers with distinct labels, check the reply bubble. For skips, timeouts or duplicate labels, review each item on the **Question results** card. If you answered two questions and skipped one, the trace may show “2/2 answered” while the card lists all three. **Late answer** and **Skipped after time ran out** are separate notices; they don’t change the original record. Save very long answers separately before submitting, as DSH may retain only a preview.
 
 ### Deadlines, extensions, and late answers
 
 Questions asked together share a timer (180 seconds by default). Drafts and navigation aren’t submissions. Only submitted answers are returned at the deadline. Skips and timeouts are reported separately and never grant permission.
 
 - **Pause:** **Paused · waiting for answer** means this batch’s countdown has stopped. You can answer or click **Resume**. Pausing doesn’t extend the outer program’s deadline or prevent cancellation. Don’t leave the timer paused if you expect the agent to move on while you’re away.
+- **Disconnects:** Losing the connection doesn’t pause an active timer or restart a paused one. The current offline message doesn’t distinguish the two. Check the panel once you reconnect.
 - **Extend:** The time button adds three minutes by default to each running timer in that session. You can extend repeatedly. Paused and expired batches are unaffected.
 - **Automatic extension:** The first focus, selection or edit adds time once per batch (180 seconds by default), unless you already extended manually or paused. Focusing or typing never pauses the timer.
-- **Late answers:** Expand **Can still answer** to see each expired question separately. **Answer this** submits only the current question’s answer, and **Skip this** skips only the current question, without affecting other late questions in the batch. The panel closes once all expired questions are resolved. The original session gets a notice that can wake an idle agent; the original wait does not resume. If you haven’t decided on a question, you don’t have to skip it—send the answer you know in chat.
+- **Late answers:** Expand the panel headed **1 question can still be answered** or **N questions can still be answered**. Choose an answer and click **Answer this**. **If a single choice takes you to the next question, it hasn’t been sent.** Go back with the left arrow, check the question and choice, then click **Answer this**. **Skip this** also applies only to the displayed question. Check that the count decreases and look for a notice in the original session. You can leave other questions for later.
+- **Late notices:** A notice can wake an idle agent without resuming the original wait. The **Options** list shows what was offered, not what you selected. **Custom answer** shows your own text and **Skipped** means you declined to answer. These details follow the agent instruction language.
 - A new batch clears unresolved questions that expired more than 24 hours ago. Restarting, disabling or uninstalling also clears temporary questions. You can still reply in the original session.
 - **Timed PTC programs:** Extending a question does not extend an outer PTC script’s time limit. Ask for distinct option labels if a script branches immediately on the answer.
 
 ### Missing acknowledgement or failed submission
 
-- **Answer submitted** confirms acceptance of one answer only. On a multiple-choice question with both regular and custom options selected, a blank custom answer disables **Next / Submit** and asks you to fill it in, so the blank answer isn’t sent; fill it in or deselect the custom answer to continue. For other rejected questions (such as duplicate option labels or an unconfirmed action after a disconnect), check each question’s feedback and correct only pending questions, then verify the reply or late-answer notice in the original session.
-- **On disconnect or unconfirmed actions**, keep your draft and don’t click repeatedly. After reconnecting or reloading the same tab, the panel checks the previous action read-only without auto-resending; retry only if confirmed unsent.
+**This candidate has three known problems with async questions.** Under **Async tool settings → Pending questions**, turn off **Enable async questions** and save to let DSH handle new questions. Questions already in the panel stay there.
+
+- Submitting a late answer just after editing nonblank text may send an older draft. For important decisions, name the question and give the answer in a regular message in the original session. This won’t update the panel’s status for that question.
+- Finish composing text and check it before pressing **Submit** or **Answer this**. Pressing either button during composition can send unfinished text when you release it, even if the button looked disabled.
+- If one late answer or skip remains unconfirmed, other questions in the batch may become inaccessible. Don’t resubmit the uncertain answer. Keep your drafts, check the session record and, if needed, answer the other questions in a regular message.
+
+If the wrong answer went out, identify it, correct it and check what has already happened. A queued message waits for the next turn. If it’s urgent, interrupt the agent or stop the turn, and [stop any related background jobs separately](<#stopping-a-job>). A correction doesn’t undo completed actions.
+
+- **Answer submitted** means the panel accepted one answer. It doesn’t confirm the agent received the entire batch. If you stopped the turn, check the delivery status in the original session.
+- **Disconnected or not sure the action went through?** Don’t keep clicking Submit. After reconnecting or reloading the same tab, the panel checks the original action without resending it. Retry only if the panel confirms it didn’t take effect and allows another attempt.
+- **Identical option labels:** You can answer if the descriptions differ. DSH may show all options with that label as selected when you review the question. Check the numbers and descriptions in **Question results** instead.
 - **Across sessions:** Timer actions check the session that owns the batch; a request from another session is rejected, and its response does not disclose another session’s question text or deadline.
 - If the question disappears, **Answer draft** shows what you selected and typed. It may already have been sent. Don’t resend it just because it’s visible. Only **Unsubmitted answer draft** confirms it wasn’t submitted. You can copy that text into the original session if still needed, then click **Delete draft** and confirm.
 - Whole-batch rejection usually means `questions` wasn’t an array or one question had duplicate options with identical labels and descriptions.
@@ -533,7 +558,7 @@ agentOptions:
   maxTokens: 4096
 ```
 
-`agent_preset` is exposed only when `allowedAgentPresets` is configured and the backend supports preset selection. Route precedence when arguments are omitted: explicit call args (policy-checked) → tool row `agentOptions` → backend default → DSH default subagent route → host inheritance.
+`agent_preset` is available only when `allowedAgentPresets` is configured and the backend supports preset selection. DSH checks any explicit model choice against its policy. Otherwise, the tool uses the first applicable setting: the tool row’s `agentOptions`, backend default, DSH default subagent route, then host inheritance.
 
 ### Development links
 

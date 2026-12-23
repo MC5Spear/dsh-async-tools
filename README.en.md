@@ -4,19 +4,23 @@
 
 [![CI](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml/badge.svg?branch=adapt%2Fdsh-0.3.0-alpha)](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml?query=branch%3Aadapt%2Fdsh-0.3.0-alpha)
 
-Run long commands and subagents in the background so your DSH agent can keep working instead of sitting idle. You can send messages anytime, and results come back to the original session when done.
+**Hold off on updating to this candidate.** With async questions enabled, sending a late answer just after editing can send older text. Clicking Submit while composing text can send unfinished input. Losing the connection during submission can also block other late answers.
+
+Run long commands and subagents in the background so your DSH agent can keep working. You can send messages anytime, and results come back to the original session when done.
 
 | Plugin version | DSH versions accepted by the installer | Node.js |
 | --- | --- | --- |
 | `0.2.15-alpha.1+dsh.0.3.0` | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4` | Node 24 from `24.22.3`, or `26.13.1` and later |
 
-**This is an alpha trial candidate.** Try it in an isolated instance first; before updating, save tasks, drafts and a settings backup, and review [known issues (Chinese)](<docs/issues.md>).
+**Already installed this build?** Under **Async tool settings → Pending questions**, turn off **Enable async questions** and save. Only new questions go back to DSH. See [what to do about existing answers](<docs/user-reference.en.md#missing-acknowledgement-or-failed-submission>) and [platform coverage](<docs/user-reference.en.md#usage-limits-and-saving-results>).
 
-Before [updating](<docs/user-reference.en.md#update-the-plugin-on-this-line>), save task results and back up your settings. Tools you previously turned off through this plugin will again be available if allowed by the preset and DSH permissions.
+**Check your presets and DSH permissions before updating.** Tools you disabled through this plugin may become available again. Finish active tasks, [save important results and drafts, and back up your settings](<docs/user-reference.en.md#update-the-plugin-on-this-line>).
 
 ## Install and enable
 
-Use this build’s `.tgz` archive, or install the published GitHub alpha from the address below. If you have the source for this build, run `npm pack --ignore-scripts` in its root directory. Choose one of these installation methods:
+To check this candidate in an isolated instance, use its `.tgz` archive or run `npm pack --ignore-scripts` from the root of that version’s source tree. **The GitHub branch below points to the latest published alpha, which may differ from this build.**
+
+Install the local archive using either method:
 
 - **Interface:** Open **Plugins** → **Add plugin**, enter the absolute archive path in **Package name or address**, click **Install**, then **Enable now**.
 - **CLI:** Replace the path in quotes below. This example uses the `web` profile.
@@ -51,13 +55,13 @@ For Bash on Linux, use `sleep 30 && echo LONG_DONE` instead. With the default se
 | `async_workflow` | Orchestrate parallel or staged subagents with JavaScript |
 | `async_list_subagent_models` | Browse available subagent providers, models, and reasoning effort levels |
 
-Check progress in the background tasks list at the top of the session. To stop a job, expand it, click the stop icon and confirm. Completion cards show each job’s name, status and ID in the interface language directly above its output, and keep command output as written.
+Check **Background tasks** in the session. To stop one job, expand it, click the stop icon, confirm and check its final status. Completion cards pair each job’s name, ID and status with its output. If you see **Job result pending** or truncated output, ask the agent in the original session: “Use this job ID to read the missing part. Don’t rerun the job.”
 
 ## Common optional features
 
 After editing **Async tool settings**, use the bar at the bottom of the page to save or discard changes; it stays flush with the visible bottom edge and does not cover the last item when you scroll to the bottom. Enter waits and extensions in seconds. The subagent status check interval under **Advanced settings** still uses milliseconds.
 
-- **[Async questions](<docs/user-reference.en.md#enable-the-panel-and-find-questions>)**: Handles main-agent questions for checked presets in a panel above the message box, so you can keep typing. On the last question, **Skip & submit** can send earlier answers; after a timeout you can answer or skip one question at a time.
+- **[Async questions](<docs/user-reference.en.md#enable-the-panel-and-find-questions>)**: Off by default. Leave it off in this candidate. When enabled, a panel above the message box handles main-agent questions for selected presets. **Skip & submit** sends earlier answers too. After a timeout, you answer or skip one question at a time.
 - **[Goal continuation](<docs/user-reference.en.md#resume-a-paused-goal>)**: Off by default. Lets the agent resume a paused goal automatically (including goals you paused yourself) the next time the session runs—useful for unattended long runs.
 - **[Token optimization for lightweight models](<docs/user-reference.en.md#token-optimization-for-lightweight-models>)**: Add concise instructions to selected presets to reduce repeated work; choose all guidelines or a custom set per preset. Off by default; stronger models may work better without them.
 
