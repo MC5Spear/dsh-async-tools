@@ -156,7 +156,7 @@ async function firstUse() {
   return import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'))
 }
 
-const blockingDeadlines = () => ['0.3.0-rc.3', '0.3.0-rc.4'].includes(process.env.DSAT_HOST_VERSION)
+const blockingDeadlines = () => ['0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5'].includes(process.env.DSAT_HOST_VERSION)
 
 test('native answerer keeps approvals, plan review, blocking deadlines and both first-use notices', async t => {
   const answer = { answers: [{ id: 'q', selected: ['No'] }] }

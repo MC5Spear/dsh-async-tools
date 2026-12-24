@@ -7,7 +7,7 @@
 ## 1. 准备源码与环境
 
 1. 确认能克隆源码仓库；取不到源码时先核对地址与网络，再联系提供来源的维护者。
-2. 开发 DSH 0.3.0 适配时，从 `adapt/dsh-0.3.0-alpha` 分支选定并记录完整的基线提交号；新开发使用独立工作树和分支，保留已有成果，不用未核对的开发目录覆盖候选。完整插件版本、宿主准入和 Node 要求以[包清单](<package.json>)与[需求 7.3](<docs/requirements.md#73-当前兼容基准与逐版本适配>)为准：适配需分别核对 DSH `0.3.0-rc.4`、`0.3.0-rc.3`、`0.3.0-rc.2` 与 `0.3.0-rc.1`，配套包（cordis、timer、include、schemastery）的实际版本按每份宿主安装取值。
+2. 开发 DSH 0.3.0 适配时，从 `adapt/dsh-0.3.0-alpha` 分支选定并记录完整的基线提交号；新开发使用独立工作树和分支，保留已有成果，不用未核对的开发目录覆盖候选。完整插件版本、宿主准入和 Node 要求以[包清单](<package.json>)与[需求 7.3](<docs/requirements.md#73-当前兼容基准与逐版本适配>)为准：适配需分别核对 DSH `0.3.0-rc.5`、`0.3.0-rc.4`、`0.3.0-rc.3`、`0.3.0-rc.2` 与 `0.3.0-rc.1`，配套包（cordis、timer、include、schemastery）的实际版本按每份宿主安装取值。
 3. 在获准的开发环境安装包自身依赖，并准备匹配版本的宿主模块树；开发链接与稳定部署分开，不把正在编辑的目录当作发布件。离线与单元测试只需要能解析包的直接依赖 `zod`；`schemastery` 等配套包是可选 peer，由宿主模块树提供，离线环境不得安装。预设核对还需要宿主模块树中的 `js-yaml`。
 4. 先读本指南和[包清单](<package.json>)的检查命令，再选择检查入口。没有真实实例时仍可做离线检查；需要匹配宿主或实例的部分单列未验证。
 
@@ -24,7 +24,7 @@
 
 ## 3. 宿主与实例
 
-带宿主测试通过 `tools/_host-hooks.mjs` 注册[宿主解析器](<tools/_host-resolve.mjs>)。在新进程中设置 `DSAT_HOST_VERSION` 为 `0.3.0-rc.4`、`0.3.0-rc.3`、`0.3.0-rc.2` 或 `0.3.0-rc.1`，并将 `DSAT_HOST_MODULES` 指向对应安装的 `node_modules`。不搜索其他安装。`check:preset` 还需要该模块树中的 `@deepseek-ai/dsh-web-app/presets/standard.patch.yml`、`cordis.patch.yml` 与 `js-yaml`，并据此比较两个随包预设。
+带宿主测试通过 `tools/_host-hooks.mjs` 注册[宿主解析器](<tools/_host-resolve.mjs>)。在新进程中设置 `DSAT_HOST_VERSION` 为 `0.3.0-rc.5`、`0.3.0-rc.4`、`0.3.0-rc.3`、`0.3.0-rc.2` 或 `0.3.0-rc.1`，并将 `DSAT_HOST_MODULES` 指向对应安装的 `node_modules`。不搜索其他安装。`check:preset` 还需要该模块树中的 `@deepseek-ai/dsh-web-app/presets/standard.patch.yml`、`cordis.patch.yml` 与 `js-yaml`，并据此比较两个随包预设。
 
 执行 `check:preset`、`check:host-compat` 与带宿主模块的单元测试前，确认 `DSAT_HOST_MODULES` 指向目标宿主版本，不是任意旧模块树。真实或有状态检查只在自行创建的隔离实例、专用浏览器配置和临时 HOME 中运行；常用实例不是测试目标。连接实例前确认授权，令牌只在获授权的检查内部读取，不在输出或证据中打印令牌、cookie、密码或带 token 的 URL；证据先脱敏再保存。
 
@@ -56,11 +56,11 @@
 | 带宿主钩子的单元测试 | `npm test` | 需要匹配的宿主模块树；全部用例以真实宿主模块运行 |
 | 离线检查 | `npm run check:offline`、`npm run test:offline` | 只安装本包直接依赖及其传递依赖，不加载宿主解析钩子 |
 
-完整核对按[验证设计](<docs/design.md#161-离线四个宿主与真实安装>)和 [CI](<.github/workflows/ci.yml>)分别准备离线环境和四版宿主环境，每个环境独立进程、独立模块树。固定提交、Node 和 npm 版本，使用空的 `DSH_HOME` 和专用临时目录 `DSAT_TEST_ROOT`。先检查语法、编码。
+完整核对按[验证设计](<docs/design.md#161-离线五个宿主与真实安装>)和 [CI](<.github/workflows/ci.yml>)分别准备离线环境和五个宿主环境，每个环境独立进程、独立模块树。固定提交、Node 和 npm 版本，使用空的 `DSH_HOME` 和专用临时目录 `DSAT_TEST_ROOT`。先检查语法、编码。
 
 - 离线：使用干净副本，清除 `DSAT_HOST_MODULES`、`DSAT_HOST_VERSION`、`NODE_PATH` 和 `NODE_OPTIONS`。执行 `npm install --ignore-scripts --legacy-peer-deps`（已有锁文件则用 `npm ci` 加相同参数），以 `npm ls --all` 记录实际版本。`check:offline` 逐项确认兼容检查和预设检查均因宿主缺席退出 2；其他错误不能算作缺席。`test:offline` 只允许[明确登记](<test/_host-gate.mjs>)的宿主用例按统一理由跳过。跳过项在这个环境中未验证。
-- 带宿主：按第 3 节分别指定四个版本，每版执行 `npm run check:host-compat`、`npm run check:preset` 和 `npm test`。三条命令均须成功，测试不允许跳过、待办或取消。测试钩子不能证明实际部署来源。
-- 增删或改名用例时，纯用例使用 `node:test`，需要宿主的用例用 `await hostTestFor(...)` 返回的函数登记，宿主模块按需导入。参数化名称须稳定且在同一文件和层级内唯一。先审阅测试差异，再在完整宿主环境运行 `npm run test:record`，核对[逐文件用例摘要](<test/cases.json>)只改变预期文件，随测试一同提交。常规检查不会改写摘要。离线与四版宿主环境须匹配同一份用例身份和分类，不能只比较总数。
+- 带宿主：按第 3 节分别指定五个版本，每版执行 `npm run check:host-compat`、`npm run check:preset` 和 `npm test`。三条命令均须成功，测试不允许跳过、待办或取消。测试钩子不能证明实际部署来源。
+- 增删或改名用例时，纯用例使用 `node:test`，需要宿主的用例用 `await hostTestFor(...)` 返回的函数登记，宿主模块按需导入。参数化名称须稳定且在同一文件和层级内唯一。先审阅测试差异，再在完整宿主环境运行 `npm run test:record`，核对[逐文件用例摘要](<test/cases.json>)只改变预期文件，随测试一同提交。常规检查不会改写摘要。离线与五个目标宿主环境须匹配同一份用例身份和分类，不能只比较总数。
 
 不能执行时，记录是否在受限沙箱中被拒绝、缺少的宿主、权限或依赖，交由具备条件的维护者运行原检查。不要把环境受限写成产品失败，也不要写成检查通过；实际运行数与结论写入本轮证据。
 

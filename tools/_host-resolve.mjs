@@ -5,7 +5,7 @@ import { dirname, join, resolve as absolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../package.json' with { type: 'json' };
 
-export const versions = ['0.3.0-rc.4', '0.3.0-rc.3', '0.3.0-rc.2', '0.3.0-rc.1'];
+export const versions = ['0.3.0-rc.5', '0.3.0-rc.4', '0.3.0-rc.3', '0.3.0-rc.2', '0.3.0-rc.1'];
 const local = createRequire(import.meta.url);
 const hostNames = new Set([...Object.keys(manifest.peerDependencies), ...manifest.dsh.client.inject,
   '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-config-editor']);

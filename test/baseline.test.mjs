@@ -7,7 +7,7 @@ import { hostTestFor, loadOfflineSafe } from './_host-gate.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-const supported = ['0.3.0-rc.4', '0.3.0-rc.3', '0.3.0-rc.2', '0.3.0-rc.1'];
+const supported = ['0.3.0-rc.5', '0.3.0-rc.4', '0.3.0-rc.3', '0.3.0-rc.2', '0.3.0-rc.1'];
 
 test('package manifest declares the exact 0.3.0 RC admission set', () => {
   assert.equal(manifest.name, 'dsh-async-tools');
@@ -145,7 +145,7 @@ test('silent-failure detection uses host denial anchors and only warns after con
 
 const hostTest = await hostTestFor('../lib/list-models.js');
 
-hostTest('host preflight admits the selected CLI and exactly the four declared RCs without exemptions', async () => {
+hostTest('host preflight admits the selected CLI and exactly the five declared RCs without exemptions', async () => {
   const { evaluatePluginCompatibility, getDshRuntimeVersion } = await import('@deepseek-ai/dsh-app-boot');
   const cli = JSON.parse(readFileSync(join(process.env.DSAT_HOST_MODULES, '@deepseek-ai/dsh/package.json'), 'utf8'));
   assert.equal(cli.name, '@deepseek-ai/dsh');
@@ -154,7 +154,7 @@ hostTest('host preflight admits the selected CLI and exactly the four declared R
   assert.ok(supported.includes(cli.version));
   assert.equal(evaluatePluginCompatibility(manifest), undefined);
   for (const version of supported) assert.equal(evaluatePluginCompatibility(manifest, {}, version), undefined, version);
-  for (const version of ['0.2.2-rc.5', '0.3.0-rc.0', '0.3.0-rc.5', '0.3.0', '0.3.1']) {
+  for (const version of ['0.2.2-rc.5', '0.3.0-rc.0', '0.3.0-rc.6', '0.3.0', '0.3.1']) {
     const rejection = evaluatePluginCompatibility(manifest, {}, version);
     assert.equal(rejection?.exempted, false, version);
     assert.equal(rejection.requirements[cli.name], supported.join(' || '));

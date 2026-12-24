@@ -1,11 +1,11 @@
 # dsh-async-tools 设计
 
-本文供维护者查阅。产品行为、默认值、合法范围和文案以[需求](<requirements.md>)为准。目标宿主为 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 和 `0.3.0-rc.4`，四版共用 `+dsh.0.3.0` 兼容标识，用同一安装件逐版核对；配套包的实际版本按每份宿主安装取值（1.4），不按 RC 编号反推。
+本文供维护者查阅。产品行为、默认值、合法范围和文案以[需求](<requirements.md>)为准。目标宿主为 `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4` 和 `0.3.0-rc.5`，五版共用 `+dsh.0.3.0` 兼容标识，用同一安装件逐版核对；配套包的实际版本按每份宿主安装取值（1.4），不按 RC 编号反推。
 
 ## 0. 阅读约定
 
 - 「当前」指本线代码的做法；「开发目标」和各节的处理规则说明要实现的行为，不代表安装件已经通过。宿主接口旁的「已核实」指读过指定版本源码；运行时的证据方法另列。未注明版本的宿主行号以 rc.2 为定位起点。
-- 文中的「两版」指 rc.1 与 rc.2 的源码核实依据，不随四版准入自动扩展为四版结论。rc.3、rc.4 只对明确标注的条目核实过：1.2 的 `allow` 根、11.1 的 `timeout` 交回、1.4 的配套包版本与四版相同的预设基线、编辑器 `lib/index.js` 摘要、`RETIRED_BUNDLES`、`dsh-app-boot` 导出集合，2.1 的 CUA 迁移（rc.2 起存在、rc.1 没有），以及测试所用的 `dsh-agent-default-model` 和预设注册表 `dsh-agent-preset-registry` 在四版均存在且导出相同。其余源码定位在 rc.3、rc.4 仍待复核，复核前以 rc.2 行号为起点。验证条目（2.5、第 16 章）按 16.1 在四版各做一遍。
+- 文中的「两版」指 rc.1 与 rc.2 的源码核实依据，不随五版准入自动扩展为五版结论。rc.3、rc.4 只对明确标注的条目核实过：1.2 的 `allow` 根、11.1 的 `timeout` 交回、1.4 的配套包版本与 rc.1–rc.4 相同的预设基线、编辑器 `lib/index.js` 摘要、`RETIRED_BUNDLES`、`dsh-app-boot` 导出集合，2.1 的 CUA 迁移（rc.2 起存在、rc.1 没有），以及测试所用的 `dsh-agent-default-model` 和预设注册表 `dsh-agent-preset-registry` 在 rc.1–rc.4 均存在且导出相同。rc.5 已核对 35 个 DSH 子包脚本与类型（与 rc.4 无差异）、两份预设基线及上述宿主接口文件摘要（与 rc.4 相同）；其余源码定位仍待结合 rc.3、rc.4 复核，复核前以 rc.2 行号为起点。验证条目（2.5、第 16 章）按 16.1 在五个目标宿主逐版核对。
 - 第 1–3 章说明装载、保存及逐步生效。目标继续先看 2.3 的设置确认，再看第 10 章的请求许可。命令、等待、结果交付见第 4–7 章，委派和编排见第 8–9 章。提问的服务端和浏览器分别见第 11、13 章。第 14–17 章列出诊断、源码入口、验证办法和未解决的限制。
 - 本文未加「需求」前缀的节号指本文。源码定位用于复核契约，接口变化时先核实使用者仍能完成的任务，不为保留现有写法改变承诺。
 
@@ -26,7 +26,7 @@
 
 预设使用宿主的声明行 `@deepseek-ai/dsh-agent-preset`（已核实：`dsh-agent-preset/src/index.ts`，`Config = {id, name?, description?, order?, plugins}`，构造时向 `ctx.agentPresets.register` 提交，`plugins` 是完整的子行清单）。
 
-**基线。** `dsh-async` 以随宿主发布的 `standard.patch.yml` 为基线，`dsh-async-create` 以 `cordis.patch.yml` 为基线（需求 3.1、7.3.2）。两份基线在 rc.1 至 rc.4 逐字节相同（已核实：四版的 `standard.patch.yml`、`cordis.patch.yml` 摘要一致）。本包的两份预设文件把基线子行逐字复制，只做下列改动；每条改动给出依据。`tools/validate-preset.mjs`按目标宿主读取 shipped 基线，核对本包预设与基线的差异恰好等于下表。
+**基线。** `dsh-async` 以随宿主发布的 `standard.patch.yml` 为基线，`dsh-async-create` 以 `cordis.patch.yml` 为基线（需求 3.1、7.3.2）。两份基线在 rc.1 至 rc.5 逐字节相同（已核实：五版的 `standard.patch.yml`、`cordis.patch.yml` 摘要一致）。本包的两份预设文件把基线子行逐字复制，只做下列改动；每条改动给出依据。`tools/validate-preset.mjs`按目标宿主读取 shipped 基线，核对本包预设与基线的差异恰好等于下表。
 
 | 改动 | 依据 |
 | --- | --- |
@@ -72,7 +72,7 @@ adopted(agent): boolean
 - **组合与动作。** 以实际根、作用域及确认的本包定义判定 1.2 的组合，不以名字或仅挂查询工具判定。当前 PTC 组合无法由顶层清单确认；取得可靠绑定时按相同采纳条件核对。读不到绑定时不猜测、不改原通知；应支持却不能确认的组合仍需处理。PTC 下始终不提供 `async_goal`。
 - **根和步骤。** 两版没有公开的根对象查询。经版本及宿主实现核验后，在注册表查询之外只读 `ToolsService.selectBaseRoot(scope)`，核实实际根为当前宿主导出的 `PtcToolRegistry`，再用其公开 `declaredBy(toolStep)` 和 `bindings(agent, toolStep)`，不解析 SDK 文字。`declaredBy` 识别派生入口；`bindings` 首查会固定这一步的定义，须在本步已确定清单、限制已按 3.2 施加的正常组稿阶段读取，与宿主 `tools:sdk` 共用同一 `ToolStep`。不得为设置页预先固定运行步骤。
 - **只读视图。** 重算采纳状态和指引适用性时只读无 `toolStep` 的当前视图。`selectBaseRoot`、`registrations` 属 TypeScript 私有实现，只用于核对根与定义身份，不替换根或服务。无法确认根、工具身份或当前绑定时按未采用处理，不因入口改名报缺失，也不新增任何限制。
-- **rc.3/4 的按名过滤根。** `dsh-tool-registry-native` 新增 `allow`（已核实 rc.3、rc.4 `src/index.ts:14–44` 相同；rc.1、rc.2 没有此项）：省略时仍是 `NativeToolRegistry`，`[]` 全关；配置后 `setRoot` 收到普通对象，`register`、`include` 转给内部的 `NativeToolRegistry`，`get` 只放行名单内的名字，`getAll` 按名字过滤。随包只有 `chat` 配置了 `[web_search, web_fetch]`，standard、cordis、ptc 未配置。本包不按 `instanceof` 识别该对象，`toolView` 以实际视图为准：无步骤时读 `tools.getAll(scope)`，有步骤时取 `toolStep.declarations` 并用 `declares` 核对同一对象，两者都已经过该过滤。名单滤掉 `async_wait` 或交付入口的会话按未采用处理。`registrations`、PTC `bindings` 的注册来源和 10.1 的临时比较根不经该过滤，只用于核对身份，不能证明可见，也不改变名单。
+- **rc.3 至 rc.5 的按名过滤根。** `dsh-tool-registry-native` 新增 `allow`（已核实 rc.3、rc.4、rc.5 `src/index.ts:14–44` 相同；rc.1、rc.2 没有此项）：省略时仍是 `NativeToolRegistry`，`[]` 全关；配置后 `setRoot` 收到普通对象，`register`、`include` 转给内部的 `NativeToolRegistry`，`get` 只放行名单内的名字，`getAll` 按名字过滤。随包只有 `chat` 配置了 `[web_search, web_fetch]`，standard、cordis、ptc 未配置。本包不按 `instanceof` 识别该对象，`toolView` 以实际视图为准：无步骤时读 `tools.getAll(scope)`，有步骤时取 `toolStep.declarations` 并用 `declares` 核对同一对象，两者都已经过该过滤。名单滤掉 `async_wait` 或交付入口的会话按未采用处理。`registrations`、PTC `bindings` 的注册来源和 10.1 的临时比较根不经该过滤，只用于核对身份，不能证明可见，也不改变名单。
 
 **以会话实际预设为准。** 用 `agentPresets.composedPreset(agent.ctx)` 读会话**实际**组合（已核实：`dsh-agent-preset-registry/src/index.ts:360`；`presetForSession(session)` 读的是日志记录，恢复会话时才有值）。未独立选择预设的子代理经 `composeFrom` 加入父预设的同一修订（`index.ts:340–354`），独立选择则由 `dsh-subagent/src/child-agent.ts:182–197` 调用 `mount`——这意味着绑定名单对子代理同样成立，提问接管要另外用 `session.header.origin !== 'subagent'` 排除（第 11 章）。
 
@@ -96,7 +96,7 @@ bound(agent): boolean
 - `host.js` 的 `configureSettingsRow` 在注入回调中调用 `child.settings.configure({ auto: false }, ctx.fiber)`，明确指定所属行而不是注入子功能，随作用域释放（`dsh-settings/src/index.ts:266–277`）。`auto: false` 只关闭自动页。`describe()` 仍对有 volatile 字段的活动行执行 `volatileForm(schema)` 和 `schema.toJSON()`（`:304–343`），所以宽松 schema 必须能往返转换（2.2）。逐版核对对应行的 `presentations` 与 `autoGenerate`，并确认只有 `plugins.bundle.config` 自定义设置页（第 13 章）。
 - `dsh.client.inject` 列出客户端依赖；宿主把平名包纳入客户端模块图。客户端模块导出 `inject` 与 `apply`（已核实：`dsh-client-ui-settings/src/client/index.ts` 形态）。
 
-**依赖、来源与拒载**（需求 7.1.1、7.3）。包版本形如 `X.Y.Z-alpha.N+dsh.0.3.0`。`package.json` 把随 DSH 发布的对等依赖限定在 `0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，并标为可选，避免开启 `autoInstallPeers` 时重复安装宿主。配套对等依赖 `cordis ~4.2.0`、`cordis-plugin-timer ~1.3.0`、`cordis-plugin-include ~1.2.0`、`schemastery ~3.20.0` 同样是可选 peer：运行时必需，但由宿主安装提供，不随本包安装。四份宿主的实际版本：rc.1、rc.2 为 4.2.0 / 1.3.0 / 1.2.0 / 3.20.0，rc.3、rc.4 为 4.2.1 / 1.3.1 / 1.2.1 / 3.20.1；`@deepseek-ai/dsh` 自身对这些包声明的 `~` 范围与本包的 peer 范围处于同一小版本线。唯一直接依赖是 `zod 4.6.6`（提问记录校验），与宿主 `dsh-agent` 声明并解析的版本相同。本包没有安装期脚本，不自动批准依赖脚本。
+**依赖、来源与拒载**（需求 7.1.1、7.3）。包版本形如 `X.Y.Z-alpha.N+dsh.0.3.0`。`package.json` 把随 DSH 发布的对等依赖限定在 `0.3.0-rc.5 || 0.3.0-rc.4 || 0.3.0-rc.3 || 0.3.0-rc.2 || 0.3.0-rc.1`，并标为可选，避免开启 `autoInstallPeers` 时重复安装宿主。配套对等依赖 `cordis ~4.2.0`、`cordis-plugin-timer ~1.3.0`、`cordis-plugin-include ~1.2.0`、`schemastery ~3.20.0` 同样是可选 peer：运行时必需，但由宿主安装提供，不随本包安装。五份宿主的实际版本：rc.1、rc.2 为 4.2.0 / 1.3.0 / 1.2.0 / 3.20.0，rc.3、rc.4、rc.5 为 4.2.1 / 1.3.1 / 1.2.1 / 3.20.1；`@deepseek-ai/dsh` 自身对这些包声明的 `~` 范围与本包的 peer 范围处于同一小版本线。唯一直接依赖是 `zod 4.6.6`（提问记录校验），与宿主 `dsh-agent` 声明并解析的版本相同。本包没有安装期脚本，不自动批准依赖脚本。
 
 **schema 的来源。** `lib/config.js` 不导入宿主模块，默认值与自检可离线加载。装载器用的 schema 在 `lib/host-schema.js` 构造：先以 `import.meta.resolve('@deepseek-ai/dsh/package.json')` 定位正在加载本包的 DSH 主包，用该真实文件作 `createRequire` 锚点解析 `@deepseek-ai/schemastery/package.json`，核主包名、库名、版本同时满足本包 peer 范围与主包自身声明的 `~` 下界、`exports['.'].import` 为 `./lib/index.mjs` 且入口归属该包目录，再以真实 file URL 导入 ESM。本包不再裸导入 schemastery，旧 profile 残留的副本不会被误用；实际使用的来源记录在 `schemaSource`。
 
@@ -119,14 +119,14 @@ bound(agent): boolean
 
 ### 1.5 证据方法
 
-- 预设差异：`npm run check:preset` 在四版基线上各跑一次，将差异与 1.2 表逐条对照；测试把「差异恰好等于表中条目」写成断言，任一基线漂移都会使测试失败并指出漂移行。两条声明行的 `inject: [asyncToolsHost]` 也在差异清单里。
-- 级联停用：`test/preset-cascade.test.mjs` 走真实 `boot` 与 `reconcileProfilePatches`，覆盖“启动后已注册、关闭宿主行后解除注册且行保持 pending、重新打开后恢复、带着覆盖冷启动”四种状态；在四版的隔离实例按本节第 1.4 条各做一遍组件开关，核对新会话的工具清单、已打开会话仍能 `async_wait` 取回已有作业且不再自动送达、关闭期间旧会话打不开并在重新打开后恢复；从上一版候选保留原配置升级到本候选，核对设置读数不变。
-- 四版加载：在四版的隔离实例各装一次同一安装件，核对预设目录（`agentPresets.list()` 的 `id/name/description/order`，无 `broken`）、管理页完整版本、设置页、五个基础工具可见。
+- 预设差异：`npm run check:preset` 在每个目标宿主基线上各跑一次，将差异与 1.2 表逐条对照；测试把「差异恰好等于表中条目」写成断言，任一基线漂移都会使测试失败并指出漂移行。两条声明行的 `inject: [asyncToolsHost]` 也在差异清单里。
+- 级联停用：`test/preset-cascade.test.mjs` 走真实 `boot` 与 `reconcileProfilePatches`，覆盖“启动后已注册、关闭宿主行后解除注册且行保持 pending、重新打开后恢复、带着覆盖冷启动”四种状态；在每个目标宿主的隔离实例按本节第 1.4 条各做一遍组件开关，核对新会话的工具清单、已打开会话仍能 `async_wait` 取回已有作业且不再自动送达、关闭期间旧会话打不开并在重新打开后恢复；从上一版候选保留原配置升级到本候选，核对设置读数不变。
+- 各目标宿主加载：在每个目标宿主的隔离实例各装一次同一安装件，核对预设目录（`agentPresets.list()` 的 `id/name/description/order`，无 `broken`）、管理页完整版本、设置页、五个基础工具可见。
 - `async_goal` 单列：两随包预设、`standard`、`cordis` 和自建预设都不加该行。开启后仅合资格直调请求可用；PTC 模型清单、程序绑定、指引均无此工具。新步骤与同一步重试分开核对（10.2、10.5）。
 - 隐藏生效：在两预设的新会话里让模型调用 `job_output`、`wait_agent`，预期 `UNKNOWN_TOOL`；`interrupt_agent` 可见且能停止子代理（`interrupt: true`）；在宿主 `standard` 预设的会话里预期 `job_output` 可调用。自建预设三种对照（需求 3.2）：同时挂 `async_wait` + `async_run` 的自建预设 → 隐藏；只挂 `async_list_subagent_models` → 不隐藏、既有工具与消息交付不变；只挂 `async_wait` 不挂交付入口 → 不隐藏。同一组会话核对组稿：采用组合的 Agent 的 `tool:jobs` 段只含宿主前两句与本包收集句，不含 `job_output`；`standard` 会话的 `tool:jobs` 段是宿主原句。
 - 控制器：自建预设只挂 `async_run`、只挂 `async_workflow`（都没有 `tool-jobs` 行）各一例，作业能启动并在结算后交付一次（4.1）。
-- rc.3/4 过滤根：自建预设挂 `native-tool-registry` 并配置 `allow`，名单内外各取本包工具，核对 `tools.getAll` 与模型清单一致、名单外调用得 `UNKNOWN_TOOL`；随包 `chat` 会话不出现本包工具。
-- 采用判定（`test/delivery-host.test.mjs:89–162`，四版各跑一次）：只挂 `async_wait` + `async_workflow` 的自建预设，依次核 (a) 无其他限制：采用，`job_output`/`wait_agent` 隐藏，本包交付；(b) 另一插件在同一 Agent 上 `restrict({ deny: ['async_workflow'] })`：不采用，两个入口恢复、按宿主原生通知读取，`async_wait` 仍可用；(c) 撤销该限制：恢复采用；(d) 同一 Agent 上限制 `async_wait`：不采用也不能等待，撤销后恢复；(e) rc.3/4 在 `agent.ctx` 另选更近的 `allow` 根：名单不含 `async_workflow` 时不采用，含时采用。本包不施加工具关闭，没有需要补回的本包限制。
+- rc.3 至 rc.5 过滤根：自建预设挂 `native-tool-registry` 并配置 `allow`，名单内外各取本包工具，核对 `tools.getAll` 与模型清单一致、名单外调用得 `UNKNOWN_TOOL`；随包 `chat` 会话不出现本包工具。
+- 采用判定（`test/delivery-host.test.mjs:89–162`，每个目标宿主各跑一次）：只挂 `async_wait` + `async_workflow` 的自建预设，依次核 (a) 无其他限制：采用，`job_output`/`wait_agent` 隐藏，本包交付；(b) 另一插件在同一 Agent 上 `restrict({ deny: ['async_workflow'] })`：不采用，两个入口恢复、按宿主原生通知读取，`async_wait` 仍可用；(c) 撤销该限制：恢复采用；(d) 同一 Agent 上限制 `async_wait`：不采用也不能等待，撤销后恢复；(e) rc.3 至 rc.5 在 `agent.ctx` 另选更近的 `allow` 根：名单不含 `async_workflow` 时不采用，含时采用。本包不施加工具关闭，没有需要补回的本包限制。
 - 生命周期：V-LIFE-1～4（第 16 章）。
 
 ## 2. 配置与设置界面
@@ -141,7 +141,7 @@ bound(agent): boolean
 2. **逐项取值。** 每份文件只取本行最后一条提供 `config` 的匹配记录，较早记录不构成另一层。依次从 HOME、profile、包提供的宿主配置行查找每个字段自身的键，均未设置才用默认值。显式 `false`、空名单和与继承值相同的选择都保留。来自 HOME 或 profile 覆盖记录的键标为自定义，`insert` 声明本身不算覆盖；能否改值和清除分别按 2.2 判断。`boundPresets` 取整份名单，`guidanceAndTools` 按下文的子项取值。遇到损坏的设置段不再从更低层补值。
 3. **区分读取与采用。** 分层结果包含原始行、字段来源、值及有序记录位置。草稿预演只改副本，保存前读盘用于发现冲突；运行值由 2.3 的 `adopt` 更新。读取开关时不加载方案。无法核实的表达式不作为设置值，也不从下层猜值。
 
-**避免读取时改写方案。** `loadProfileDirectory` 可能移除退役包，rc.2 起还可能迁移旧 CUA 配置。`configuration()`、`settings.describe()` 也会间接加载方案。`readOnlyProfile` 在调用前检查清单：四版均拦截已选退役包，rc.2 起也拦截已选或仍列在 `dependencies` 的旧 CUA 包。迁移留给宿主启动。查看详情、复制说明和预览不触发重新加载；保存时在锁内核实当前文件，不能凭缓存写入。
+**避免读取时改写方案。** `loadProfileDirectory` 可能移除退役包，rc.2 起还可能迁移旧 CUA 配置。`configuration()`、`settings.describe()` 也会间接加载方案。`readOnlyProfile` 在调用前检查清单：rc.1–rc.4 均拦截已选退役包，rc.2 起也拦截已选或仍列在 `dependencies` 的旧 CUA 包。迁移留给宿主启动。查看详情、复制说明和预览不触发重新加载；保存时在锁内核实当前文件，不能凭缓存写入。
 
 宿主依据：`dsh-app-boot/src/profile-context.ts:63–85`、`src/profile.ts`（rc.1:780–786、rc.2:781–789）、rc.2 `src/migrate-cua.ts:41–77`、`dsh-config-editor/src/index.ts:64–128,215–230,363–381`、`dsh-settings/src/index.ts:304–307`。
 
@@ -214,7 +214,7 @@ guidanceAndTools: {
 
 **指定记录的宿主事务（`settings-transaction.js`）。** 两版 `dsh-config-editor/src/index.ts:215–358` 的 `replaceConfig` 把锁、同步和提交分成 `exclusive`、`synchronize` 和 `commit`。这三个 TypeScript 私有方法在两版随包的 `lib/index.js:232–327` 仍可定位，非公开契约。仅当公开入口的实际改动与用户意图不等、差异确因同文件位置或删除集合造成时，才经 `editPosition` 使用它们。不能在 `edit` 失败后换入口重试。
 
-1. **限定实现。** 确认是宿主当前提供的 `ConfigEditor` 实例及对应原型实现，服务、构造器和当前作用域一致。核对实际入口、版本和经验证的构建摘要；四个目标版本所核入口的 SHA-256 均为 `344dc25df017178e8ee6be56d0b96ef93deefc9531ea87da5dd3b044e37b0d3c`。不能只查属性存在、函数参数个数或版本号。方法被覆盖或实现无法核实时，不采用指定记录入口。代码检查不等于已验证实际写入和恢复；四版分别按 2.5 对照，宿主更新后重核。
+1. **限定实现。** 确认是宿主当前提供的 `ConfigEditor` 实例及对应原型实现，服务、构造器和当前作用域一致。核对实际入口、版本和经验证的构建摘要；rc.1 至 rc.5 所核入口的 SHA-256 均为 `344dc25df017178e8ee6be56d0b96ef93deefc9531ea87da5dd3b044e37b0d3c`。不能只查属性存在、函数参数个数或版本号。方法被覆盖或实现无法核实时，不采用指定记录入口。代码检查不等于已验证实际写入和恢复；五个目标宿主分别按 2.5 对照，宿主更新后重核。
 2. **复用原事务。** 按 13.1 核实 Gateway 写权限及 `settings.writable`。在同一服务上进入一次 `exclusive`，由宿主按 HMR、profile、HOME 的顺序互斥；在锁内 `await synchronize(entry)`，保留返回的 `beforePatches`。用编辑器的 `load`、`target` 与本包分层结果核对完整有序输入和写入层。复用下文第 3 项全部检查，连同 `replaceConfig` 对声明位置、高层覆盖和活动 fiber 的检查。预检 `entry.fiber.resolveConfig(写后实际整行)`；不把预检当发布。
 3. **只交给宿主改一处。** 在同一锁内调用一次 `commit(beforePatches, new Map([[id, 写后实际整行]]), rewrite, home)`。HOME 才传该次 `load` 的 `{prefix, patches: loaded.home}`。写后整行取预演重新组合的 `after.facts.current`，不一定是 `inherited`。在同步 `rewrite(document, items)` 中重核权限、版本、实际文件与宿主解析出的有序节点；按服务端核定的原序号处理目标映射。只改允许的键，空记录仅剩 `id/name` 时按编辑器规则移除并保留头注释，不重建其他节点。按宿主实际的 `!!js` 转换、序列化、路径解析及 HOME 插入项还原规则试算，逐项比较预演；别名、共享锚点、相对插入路径、隐式类型等导致语义不能证明不变时，在回调返回前抛错。不得让客户端指定序号、任意路径或 YAML。
 4. **由宿主核对组合、原子替换、重载及失败恢复。** 不直接写文件，不调用第二次加载，不替换宿主方法。`commit` 成功返回后仍在锁内执行下文第 4 项，离锁后核实本代仍有效；失败或结果不明时按相同规则保留草稿。此处原子性指宿主协调的写者一次提交完整文件；不保证未遵守宿主锁的外部编辑器与其互斥。发现文件被替换或恢复失败时不自行覆盖。
@@ -267,7 +267,7 @@ guidanceAndTools: {
 
 ### 2.5 证据方法
 
-按 16.1 在四个目标宿主分别核对；目标继续的九项进程内用例及实装范围见 16.2，逐次请求与目标写入见 10.5。
+按 16.1 在五个目标宿主分别核对；目标继续的九项进程内用例及实装范围见 16.2，逐次请求与目标写入见 10.5。
 
 - **装载与修复。** 用持久配置中的非法字段、关联冲突、非法开关和损坏的 `settings` 分别冷启动和热更新。核对活动行、可用的修复入口、实际运行值、原值和诊断。比较仅语言非法、开关为字符串或 `null`、整段损坏且下层为真。分别改为显式关闭、清除、撤销；核对开关风险预览、文件差异、下一请求和重启结果。检查单层 volatile 标记、schema 可序列化及等值更新、解析失败和恢复。入口：`test/settings-damage.test.mjs`、`test/settings-layers.test.mjs`。
 - **采用时点。** 重挂后不打开设置页，核对原会话首个请求、指引、等待预算和提问计时。对照仅改文件、预演、写入中、本行已采用后其他组件报错，以及编辑器恢复旧值。检查只改下层时同修订通知仍刷新页面；反复查询不触发方案读取、迁移或额外模型请求。入口：`test/settings-remount.test.mjs`。
@@ -757,7 +757,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 
 `agentManageGoal` 默认关闭。开启后，`standard`、`cordis`、本包两预设和自建组合都按同一个条件判断：原会话的顶层 Agent 能直接使用 DSH 原生 `get_goal` 和同一目标服务。无需挂载任何本包工具行，也不查「适用预设」、3.6 的 Token 消耗优化模式、暂停来源或本回合是否有人发言。原生 `update_goal` 的权限不变。暂停状态和剩余轮次是**写入条件**（10.4），不把组稿时的目标状态或修订当作调用参数。
 
-**核实原生来源。** 以下依据在 `0.3.0-rc.1` 和 `0.3.0-rc.2` 一致；rc.3、rc.4 的 `allow` 根按 1.2 过滤 `tools.get/getAll`，对目标继续的影响见本节末，其余定位仍待在 rc.3、rc.4 复核。两版 Web 的目标服务在宿主层，`tool-goal` 由预设提供。不能拿预设名、行名、同名工具、描述或参数形状证明来源。按 1.4 从当前宿主模块树解析下列公开导出，按对象身份核对：
+**核实原生来源。** 以下依据在 `0.3.0-rc.1` 和 `0.3.0-rc.2` 一致；rc.3、rc.4、rc.5 的 `allow` 根按 1.2 过滤 `tools.get/getAll`，对目标继续的影响见本节末，其余定位仍待在 rc.3、rc.4 复核。两版 Web 的目标服务在宿主层，`tool-goal` 由预设提供。不能拿预设名、行名、同名工具、描述或参数形状证明来源。按 1.4 从当前宿主模块树解析下列公开导出，按对象身份核对：
 
 1. 用 `ctx.registry.get(toolGoal.apply)` 取得 `@deepseek-ai/dsh-tool-goal` 的运行记录。只取已激活且未退出的 fiber；用 `scopeOf(fiber.ctx)` 在 `scopeChainOf(agent)` 和全局层中查找，就近判断，不混用另一个同名预设修订。对照子功能与该 fiber 的 `committed`，`tools`、`agents`、`goals` 必须分别指向同一服务实现记录。`goals` 的提供者还须是 `ctx.registry.get(GoalService)` 中的活动实例，确有该项 `provisions`。按实现记录比较，不比较不同上下文返回的服务代理。依据：Cordis 4.2.0 `registry.ts:135–145,222–240`、`fiber.ts:169–184,214–228,703–732`；`FiberState` 为编译期枚举，JS 适配按该版 `ACTIVE = 2` 核对，不作运行时具名导入。
 2. `dsh-tool-goal/src/index.ts:196–219` 激活成功必在该层注册 `get_goal`；同一层直接注册重名失败，外层限制不能遮住本层定义（`dsh-tools/src/index.ts:55–64,168–178,347–375`）。因此用 `tools.get('get_goal', 该层作用域键)` 取原生定义，再要求 `tools.get('get_goal', agent)` 返回**同一对象**，组稿时还要由 `toolStep.declares` 确认。原生定义与本包定义均为 `host: 'independent'`，宿主执行位置选择不改其身份（`dsh-tool-exec-host/src/style.ts:8–16,96–104`）。若 Agent 可直调而原生注册层的根为 PTC，该层 `get` 看不到绑定，按下文另取定义作比较。
@@ -802,7 +802,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 
 ### 10.5 证据方法
 
-- 四版分别按需求 8.5 用最终安装件记录实际模型输入、派发、目标变更和后续轮次。`standard`、`cordis`、两份随包预设和未挂本包工具行的自建直调组合均核对正例：在原会话调用 `get_goal`，继续同一暂停目标，保留轮次和上限。覆盖手动暂停、提醒或后台结果触发、空名单及 Token 消耗优化关闭。另按 16.2 核对恢复默认模型、整包停启和原配置更新、重启，不重存开关。
+- 每个目标宿主分别按需求 8.5 用最终安装件记录实际模型输入、派发、目标变更和后续轮次。`standard`、`cordis`、两份随包预设和未挂本包工具行的自建直调组合均核对正例：在原会话调用 `get_goal`，继续同一暂停目标，保留轮次和上限。覆盖手动暂停、提醒或后台结果触发、空名单及 Token 消耗优化关闭。另按 16.2 核对恢复默认模型、整包停启和原配置更新、重启，不重存开关。
 - rc.3/4 `allow` 根：自建预设挂 `native-tool-registry` 并配置名单，分别取同时含 `get_goal`、`async_goal`，只含其一，`[]` 和 `[web_search, web_fetch]`（即随包 `chat`），核对模型清单、SDK、指引和一次真实继续：仅前者提供定义、指引和写入，其余手调得到本包拒绝且目标不变。
 - 核实活动原生注册与服务身份；对照原生注册层为 PTC 而 Agent 直调、仅同名工具、原生被近层同名定义遮蔽、另一预设修订、服务缺失、子代理、普通 fork、跨会话、旧步骤、伪造或重放调用、取消、轮次用尽、目标被替换或修订和各非暂停状态。按需求 8.5 核对终端开、关、启动失败时两会话实际写入；PTC 根及切换前后核对模型清单、SDK、程序调用和指引，原生目标操作、普通程序调用保持不变。
 - 清单已选未发、已发未回、已回未派发、已入工具未写入四处分别关闭，已许可请求不因关闭本身失效。首处在 `system-prompt/assemble` 异步等待期间改变设置；另测失败后同一步多次重试、反向开启、重新关闭、开关不可读、仅其他字段降级及下一步恢复。对照首次请求、重试和下一步的实际模型输入，确认是否复用原清单及说明、独立指引何时撤下。让无许可重试发出一次有效格式的调用，核对中英文拒绝原因均来自本包而不是 `UNKNOWN_TOOL`，目标状态、修订、轮次和续轮不因该调用发生变化。下一次允许的请求仍须能正常继续。
@@ -817,10 +817,10 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 - `ctx.userQuestions.ask(request)` 经 `scopeTarget(agent, agent)` 派发 Agent 作用域的 waterfall 事件 `user-questions/request`；监听器返回答案即接管，调用 `next()` 交还给下一监听器（`dsh-user-questions/src/index.ts:372–391`）。
 - 浏览器端原生 UI 通过 `dsh-api-remotes` 的转发器接入同一事件：转发器用普通 `ctx.on`（无 `prepend`）注册在根上下文（`dsh-api-remotes/src/index.ts:49–79`）。Cordis 4 的事件分发按监听器上下文做作用域过滤，`prepend: true` 使监听器排在转发器之前（`cordis/src/events.ts:184–194,319`）。所以本包的接管监听器注册在**宿主行上下文**（所有 Agent 的祖先）、带 `prepend: true`：合格的请求由本包处理，不调用 `next()`；不合格的调用 `next()` 交原生 UI。
 - 核对 `request.agent` 是 `agents.get(agent.id)` 指向的活跃根主体，`session.header.origin !== 'subagent'`、实际预设在名单内、开关开启、整批均为普通题（逐题查 `intent`，排除 `approval`、`plan-review` 和未知用途）。不合格则 `next()`，不另登记。宿主可能先拒绝已失效或从属的 Agent（`dsh-user-questions/src/index.ts:137–150,315–324`）。
-- **rc.3/4 原样交回宿主自有的两类请求。** 带 `timeoutMs` 的 `ask()` 由宿主自建阻塞期限并以 `timeout: { id }` 派发（已核实 rc.3、rc.4 `dsh-user-questions/src/index.ts:414–438` 相同；与 `wait.timed` 不同，rc.1、rc.2 没有此路径），`watchTimeout`、`holdTimeout` 是宿主给客户端的接口。宿主协议（`src/types.ts:153–168`）规定 `wait` 与 `timeout: { id }` 二选一、`id` 运行时为字符串；`shouldTakeover` 对满足该协议的 `request.timeout` 在建立批次前直接交回 `next()`，不建批次、不记录、不计时，也不调用 `holdTimeout`。Computer Use 的首次介绍告知（`dsh-cua/src/application-access.ts:224–269`）是宿主发出的单题确认，带或不带上述期限都会到达，且不带 `wait`；按 `dsh-cua/src/first-use.ts:31–41` 识别：`id` 为 `cua-first-use`、`question` 为 `New feature: computer use`、`detail` 为两种宿主专用原文之一、唯一选项 `Got it`、非多选、无 `intent`。本包在 `ask-takeover.js` 内嵌这些原文比对，不依赖 `dsh-cua` 源码或额外安装；带 `wait` 的 legacy、timed 提问即使复用文本也按普通题接管，只复用该 id 的提问同样照常接管。应用访问审批仍由 `intent` 排除；无期限的普通服务问题和同名普通题的接管不变。
+- **rc.3 至 rc.5 原样交回宿主自有的两类请求。** 带 `timeoutMs` 的 `ask()` 由宿主自建阻塞期限并以 `timeout: { id }` 派发（已核实 rc.3、rc.4、rc.5 `dsh-user-questions/src/index.ts:414–438` 相同；与 `wait.timed` 不同，rc.1、rc.2 没有此路径），`watchTimeout`、`holdTimeout` 是宿主给客户端的接口。宿主协议（`src/types.ts:153–168`）规定 `wait` 与 `timeout: { id }` 二选一、`id` 运行时为字符串；`shouldTakeover` 对满足该协议的 `request.timeout` 在建立批次前直接交回 `next()`，不建批次、不记录、不计时，也不调用 `holdTimeout`。Computer Use 的首次介绍告知（`dsh-cua/src/application-access.ts:224–269`）是宿主发出的单题确认，带或不带上述期限都会到达，且不带 `wait`；按 `dsh-cua/src/first-use.ts:31–41` 识别：`id` 为 `cua-first-use`、`question` 为 `New feature: computer use`、`detail` 为两种宿主专用原文之一、唯一选项 `Got it`、非多选、无 `intent`。本包在 `ask-takeover.js` 内嵌这些原文比对，不依赖 `dsh-cua` 源码或额外安装；带 `wait` 的 legacy、timed 提问即使复用文本也按普通题接管，只复用该 id 的提问同样照常接管。应用访问审批仍由 `intent` 排除；无期限的普通服务问题和同名普通题的接管不变。
 - 绑定原调用：在 `tools/execute` 用 Node `AsyncLocalStorage.run` 包住 `next()`，为根程序登记 `token` 到实际根开始事件的映射；只为本次 `ask_user_question` 另保存执行对象、`token`、Agent、`callId`、`rootCallId` 和 `parent.token`（若有），不改参数、信号或结果。waterfall 中核实仍在执行、同一 Agent 和题目、具名请求的 `wait.callId` 相符，按 `token` 关联批次与 `tools/result`。不靠共享的取消信号、题干或最近调用猜配；并发、嵌套和重试不得复用旧批。`callId` 和 PTC 的 `subCallId` 均可能跨步重用，不是记录主键。按 13.2 绑定同一会话内本次实际开始、结束的事件序号。服务直接发起的普通题没有工具行时按独立批次处理，不冒用别的工具记录；应有工具行却无法关联时登记记录缺口。
 
-**两版宿主的计时权。** `dsh-tool-ask-user/src/index.ts:23–38,100–119`、`src/timed.ts:196–209` 和 `dsh-user-questions/src/index.ts:242–294` 在 rc.1、rc.2 相同。两份随包预设用默认 `legacy`，无 `wait`；自建预设可选 `timed`。两种模式的普通题都按需求 4.1 接管，接管前后不换工具。rc.3、rc.4 另有上条交回的 `timeout` 阻塞期限，由宿主自行计时，不进入下列两种模式。
+**两版宿主的计时权。** `dsh-tool-ask-user/src/index.ts:23–38,100–119`、`src/timed.ts:196–209` 和 `dsh-user-questions/src/index.ts:242–294` 在 rc.1、rc.2 相同。两份随包预设用默认 `legacy`，无 `wait`；自建预设可选 `timed`。两种模式的普通题都按需求 4.1 接管，接管前后不换工具。rc.3 至 rc.5 另有上条交回的 `timeout` 阻塞期限，由宿主自行计时，不进入下列两种模式。
 
 1. 无 `wait` 或只有 `wait.callId`（`timeout=-1`）时，宿主没有并行计时器。直接用 11.2 的期限。
 2. `wait.timed === true` 时，宿主已启动无人接手计时（正数 `timeout`，省略默认 120 秒）。进入监听器即记录开始时刻和设置，先登记取消处理，立即在服务端以原 Agent、`callId` 和本包释放信号调用 `ctx.userQuestions.attachWait`，取异步迭代器首帧。`timed-wait.ts:45–68` 在首次迭代时检查旧期限并登记持有者；只有取得有效帧且请求仍有效才发布题目。保持迭代器打开，不用浏览器连接或焦点维持它。此时宿主暂停自身计时，面板显示从接管开始算的插件期限，不把首帧的原生剩余时间加进去。只读客户端既不持有等待，也不能延长它。
@@ -867,7 +867,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 
 同一 `operationId` 重发返回原回执（`operations` 去重不变）。不同 `operationId` 对已暂停批次再 `pause`、或对运行中批次 `resume`，按幂等处理返回当前状态（`accepted`，不改期限）。`ask-operations.js` 新增 `toggle(registry, input, receipt)`，由 `operate()` 在 `single` 为假且动作不是加时时调用；`toggle()` 先对该批次执行 `check()`，已过期限但尚未结算的 `open` 批次按到期结算后回 `rejected`（不以 `remainingMs = 0` 暂停），与「已到期的批次 `rejected`」一致；异常路径与 `extend` 相同（`status: 'unknown'`，`gap('operation')`）。
 
-**授权。** `ask-remote.js` 的 `authorize()`：`pause`、`resume` 与 `autoExtend` 一样要求 `${namespace}/state` 与 `session/state`；分享视图另要求持有 `${namespace}/extend`，暂停是与加时同类的计时控制，不另立权限名。四个 RC 的 `remoteAccess` 对这两个新端点的默认判定须与 `extend` 相同（16.2 V-ASK-P1）。
+**授权。** `ask-remote.js` 的 `authorize()`：`pause`、`resume` 与 `autoExtend` 一样要求 `${namespace}/state` 与 `session/state`；分享视图另要求持有 `${namespace}/extend`，暂停是与加时同类的计时控制，不另立权限名。五个目标宿主的 `remoteAccess` 对这两个新端点的默认判定须与 `extend` 相同（16.2 V-ASK-P1）。
 
 **持久化。** 暂停状态只在内存。重启或卸载时未结请求按 11.5 交还或取消，不存在「重启后仍暂停」的批次。
 
@@ -989,7 +989,7 @@ PTC 根无法确认子工具时，用条件句说明上述规则，不宣称工�
 2. **旧 DOM/测试回退：** 无浏览器 DOM、无 `createPortal`、找不到 `[data-plugin-body]` 或 portal 创建失败时，沿用内联方式把 `.ats-save-bar` 作为 `.ats-settings-content` 之后的最后一个正常流子项；回退形态保留既有测试与 SSR 断言，样式与内容一致，不因环境差异改变可访问名称或行为。
 3. **宿主容器底部留白：** 用 `section[data-plugin-panel] div[data-plugin-body]:has([data-plugin-detail="dsh-async-tools"]) { padding-bottom: 0 }` 清零滚动容器底部内边距（依赖 `data-plugin-panel`、`data-plugin-body`、`data-plugin-detail` 定位点；比宿主 `.page > .pageBody` 类选择器特异度高，若实测被覆盖则再加一个 `[data-plugin-body]` 属性或对本条用 `!important`，不依赖样式加载顺序；宿主改名时规则失效但不破坏功能）；用 `[data-plugin-detail="dsh-async-tools"] { padding-bottom: 48px }` 在详情末尾保留页面留白（`.detail` 是 CSS Module 哈希类名，不能作为选择器）。portal 条作为 `pageBody` 最后子项，滚到底时其底边与滚动视口底边对齐（页面底部 padding-bottom 为 0），`[data-plugin-detail]` 的 48px 内边距位于条上方/详情内，不产生条底漏字。删除 `.ats-settings-form` 原 `padding-bottom: 64px`，`.ats-settings-content` 包住设置内容并保留下方间距（内联回退时保存条仍紧跟内容，portal 时内容不因条存在而多出底部空白）。
 4. **只读/干净不误报与预览等待不显示错误：** `state.shell.invalid` 目前把 `!state.hostWritable` 计入，导致无修改的只读页也进入「请先修正这些设置」；同时 `state.previewPending`（正在预演/等待预览返回）被算入 `validationInvalid` 与保存条 `invalid`，会在全选/清空等刚改草稿后的 17–20ms 内闪现「请先修正这些设置。」。修正：把只读/不可写与校验错误拆开，且 `previewPending` 不是校验错误：`shell.validationInvalid` 只含真实校验问题（`newLocation`、`restricted`、`blockingKeys`、`corrupt && !clearRoot`、`preview.issues`、字段非法）加保存条的 `pairViolated(state)`/`blocking.length > 0`；`shell.pendingPreview = previewPending` 独立；`shell.invalid`（用于通用保存禁用）包含 `!hostWritable || pendingPreview || validationInvalid`。保存条渲染条件仍为 `anyDirty || shell.validationInvalid || pairViolated || blocking.length > 0`（`previewPending` 单独不渲染条；有草稿时才已渲染）；状态文字只有真实校验错误（`validationInvalid || pairViolated || blocking.length > 0`）才显示「请先修正这些设置。」+「转到第一个错误」，`previewPending` 期间保持「有未保存的修改」（不显示任何错误文案/错误按钮）；「保存」按钮 `disabled` 始终为 `!state.hostWritable || saving || pendingPreview || validationInvalid || pairViolated || blocking.length > 0`（预览未完成时仍禁用，预览返回无错误后恢复可保存，有真实错误时保持禁用）。保存条可保留单独的 `invalid` 显示标志（真实错误）与 `saveDisabled`（含 pendingPreview/只读）或由 `makeSaveBar` 接收 `validationInvalid`、`pendingPreview`、`writable`、`saving` 分别计算。只读且无修改、无真实校验错误时不渲染保存条也不创建槽位；只读确有持久配置校验错误时按 5.4 显示修正说明（保存按钮保持禁用），不伪造可写。只读页存在未保存草稿时保存条可以出现（供查看/放弃），但「保存」按钮始终禁用，「放弃」按现有行为可用。槽位与条保留深/浅色与 390px 样式，按钮始终在条内、条底贴滚动视口底。
-5. **真机验证点：** 四版 Windows DSH（至少 rc.1 与 rc.4，其余版核对同一定位点与行为）真实 Chrome 浅/深色、1440px 与 390px：在设置页中段滚动、滚过设置区进入宿主后续分组、以及滚到页面最底部时，保存条底边与滚动视口底边差值 0px（无漏字缝隙），「放弃」「保存」按钮完整在视口内可点；滚到页面底部不遮挡设置最后一项与宿主末尾信息；页面底部时条停在 detail 之后、不覆盖内容；从草稿到保存/放弃/错误定位往返时槽位随条出现/移除，宿主重渲染（切换详情、刷新目录）后条仍可见且只有一个；离开详情页、卸载插件后槽位与观察器清理，不残留空节点；只读页无修改/无真实错误无条，有草稿时保存禁用。
+5. **真机验证点：** 五个目标宿主的 Windows DSH（至少 rc.1、rc.4 与 rc.5，其余目标宿主核对同一定位点与行为）真实 Chrome 浅/深色、1440px 与 390px：在设置页中段滚动、滚过设置区进入宿主后续分组、以及滚到页面最底部时，保存条底边与滚动视口底边差值 0px（无漏字缝隙），「放弃」「保存」按钮完整在视口内可点；滚到页面底部不遮挡设置最后一项与宿主末尾信息；页面底部时条停在 detail 之后、不覆盖内容；从草稿到保存/放弃/错误定位往返时槽位随条出现/移除，宿主重渲染（切换详情、刷新目录）后条仍可见且只有一个；离开详情页、卸载插件后槽位与观察器清理，不残留空节点；只读页无修改/无真实错误无条，有草稿时保存禁用。
 - **复制处理说明。** 仅在已确认分散的受限项详情提供，按钮旁说明用途。点击时用固定业务键查两语名称与配置键，枚举映射已核实的位置类别和限制。涉及动态预设的路径，详情可按权限列实际键，复制只用固定设置标签与可独立核实的静态键；需要用户 ID 才能写出完整键时省略该行。按 5.7.4 依次拼首段、限制及共享影响（各一次）、可核实的键与类别、分析请求、操作边界。最后两段不可删；不能取 DOM 文本、路径、原始诊断、值、草稿、预设 ID 或其他用户文字。
 - 仅这次用户动作调用一次 `navigator.clipboard.writeText(text)`。无可用接口或明确拒绝时就近显示失败；超过 3 秒仍未结算则显示未确认，不等待浏览器结束授权提示。两种情况均提供同一份只读、可选取正文，计时结束不等于写入已取消，不自动再写。只有写入成功返回才报成功。用字段、语言、来源版本及本次复制序号隔离迟到结果，不能覆盖另一次操作的反馈或收走手动选择的文字；用本项状态区播报。查看和复制不改表单或会话草稿，也不粘贴、发送或调模型。
 
@@ -1126,7 +1126,7 @@ section.ats-ask-panel[data-open]
 
 #### 13.2.3 视觉：与官方 0.3.0 保持一致
 
-参照 `dsh-client-ui-user-questions/src/client/QuestionComposer.module.css`（rc.4，四个 RC 的 0.3.0 主题变量同名）。本包不能直接引用该模块的类名（CSS Module 哈希），按下列变量与数值在 `ASK_CSS` 内实现；宿主变量在四个 RC 中是否齐全由实现者核实（16.2 V-ASK-V1），缺席处用 `var(--x, 回退值)` 回退到现行 `--dsw-alias-*` 变量。
+参照 `dsh-client-ui-user-questions/src/client/QuestionComposer.module.css`（rc.4；rc.1–rc.4 的 0.3.0 主题变量同名）。本包不能直接引用该模块的类名（CSS Module 哈希），按下列变量与数值在 `ASK_CSS` 内实现；宿主变量在五个目标宿主中是否齐全由实现者核实（16.2 V-ASK-V1），缺席处用 `var(--x, 回退值)` 回退到现行 `--dsw-alias-*` 变量。
 
 | 部位 | 现行 | 改为（参照官方类） |
 | --- | --- | --- |
@@ -1323,7 +1323,7 @@ section.ats-ask-panel[data-open]
 
 ### 15.2 维护边界
 
-同一事实只在负责该状态的模块判定，浏览器和模型使用相同的结局及不同的呈现。私有成员的依赖限于已核实的版本和用途，异常时按各节规定处理；不能为绕开检查修改宿主。新增直接导入（含动态导入）时，同时核对依赖声明、运行来源、离线加载及四个版本的实际接口，并把实际入口登记到 `host-compat.js` 的 `imports` 清单，激活时按 1.4 核对漂移。
+同一事实只在负责该状态的模块判定，浏览器和模型使用相同的结局及不同的呈现。私有成员的依赖限于已核实的版本和用途，异常时按各节规定处理；不能为绕开检查修改宿主。新增直接导入（含动态导入）时，同时核对依赖声明、运行来源、离线加载及各目标宿主的实际接口，并把实际入口登记到 `host-compat.js` 的 `imports` 清单，激活时按 1.4 核对漂移。
 
 ### 15.3 本包消费的宿主契约（逐项核对的对象）
 
@@ -1345,16 +1345,16 @@ section.ats-ask-panel[data-open]
 | `@deepseek-ai/dsh-workflow` | `workflowEngine.start`、`WorkflowRun/WorkflowResult`、`workflow/*` 事件 | `src/index.ts`、`src/runtime-types.ts`、`src/types.ts` |
 | `@deepseek-ai/dsh-goal` | `GoalService`、`goals.get/resume`、`GoalView`；会话事件 `goal/change`、Agent 通知 `goal/changed` | `src/index.ts:237–283,367–385,553–625` |
 | `@deepseek-ai/dsh-user-questions` | `ask`、`attachWait`、`UserQuestionError`、`user-questions/request` waterfall、`AskUserQuestionAnswer`；rc.3/4 带 `timeoutMs` 的 `ask` 以 `timeout: { id }` 派发，本包交回，不碰 `watchTimeout`/`holdTimeout` | `src/index.ts:45–59,242–295,315–391`、`src/types.ts`、`src/timed-wait.ts:45–82`；rc.3/4 `src/index.ts:414–438`、`src/types.ts:146–168` |
-| `@deepseek-ai/dsh-tool-registry-native`（只读其行为；peer 声明随补回判定一起删除，见 15.4） | rc.3/4 `allow` 省略全开、`[]` 全关，配置后为按名过滤 `get/getAll` 的普通对象；随包 `chat` 只允许 `web_search`、`web_fetch`；rc.1/2 无此项。本包运行时不再导入它；`test/delivery-host.test.mjs`、`test/goal.test.mjs` 直接导入它构造 rc.3/4 的 `allow` 根，经 `_host-resolve.mjs` 的锚点解析 | `src/index.ts:14–44`（rc.3、rc.4 相同） |
-| `@deepseek-ai/dsh-cua`（只读其首次告知契约，不导入） | `cua-first-use` 单题、固定 `question`、两种宿主专用 `detail`、唯一 `Got it`、非多选、无 `intent`；原文内嵌于 `ask-takeover.js` | `src/first-use.ts:5–41`、`src/application-access.ts:224–269`（rc.3、rc.4 相同） |
+| `@deepseek-ai/dsh-tool-registry-native`（只读其行为；peer 声明随补回判定一起删除，见 15.4） | rc.3 至 rc.5 `allow` 省略全开、`[]` 全关，配置后为按名过滤 `get/getAll` 的普通对象；随包 `chat` 只允许 `web_search`、`web_fetch`；rc.1/2 无此项。本包运行时不再导入它；`test/delivery-host.test.mjs`、`test/goal.test.mjs` 直接导入它构造 rc.3 至 rc.5 的 `allow` 根，经 `_host-resolve.mjs` 的锚点解析 | `src/index.ts:14–44`（rc.3、rc.4、rc.5 相同） |
+| `@deepseek-ai/dsh-cua`（只读其首次告知契约，不导入） | `cua-first-use` 单题、固定 `question`、两种宿主专用 `detail`、唯一 `Got it`、非多选、无 `intent`；原文内嵌于 `ask-takeover.js` | `src/first-use.ts:5–41`、`src/application-access.ts:224–269`（rc.3、rc.4、rc.5 相同） |
 | `@deepseek-ai/dsh-session`、`dsh-tools`、`dsh-tool-registry-ptc` | `tools/execute`、`tools/result`，原调用、`agent/inbox/spliced` 及结果配对 | `dsh-tools/src/events.ts:19–49`、`src/batch.ts:243–269`、`dsh-tool-registry-ptc/src/ptc.ts:560–645`、`dsh-agent-loop/src/inbox.ts:299–315` |
 | `@deepseek-ai/dsh-storage-domain`、`dsh-session-persistence`、`dsh-session-data` | 13.2 的提问归属索引：`defineDomain`、`domainTable`、`storageDomain.open`、`sessionPersistence.stat`；按会话 `readEvents` 核实，未挂载历史只读 `sessionData.open` | `dsh-storage-domain/src/spec.ts:34–71`、`src/domain.ts:43–98`、`dsh-session-persistence/src/index.ts:212–226`、`dsh-session-data/src/data.ts:159–177,360–366,594` |
 | `@deepseek-ai/dsh-api-remote-access`、`dsh-api-gateway` | 提问各 Remote 的资源、主体、访问流与按项核对：`allows`、`follow`、`snapshotFor`；`decide` 仅供网关 | `dsh-api-remote-access/src/index.ts:183–298`、`dsh-api-gateway/src/access.ts:40–80`、`src/index.ts:770–835` |
 | 客户端：`dsh-client-ui-conversation`、`dsh-client-ui-chat`、`dsh-client-ui-session-status`、`dsh-client-ui-slots` | `uiConversation.events.register`、`conversation.chat.node`、`conversation.input.dock`、`useSessionStatus`、`useSessionRetainInfo`、`useInput`、`conversation.cancel()`、`openTurn` | `dsh/docs/subsystems/conversation.zh.md:56–268`、`dsh-client-ui-slots/src/client/index.ts:279–286`、`dsh-client-ui-conversation/src/client/contract/slots.ts:305–309,409–415`、`src/client/service.ts:553–577`、`src/client/conversation/assembly.ts:45–51`、`dsh-client-ui-session/src/client/index.ts:58–82` |
 | `@deepseek-ai/dsh-system-prompt` | `section`、`getSectionOrder`、准入与退休通知；目标继续用 `context`、`refreshContext` 与 `system-prompt/assemble` 的组稿顺序 | `src/index.ts:65–101,550,595–604,655–683,762–805`、`src/admission.ts` |
-| `@deepseek-ai/dsh-agent-preset-registry` | `composedPreset/presetForSession/list/select`、`agent-preset/selected` | `src/index.ts:115–117,219–231,360,404–422`；包在四版均存在，`exports` 相同 |
+| `@deepseek-ai/dsh-agent-preset-registry` | `composedPreset/presetForSession/list/select`、`agent-preset/selected` | `src/index.ts:115–117,219–231,360,404–422`；包在 rc.1 至 rc.5 均存在，`exports` 相同 |
 | `@deepseek-ai/dsh-settings`、`@deepseek-ai/cosmokit`（Volatile） | `settings` 节点单次 volatile 与 `Volatile.get()` 快照、`configure(presentation, owner: Fiber)`、`writable`、`describe()`、`settings/document-updated`；原生 `mutate` 的 `unset` 会复制继承值，本包按 2.2 处理 | `dsh-settings/src/index.ts:86–104,266–277,304–426`；`cosmokit/src/volatile.ts:9–86`；`schemastery/src/index.ts:488–529` |
-| `@deepseek-ai/dsh-app-boot`、`@deepseek-ai/cordis-plugin-include`、`@deepseek-ai/dsh-config-editor` | `app-boot/config-reload`、`loadProfileDirectory`、`readProfilePatches`、`applyEntryPatches`、`configuration()`、`edit(entry, change)`；分层来源、互斥、预检、重载和失败恢复。直接导入时按 1.4 核实依赖；配套 `cordis-plugin-include` 在 rc.1、rc.2 为 1.2.0，rc.3、rc.4 为 1.2.1 | `dsh-app-boot/src/index.ts:404–427`、`dsh-config-editor/src/index.ts:64–141,215–280,342–381` |
+| `@deepseek-ai/dsh-app-boot`、`@deepseek-ai/cordis-plugin-include`、`@deepseek-ai/dsh-config-editor` | `app-boot/config-reload`、`loadProfileDirectory`、`readProfilePatches`、`applyEntryPatches`、`configuration()`、`edit(entry, change)`；分层来源、互斥、预检、重载和失败恢复。直接导入时按 1.4 核实依赖；配套 `cordis-plugin-include` 在 rc.1、rc.2 为 1.2.0，rc.3、rc.4、rc.5 为 1.2.1 | `dsh-app-boot/src/index.ts:404–427`、`dsh-config-editor/src/index.ts:64–141,215–280,342–381` |
 | `@deepseek-ai/dsh-cmdline`、`dsh-plugin-manager` | `appReady.onReady` 触发设置同步（2.3）；`plugin-manager/changed` 通知页面刷新（13.1）。本包不再监听 `plugin-manager/operation` 刷新工具供应 | `dsh-cmdline/src/index.ts:44–63`、`dsh-plugin-manager/src/index.ts:1026–1031,1348–1368` |
 | `@deepseek-ai/cordis-plugin-loader`、`cordis`、`schemastery` | 保存预检与实际加载的区分；`internal/status`、`internal/service`、`internal/config`、`rawConfig`、`effectiveConfig`、`loader/volatile-update` 及无事件时的核对（2.2、2.3） | `cordis-plugin-loader/src/config/entry.ts:155–211`、`cordis/src/fiber.ts:670–701`、`cordis/src/events.ts:178–181,299–324`、`schemastery/src/index.ts:515–554,668–707,812–835` |
 | `@deepseek-ai/dsh-sandbox-policy`、`dsh-user-approval`、`dsh-shell`、`dsh-shell-env`、`dsh-working-directory` | `resolve/approveEscalation/collect/resolve/ensure` | `dsh-tool-pwsh/src/index.ts` 的用法 |
@@ -1392,7 +1392,7 @@ section.ats-ask-panel[data-open]
 | `client.js` | `FIELDS`/`FIELD_GROUPS`/`SCHEMA_DEFAULTS`/`FIELD_DEFAULTS`/`FIELD_MAX`/`FIELD_MIN`/`CHAIN_PAIRS` 按 13.1 调整；`boundedNumberSpec` 的 `format`/`parse` 与 `draftNumber` 改为秒；`normalizeGuidanceTools`→`normalizeTokenGuidance`、`guidanceToolsProblem` 改为新形状、`ENABLED_PATH`→`MODE_PATH`；`GuidanceToolsBlock`→`TokenGuidanceBlock`（自绘 `role="radiogroup"`）；`P.SettingsForm` 外壳→`SettingsShell` + `makeSaveBar`，`makeSaveBlock` 并入保存条，新增 `.ats-save-bar` 样式；`fieldAccess` 新预设模式回退（SET-01）；保存条贴底与只读判定（SET-02）；`composeHint` 数值去复读；预设对齐/刷新、Token 分段胶囊与全选/清空；`askDraftValid`、`AskItem` 自定义开关、`AskPanel` 跳过并提交/逐题补答/干净收起（13.2.11）；`AsyncToolsMessageNodeView` 按 `source.entries` 成对渲染与混合结果卡按 `uiLang`（13.4）；两语词典按需求 5.7.4–5.7.8、5.7.13 更新（含 `ask.skipAndSubmit`/`ask.skipThis`/`ask.answerThis`、`ask.record.*`、彩蛋引号、「您」→「你」） | `guidance-controls`、`settings-save`、`ask-client`、`ask-record-ui`、13.5 实测 |
 | `lib/ask-operations.js` | `toggle` 增加 `batch.sessionId === sessionId` 归属校验，跨会话拒绝回执不带题干/期限/剩余时长（ASK-02） | `ask-server` 跨会话用例 |
 | `lib/ask-notices.js` | `initial()` 为 `ask-status` 消息增加结构化 `source.records`（每题题干/选项/状态/已选/自定义/同名标记；`content[0].text`、`entries`、`questions`、`text` 模型侧内容不变），供 ASK-03 按 `uiLang` 渲染；补答/提醒正文与时序不变 | `ask-server`、`ask-notice-view` |
-| `test/cases.json` | 用例增删改名后 `npm run test:record` 重录（16.1 第 4 条） | 四版与离线报告 |
+| `test/cases.json` | 用例增删改名后 `npm run test:record` 重录（16.1 第 4 条） | 五个目标宿主与离线报告 |
 | `docs/user-reference*.md`、`README*.md`、`CHANGELOG.md`、`docs/issues.md` | 由验收主代理维护，清单见 16.5 | — |
 
 ### 15.6 文案表同步与稳定取词（COPY-01）
@@ -1403,15 +1403,15 @@ section.ats-ask-panel[data-open]
 
 ## 16. 验证设计
 
-### 16.1 离线、四个宿主与真实安装
+### 16.1 离线、五个宿主与真实安装
 
 `tools/_host-resolve.mjs` 区分明确指定的宿主与整套缺席两种环境。`test/_host-gate.mjs` 按环境核对宿主用例的登记，不靠异常消息决定跳过。宿主包缺损、混用不同版本或模块初始化失败不能转成离线成功。
 
 1. **共同前提。** 固定源码提交、包清单、安装工具及版本、实际 Node 可执行文件和版本（`^24.22.3 || >=26.13.1`），核对直接依赖、精确准入集合和可选 peer 声明。有锁文件按锁安装并核对摘要；无锁时记录本次实际解析版本和依赖树，不称已锁定。先运行 `npm run check`、`npm run check:encoding` 及不需要宿主的清单校验。离线也不能让缺少宿主掩盖声明错误。
 2. **纯离线。** 在干净目录只安装声明的直接依赖及其依赖，不挂宿主解析钩子，排除上级目录、全局安装和环境注入的 DSH 包。不设置 `DSAT_HOST_MODULES`、`DSAT_HOST_VERSION`、`NODE_PATH` 或 `NODE_OPTIONS`。`npm run test:offline` 和 `npm run check:offline` 通过 `_offline.mjs` 核对模块查找路径、宿主专用包（含可选 peer `schemastery`）的缺席及直接依赖 `zod` 能否加载。纯数据校验、分段与预算计算、无需宿主的客户端状态、键盘操作及文案条件必须真跑。把纯逻辑与宿主导入分离，不能因同文件还有宿主测试就整文件跳过。确实依赖真实服务、预设基线或宿主包的用例先登记，再按需动态导入。只有事先分类的这些用例可跳过，每项带明确的缺席理由。`check:offline` 分别调用兼容检查和预设校验脚本，要求二者各退出 2 且给出指定缺席诊断；外层 `check:offline` 本身须退出 0。
-3. **分别指定四个版本。** 每次用新进程设置 `DSAT_HOST_VERSION` 为完整 RC 版本（`0.3.0-rc.4`、`0.3.0-rc.3`、`0.3.0-rc.2`、`0.3.0-rc.1`）、`DSAT_HOST_MODULES` 为对应安装的 `node_modules` 目录。`npm test` 通过 `_host-hooks.mjs` 注册解析钩子，不回退查找其他宿主。读取实际 `@deepseek-ai/dsh` 的名称与版本和安装根，预期参数不能覆盖实测值。对照声明、导入和测试夹具枚举实际用到的包，核实 ESM、`createRequire`、动态导入、测试专用包和预设读取最终解析到的真实文件与所属版本。包含 `dsh-web-app` 的 `standard/cordis` 基线、解析它们的 `js-yaml`、编辑器及其 `yaml`。按该安装的依赖解析关系识别符号链接和包管理器存储，不只比较路径前缀。记录宿主安装清单、可用锁定信息、基线和受限适配入口摘要。错版、混树、指定目录无效、单包或内部依赖缺失、模块执行失败均失败，不转离线。每版 `npm run check:host-compat`、`npm run check:preset`、`npm test` 全部退出 0，所有用例实际运行，无跳过、取消或待办。
-4. **按用例身份核对。** `tools/test-reporter.mjs` 按测试文件、完整层级和用例名登记身份，另计 `[host:文件名]` 分类。只有离线环境中的宿主用例可以按 `_test-policy.mjs` 指定的理由跳过。缺项、重复、空文件、错误跳过、待办或运行失败均不能通过。每份文件的排序结果与 `test/cases.json` 中的 SHA-256 对照；同名用例内部行为是否改变仍须查断言。`npm run test:record` 是更新清单的写入入口，不是普通验证步骤；仅在核实用例变化后使用，须有指定宿主、完整成功的汇总、无跳过且退出码为 0。变更后用同一清单核对四版和离线报告。界面用例另按 13.5 实测。
-5. **实际安装。** 测试解析钩子不代表部署来源。四版用同一包，分别核对包内版本、安装来源与摘要、实际激活包和宿主依赖。用独立 HOME、随机回环端口和专用浏览器检查安装、升级、重启、停用与恢复；核对工具调用及最终结果，不能以源码、替身或静态样式代替。
+3. **分别指定五个版本。** 每次用新进程设置 `DSAT_HOST_VERSION` 为完整 RC 版本（`0.3.0-rc.5`、`0.3.0-rc.4`、`0.3.0-rc.3`、`0.3.0-rc.2`、`0.3.0-rc.1`）、`DSAT_HOST_MODULES` 为对应安装的 `node_modules` 目录。`npm test` 通过 `_host-hooks.mjs` 注册解析钩子，不回退查找其他宿主。读取实际 `@deepseek-ai/dsh` 的名称与版本和安装根，预期参数不能覆盖实测值。对照声明、导入和测试夹具枚举实际用到的包，核实 ESM、`createRequire`、动态导入、测试专用包和预设读取最终解析到的真实文件与所属版本。包含 `dsh-web-app` 的 `standard/cordis` 基线、解析它们的 `js-yaml`、编辑器及其 `yaml`。按该安装的依赖解析关系识别符号链接和包管理器存储，不只比较路径前缀。记录宿主安装清单、可用锁定信息、基线和受限适配入口摘要。错版、混树、指定目录无效、单包或内部依赖缺失、模块执行失败均失败，不转离线。每版 `npm run check:host-compat`、`npm run check:preset`、`npm test` 全部退出 0，所有用例实际运行，无跳过、取消或待办。
+4. **按用例身份核对。** `tools/test-reporter.mjs` 按测试文件、完整层级和用例名登记身份，另计 `[host:文件名]` 分类。只有离线环境中的宿主用例可以按 `_test-policy.mjs` 指定的理由跳过。缺项、重复、空文件、错误跳过、待办或运行失败均不能通过。每份文件的排序结果与 `test/cases.json` 中的 SHA-256 对照；同名用例内部行为是否改变仍须查断言。`npm run test:record` 是更新清单的写入入口，不是普通验证步骤；仅在核实用例变化后使用，须有指定宿主、完整成功的汇总、无跳过且退出码为 0。变更后用同一清单核对五个目标宿主和离线报告。界面用例另按 13.5 实测。
+5. **实际安装。** 测试解析钩子不代表部署来源。五个目标宿主用同一包，分别核对包内版本、安装来源与摘要、实际激活包和宿主依赖。用独立 HOME、随机回环端口和专用浏览器检查安装、升级、重启、停用与恢复；核对工具调用及最终结果，不能以源码、替身或静态样式代替。
 
 **本轮返修的最小真实验证点（未触碰命令执行、沙箱与进程管理层）。** 新候选仍需在四版 Windows DSH `0.3.0-rc.1`–`0.3.0-rc.4` 上实际安装并核对包内版本、安装来源、摘要与实际加载插件身份（7.3、16.1 第 5 条），不能复用旧候选的安装结论；本轮受影响项逐项验证：① 设置页：浅/深色与 390px 窄屏，真实插件详情页滚动容器下保存条在设置区中段、滚过设置区进入宿主后续分组及页面最底部均贴齐可见滚动视口底（条底=视口底 0 像素漏字，390px 下按钮仍在视口内可点，用实际滚动容器 `padding-bottom` 与滚动位置截图/坐标核对）、滚到底不遮设置最后一项与宿主末尾信息、槽位随条出现/移除且宿主重渲染/离开详情后清理、无 DOM 测试环境走内联回退；只读页无修改无真实错误不出现保存条、只读页有草稿时保存按钮仍禁用（真机不可达时用 `hostWritable=false` 组件测试覆盖并在 16.3 记录缺口）；新勾选预设后立即设 Token 模式并一次保存生效；「全选／清空」一次批量编辑只触发一次预览、保存后生效；未修改合法数值框不显示复读行、`pollIntervalMs` 仍显示换算行；适用预设左对齐与刷新按钮样式。② 待答面板（**同样覆盖浅/深色与 390px 窄屏**）：多题等待窗口末题前题有效时显示「跳过并提交」并整批提交、前题漏填时显示「跳过」且只跳回漏填题；超时后逐题补答或跳过，未处理完保留可补答入口；多选勾选空白自定义时禁用提交，单选和多选可取消自定义并保留文字，清空自动取消；纯文本题无开关，非空白即可作答，两类输入框聚焦均无双层描边；宽屏与 390px 下顶栏「收起提问面板」靠右对齐；同一次混合结果只显示一张卡，按界面语言显示每题状态、无英文 `Skipped by the user` 框与内部术语、整批完成后面板干净收起（最终批次无成功确认行）。③ 完成卡：多作业合并卡每项名称/编号/状态行紧贴各自正文上方、同一作业多段只一条状态行、不重复编号，模型实际输入仍为 `agentLang` 原文；延后/读取失败卡同样成对显示。④ 真实模型冒烟：用选定测试模型完成一次多题提问（含跳过/超时补答）与一次双作业后台命令合并完成卡，核对下一轮实际模型输入、会话记录与页面显示一致。若本轮未改命令执行、沙箱与进程管理层，可直接复用上一轮 Linux 虚拟机、Docker 与无根 Podman 的命令/停止/等待/授权结论，不重跑 16 套 Linux/容器矩阵。
 
@@ -1460,7 +1460,7 @@ section.ats-ask-panel[data-open]
 | V-CONF-2 | 来源、保存与清除 | 按 2.5、13.1 核实同值自定义、原层键删除、分散保存提示与单项撤销、复制结果和修复后生效 | 用继承值填回；误删另一层；把预览或回退值当成有效开关；只验拒绝 |
 | V-CONF-3 | 原子保存与目录 | 两个浏览器冲突时后保存者恢复并保留草稿；目录读取失败仍显示已保存项和未保存的勾选，能查看、取消选择或撤销草稿；目录恢复后逐项核对 | 默认值冒充生效值、失败显示为空列表或丢失草稿 |
 | V-LIFE-1 | 安装与依赖复用 | 开启 `autoInstallPeers` 的 profile 无重复宿主树、无脚本授权 | 靠删除声明消除提示 |
-| V-LIFE-2 | 四版加载 | rc.4、rc.3、rc.2、rc.1 各一轮完整核对 | 用一个版本的证据代替另一版本；按 RC 编号反推配套包版本 |
+| V-LIFE-2 | 五个目标宿主加载 | rc.5、rc.4、rc.3、rc.2、rc.1 各一轮完整核对 | 用一个版本的证据代替另一版本；按 RC 编号反推配套包版本 |
 | V-LIFE-3 | 热更 | 监听不重复注册、作业不被误杀；`tool-jobs` 行热更触发 `tools/change` 后限制与段遮蔽仍正确 | 生产者行替换杀后台任务；重入使限制重复施加或半数解除 |
 | V-LIFE-4 | 整包停启与目标继续 | 只打开标准或自建直调会话也能在重新启用后按当前开关继续原目标；多个预设并存时不依赖打开顺序 | 停用时新请求仍能写入；需重存或先开随包预设；停用期间改为关，重新启用仍按开处理 |
 | V-SF-1 | 静默失败 | 三类样本的实际提示 | 把空输出判定为失败 |
@@ -1478,11 +1478,11 @@ section.ats-ask-panel[data-open]
 | 7. 无关兼容记录 | 保留其他包的版本豁免记录，停启整包，核对记录和原会话的目标操作。 |
 | 8、9. 两会话并存 | 用 `dsh-async-create` 和 `dsh-async` 各建一个会话，两次测试交换创建顺序。停用 `dsh-async-create` 声明后停启整包，核对已有 `dsh-async` 会话的请求、另一声明的停用状态、方案补丁和会话退出后的预设修订数。 |
 
-**实装另验。** 上述用例使用脚本化模型传输和内存会话，未驱动自动续轮，也不开启方案文件监听。按 16.1 在四版保留真实文件监听，用正常入口完成需求 8.5 的三项任务。分别只用 `standard`、自建直调预设和多会话组合停启整包，核对停用期间及恢复后的首个请求。保留 profile 与 HOME 两处原配置更新插件、重启同一实例，再从设置页和文件分别改值。核对两份文件、页面反馈、实际模型输入、原目标写入和后续轮次。连续停启、更新失败恢复及卸载另查监听释放，不从预设修订数推断。
+**实装另验。** 上述用例使用脚本化模型传输和内存会话，未驱动自动续轮，也不开启方案文件监听。按 16.1 在每个目标宿主保留真实文件监听，用正常入口完成需求 8.5 的三项任务。分别只用 `standard`、自建直调预设和多会话组合停启整包，核对停用期间及恢复后的首个请求。保留 profile 与 HOME 两处原配置更新插件、重启同一实例，再从设置页和文件分别改值。核对两份文件、页面反馈、实际模型输入、原目标写入和后续轮次。连续停启、更新失败恢复及卸载另查监听释放，不从预设修订数推断。
 
 **提问面板与暂停的核对项。** 以下各项逐项核实：
 
-- V-ASK-P1：四个 RC 的 `remoteAccess` 对 `pause`/`resume` 端点的默认判定与 `extend` 相同。
+- V-ASK-P1：五个目标宿主的 `remoteAccess` 对 `pause`/`resume` 端点的默认判定与 `extend` 相同。
 - V-ASK-V1：`--dsw-specific-input-major`、`--dsw-elevation-panel`、`--dsw-radius-xl/md/lg/xs`、`--dsw-alias-bg-module-platform`、`--dsw-specific-sidebar-nav-item-active-accent`、`--dsw-alias-button-info-fill`、`--dsw-alias-label-primary-foreground`、`--dsw-alias-label-caption` 在 rc.1–rc.4 主题中存在。
 - V-ASK-P2：限时程序（PTC）内提问暂停不延长外层程序时限，程序先结束时批次取消且不可恢复。
 - V-ASK-P3：多页面同时暂停/恢复同一批，各自回执正确、期限只平移一次。
@@ -1494,7 +1494,7 @@ section.ats-ask-panel[data-open]
 ### 16.3 证据的边界
 
 - 源码审读不证明运行行为。宿主相关机制用对应版本的进程内测试或实际安装核实；需要真实操作和最终结果时不能只用替身。
-- 复用运行证据须核对运行代码、宿主接口及相关配置条件（需求 7.3.2）。局部成功不外推为四个版本整体通过，未取得的正向结果仍须验证。
+- 复用运行证据须核对运行代码、宿主接口及相关配置条件（需求 7.3.2）。局部成功不外推为五个目标宿主整体通过，未取得的正向结果仍须验证。
 - Linux、真实读屏与输入法、精确取消窗口等缺口按需求 7.3.2 如实保留。
 - **作业与设置。** 多项作业自然合成一张完成卡时的画面和实际模型输入尚未成对核实。逐项配对、同一作业多段合并由组件测试覆盖。只读设置页已核对无修改和存在配置错误两种情况；编辑中途转为只读只做了组件检查。
 - **环境与设备。** Windows 早期 RC 未完整核对浏览器问答和后台任务；Linux 问答通过服务接口核对，Docker 设置页保存结果未确认。Debian 非容器环境的命令验证遇到模型请求失败。窄屏、触屏和组合输入使用浏览器模拟，未覆盖物理触屏、系统输入法和读屏器。多用户权限、实际网络中回执中断及取消与结果返回重叠的精确时序仍需分别核实。
@@ -1522,7 +1522,7 @@ section.ats-ask-panel[data-open]
 
 **本轮边界（不纳入必交）。** 不改命令执行、沙箱与 Linux 进程管理层；不改 `docs/requirements.md` 与面向用户的公开文档（`README.md`、`README.en.md`、`CHANGELOG.md`、`docs/user-reference*.md`、`docs/issues.md`，后者由验收主代理维护）；不恢复已删除功能、不扩大 §9.1 排除范围；SET-04（手改损坏 YAML 且全局关/全开时定位隐藏预设行）仅在「转到第一个错误」可顺手切到自定义视图且不增加状态机时作为可选；L-15（混语完成卡附注提示词随界面语言）仅在按现有字段轻量映射且不大改服务端协议时作为可选；两项均不阻断发版。
 
-客户端新用例（保存条、秒输入、完成卡片、Token 块、提问面板）用 `react-dom/server` 或现有 `settings-save`、`ask-client` 夹具做结构断言；真实浏览器核对按 13.5。提问面板的真机盲测（独立盲测者，桌面与 390px、深浅主题）按 13.5 逐项操作并核对实际状态：提交后下一轮模型输入含答案；跳过后收到状态消息；暂停后超过原期限仍能作答并送达；恢复后倒计时从剩余时间继续；普通全答不补卡，混合结果只显示一张结果卡，补答按题另列；顶栏显示后台任务与子智能体数量而输入框上方没有第二条状态条。改写后 `npm run test:record` 重录 `test/cases.json`，核对只有预期文件变化，再按 16.1 在四版与离线各跑一遍。
+客户端新用例（保存条、秒输入、完成卡片、Token 块、提问面板）用 `react-dom/server` 或现有 `settings-save`、`ask-client` 夹具做结构断言；真实浏览器核对按 13.5。提问面板的真机盲测（独立盲测者，桌面与 390px、深浅主题）按 13.5 逐项操作并核对实际状态：提交后下一轮模型输入含答案；跳过后收到状态消息；暂停后超过原期限仍能作答并送达；恢复后倒计时从剩余时间继续；普通全答不补卡，混合结果只显示一张结果卡，补答按题另列；顶栏显示后台任务与子智能体数量而输入框上方没有第二条状态条。改写后 `npm run test:record` 重录 `test/cases.json`，核对只有预期文件变化，再按 16.1 在五个目标宿主与离线各跑一遍。
 
 ### 16.5 公开文档核对
 
@@ -1538,7 +1538,7 @@ section.ats-ask-panel[data-open]
 
 ### 17.2 宿主限制与待解决事项
 
-- **同文件多条记录。** 公开保存方法不能指定记录。2.2 的适配限定了编辑器版本、实现和可修改的记录。别名、共享锚点、会改变未编辑项的清除或无法确定原位的操作可能被拒绝。四版实际安装后分别核对保存、回滚、草稿撤销及重启；不把手工编辑当作正常入口。
+- **同文件多条记录。** 公开保存方法不能指定记录。2.2 的适配限定了编辑器版本、实现和可修改的记录。别名、共享锚点、会改变未编辑项的清除或无法确定原位的操作可能被拒绝。每个目标宿主实际安装后分别核对保存、回滚、草稿撤销及重启；不把手工编辑当作正常入口。
 - **文件与运行值可能暂时不同。** 宿主若在通知插件前读取文件失败，插件不会仅因文件变化而切换开关。应区分尚未采用的文件内容与本行同步时发现的损坏或读取失败（2.3）。目标写入和同一步重试另有 L-2、L-5 的限制。
 - **必要回执及恢复。** 7.3–7.4 说明超长不可截编号、不可延后回执总量、上限 1 的双单位字符及单挂缺少显式恢复入口的冲突。长答若只剩转存预览，当前会话与重开后的读取限制见 13.2。这些均非已批准的范围例外。
 
@@ -1605,7 +1605,7 @@ section.ats-ask-panel[data-open]
 15. `workflowEngine` 只在 delegation 隔离组内可取得。
 16. 子代理经 `composeFrom` 加入父预设的同一修订，绑定名单对子代理同样成立。
 17. 预设行不带 `disabled` 护栏（loader `refresh()` 服务就绪前求值会静默跳过）。
-18. 四版基线逐字节相同（已核摘要）：standard 的 `tool-plugin-manager` 带 `disabled: !!js "!ctx.get('profileContext')"`、`tool-plugin-market` 带 `disabled: true`；cordis 的两者都带 `disabled: !!js "!ctx.get('profileContext')"`。两预设逐字保留这些条件（本包不关闭这些工具，设置页不显示其供应状态）。基线 `tool-subagent-control` 带 `interrupt: false`，本包两预设改为 `true`（1.2）。
+18. rc.1 至 rc.5 基线逐字节相同（已核摘要）：standard 的 `tool-plugin-manager` 带 `disabled: !!js "!ctx.get('profileContext')"`、`tool-plugin-market` 带 `disabled: true`；cordis 的两者都带 `disabled: !!js "!ctx.get('profileContext')"`。两预设逐字保留这些条件（本包不关闭这些工具，设置页不显示其供应状态）。基线 `tool-subagent-control` 带 `interrupt: false`，本包两预设改为 `true`（1.2）。
 19. `plugins.bundle.config` 的 owner props 只有 `{view}`（`PluginManagerPage.tsx:898`），表单控制器须经 `configForms.get(宿主行 id)` 取（`dsh-timeline/src/client/index.ts:44,99`）。
 20. `conversation.input.dock` 是输入框上方的列表槽（`slots.ts:305–309`），是提问面板唯一位置。`conversation.composer` 获选时以 `overlay: true` 隐藏但不卸载原输入区（`ConversationContent.tsx:190–203`）。审批结束后随输入框恢复，见 13.2、17.2 L-8。
 21. `registerPendingInteraction` 按会话取一个最高 precedence 者，同值时后注册的域胜出（`dsh-client-ui-session/src/client/index.ts:468–488`）；本包 -1、审批 0、普通提问 1、计划评审 2。会话列表以 `kind` 选择状态（13.2）。
@@ -1619,5 +1619,5 @@ section.ats-ask-panel[data-open]
 29. 编码前置属宿主行为：`ENCODING_PREAMBLE` 由 `dsh-pwsh-local` 的 `argv()` 拼接，`dsh-pwsh-sandbox` 的 `confine()` 沿用（`:194–196`），宿主原生 `tool-pwsh` 同样带这段报错。只读会话的子进程处于受限语言模式，正常写权限会话未出现。过滤签名已用 rc.2 只读会话的真实 stderr 样本核对：样本为 5.1 默认视图、CRLF、UTF-8、1221 字节，原始样本 SHA-256 `de2513922f6f9548208bdce42b81fea4396fd6c956d0b1661a390affe78dba17`，其记录边界、位置行、折行与命令自身错误见 `test/fixtures/clm-preamble-51.txt`（仓库要求 LF，用例再转回 CRLF）。PowerShell 7 简洁视图（`test/fixtures/clm-preamble-7c.txt`）仍按推断形态构造，真实样本尚缺。签名与真实样本不符时只登记差异、不做过滤，行为与不加过滤时一致；命令自身的 stderr 原样保留。
 30. 子代理并发上限 `maxActiveSubagents` 默认 8，整棵子代理树共用（`dsh-subagent/src/manager.ts:894`）。`capacityOf` 只读，不能预约；随包预设的引擎并发数独立于用户调整的宿主上限。计数依据见 9.3。
 31. 预设声明行依赖宿主行提供的 `asyncToolsHost` 服务（两条声明行 `inject: [asyncToolsHost]`，`applyHost` 最前面 `ctx.provide`，值为 `async-tools-host`）。宿主行关闭或启动失败时两份预设为 pending、注册表解除已注册声明；关闭期间用这两份预设创建的旧会话打不开（`agent-preset/not-found`），重新打开宿主行即恢复。自建预设若整份复制随包预设即带该行并跟随开关，删去该行则不受影响（1.2、1.4）。
-32. rc.3/4 `native-tool-registry` 的 `allow` 配置使根成为按名过滤 `get/getAll` 的普通对象（`src/index.ts:14–44`，rc.3、rc.4 相同）：省略全开、`[]` 全关；随包只有 `chat` 配置 `[web_search, web_fetch]`。`registrations`、PTC `bindings` 的注册来源和 10.1 的临时比较根不经该过滤，只能核对身份；可见性以 Agent 实际根下的 `tools.get/getAll` 与 `toolStep.declares` 为准（1.2、10.1）。
+32. rc.3 至 rc.5 `native-tool-registry` 的 `allow` 配置使根成为按名过滤 `get/getAll` 的普通对象（`src/index.ts:14–44`，rc.3、rc.4、rc.5 相同）：省略全开、`[]` 全关；随包只有 `chat` 配置 `[web_search, web_fetch]`。`registrations`、PTC `bindings` 的注册来源和 10.1 的临时比较根不经该过滤，只能核对身份；可见性以 Agent 实际根下的 `tools.get/getAll` 与 `toolStep.declares` 为准（1.2、10.1）。
 33. rc.3/4 `userQuestions.ask({timeoutMs})` 由宿主计时并以 `timeout: { id }` 派发（`dsh-user-questions/src/index.ts:414–438`）；Computer Use 首次介绍告知是宿主发出的单题 ACK，可带该期限（`dsh-cua/src/application-access.ts:224–269`）。两者在 `shouldTakeover` 交回 `next()`，不建批次、不调用 `holdTimeout`（11.1）；rc.1、rc.2 没有这两条路径。

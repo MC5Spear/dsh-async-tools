@@ -202,7 +202,7 @@ test('the selected native root and Agent restrictions must both admit the real r
     ['reader restricted', {}, [reader], false, false],
     ['continuation restricted', {}, [name], true, false],
   ]
-  if (['0.3.0-rc.3', '0.3.0-rc.4'].includes(getDshRuntimeVersion())) {
+  if (['0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5'].includes(getDshRuntimeVersion())) {
     const file = join(process.env.DSAT_HOST_MODULES, '@deepseek-ai/dsh-web-app/presets/chat.patch.yml')
     const chat = loadOverlayPatches('dsh', file).flatMap(p => p.insert ?? []).find(row => row.config?.id === 'chat')
     const config = chat.config.plugins.find(row => row.name === '@deepseek-ai/dsh-tool-registry-native').config

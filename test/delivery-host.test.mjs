@@ -146,7 +146,7 @@ test('adoption of the delivery combination follows the visible definitions; lift
   await check(false, 'WAIT_RESTRICTED', false)
   await restoreWait()
   await check(true, 'WAIT_RESTORED')
-  if (['0.3.0-rc.3', '0.3.0-rc.4'].includes(getDshRuntimeVersion())) {
+  if (['0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5'].includes(getDshRuntimeVersion())) {
     const native = await import('@deepseek-ai/dsh-tool-registry-native')
     const allow = ['job_output', 'wait_agent', 'async_wait']
     const narrower = await agent.ctx.plugin(native, { allow })
