@@ -42,10 +42,30 @@
 .aat-numbers .aat-field { grid-row: span 3; }
 .aat-field .aat-label { align-self: end; font-weight: 500; }
 .aat-field p { margin: 0; }
-.aat-error { color: var(--dsw-alias-label-error); }
+.aat-error { color: var(--dsw-alias-state-error-primary); }
 .aat-field select {
-  color: inherit; background: var(--dsw-alias-bg-layer-1); border-radius: var(--dsw-radius-md);
-  border: 1px solid var(--dsw-alias-border-l4); height: 34px; font: inherit; font-size: 13px; padding: 0 9px;
+  appearance: none;
+  color: inherit;
+  background-color: var(--dsw-alias-bg-layer-1);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2381858C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 12px;
+  border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-border-l4);
+  height: 34px;
+  font: inherit;
+  font-size: 13px;
+  padding: 0 30px 0 9px;
+  cursor: pointer;
+}
+.aat-field select:focus {
+  outline: none;
+  border-color: var(--dsw-alias-state-business-primary);
+}
+.aat-field select:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .aat-settings button.aat-info {
   flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px;
