@@ -8,29 +8,35 @@ Run long commands and subagents in the background so your DSH agent can keep wor
 
 | Plugin version | DSH versions accepted by the installer | Node.js |
 | --- | --- | --- |
-| `0.2.15-alpha.1+dsh.0.3.0` | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4` | Node 24 from `24.22.3`, or `26.13.1` and later |
+| `0.2.15-alpha.2+dsh.0.3.0` | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, `0.3.0-rc.5` | Node 24 from `24.22.3`, or `26.13.1` and later |
 
-**Check your presets and DSH permissions before updating.** Tools you disabled through this plugin may become available again. Finish active tasks, [save important results and drafts, and back up your settings](<docs/user-reference.en.md#update-the-plugin-on-this-line>).
+Update the plugin before moving to DSH `0.3.0-rc.5`. If you’re staying on `rc.1` through `rc.4`, you can keep using `0.2.15-alpha.1`. [See what was tested on each platform](<docs/user-reference.en.md#usage-limits-and-saving-results>).
+
+Before updating, finish active tasks, [save important results and drafts, and back up your settings](<docs/user-reference.en.md#update-the-plugin-on-this-line>). **If you’re upgrading from a version older than `0.2.15-alpha.1`, also check your presets and DSH permissions.** Tools you disabled through this plugin may become available again.
 
 ## Install and enable
 
-Install the latest public alpha directly from GitHub (to pin a specific commit, see [Install, pin a source, and check the version](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>)):
+Install the current pre-release tag from GitHub (for future alpha updates, switch to the newer tag to update in place while keeping your settings, avoiding the “already installed” error from reusing a branch name; to pin a specific commit, see [Install, pin a source, and check the version](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>)):
 
 - **Interface:** Open **Plugins** → **Add plugin**, paste the address below into **Package name or address**, click **Install**, then **Enable now**.
 
 ```text
-github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+github:MC5Spear/dsh-async-tools#v0.2.15-alpha.2
 ```
 
 - **CLI** (using the `web` profile as an example):
 
 ```powershell
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#v0.2.15-alpha.2
 ```
 
-To install a local `.tgz` archive instead (or build one from the source root with `npm pack --ignore-scripts`), enter its absolute path in **Package name or address**, or run:
+To follow the latest commit on the alpha branch for a first-time install (use a new tag or commit ID for later updates), or to install a local `.tgz` archive (build one from source with `npm pack --ignore-scripts`):
 
 ```powershell
+# Follow the alpha branch (for a first-time install)
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+
+# Install a local .tgz archive (or paste its absolute path in the interface)
 dsh plugin --profile web add --ignore-scripts --save-exact "<absolute path to the archive>"
 ```
 

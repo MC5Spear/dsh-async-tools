@@ -8,29 +8,35 @@
 
 | 插件版本 | 允许安装的 DSH 版本 | Node.js 要求 |
 | --- | --- | --- |
-| `0.2.15-alpha.1+dsh.0.3.0` | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4` | Node 24 从 `24.22.3` 起，或 `26.13.1` 及以上 |
+| `0.2.15-alpha.2+dsh.0.3.0` | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5` | Node 24 从 `24.22.3` 起，或 `26.13.1` 及以上 |
 
-**从旧版更新前，请检查预设和 DSH 权限。** 以前在本插件里关闭的工具可能重新可用。请先结束活动任务，[保存重要结果和草稿，并备份设置](<docs/user-reference.md#更新本线的插件包>)。
+升级到 DSH `0.3.0-rc.5` 前，请先更新插件。`0.2.15-alpha.1` 只支持 `rc.1` 至 `rc.4`，继续用这四个版本的用户无需为此更新。[查看各平台的验证范围](<docs/user-reference.md#使用限制与结果保存>)
+
+更新前请结束活动任务，[保存重要结果和草稿，并备份设置](<docs/user-reference.md#更新本线的插件包>)。**从 `0.2.15-alpha.1` 之前的版本更新时，还要检查预设和 DSH 权限。** 以前在本插件里关闭的工具可能重新可用。
 
 ## 安装与启用
 
-推荐直接从 GitHub 安装最新的公开 alpha 版（如需固定到具体提交，见[安装、固定来源与版本核对](<docs/user-reference.md#安装固定来源与版本核对>)）：
+推荐使用当前版本的预发布标签从 GitHub 安装（后续 alpha 小版本升级时换成新标签号即可原地更新并保留设置，不会像复用分支名那样被 DSH 提示「已安装」；如需固定到具体提交，见[安装、固定来源与版本核对](<docs/user-reference.md#安装固定来源与版本核对>)）：
 
 - **界面**：打开「插件」→「添加插件」，在「包名或地址」中填入下方地址，点「安装」后点「立即启用」。
 
 ```text
-github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+github:MC5Spear/dsh-async-tools#v0.2.15-alpha.2
 ```
 
 - **命令行**（以 `web` 配置方案为例）：
 
 ```powershell
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#v0.2.15-alpha.2
 ```
 
-如果使用本地 `.tgz` 安装包（或在源码根目录运行 `npm pack --ignore-scripts` 自行打包），同样可以在「包名或地址」中填入 `.tgz` 的绝对路径，或运行：
+如需首次安装直接跟踪 alpha 分支最新提交（后续更新请改用新版本号标签或提交号），或使用本地 `.tgz` 安装包（在源码根目录运行 `npm pack --ignore-scripts` 自行打包）：
 
 ```powershell
+# 跟踪 alpha 分支（首次安装可用）
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
+
+# 使用本地 .tgz 安装包（也可直接在界面填入 .tgz 的绝对路径）
 dsh plugin --profile web add --ignore-scripts --save-exact "<安装包绝对路径>"
 ```
 

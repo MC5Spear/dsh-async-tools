@@ -2,7 +2,7 @@
 
 [中文](<user-reference.md>) · [English home](<../README.en.md>)
 
-This guide covers `0.2.15-alpha.1+dsh.0.3.0`. Before updating, [check your presets and tool permissions and back up your settings](<#update-the-plugin-on-this-line>). Settings from DSH 0.2.x are not migrated.
+This guide covers `0.2.15-alpha.2+dsh.0.3.0`. Before updating, [check your presets and tool permissions and back up your settings](<#update-the-plugin-on-this-line>). Settings from DSH 0.2.x are not migrated.
 
 Jump to a topic:
 
@@ -16,8 +16,8 @@ Jump to a topic:
 
 | Item | Requirement |
 | --- | --- |
-| Plugin version | `0.2.15-alpha.1+dsh.0.3.0` (alpha trial) |
-| DSH versions allowed to load the plugin | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4` (same archive; later RCs and final `0.3.0` are not included) |
+| Plugin version | `0.2.15-alpha.2+dsh.0.3.0` (alpha trial, pre-release tag `v0.2.15-alpha.2`) |
+| DSH versions allowed to load the plugin | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, `0.3.0-rc.5` (same archive; later RCs and final `0.3.0` are not included) |
 | Node.js | `^24.22.3 \|\| >=26.13.1` (Node 25 is not supported) |
 
 ### Prerequisites for reusing host dependencies
@@ -28,9 +28,16 @@ The plugin reuses dependencies already shipped with DSH (such as `@deepseek-ai/s
 
 ### Usage limits and saving results
 
-A few boundaries to keep in mind before relying on this alpha:
+**Tested for this update: DSH `0.3.0-rc.5` on Windows.** After installing `0.2.15-alpha.2` in an isolated instance, we checked the plugin and its settings in Chrome and selected each preset. When a live model ran a long command, **Background tasks** still showed it running after the initial wait ended. Once it finished, `async_wait` returned the same output shown on the page.
 
-- **Platform coverage:** Stopped-instance updates and settings retention from `0.2.14-alpha.2` were verified across all four RCs on Windows, a Debian 13 VM, Docker, and rootless Podman, with live-model question checks on `rc.4` (plus background command checks on Windows and both container engines). The updated web UI and IME composition guard were tested primarily in Chrome on Windows, while Linux question checks ran through the service interface; saving settings in Docker, background commands on the non-container Debian VM, macOS, and remote execution remain unverified.
+**Results for `rc.1` through `rc.4` and Linux come from `0.2.15-alpha.1`. We did not repeat those tests for this update.**
+
+- On all four RCs, settings survived an update from `0.2.14-alpha.2` with DSH stopped on Windows, a Debian 13 VM, Docker, and rootless Podman.
+- On `rc.4`, we tested questions with a live model in all four environments and background commands on Windows and both container engines. We tested the web interface mainly in Chrome on Windows, simulating IME composition in the browser. Linux question tests used the service API.
+- Saving settings through the web interface in Docker and running background commands directly on the Debian VM remain unverified. We have not tested macOS or remote execution.
+
+**Answering questions and saving results:**
+
 - **Async questions:** On the last question, **Skip & submit** sends your earlier choices too. Use the arrows to review them first. See [Answer, navigate and skip](<#answer-navigate-and-skip>).
 - **Save important results early:** For truncated output, [continue reading the missing part](<#shortened-output-or-deferred-entries-continue-reading>). A [recovery copy](<#a-tool-result-may-not-have-arrived-request-a-recovery-copy>) may be available only when delivery is uncertain, for up to 30 minutes. Don’t rely on it after restarting, uninstalling or clearing a session.
 - **Continue reading instead of rerunning:** If a background command finished with truncated output, a pending-result notice, or a read error, follow up with the original `job_id` or check the session transcript. Don’t infer output from the job name, and avoid rerunning commands with side effects.
@@ -38,13 +45,17 @@ A few boundaries to keep in mind before relying on this alpha:
 
 ### Install, pin a source, and check the version
 
-You can install the published alpha directly from the GitHub source below or use a local `.tgz` archive (open **Plugins** → **Add plugin**, paste the GitHub address or absolute `.tgz` path into **Package name or address**, click **Install**, then **Enable now**). To build an archive from source, run `npm pack --ignore-scripts` at the repository root. See [Install and enable](<../README.en.md#install-and-enable>) for CLI examples. After installation, follow the documentation for the version shown at the top of the plugin details.
+Install the current pre-release tag from GitHub (switching to a newer tag updates in place while keeping your settings), or use the alpha branch or a local `.tgz` archive (open **Plugins** → **Add plugin**, paste the GitHub address or absolute `.tgz` path into **Package name or address**, click **Install**, then **Enable now**). To build an archive from source, run `npm pack --ignore-scripts` at the repository root. See [Install and enable](<../README.en.md#install-and-enable>) for CLI examples. After installation, follow the documentation for the version shown at the top of the plugin details.
 
-- **Latest alpha:**
+- **Current pre-release tag (recommended for in-place updates):**
+  ```text
+  github:MC5Spear/dsh-async-tools#v0.2.15-alpha.2
+  ```
+- **Follow the alpha branch (for a first-time install):**
   ```text
   github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
   ```
-- **Pin `0.2.14-alpha.2`:**
+- **Pin the older `0.2.14-alpha.2` build (`rc.1` through `rc.4` only):**
   ```text
   github:MC5Spear/dsh-async-tools#381e6d8126fa00643754cdd13de265dc4d5ae2f5
   ```
@@ -52,10 +63,13 @@ You can install the published alpha directly from the GitHub source below or use
 Or install from the CLI (using the `web` profile as an example):
 
 ```powershell
-# Latest alpha
+# Current pre-release tag (recommended)
+dsh plugin --profile web add github:MC5Spear/dsh-async-tools#v0.2.15-alpha.2
+
+# Follow the alpha branch (for a first-time install)
 dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
 
-# Pin 0.2.14-alpha.2
+# For rc.1 through rc.4 only: pin the older 0.2.14-alpha.2 build
 dsh plugin --profile web add github:MC5Spear/dsh-async-tools#381e6d8126fa00643754cdd13de265dc4d5ae2f5
 ```
 
@@ -63,11 +77,15 @@ To pin a different build, copy its 40-character commit ID from the [branch commi
 
 ### Update the plugin on this line
 
-**Review tools you turned off before updating.** The plugin no longer hides scheduling, workflow, plugin management, marketplace or Cordis tools based on per-preset `tools` entries. Check your preset and DSH permissions first if you need to restrict access. Saved guidance choices carry over; see [Token optimization for lightweight models](<#token-optimization-for-lightweight-models>).
+**Update the plugin to `0.2.15-alpha.2` before moving to DSH `0.3.0-rc.5`.** If you’re already on `rc.5`, install or keep `0.2.15-alpha.2`. Plugin `0.2.15-alpha.1` supports only `rc.1` through `rc.4`.
 
-**Before either type of update**, finish active tasks, save important results and drafts, note the installed version and source, and keep the old archive or pinned commit. Back up any `cordis.patch.yml` files in the current profile and shared DSH user configuration. To roll back, reinstall the old build in the same profile and restore the matching settings without overwriting later changes for other profiles. Check whether the old tool restrictions apply again.
+**If you’re updating from a version older than `0.2.15-alpha.1`, review tools you turned off.** Since `0.2.15-alpha.1`, the plugin no longer hides scheduling, workflow, plugin management, marketplace or Cordis tools based on per-preset `tools` entries. Check your preset and DSH permissions first if you need to restrict access. Saved guidance choices carry over; see [Token optimization for lightweight models](<#token-optimization-for-lightweight-models>).
 
-- **GitHub installs** do not auto-update with the branch. If DSH says the plugin is already installed, [uninstall the old build](<#8-disable-recover-and-report-problems>), then install the new one.
+**Before either type of update**, finish active tasks, save important results and drafts, note the installed version and source, and keep the old archive or pinned commit. Back up any `cordis.patch.yml` files in the current profile and shared DSH user configuration.
+
+**Only roll back if the older plugin supports your current DSH version.** Reinstall that build in the same profile and restore the matching settings without overwriting later changes for other profiles. Check whether the old tool restrictions apply again.
+
+- **GitHub installs** do not auto-update with the branch, and reusing the same branch address (`#adapt/dsh-0.3.0-alpha`) makes DSH report the plugin as already installed. To update in place while keeping your settings, replace the part after `#` with the newer pre-release tag (such as `#v0.2.15-alpha.2`) or a newer commit ID and install it again. To keep using the branch address instead, [uninstall the old build](<#8-disable-recover-and-report-problems>) first, then install again.
 - **Local `.tgz` archives:** Stop the DSH instance you’re updating, then run the command below with the same `DSH_HOME` and profile. Replace `web` with your profile name if different. If upgrading from `0.2.13-alpha.3`, update the plugin on `rc.1`/`rc.2` before upgrading DSH.
 
   ```powershell
@@ -336,7 +354,7 @@ Check each model’s `verdict` (`allowed`, `notAllowed`, or `unconfirmed`). The 
 
 ### 3.6 async_goal
 
-Optional tool controlled by [goal continuation](<#resume-a-paused-goal>) for direct top-level agent calls only (not subagents or PTC). If a preset on `0.3.0-rc.3`/`rc.4` uses `allow` to restrict direct tools, include both `get_goal` and `async_goal`.
+Optional tool controlled by [goal continuation](<#resume-a-paused-goal>) for direct top-level agent calls only (not subagents or PTC). If a preset on `0.3.0-rc.3` through `0.3.0-rc.5` uses `allow` to restrict direct tools, include both `get_goal` and `async_goal`.
 
 | Argument | Type | Required / default | Notes |
 | --- | --- | --- | --- |
@@ -434,7 +452,7 @@ See [child defaults and selectable presets](<#child-defaults-and-selectable-pres
 
 DSH handles questions by default. To use the async panel, select the presets you use under **Async tool settings → Presets**. Under **Pending questions**, turn on **Enable async questions** and save. The main agent’s questions appear above the message box in the original session.
 
-DSH still handles subagent questions, plan reviews, approvals, Computer Use first-use notices (`0.3.0-rc.3`/`rc.4`), and requests from other plugins that set their own deadlines.
+DSH still handles subagent questions, plan reviews, approvals, Computer Use first-use notices (`0.3.0-rc.3` through `0.3.0-rc.5`), and requests from other plugins that set their own deadlines.
 
 - Click **Questions** above the message box to expand the panel and **Collapse question panel** to hide it. Collapsing neither pauses the timer nor submits answers.
 - You can keep typing and queueing messages for the next turn without submitting answers or extending the timer.
@@ -533,7 +551,7 @@ Copy the packaged [complete async preset](<../presets/dsh-async.patch.yml>) so a
 For direct-call presets that already include job management, subagent controls, and required services:
 
 1. **Job notifications:** Explicitly set `config.inlineOutputBytes: 0` on `@deepseek-ai/dsh-tool-jobs` so DSH doesn’t consume one-time output when preparing notices (not needed if mounting only `async_list_subagent_models`).
-2. **Tool allowlist (`rc.3`/`rc.4`):** If `@deepseek-ai/dsh-tool-registry-native` defines `config.allow`, include the five async tools and needed management tools.
+2. **Tool allowlist (`rc.3`–`rc.5`):** If `@deepseek-ai/dsh-tool-registry-native` defines `config.allow`, include the five async tools and needed management tools.
 3. **Merge tool rows:** Copy complete `async_run`, `async_wait`, `async_agent`, and `async_list_subagent_models` rows (`name`, `inject`, `config`) into `config.plugins`; place `async_workflow` inside the `delegation` group supplying `workflowEngine`.
 4. Save, reload, verify the five tools work and `job_output`/`wait_agent` are hidden, then check the preset under **Presets**.
 
