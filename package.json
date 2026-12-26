@@ -19,7 +19,10 @@
     "lib", "presets", "locale", "client.js", "cordis.patch.yml",
     "README.md", "README.en.md", "docs/issues.md", "LICENSE", "THIRD_PARTY_NOTICES.md"
   ],
-  "engines": { "node": "^24.22.3 || >=26.13.1" },
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": ">=0.4.0-alpha.2 <0.5.0"
+  },
   "scripts": {
     "build": "node scripts/build-client.mjs",
     "check": "node scripts/check.mjs",
@@ -56,6 +59,17 @@
     "@deepseek-ai/dsh-shell": ">=0.4.0-alpha.2 <0.5.0",
     "@deepseek-ai/dsh-sandbox": ">=0.4.0-alpha.2 <0.5.0",
     "@deepseek-ai/dsh-typert-protocol": ">=0.4.0-alpha.2 <0.5.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": { "optional": true },
+    "@deepseek-ai/schemastery": { "optional": true },
+    "@deepseek-ai/dsh": { "optional": true },
+    "@deepseek-ai/dsh-llm": { "optional": true },
+    "@deepseek-ai/dsh-session-store": { "optional": true },
+    "@deepseek-ai/dsh-tools": { "optional": true },
+    "@deepseek-ai/dsh-shell": { "optional": true },
+    "@deepseek-ai/dsh-sandbox": { "optional": true },
+    "@deepseek-ai/dsh-typert-protocol": { "optional": true }
   },
   "devDependencies": {
     "esbuild": "^0.27.3"

@@ -76,7 +76,7 @@
   "settings.common": "常用功能",
   "settings.askTakeover": "异步提问",
   "settings.askTakeoverHint": "问题显示在输入框上方，你仍可发消息。超时后 Agent 会继续工作，未答的问题可以逐题补答。",
-  "settings.offHint": "所有预设默认使用同步提问。也可以在聊天输入框下方点「异步提问」，只为当前会话开启。首次等待 {seconds} 秒。",
+  "settings.offHint": "所有预设默认使用同步提问。也可以在聊天输入框下方点「异步提问」，只为当前会话开启。初始等待 {seconds} 秒。",
   "settings.off": "关闭",
   "settings.all": "全部预设",
   "settings.askByPreset": "按预设开启",
