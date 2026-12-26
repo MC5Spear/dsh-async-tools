@@ -81,6 +81,7 @@ test('native job notices yield to one busy-session result, including custom pres
     assert.ok(source.durationMs >= 0)
     const { body, exitCode } = parseExitStatus(content[0].text)
     assert.equal(exitCode, 2)
+    assert.match(body, /^Run the tests \[[^\]]+\] \(failed, exit code 2\)\n/)
     assert.match(body, /output\n\[stderr\]\nfailure\ndone/)
     assert.equal(body.match(/Run the tests/g).length, 1)
     assert.doesNotMatch(body, /hidden|job_output/)
@@ -133,7 +134,7 @@ test('head and tail fit the limit, with complete output in the real host spill s
   const job = await ctx.jobs.wait(id, 1000, agent.id)
   const summary = await readResult(ctx, job, config)
   assert.ok(summary.length <= config.maxResultChars)
-  assert.match(summary, /^first-line.*\n…\n.*last-line\n/)
+  assert.match(summary, /^first-line[\s\S]*\n… \[truncated \d+ of \d+ chars\] …\n[\s\S]*last-line\n/)
   assert.match(summary, /\[exit code: 0\]$/)
   const path = summary.match(/spillPath: (.+)\n/)[1]
   assert.equal(await readFile(path, 'utf8'), text)

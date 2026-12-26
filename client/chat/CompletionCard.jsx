@@ -21,11 +21,14 @@ export function installCompletionCard(ctx) {
         {answer && <span>{answer}</span>}
       </div>
     }
-    const { label, status, durationMs, output } = data
+    const { label, status, exitCode, durationMs, output } = data
+    const statusText = status === 'failed' && Number.isInteger(exitCode) && exitCode !== 0
+      ? t('chat.failedExit', { code: exitCode })
+      : t('chat.' + status)
     return <details className="dsat-result" data-status={status}>
       <summary>
         <strong title={label}>{label || t('chat.job')}</strong>
-        <span>{t('chat.' + status)}{Number.isFinite(durationMs) && <> · {Math.round(durationMs / 100) / 10}s</>}</span>
+        <span>{statusText}{Number.isFinite(durationMs) && <> · {Math.round(durationMs / 100) / 10}s</>}</span>
         <span>{t('chat.output')}</span>
       </summary>
       <pre>{output || t('chat.empty')}</pre>

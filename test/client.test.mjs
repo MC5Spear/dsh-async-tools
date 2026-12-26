@@ -50,7 +50,9 @@ test('the card keeps output and position without repeating the job name or ID', 
 test('nonzero exit codes mark unsuccessful commands, preserving explicit stops', () => {
   for (const [status, expected] of [['completed', 'failed'], ['killed', 'killed']]) {
     const data = { ...event.data, source: { ...source, status, exitCode: 1 } }
-    assert.equal(completion.start(null, { event: { ...event, data } }).status, expected)
+    const state = completion.start(null, { event: { ...event, data } })
+    assert.equal(state.status, expected)
+    assert.equal(state.exitCode, 1)
   }
 })
 

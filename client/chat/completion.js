@@ -16,6 +16,7 @@ export const completion = {
     const status = source.status === 'completed' && source.exitCode ? 'failed' : source.status
     return {
       seq: event.seq, label: source.label, status, durationMs: source.durationMs,
+      ...(source.exitCode !== undefined && { exitCode: source.exitCode }),
       output: text.slice(text.indexOf('\n') + 1),
     }
   },

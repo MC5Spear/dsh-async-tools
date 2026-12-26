@@ -58,15 +58,15 @@ async function setup(t) {
     const id = ctx.jobs.start({
       owner: agent.id, kind: 'async-command', label: 'Sample command', attached,
       run(handle) {
-        handle.append(result)
+        if (result) handle.append(result)
         return { done, cancel: () => resolve({ status: 'killed' }) }
       },
     })
-    return { id, finish: () => resolve({ status: 'completed', exitCode: 0 }) }
+    return { id, finish: (exitCode = 0) => resolve({ status: 'completed', exitCode }) }
   }
   const wait = (wait_ms, targets, signal = new AbortController().signal) =>
     tool.execute({ wait_ms, ...targets && { targets } }, { agent, callId: 'wait', signal })
-  return { ctx, agent, wait, child, job }
+  return { ctx, agent, config, tool, wait, child, job }
 }
 
 const byJob = id => ({ kind: 'job', id })
@@ -104,20 +104,40 @@ test('empty waits return immediately, omit attached jobs and enforce target boun
   await assert.rejects(wait(1, [{ kind: 'other', id: 'job' }]))
 })
 
-test('real registry delivers a ready result once and leaves a running job untouched on wait_ms=0', async t => {
+test('real registry delivers a ready result once and peeks running jobs without consuming them', async t => {
   const { agent, wait, job } = await setup(t)
   const running = job('still-running')
+  const silent = job('')
   const ready = job('first-result')
   ready.finish()
   await tick()
   assert.equal(agent.inbox.nextStep.length, 1)
   const result = await wait(0)
   assert.match(result, /first-result/)
-  assert.ok(result.includes(running.id))
-  assert.doesNotMatch(result, /still-running/)
+  assert.match(result, new RegExp(`${running.id} \\[running, \\d+s, \\d+ B output\\]\\nlatest output: still-running`))
+  assert.match(result, new RegExp(`${silent.id} \\[running, \\d+s, no output yet\\]`))
   assert.equal(agent.inbox.nextStep.length, 0)
   assert.doesNotMatch(await wait(0), /first-result/)
-  assert.match(await wait(0, [byJob(ready.id)]), /completed/)
+  assert.match(await wait(0, [byJob(ready.id)]), /completed, exit code 0/)
+  running.finish()
+  await tick()
+  assert.equal(agent.inbox.nextStep.length, 1)
+  assert.match(agent.inbox.nextStep[0].content[0].text, /still-running/)
+})
+
+test('nonzero exit codes report failure on line one and wait titles show targets and budget', async t => {
+  const { config, tool, wait, job } = await setup(t)
+  const failing = job('boom')
+  const pending = wait(5000, [byJob(failing.id)])
+  await tick()
+  failing.finish(1)
+  const text = await pending
+  assert.match(text, new RegExp(`^${failing.id} \\[failed, exit code 1\\]\\nboom\\n\\[exit code: 1\\]$`))
+  assert.equal(tool.presentCall({ wait_ms: 60000, targets: [byAgent('previs-reviewer')] }).title,
+    'Wait for work · previs-reviewer · 60s')
+  config.uiLang = 'zh'
+  assert.equal(tool.presentCall({ wait_ms: 0, targets: [byAgent('a'), byAgent('b'), byAgent('c')] }).title,
+    '等待任务 · a, b +1 · 立即检查')
 })
 
 test('first completion releases a mixed wait and only that job is claimed', { timeout: 2000 }, async t => {
