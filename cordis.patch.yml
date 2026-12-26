@@ -1,8 +1,9 @@
-# Host row for dsh-async-tools: settings, preset bindings, async-question takeover,
-# tool guidance/restrictions, goal continuation and background result delivery.
 - insert:
     - id: async-tools-host
       name: dsh-async-tools
       inject:
         - agentPresets
         - settings
+        - systemPrompt
+        - goals
+        - userQuestions

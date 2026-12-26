@@ -8,66 +8,15 @@ concurrency:
 jobs:
   verify:
     runs-on: windows-latest
-    # One runner per entry: offline and each admitted host version run the
-    # full suite in their own processes, never sharing a module tree.
-    strategy:
-      fail-fast: false
-      matrix:
-        dsh: ['offline', '0.3.0-rc.5', '0.3.0-rc.4', '0.3.0-rc.3', '0.3.0-rc.2', '0.3.0-rc.1']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.22.3'
-      - name: Record environment and check source
-        shell: pwsh
-        run: |
-          git rev-parse HEAD
-          if ($LASTEXITCODE) { throw 'missing source revision' }
-          node -p 'process.execPath + " " + process.version'
-          if ($LASTEXITCODE) { throw 'node failed' }
-          npm --version
-          if ($LASTEXITCODE) { throw 'npm failed' }
-          "DSH_HOME=$env:RUNNER_TEMP/dsat-home" >> $env:GITHUB_ENV
-          "DSAT_TEST_ROOT=$env:RUNNER_TEMP/dsat-tests" >> $env:GITHUB_ENV
-          New-Item -ItemType Directory "$env:RUNNER_TEMP/dsat-home"
-          npm run check
-          if ($LASTEXITCODE) { throw 'syntax check failed' }
-          npm run check:encoding
-      - name: Install declared dependencies without peers
-        if: matrix.dsh == 'offline'
-        shell: pwsh
-        run: |
-          if (Test-Path package-lock.json) {
-            Get-FileHash package-lock.json
-            npm ci --ignore-scripts --legacy-peer-deps
-          } else {
-            npm install --ignore-scripts --legacy-peer-deps
-          }
-          if ($LASTEXITCODE) { throw 'dependency install failed' }
-          npm ls --all
-      - name: Check offline manifest and both absence diagnostics
-        if: matrix.dsh == 'offline'
-        run: npm run check:offline
-      - name: Run offline cases and check approved skips
-        if: matrix.dsh == 'offline'
-        run: npm run test:offline
-      - name: Install the selected release separately
-        if: matrix.dsh != 'offline'
-        shell: pwsh
-        run: |
-          $version = '${{ matrix.dsh }}'
-          $root = "$env:RUNNER_TEMP/dsat-host"
-          New-Item -ItemType Directory $root
-          npm install --prefix $root --ignore-scripts "@deepseek-ai/dsh@$version"
-          if ($LASTEXITCODE) { throw 'host install failed' }
-          "DSAT_HOST_MODULES=$root/node_modules" >> $env:GITHUB_ENV
-          "DSAT_HOST_VERSION=$version" >> $env:GITHUB_ENV
-          Get-FileHash "$root/package-lock.json"
-          npm ls --prefix $root --depth=0
-      - if: matrix.dsh != 'offline'
-        run: npm run check:host-compat
-      - if: matrix.dsh != 'offline'
-        run: npm run check:preset
-      - if: matrix.dsh != 'offline'
-        run: npm test
+          node-version: '24.24.0'
+      - name: Install build tools and the target host
+        run: npm.cmd install --ignore-scripts --legacy-peer-deps --no-save "@deepseek-ai/dsh@0.4.0-alpha.2"
+      - run: npm.cmd run build
+      - run: npm.cmd run check
+      - run: npm.cmd run check:preset
+      - run: npm.cmd test
+      - run: npm.cmd pack --ignore-scripts --dry-run

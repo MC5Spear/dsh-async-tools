@@ -1,13 +1,12 @@
-# Agent preset dsh-async-create: dsh-async-tools built-in preset based on the shipped cordis baseline.
 - insert:
     - id: preset-dsh-async-create
       name: '@deepseek-ai/dsh-agent-preset'
-      inject: [asyncToolsHost]
+      inject: [asyncTools]
       config:
         id: dsh-async-create
+        name: 异步创造模式
+        description: 开发 DSH 插件和预设时，可在后台运行构建和测试。
         order: 5
-        name: "异步创造模式"
-        description: "适合开发 DSH 插件和预设，支持在后台运行任务。"
         plugins:
           # The dsh-doc skill owns plugin implementation and authorization guidance.
           - id: persona
@@ -16,6 +15,8 @@
               prefix: >-
                 You are a coding agent powered by the {{model}} model.
                 You help the user customize DeepSeek Harness itself.
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -38,6 +39,16 @@
             name: '@deepseek-ai/dsh-tool-jobs'
             config:
               inlineOutputBytes: 0
+          - id: tool-async-run
+            name: dsh-async-tools
+            inject: [asyncTools]
+            config:
+              toolName: async_run
+          - id: tool-async-wait
+            name: dsh-async-tools
+            inject: [asyncTools]
+            config:
+              toolName: async_wait
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
           - id: command-goal
@@ -82,63 +93,22 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
-          - id: delegation
-            name: cordis:group
-            group: true
-            isolate:
-              workflowEngine: true
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
             config:
-              - id: tool-subagent-control
-                name: '@deepseek-ai/dsh-tool-subagent-control'
-                config:
-                  interrupt: true
-              - id: tool-subagent
-                name: '@deepseek-ai/dsh-tool-subagent'
-                disabled: true
-                config:
-                  provider: spawn
-                  toolName: subagent
-                  modelSelection: true
-                  modelDiscovery: true
-              - id: tool-subagent-fork
-                name: '@deepseek-ai/dsh-tool-subagent'
-                disabled: true
-                config:
-                  provider: fork
-                  toolName: subagent_fork
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-                  maxConcurrentAgents: 8
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
-                disabled: true
-              - id: async_workflow
-                name: dsh-async-tools
-                inject: [tools, jobs, workflowEngine, agentPresets]
-                config:
-                  toolName: async_workflow
-          - id: async_run
-            name: dsh-async-tools
-            inject: [tools, jobs, shell, shellEnv, workingDirectory]
+              interrupt: true
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
             config:
-              toolName: async_run
-          - id: async_wait
-            name: dsh-async-tools
-            inject: [tools, jobs, agents, subagents, agentPresets]
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              modelDiscovery: true
+          - id: tool-subagent-fork
+            name: '@deepseek-ai/dsh-tool-subagent'
             config:
-              toolName: async_wait
-          - id: async_agent
-            name: dsh-async-tools
-            inject: [tools, subagents, agents, agentPresets]
-            config:
-              toolName: async_agent
-          - id: async_list_subagent_models
-            name: dsh-async-tools
-            inject: [tools, agentPresets]
-            config:
-              toolName: async_list_subagent_models
+              provider: fork
+              toolName: subagent_fork
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
           - id: tool-todo

@@ -1,79 +1,64 @@
 # dsh-async-tools
 
-[English](<README.en.md>) · [用户参考](<docs/user-reference.md>) · [已知问题](<docs/issues.md>)
+[English](README.en.md) · [常见问题与限制](docs/issues.md)
 
-[![CI](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml/badge.svg?branch=adapt%2Fdsh-0.3.0-alpha)](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml?query=branch%3Aadapt%2Fdsh-0.3.0-alpha)
+长时间构建、测试或训练时，Agent 可以先做别的事。命令完成后，输出和退出状态会回到原会话。开启异步提问后，等候时间一到，Agent 就能先做其他工作。你可以稍后再逐题补答。
 
-异步工具让 DSH 的 Agent 在后台运行长命令和子代理。任务运行时，Agent 可以先处理其他工作，你也可以随时插话。任务完成后，结果会自动送回原会话。
+## 安装并试用
 
-| 插件版本 | 允许安装的 DSH 版本 | Node.js 要求 |
-| --- | --- | --- |
-| `0.2.15-alpha.2+dsh.0.3.0` | `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5` | Node 24 从 `24.22.3` 起，或 `26.13.1` 及以上 |
+插件 `0.4.0-alpha.1+dsh.0.4.0` 要求 DSH `>=0.4.0-alpha.2 <0.5.0`，使用 Node.js `^24.22.3 || >=26.13.1`。DSH 0.3.0 请继续使用对应的旧版插件。换到 0.4.0 前，先处理运行中的任务，保存重要结果和草稿。新版本不迁移旧设置。
 
-升级到 DSH `0.3.0-rc.5` 前，请先更新插件。`0.2.15-alpha.1` 只支持 `rc.1` 至 `rc.4`，继续用这四个版本的用户无需为此更新。[查看各平台的验证范围](<docs/user-reference.md#使用限制与结果保存>)
+1. 准备好本版的 `.tgz` 安装包。以下命令用于 DSH Web，请把引号内的内容换成安装包的绝对路径。
 
-更新前请结束活动任务，[保存重要结果和草稿，并备份设置](<docs/user-reference.md#更新本线的插件包>)。**从 `0.2.15-alpha.1` 之前的版本更新时，还要检查预设和 DSH 权限。** 以前在本插件里关闭的工具可能重新可用。
+   ```sh
+   dsh plugin --profile web add --ignore-scripts --save-exact "<安装包绝对路径>"
+   ```
 
-## 安装与启用
+2. 启动 DSH Web，在「插件」里打开 `dsh-async-tools`，核对版本和启用状态。进入「设置」即可修改默认值，有改动时点底部的「保存」或「放弃」。
+3. 新建会话，日常编程选「异步模式」（`dsh-async`），开发 DSH 插件或预设选「异步创造模式」（`dsh-async-create`）。可以试试下面的请求。
 
-推荐使用当前版本的预发布标签从 GitHub 安装（后续 alpha 小版本升级时换成新标签号即可原地更新并保留设置，不会像复用分支名那样被 DSH 提示「已安装」；如需固定到具体提交，见[安装、固定来源与版本核对](<docs/user-reference.md#安装固定来源与版本核对>)）：
+   > 在后台运行项目的完整测试，只等 5 秒。测试还没结束的话，先读一下贡献指南，等结果回来再总结失败项。
 
-- **界面**：打开「插件」→「添加插件」，在「包名或地址」中填入下方地址，点「安装」后点「立即启用」。
+## 查看和停止任务
 
-```text
-github:MC5Spear/dsh-async-tools#v0.2.15-alpha.2
-```
+`async_run` 默认先等 20 秒。命令在这段时间内结束，结果直接显示在终端卡片里。超过等待时间、你插话或取消当前回合时，仍在运行的命令会转到顶栏的后台任务列表。**结束等待后，命令仍会运行。** 要终止命令，在后台任务列表点停止，或让 Agent 调用 `job_kill`。销毁会话也会终止它的作业。
 
-- **命令行**（以 `web` 配置方案为例）：
+结果太长时，会话显示开头、结尾和完整输出文件的路径。可以让 Agent 直接读取该文件，避免重复运行命令。需要长期保存的日志，请让命令另存到项目目录。
 
-```powershell
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#v0.2.15-alpha.2
-```
+两个预设都保留 DSH 自带的子代理和模型选择功能。自建预设可参照 `presets/dsh-async.patch.yml`，为每个需要的工具添加一条 `dsh-async-tools` 配置，将 `toolName` 设为 `async_run` 或 `async_wait`，无需在设置里再选一次。添加 `async_wait` 后，它会取代 `job_output` 和 `wait_agent`。
 
-如需首次安装直接跟踪 alpha 分支最新提交（后续更新请改用新版本号标签或提交号），或使用本地 `.tgz` 安装包（在源码根目录运行 `npm pack --ignore-scripts` 自行打包）：
-
-```powershell
-# 跟踪 alpha 分支（首次安装可用）
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
-
-# 使用本地 .tgz 安装包（也可直接在界面填入 .tgz 的绝对路径）
-dsh plugin --profile web add --ignore-scripts --save-exact "<安装包绝对路径>"
-```
-
-安装后在插件详情页顶端核对完整版本号，确认「异步工具」已启用且能看到「异步工具设置」。如果 DSH 弹出安装脚本授权提示，请先查看[安装脚本授权排查](<docs/user-reference.md#安装脚本授权排查>)。
-
-## 快速上手
-
-新建会话，选择**异步模式**（`dsh-async`）；如果还要开发 DSH 插件或预设，选择**异步创造模式**（`dsh-async-create`）。
-
-例如在 Windows 上可以直接让 Agent 试跑一条后台命令：
-
-> 用 `async_run` 在后台运行 `Start-Sleep -Seconds 30; Write-Output LONG_DONE`，首次等待 20 秒。拿到作业编号后先告诉我，完成后再汇报结果。
-
-在 Linux 上用 Bash 时，把命令换成 `sleep 30 && echo LONG_DONE`。按默认设置，约 20 秒后 Agent 会收到作业编号，约 30 秒后 `LONG_DONE` 会送回原会话。几秒内就能完成的短命令会直接返回结果。
-
-| 工具 | 作用 |
+| 工具 | 用法 |
 | --- | --- |
-| `async_run` | 运行命令，超时未完则转后台并返回作业编号 |
-| `async_wait` | 有界等待作业或子代理，或用 `wait_ms=0` 直接取已就绪结果 |
-| `async_agent` | 启动后台可续谈子代理，立即返回 `agent_id` |
-| `async_workflow` | 用 JavaScript 编排多个并行或分阶段子代理任务 |
-| `async_list_subagent_models` | 查询子代理可用的模型供应商、模型与推理强度 |
+| `async_run` | 必填 `command` 和简短的 `description`。可用 `workdir` 指定相对会话工作目录的路径，用 `yield_ms` 指定首次等待毫秒数。只有申请更高的沙箱权限时，才需提供理由并按 DSH 策略审批。 |
+| `async_wait` | `wait_ms: 0` 立即检查并领取结果。正数表示最多等待多少毫秒。可用 `targets` 指定最多 10 个目标，每项填 `kind`（`job` 或 `agent`）和 `id`（作业编号、子代理名称或会话 ID）。任一目标完成、收到子代理回信或用户插话时返回。没有工作时立即返回。 |
+| `async_goal` | 默认关闭。开启后，顶层 Agent 可以用当前目标的 `expected: { id, revision }` 继续尚有剩余轮次的暂停目标，**包括你手动暂停的目标**。受阻目标不能继续，目标内容和轮次上限不变。 |
 
-在会话的「后台任务」里查看进度。要停止一项作业，先展开它，点停止图标并确认，再核对最终状态。完成卡片会把作业名称、编号和状态放在对应结果上方。看到「作业结果待领取」或正文被截短时，请在原会话告诉 Agent：「按这个作业编号继续读取缺少的部分，不要重新运行。」
+## 随时回答问题
 
-## 常用可选功能
+异步提问默认关闭。在插件设置里可为全部预设或指定预设开启，普通预设也能用。只想修改当前会话时，点输入框下方的「异步提问 · 关」或「异步提问 · 开」。这个选择优先于预设，刷新或重启 DSH 后仍保留。切换只影响新问题，待答和补答中的题目会保留。子代理会话没有此开关。
 
-在「异步工具设置」中修改后，用页面底部的操作条保存或放弃。等待与加时按秒填写，「高级设置」中的子代理状态检查间隔仍用毫秒。
+- 问题显示在输入框上方，可以收起面板，照常发消息。自定义回答用 Shift+Enter 换行。末题点「跳过并提交」会一起提交前面的答案。
+- 一批问题共用倒计时。首次点选或输入只自动加时一次。手动加时或暂停后不再自动加时。点「暂停」会一直等到你恢复计时或结束作答，收起面板不会暂停。
+- 单选后自动翻页，或点「下一题」，都会确认这一题。到期时，Agent 收到已确认的答案并继续工作。尚未确认的文字留在本页补答框里，可逐题补答或跳过。**没有回答不代表同意。** 审批、计划审阅和 DSH 自带计时的请求仍由 DSH 处理。
 
-- **[异步提问](<docs/user-reference.md#开启并找到问题>)**：默认关闭。开启后，所选预设的主 Agent 在输入框上方提问，不打断你写消息。末题点「跳过并提交」会一并发送前面的答案。超时后，每题可以单独补答或跳过。
-- **[目标继续](<docs/user-reference.md#继续已暂停的目标>)**：默认关闭。开启后，原会话再次运行时 Agent 可自动继续「已暂停」的目标（包括你手动暂停的目标），适合无人值守的长任务。
-- **[轻量模型 Token 消耗优化](<docs/user-reference.md#轻量模型-token-消耗优化>)**：为勾选的预设添加精简工作指引，帮助轻量模型减少重复操作；可按预设选择全部或自选条目。默认关闭，强模型不一定受益。
+## 调整默认值
 
-更多用法：[更新插件](<docs/user-reference.md#更新本线的插件包>) · [停用与卸载](<docs/user-reference.md#8-停用恢复与报障>) · [源码与更新日志](<https://github.com/MC5Spear/dsh-async-tools/tree/adapt/dsh-0.3.0-alpha>)
+设置页的时长用秒。命令首次等待和非零的工具等待都限制在 1 秒至单次等待上限之间。
 
-## 项目信息与许可
+| 设置 | 默认值与范围 |
+| --- | --- |
+| 异步提问的初始等待、手动加时、首次作答自动加时 | 均为 180 秒。依次可设为 10–600、10–3600、0–3600 秒。自动加时设为 0 即关闭。开启异步提问后可见。 |
+| 默认首次等待、单次等待上限 | 首次等待 20 秒，可设为 1 秒至单次上限。上限默认 600 秒，可设为 5–3600 秒。 |
+| 单次结果字符上限 | 12,000 个字符，可设为 500–200,000 的整数。 |
+| 轻量模型 Token 消耗优化 | 默认关闭。可为全部预设开启，也可按预设选择全部或部分文字指引。自选时默认不勾选，不会禁用工具。对能力较强的模型，这些指引可能适得其反。参考 [dsh-flash-presets](https://github.com/MC5Spear/dsh-flash-presets)。 |
+| 语言 | 界面默认跟随 DSH，发给 Agent 的提示默认用英语。两者均可切换中英文。 |
 
-本项目是个人维护的第三方 DSH 插件，与 DeepSeek 官方无关。欢迎在 [GitHub Issues](<https://github.com/MC5Spear/dsh-async-tools/issues>) 反馈问题（提交前请先移除令牌、密钥等敏感信息）；暂不接受外部 PR。主要 AI 协作者包括 `gpt-6.1-sol`、`gpt-6.3-astra`、`kimi k3`、`glm-5.3`、`glm-5.4`、`deepseek-v4.1-flash` 和 `Gemini Neon`。
+## 停用与反馈
 
-[MIT 许可](<LICENSE>) · [第三方通知](<THIRD_PARTY_NOTICES.md>) · [文档原则](<docs/documentation-principles.md>)
+先保存重要结果、处理待答问题和后台任务。如果默认预设来自本插件，请先换成 DSH 自带预设。可以在插件页停用，或用 `dsh plugin --profile web remove dsh-async-tools` 卸载。
+
+本项目是独立维护的第三方插件，与 DeepSeek 官方无关。欢迎在 [GitHub Issues](https://github.com/MC5Spear/dsh-async-tools/issues) 反馈问题，请先移除令牌、密钥和私人信息。暂不接受外部 PR。
+
+主要 AI 协作者包括 `gpt-6.1-sol`、`gpt-6.3-astra`、`kimi k3`、`glm-5.3`、`glm-5.4`、`deepseek-v4.1-flash` 和 `Gemini Neon`。
+
+[MIT 许可](LICENSE) · [第三方通知](THIRD_PARTY_NOTICES.md)

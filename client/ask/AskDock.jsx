@@ -1,0 +1,146 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { countdown, hasAnswer, selectOption, toAnswer } from './askStore.js'
+
+function Timer({ deadline, t }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return <span className="dsat-ask-time">{t('ask.remaining', { time: countdown(deadline, now) })}</span>
+}
+
+function duration(seconds, t) {
+  return seconds % 60 === 0 ? t('ask.minutes', { count: seconds / 60 }) : t('ask.seconds', { count: seconds })
+}
+
+function Question({ q, draft, t, edit, next, busy }) {
+  return <div className="dsat-ask-question">
+    {q.header && <div className="dsat-ask-muted">{q.header}</div>}
+    <div className="dsat-ask-prompt">{q.question}</div>
+    {q.detail && <div className="dsat-ask-muted">{q.detail}</div>}
+    {q.options?.map(({ label, description }, i) =>
+      <button type="button" key={i} className="dsat-ask-option" disabled={busy}
+        aria-pressed={draft.selected.includes(label)} onClick={() => edit(selectOption(q, draft, label), true)}>
+        <span className="dsat-ask-number">{i + 1}</span>
+        <span>{label}</span>
+        {description && <span className="dsat-ask-description" title={description}>{description}</span>}
+      </button>)}
+    <textarea rows={Math.min(4, (draft.custom ?? '').split('\n').length)}
+      value={draft.custom ?? ''} disabled={busy} aria-label={t('ask.custom')} placeholder={t('ask.custom')}
+      onChange={event => edit({ selected: q.multiSelect ? draft.selected : [], custom: event.target.value })}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+        event.preventDefault()
+        if (hasAnswer(draft)) next()
+      }} />
+  </div>
+}
+
+function Batch({ batch, receivedAt, store, t }) {
+  const { questions, expired, paused, id } = batch
+  const [page, setPage] = useState(0)
+  const [collapsed, setCollapsed] = useState(false)
+  const [drafts, setDrafts] = useState(() => new Map(batch.answers.map(a => [a.id, a])))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
+  const started = useRef(false)
+  const confirmed = useRef(new Set(batch.answers.map(answer => answer.id)))
+  const last = page === questions.length - 1
+  const current = questions[page]
+  const draftOf = q => drafts.get(q.id) ?? { selected: [] }
+
+  async function send(op, lock = true) {
+    if (lock) setBusy(true)
+    const ok = await store.operate(id, op).catch(() => false)
+    setError(!ok)
+    if (lock) setBusy(false)
+    return ok
+  }
+
+  async function advance(q, draft, skip = false) {
+    const answer = toAnswer(q.id, draft)
+    if (expired) {
+      await send(skip ? { type: 'lateSkip', questionId: q.id } : { type: 'lateAnswer', answer })
+    } else if (last) {
+      const answers = questions.map(item => item === q ? answer : toAnswer(item.id, draftOf(item)))
+      await send({ type: 'submit', answers })
+    } else if (await send(skip ? { type: 'skip', questionId: q.id } : { type: 'answer', answer })) {
+      confirmed.current.add(q.id)
+      setPage(page + 1)
+    }
+  }
+
+  function edit(q, draft, picked) {
+    setDrafts(new Map(drafts).set(q.id, draft))
+    if (expired) return
+    const advanceNow = picked && !q.multiSelect && !last
+    if (advanceNow) {
+      void advance(q, draft)
+      return
+    }
+    // A revised answer becomes a draft again until the user confirms it.
+    if (confirmed.current.delete(q.id)) void send({ type: 'clear', questionId: q.id }, false)
+    if (!started.current && batch.canAutoExtend) {
+      started.current = true
+      void send({ type: 'autoExtend' }, false)
+    }
+  }
+
+  function footer(q) {
+    const draft = draftOf(q)
+    const filled = hasAnswer(draft)
+    const skipAndSubmit = !expired && last && !filled && questions.slice(0, page).some(item => hasAnswer(draftOf(item)))
+    return <div className="dsat-ask-footer">
+      {!expired && <div className="dsat-ask-pager">
+        <button type="button" disabled={busy || page === 0} aria-label={t('ask.previous')} onClick={() => setPage(page - 1)}>‹</button>
+        <span>{page + 1} / {questions.length}</span>
+        <button type="button" disabled={busy || last} aria-label={t('ask.next')} onClick={() => setPage(page + 1)}>›</button>
+      </div>}
+      <button type="button" className="dsat-ask-skip" disabled={busy} onClick={() => {
+        const blank = { selected: [] }
+        if (!expired) setDrafts(new Map(drafts).set(q.id, blank))
+        void advance(q, blank, true)
+      }}>{t(skipAndSubmit ? 'ask.skipSubmit' : 'ask.skip')}</button>
+      <button type="button" className="dsat-ask-primary" disabled={!filled || busy} onClick={() => advance(q, draft)}>
+        {t(expired ? 'ask.lateAnswer' : last ? 'ask.submit' : 'ask.next')}
+      </button>
+    </div>
+  }
+
+  return <section className="dsat-ask-card">
+    <header>
+      {expired ? <strong>{t('ask.expired')}</strong> : <>
+        <strong>{t('ask.pending')}</strong>
+        {paused ? <span className="dsat-ask-time">{t('ask.paused')}</span>
+          : <Timer deadline={receivedAt + batch.remainingMs} t={t} />}
+        {batch.autoExtended && !collapsed && !paused &&
+          <span className="dsat-ask-extra">{t('ask.autoExtended', { duration: duration(batch.autoExtendSec, t) })}</span>}
+      </>}
+      <div className="dsat-ask-actions">
+        {!expired && !collapsed && <>
+          <button type="button" disabled={busy || paused} onClick={() => send({ type: 'extend' })}>+{duration(batch.extendSec, t)}</button>
+          <button type="button" disabled={busy} onClick={() => send({ type: paused ? 'resume' : 'pause' })}>{t(paused ? 'ask.resume' : 'ask.pause')}</button>
+        </>}
+        <button type="button" aria-expanded={!collapsed} title={t(collapsed ? 'ask.expand' : 'ask.collapse')}
+          onClick={() => setCollapsed(!collapsed)}>{collapsed ? t('ask.expand') + ' ▴' : '▾'}{!collapsed && <span className="dsat-ask-more"> {t('ask.collapse')}</span>}</button>
+      </div>
+    </header>
+    {error && <div className="dsat-ask-error" role="alert">{t('ask.failed')}</div>}
+    {!collapsed && <div className="dsat-ask-body" key={expired ? 'late' : current.id}>
+      {(expired ? questions : [current]).map(q => <div key={q.id}>
+        <Question q={q} draft={draftOf(q)} busy={busy} t={t}
+          edit={(draft, picked) => edit(q, draft, picked)} next={() => advance(q, draftOf(q))} />
+        {expired && footer(q)}
+      </div>)}
+    </div>}
+    {!collapsed && !expired && footer(current)}
+  </section>
+}
+
+export function AskDock({ state, store, t }) {
+  if (!state.batches.length) return null
+  return <div className="dsat-ask-dock">
+    {state.batches.map(batch => <Batch key={batch.id} batch={batch} receivedAt={state.receivedAt} store={store} t={t} />)}
+  </div>
+}

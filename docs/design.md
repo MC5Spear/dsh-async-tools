@@ -1,101 +1,88 @@
 # dsh-async-tools 0.4.0 架构设计
 
-本设计对应 [需求规格书](./requirements.md)，面向 DSH `0.4.0` 系列（已核实基线：`0.4.0-alpha.2`），坚持**轻量、模块化、复用宿主标准 API、零历史包袱**。目标整包核心代码控制在 **3,500–5,000 行**以内（较 `0.3.0` 的 25,000+ 行瘦身约 80%）。
+本插件面向 DSH `>=0.4.0-alpha.2 <0.5.0`，以 `0.4.0-alpha.2` 为实现和测试基线。命令由 DSH 作业服务管理。一次等待结束时，作业可以继续运行。提问由宿主进程计时，用户关掉浏览器后，未暂停的问题仍会按时返回。
 
----
+## 1. 装配与配置
 
-## 1. 目录与模块规划
+`lib/index.js` 是 Cordis 入口。安装包声明三份补丁，分别添加宿主行和两个预设行。
 
-告别 9,900 行单文件 `client.js` 与 240 KB `copy-tables.js`，按职责拆分为清晰小模块：
+| 加载位置 | 职责 |
+| --- | --- |
+| `async-tools-host` | `lib/host.js` 安装提问服务、提示、作业结果投递和可选目标工具，提供 `asyncTools.getConfig()`。 |
+| `preset-dsh-async` 与 `preset-dsh-async-create` | 官方预设插件注册各自的工具组合。两行都依赖 `asyncTools`，宿主行停用时 Cordis 同步撤销注册。 |
+| 预设内的 `dsh-async-tools` 行 | `toolName` 选择 `async_run` 或 `async_wait`，每行注册一个工具。内置与自建预设用同一入口。 |
 
-```text
-dsh-async-tools/
-├─ package.json                  # peerDependencies: @deepseek-ai/dsh ">=0.4.0-alpha.2 <0.5.0"
-├─ cordis.patch.yml              # 仅挂载宿主行 async-tools-host
-├─ presets/
-│  ├─ dsh-async.patch.yml        # 基于 0.4.0 standard 基线（保留 subagent & subagent_fork）
-│  └─ dsh-async-create.patch.yml # 基于 0.4.0 cordis 基线
-├─ locale/
-│  ├─ zh.json                    # 精简中文界面与模型文案（仅实际使用键）
-│  └─ en.json                    # 精简英文界面与模型文案
-├─ lib/                          # 后端（目标 ~1,800–2,400 行）
-│  ├─ index.js                   # Cordis 入口：无 toolName 走 host，有 toolName 挂载工具
-│  ├─ config.js                  # 标准 Config schema（11 项）、默认值与轻量校验
-│  ├─ i18n.js                    # 从 locale/*.json 读取并插值，零冗余注释表
-│  ├─ host.js                    # 宿主行装配：设置监听、纪律注入、结果投递、提问接管、goal 工具
-│  ├─ presets.js                 # 读取当前会话预设名与工具自动采用判定（零 boundPresets 绑定）
-│  ├─ guidance.js                # 自动异步纪律（按已挂载 async_run/async_wait 触发）+ 轻量模型三档纯文本指引 + tool:jobs 覆盖 + 隐藏 job_output/wait_agent
-│  ├─ run-tool.js                # async_run（attached+detach、官方 approveEscalation、terminal 卡片）
-│  ├─ wait-tool.js               # async_wait（多目标 job + 官方 subagent/fork、有工作才挂起）
-│  ├─ delivery.js                # 简洁的结果直接交付（头尾截断 + spillPath，无恢复副本账本）
-│  ├─ goal-tool.js               # async_goal（~80 行：实时查开关 + 顶层校验 + expected 比对）
-│  └─ ask/
-│     ├─ registry.js             # Host 有界计时器、暂停/加时、超时转补答队列
-│     └─ service.js              # TypertRemoteService（state / operate / discover）与补答注入
-├─ client/                       # 前端源码（目标 ~1,400–1,800 行，打包为 client.js）
-│  ├─ index.js                   # 客户端入口：注册字典、设置页、提问面板、完成卡片
-│  ├─ settings/
-│  │  ├─ SettingsPage.jsx        # 挂 plugins.bundle.config，复用官方 SettingsForm / Switch / SegmentedControl
-│  │  └─ TokenSection.jsx        # 三档模式与按预设自定义（默认全空 + 全选/清空）
-│  ├─ ask/
-│  │  ├─ askStore.js             # 会话态订阅、草稿保存、本会话开关状态与倒计时同步
-│  │  ├─ AskToggleChip.jsx       # 挂 conversation.input.left，单会话一键切换异步提问
-│  │  ├─ AskDock.jsx             # 挂 conversation.input.dock，紧凑单题翻页 + 暂停/加时 + 收起条
-│  │  └─ LateAnswerList.jsx      # 超时后单题独立补答卡片
-│  └─ chat/
-│     └─ CompletionCard.jsx      # 后台作业完成精简卡片（去复读、弱化技术 ID）
-├─ scripts/
-│  └─ build-client.mjs           # 将 client/ 打包为 DSH 浏览器模块格式 client.js（零巨石手写）
-└─ test/                         # 聚焦核心行为的清晰单测与 0.4.0 宿主集成测试
-```
+`lib/options.js` 定义 11 个设置的默认值、数值范围和 12 条可选指引的标识。`lib/config.js` 用 Schemastery 将这 11 项声明为可热更新字段。`toolName` 只供装配使用。工具执行和提示组装时读取当前配置。宿主通知 `loader/volatile-update` 时，提问服务刷新已订阅会话的状态，已经开始的批次沿用发起时的计时参数。只有修改发给 Agent 的语言时，才会重新注册命令与等待工具，更新模型看到的工具说明。
 
----
+两份预设分别以官方 `standard` 和 `cordis` 为基线。除预设身份、名称、说明和服务依赖外，只做以下调整。
 
-## 2. 关键宿主接口对接（DSH `0.4.0-alpha.2` 已核实）
+- 禁用 `tool-bash`、`tool-pwsh`，加入 `async_run` 和 `async_wait`。
+- 将 `tool-jobs.inlineOutputBytes` 设为 0，避免官方通知先读取命令结果。
+- 将 `tool-subagent-control.interrupt` 设为 `true`。保留官方 `subagent`、`subagent_fork`、模型发现、目标和提问工具。
 
-### 2.1 `async_run`（`lib/run-tool.js`）
-- **生命周期（使用 0.4.0 新 API `attached` + `detach`）**：
-  1. `ctx.jobs.start({ kind: 'async-command', label: args.description, owner: agent.id, attached: true, toolCall: { callId: exec.callId, rootCallId: exec.rootCallId ?? exec.callId }, output: processSources(() => proc), run: ... })`。
-  2. 首次等待上限 `yieldMs = clamp(args.yield_ms ?? defaultYieldMs, 1000, maxWaitMs)`。
-  3. 同步监听 `agent/inbox/inserted`（用户 steer）与 `exec.signal`（回合取消）来提前中止等待控制器（**绝不调用 `jobs.kill`**）。
-  4. 若在首次等待内结算：读取结果，调用 `ctx.jobs.remove(jobId, agent.id)` 移除已完成记录，直接返回输出与退出状态。
-  5. 若超时、被 steer 或被取消而仍未结束：调用 `ctx.jobs.detach(jobId, agent.id)` 晋升到顶栏后台任务列表，返回 `job_id` 与简洁的运行中提示；进程继续在后台运行，由 `delivery.js` 负责完成后回传。
-- **沙箱升权（严格对齐 `dsh-tool-pwsh`）**：
-  - 将 `sandbox_permissions === null` / `justification === null` 归一化为 `undefined`。
-  - 取 `standingPolicy = ctx.get('sandboxPolicy')?.resolve({ session: agent.session })`。
-  - 若 `requestedMode === standingPolicy.mode || (WIDER_MODES[requestedMode] ?? []).includes(standingPolicy.mode)`，直接以 `standingPolicy` 执行，不校验 `justification`、不调审批。
-  - 仅严格扩权时调用 `validateEscalationArgs` 与 `approveEscalation(...)`。
-- **原生终端卡片**：
-  - 实现 `presentCall(args)`（返回 `{ card: 'terminal', title: args.command, description: args.description, cwd: args.workdir }`）与 `presentResult(args, result)`（前景完成返回 `{ card: 'terminal', output, ...parseExitStatus(raw) }`，后台/报错返回 `generic` 卡片），直接复用 `@deepseek-ai/dsh-shell` 的 `parseExitStatus`。
+`scripts/check-presets.mjs` 从安装的宿主读取两份基线，按上述规则构造预期配置，与随包预设逐项比较。
 
-### 2.2 `async_wait` 与结果直接交付（`lib/wait-tool.js`、`lib/delivery.js`）
-- **子代理目标解析**：
-  - 针对 `{ kind: 'agent', id }`，通过 `ctx.subagents.rootOf(agent)` 与 `await ctx.subagents.listDescendants(root.id, signal)` 解析官方子代理（同时匹配可读路径 `entry.path` 如 `reviewer`、`reviewer/checker` 与会话 ID `entry.id`），结合 `ctx.agents.get(childId)` 获取运行态，监听 `agent/status` 与 `agent/inbox/inserted`（子代理回信或用户 steer）。
-- **简洁结果交付（告别 1,320 行账本）**：
-  - 订阅 `ctx.jobs.events.subscribe({ owners: 'scope' }, ...)` 的 `settled` 事件：若 `event.awaited` 为真、或已被 `async_run`/`async_wait` 领走、或属于 teardown，直接跳过。
-  - 调用一次 `ctx.jobs.read(job.id, owner)`，渲染 stdout/stderr + 退出状态；若正文超过 `maxResultChars`，按头尾截断并在末尾附 `spillPath` 文件路径与“不要重跑，直接读文件”提示。
-  - 忙时调用 `agent.inject(msg)`，闲时调用 `agent.followup(msg)` 唤醒，消息 `source` 携带 `{ kind: 'dsh-async-tools', messageType: 'job-result', jobId, label, status, durationMs }` 供前端 `CompletionCard` 渲染。
+## 2. 工具可见性与提示
 
-### 2.3 异步提问接管（`lib/ask/` + `client/ask/`）
-- **生效判定与会话级快捷覆盖**：
-  - 后端提供 `setSessionOverride(sessionId, enabled)` 远程方法，直接调用 `session.append('async-tools/ask-takeover', { enabled })` 将本会话开关写入会话事件流（参考官方 `dsh-plan-mode` 的 `plan/mode` 事件模式，无需自建侧边文件，刷新与重启均持久保留）。
-  - 有效状态计算顺序：`本会话最近一条 async-tools/ask-takeover 事件的 enabled（若有） ?? 按当前预设评估 settings.askTakeover（off / all / perPreset）`。
-  - 前端 `AskToggleChip.jsx` 挂载到 `conversation.input.left`（输入框底部工具栏左侧、权限芯片旁），仅对顶层会话渲染，点击一键翻转本会话生效态，只影响后续新发起的提问，不打断进行中的批次。
-- **后端**：
-  - 前插 `user-questions/request`：仅当调用方是顶层活 Agent、有效异步提问状态为真、请求不含 `request.timeout` 且所有题目均不含 `intent` 时接管。
-  - 维护 `Map<batchId, Batch>` 与每个 batch 的单一定时器：支持 `answer`、`skip`、`extend`、`autoExtend`（每批限一次，手动加时或暂停后禁用）、`pause`、`resume`。
-  - 超时结算时：已答题目写入 Tool 返回值 `{ answers }`，未答题目转入 `expired` 补答集合，并向 Agent 注入一条清晰说明“未答题目不构成许可”的系统提示；后续用户单题补答或跳过时，通过 `steer`/`followup` 发回原会话。
-- **前端**：
-  - 挂载到 `conversation.input.dock`（位于输入框上方，绝不替换 `conversation.composer`）。
-  - 组件与样式全面对齐 DSH 官方提问卡（参见交互原型）：单行顶栏 + 小字灰题头 + 粗体问题 + 轻盈单行选项 + 单行自定义输入（Shift+Enter 才自动撑高）+ 左下翻页器 + 右下跳过/主色提交（末题且前题有草稿时自动变「跳过并提交」）。
+`lib/presets.js` 用 `tools.getRegistration(name, agent)` 判断会话挂载了哪些工具。即使 PTC 只向模型展示 `run_code`，也能查到实际注册。预设策略优先读取当前组合的预设，必要时读取会话记录的选择。
 
-### 2.4 设置系统（`lib/config.js` + `client/settings/`）
-- **完全基于宿主标准设置链路**：
-  - 后端使用 `@deepseek-ai/schemastery` 声明扁平清晰的 `Config`（11 个字段，用 `.volatile()` 标记支持热更新），不再调用 `dsh-app-boot`、`cordis-plugin-include` 或直读 `profile/package.json`。
-  - 前端注册 `plugins.bundle.config`（key = `'dsh-async-tools'`），通过宿主注入的 `props.form`（`{ state, mutate }`）或 `ctx.configForms.get('async-tools-host')` 读写配置，并使用 `@deepseek-ai/dsh-client-ui-primitives/client` 的 `SettingsForm`、`Switch`、`SegmentedControl`、`Checkbox`、`Tooltip` 渲染**两张视觉分区卡片（常用功能 3 项 / 命令、等待与语言 2 项，零折叠）**，异步提问为 `关闭` 时隐藏等待秒数输入框，动态注入 `remote.agentPresets` 读取所有可用预设（含用户自建预设）。
+`lib/guidance.js` 在会话创建和工具变化时更新该会话的限制。挂载 `async_wait` 后，调用 `agent.ctx.tools.restrict` 隐藏 `job_output` 和 `wait_agent`，并在该会话作用域内替换 `tool:jobs` 提示段。撤掉工具或卸载插件时释放限制和提示。单独挂载 `async_run` 也会获得命令指引和后台结果。
 
----
+轻量模型指引独立读取 `tokenOptimization`。全局模式为 `off`、`all` 或 `perPreset`。按预设设置时，`presets[id]` 保存 `{ mode, items }`，其中 `mode` 为 `off`、`all` 或 `custom`。自选从空列表开始，仅增加文字提示。
 
-## 3. 预设维护策略
+## 3. 命令与作业
 
-`presets/dsh-async.patch.yml` 与 `presets/dsh-async-create.patch.yml` 以 DSH `0.4.0-alpha.2` 的 `dsh-web-app/presets/standard.patch.yml` 和 `cordis.patch.yml` 为唯一基线同步构建（保留 `progress-updates`、`tool-subagent`、`tool-subagent-fork` 等 0.4.0 新能力），附带一条轻量校验脚本检查与宿主基线的一致性，避免落后脱节。
+### 首次等待
+
+`lib/run-tool.js` 从会话工作目录解析 `workdir`，复用宿主的 shell、环境和沙箱策略。`sandbox_permissions` 与 `justification` 可传 `null`。同级或更弱的请求沿用当前权限。只有严格提权时才校验理由并调用 `approveEscalation`。
+
+1. 用 `jobs.start` 登记归属当前会话的 `attached` 作业。进程使用作业自己的取消信号，执行器没有首次等待期限。
+2. 将 `yield_ms` 或默认秒数换算到 1 秒至 `maxWaitSec` 之间。用户插话和回合取消只中断 `jobs.wait`。
+3. 若命令已结束，读取输出和退出状态，再调用 `jobs.remove`。若仍在运行，调用 `jobs.detach`，让作业出现在后台列表并向模型返回 `job_id`。回合取消时在宿主的中止提示后保留作业编号。
+4. 用户在顶栏停止、模型调用 `job_kill` 或会话销毁时，由作业的取消回调终止进程。
+
+### 等待多个目标
+
+`lib/wait-tool.js` 接受至多 10 个作业或子代理目标。通过 `subagents.rootOf` 和 `listDescendants` 查找当前会话树内的子代理路径或会话 ID。不传目标时检查本会话未领取的作业和仍在运行的子代理。
+
+`wait_ms: 0` 只检查和领取。有未知目标、已有结果、收到消息或没有工作时立即返回。需要等待时，同时监听作业、子代理状态和收件箱。任一目标结束、用户插话、子代理来信或等待到期时清理监听，并取消其余等待。作业和子代理继续运行。
+
+### 结果只交付一次
+
+`lib/delivery.js` 订阅作业结算事件。首次等待中的作业、由等待者领取的结果和会话销毁产生的事件由各自的调用方处理。其他结果在所属会话启用了本插件的运行或等待工具时自动发回。忙时用 `inject` 送到下一步，空闲时用 `followup` 唤醒会话。插件撤下同一会话中排队的官方作业通知，避免再要求模型调用已隐藏的工具。
+
+每个活会话只记录已领取的作业编号。若投递消息仍在下一步队列中，`async_wait` 可直接取出该消息。超过字符上限时保留首尾和退出状态，并给出 `spillPath`。宿主按输出流分别写文件。两路内容都在时，必要时用 `spillStore` 保存合并文本。若宿主已经丢弃部分内容，保留原文件路径并标明哪些片段仍可读取。
+
+## 4. 异步提问
+
+### 按预设决定默认值，按会话保存选择
+
+`lib/ask/service.js` 只接管顶层活会话中的普通问题。有 `intent` 或显式 `request.timeout` 的请求继续交给 DSH。普通工具模型指定的等待参数不决定插件期限。对于官方 timed 工具，用 `attachWait` 暂停其计时，避免两套计时器先后结算。
+
+会话开关用 `appendPluginRecord(session, 'plugin:async-tools/ask-takeover', { enabled })` 写入当前会话事件流。DSH 0.4.0-alpha.2 恢复会话时拒绝未知的必需事件。官方插件记录带有 `ignorable: true`，即使移除插件也能恢复会话。读取时跳过继承的事件，取本会话最后一次选择，包括显式的 `false`。没有选择时按 `askTakeover.mode` 和预设列表判断。开关变化只影响之后发起的问题。
+
+### 批次、草稿与补答
+
+`lib/ask/registry.js` 为一批问题维护一个截止时间。首次输入或点选可自动加时一次。手动加时或暂停后取消自动加时资格。暂停时保存剩余时长并撤销定时器，恢复时重新计算截止时间。浏览器只显示倒计时，聚焦、打开和收起面板均不暂停。
+
+单选自动翻页或点击「下一题」时，前端把该题答案发给宿主。回改会撤销之前的确认。提交时整批答案由官方提问工具返回，跳过的题目带空选择。超时只返回已确认的答案和明确跳过的题目，提醒模型未回答不代表授权。剩余问题逐题补答或跳过，消息包含原问题并送回原会话。未确认的输入保留在当前页面的补答框中。回合取消、会话销毁和插件卸载会清理对应的等待。
+
+`lib/ask/contract.js` 定义 `asyncToolsAsk` 的四个远程方法。客户端用 `watch` 订阅会话状态，用 `state` 读取快照，用 `setSessionOverride` 设置开关，用 `operate` 提交批次操作。工具栏和提问面板共用一个订阅，断线后重新取得当前状态。
+
+## 5. 目标继续
+
+`lib/goal-tool.js` 通过 `tools.include` 按当前开关和会话身份提供 `async_goal`。执行时再次确认调用方为正在运行的顶层会话，当前目标与 `expected.id`、`expected.revision` 相符，状态为 `paused` 且仍有剩余轮次。唯一写操作是 `goals.resume(agent, expected)`。受阻目标、目标正文和轮次上限均由 DSH 管理。
+
+## 6. Web 界面与构建
+
+`scripts/build-client.mjs` 用 esbuild 将浏览器代码和样式合成 `client.js`，交给 DSH 模块加载器。React、JSX 运行时和官方控件由宿主提供。中英文文案分别保存在 `locale/zh.json` 和 `locale/en.json`。界面语言可跟随 DSH，模型语言独立设置。
+
+| 插槽 | 用户操作与实现 |
+| --- | --- |
+| `plugins.bundle.config` | 以包名为键，使用 `configForms.get('async-tools-host')`。常用功能、命令与语言分两张卡片平铺。预设列表来自 `remote.agentPresets.list()`。仅在草稿有变化时显示保存和放弃按钮。保存提交变更字段与当前版本。 |
+| `conversation.input.left` | 顶层会话显示异步提问开关。提示说明当前采用预设默认值还是会话内选择。 |
+| `conversation.input.dock` | 提问面板在输入框上方，保留聊天输入。长内容可滚动，面板可收起。末题留空且前面已有回答时显示「跳过并提交」。 |
+| `tool.call.toolview` | `async_run` 提供 `presentCall` 与 `presentResult`。Web 端还需按工具名注册 `DisclosureRow` 和 `TerminalBlock`，展示命令、后台状态与退出码。 |
+| `conversation.chat.node` | 作业完成卡显示描述、状态和耗时，展开后仅显示输出。超时后的补答或跳过消息直接显示问题和用户的选择。正常提交仍由官方提问工具显示。 |
+
+桌面设置页的数字框分三列对齐，空间不足时切换为单列。设置使用官方 `SettingsForm`、`SegmentedControl`、`Switch`、`Checkbox` 和 `Tooltip`。关闭异步提问时隐藏三个计时框，避免隐藏的无效输入阻止保存。

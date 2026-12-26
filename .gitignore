@@ -1,15 +1,8 @@
-# 本机材料的统一目录：本机配置、语料、证据、部署脚本与临时产物不由本公开仓跟踪。
-# 本公开仓的脚本需要本机事实时，经配置加载器（tools/_local-config.mjs）读取，
-# 本机环境缺席时文档化跳过；本条忽略规则只限定本公开仓的跟踪范围。
 .local/
 .worktrees/
 .codex/
-
-# 依赖：开发机上 node_modules\@deepseek-ai 是指向宿主安装树的目录联接，不含源码，
-# 不该进版本库。复原方式见 README 的安装章节。
 node_modules/
-
-# 编辑器与系统
+*.tgz
 .vscode/
 Thumbs.db
 Desktop.ini

@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import test from 'node:test'
+import { Context } from '@deepseek-ai/cordis'
+import Jobs from '@deepseek-ai/dsh-jobs-local'
+import Subprocess from '@deepseek-ai/dsh-subprocess-local'
+import Tools from '@deepseek-ai/dsh-tools'
+import * as Native from '@deepseek-ai/dsh-tool-registry-native'
+import { registerRun } from '../lib/run-tool.js'
+
+const windows = process.platform === 'win32'
+const { default: Shell } = windows
+  ? await import('@deepseek-ai/dsh-pwsh-local')
+  : await import('@deepseek-ai/dsh-bash-local')
+const cwd = resolve('.local/tmp/run')
+await mkdir(cwd, { recursive: true })
+Object.assign(process.env, { TEMP: cwd, TMP: cwd, TMPDIR: cwd, DSH_HOME: cwd })
+const description = 'Check the asynchronous command lifecycle'
+const delayed = seconds => windows
+  ? `Start-Sleep -Seconds ${seconds}; Write-Output DONE`
+  : `sleep ${seconds}; echo DONE`
+
+async function runtime(t) {
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  const agent = { id: 'owner', session: { append() {} }, ctx, inbox: { nextStep: [] } }
+  ctx.provide('agents', { get: id => id === agent.id ? agent : undefined })
+  ctx.provide('workingDirectory', { ensure: () => cwd })
+  ctx.provide('shellEnv', { collect: () => ({}) })
+  ctx.provide('systemPrompt', { tools() {} })
+  for (const plugin of [Tools, Native, Jobs, Subprocess, Shell]) await ctx.plugin(plugin)
+  ctx.jobs.attachController('test')
+  const events = []
+  ctx.jobs.events.subscribe({ owners: 'scope' }, event => events.push(event))
+  registerRun(ctx, () => ({ defaultYieldSec: 20, maxWaitSec: 600, maxResultChars: 12000, agentLang: 'en' }))
+  const controller = new AbortController()
+  async function invoke(args) {
+    const batch = await ctx.tools.execute({
+      agent, signal: controller.signal,
+      calls: [{ id: 'call', type: 'tool-call', name: 'async_run', arguments: JSON.stringify({ description, ...args }) }],
+    })
+    return batch.results[0].result
+  }
+  return { ctx, agent, controller, events, invoke }
+}
+
+test('native shell returns a terminal card and removes the completed attached job', async t => {
+  const { ctx, agent, events, invoke } = await runtime(t)
+  const args = { description, command: windows ? 'Write-Output READY; exit 7' : 'echo READY; exit 7' }
+  const tool = ctx.tools.get('async_run', agent)
+  const result = await invoke(args)
+  assert.equal(result.isError, false, result.content[0].text)
+  assert.deepEqual(tool.presentCall(args), { card: 'terminal', title: args.command, description })
+  const card = tool.presentResult(args, result)
+  assert.equal(card.card, 'terminal')
+  assert.equal(card.output.trim(), 'READY')
+  assert.equal(card.exitCode, 7)
+  assert.equal(events[0].job.attached, true)
+  assert.equal(events.find(e => e.type === 'settled').awaited, true)
+  assert.equal(events.at(-1).type, 'removed')
+  assert.deepEqual(ctx.jobs.list(agent.id), [])
+})
+
+test('yield_ms=5000 promotes a running process which completes after the initial wait', async t => {
+  const { ctx, agent, events, invoke } = await runtime(t)
+  const start = performance.now()
+  const result = await invoke({ command: delayed(6), yield_ms: 5000 })
+  assert.equal(result.isError, false, result.content[0].text)
+  assert.ok(performance.now() - start >= 4900)
+  const id = result.value.job_id
+  assert.equal(ctx.jobs.get(id, agent.id).attached, undefined)
+  assert.equal(events.filter(e => e.type === 'detached').length, 1)
+  assert.equal((await ctx.jobs.wait(id, 12000, agent.id)).exitCode, 0)
+  assert.match(ctx.jobs.read(id, agent.id).chunks.map(c => c.text).join(''), /DONE/)
+})
+
+for (const action of ['steer', 'cancel']) {
+  test(`${action} releases the wait and retains the job id in the DSH tool result`, async t => {
+    const { ctx, agent, controller, invoke } = await runtime(t)
+    ctx.jobs.events.subscribe({ owners: 'scope' }, event => {
+      if (event.type !== 'registered') return
+      queueMicrotask(() => {
+        if (action === 'cancel') return controller.abort()
+        const message = { source: { kind: 'user' } }
+        agent.inbox.nextStep.push(message)
+        ctx.emit('agent/inbox/inserted', { agent, message })
+      })
+    })
+    const result = await invoke({ command: delayed(1) })
+    assert.equal(result.isError, action === 'cancel')
+    const [job] = ctx.jobs.list(agent.id)
+    assert.equal(job.status, 'running')
+    assert.equal(job.attached, undefined)
+    assert.ok(result.content.some(block => block.text.includes(job.id)))
+    assert.equal((await ctx.jobs.wait(job.id, 10000, agent.id)).exitCode, 0)
+    assert.match(ctx.jobs.read(job.id, agent.id).chunks.map(c => c.text).join(''), /DONE/)
+  })
+}
+
+test('an explicit jobs.kill reaches the running command', async t => {
+  const { ctx, agent, invoke } = await runtime(t)
+  const result = await invoke({ command: delayed(30), yield_ms: 1000 })
+  const id = result.value.job_id
+  assert.equal(ctx.jobs.kill(id, agent.id, 'stop requested'), 'requested')
+  const job = await ctx.jobs.wait(id, 10000, agent.id)
+  assert.equal(job.status, 'killed')
+  assert.match(job.detail, /stop requested/)
+})

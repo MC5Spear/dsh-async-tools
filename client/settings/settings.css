@@ -1,0 +1,73 @@
+.aat-settings {
+  container: aat / inline-size;
+  --aat-line: var(--dsw-alias-border-l3);
+  --aat-muted: var(--dsw-alias-label-secondary);
+  --aat-tint: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.aat-settings > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.aat-settings > div > p, .aat-settings fieldset { grid-column: 1 / -1; }
+.aat-settings fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.aat-settings h2 { margin: 0 0 9px; font-size: 12px; font-weight: 500; color: var(--aat-muted); }
+.aat-settings h3, .aat-label { display: flex; align-items: center; gap: 6px; }
+.aat-settings h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.aat-settings p { margin: 4px 0 0; color: var(--aat-muted); font-size: 12px; }
+.aat-settings code { color: var(--aat-muted); font-size: 11px; }
+.aat-settings a { color: var(--dsw-alias-state-business-primary); text-decoration: underline; }
+.aat-card { border: 1px solid var(--aat-line); border-radius: 14px; background: var(--dsw-alias-bg-layer-1); }
+.aat-card + h2 { margin-top: 26px; }
+.aat-card section { padding: 18px; }
+.aat-card section + section { border-top: 1px solid var(--aat-line); }
+.aat-row, .aat-goal, .aat-actions, .aat-draft { display: flex; align-items: center; }
+.aat-goal, .aat-heading { align-items: flex-start; gap: 16px; }
+.aat-goal > div, .aat-draft > span { flex: 1; }
+.aat-row { flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; }
+.aat-heading > div:first-child { flex: 1 1 226px; }
+.aat-modes { max-width: 100%; box-sizing: border-box; }
+.aat-settings .aat-modes button { padding-inline: 9px; font-size: 12px; height: 25px; }
+.aat-settings .aat-note { padding: 8px 12px; background: var(--aat-tint); border-radius: 8px; margin: 0; }
+.aat-policy:not(:empty), .aat-settings h3 + div { margin-top: 13px; }
+.aat-policy { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.aat-inset { padding: 10px 12px; border: 1px solid var(--aat-line); border-radius: 10px; }
+.aat-custom { margin-top: 9px; border-top: 1px solid var(--aat-line); padding-top: 8px; }
+.aat-settings .aat-actions button { padding-inline: 6px; font-size: 12px; }
+.aat-choices, .aat-numbers, .aat-languages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.aat-choices:not(:empty) { margin-top: 8px; }
+.aat-settings .aat-choices label { font-size: 12px; min-width: 0; }
+.aat-numbers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.aat-field { display: grid; grid-row: span 2; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.aat-numbers .aat-field { grid-row: span 3; }
+.aat-field .aat-label { align-self: end; font-weight: 500; }
+.aat-field p { margin: 0; }
+.aat-error { color: var(--dsw-alias-label-error); }
+.aat-field select {
+  color: inherit; background: var(--dsw-alias-bg-layer-1); border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-border-l4); height: 34px; font: inherit; font-size: 13px; padding: 0 9px;
+}
+.aat-settings button.aat-info {
+  flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px;
+  padding: 0; border-radius: 50%; border: 1px solid var(--dsw-alias-border-l4);
+  color: var(--aat-muted); background: var(--aat-tint); font: 500 11px/1 system-ui; cursor: pointer;
+}
+/* SettingsForm supplies the save button. Keep its footer beside the draft actions. */
+.aat-settings[data-dirty=false] > div > div:last-child { display: none; }
+.aat-settings .aat-draft, .aat-settings .aat-draft + div {
+  position: sticky; bottom: 0; z-index: 2; margin-top: 16px; gap: 9px; padding: 10px 0;
+  border-top: 1px solid var(--aat-line); background: var(--dsw-alias-bg-layer-1);
+}
+.aat-settings .aat-draft { padding-right: 8px; }
+.aat-settings .aat-draft + div > p { max-width: 170px; }
+@container aat (max-width: 490px) {
+  .aat-card section { padding: 14px; }
+  .aat-choices, .aat-numbers, .aat-languages { grid-template-columns: minmax(0, 1fr); }
+  .aat-field { grid-row: auto; grid-template-rows: auto; }
+  .aat-numbers .aat-field { grid-row: auto; }
+  .aat-field + .aat-field { margin-top: 8px; }
+  .aat-heading > div:first-child { flex-basis: 100%; }
+  .aat-settings .aat-modes { width: 100%; grid-auto-columns: minmax(0, 1fr); }
+  .aat-settings .aat-modes button { padding-inline: 2px; height: auto; min-height: 26px; white-space: normal; line-height: 1.3; }
+  .aat-settings .aat-draft + div > p { max-width: 110px; }
+}

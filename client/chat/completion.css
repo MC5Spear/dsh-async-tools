@@ -1,0 +1,82 @@
+.dsat-reply {
+  width: fit-content;
+  max-width: 85%;
+  margin-left: auto;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+.dsat-reply span {
+  display: block;
+  margin-top: 3px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+}
+.dsat-result {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg, 12px);
+  background: var(--dsw-alias-card-fill);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.dsat-result summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dsat-result summary:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dsat-result summary::-webkit-details-marker { display: none; }
+.dsat-result summary::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-success-primary);
+}
+.dsat-result[data-status="failed"] summary::before { background: var(--dsw-alias-state-error-primary); }
+.dsat-result[data-status="killed"] summary::before { background: var(--dsw-alias-state-warn-primary); }
+.dsat-result strong {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsat-result summary span:last-child { margin-left: auto; }
+.dsat-result summary::after { content: "▾"; }
+.dsat-result[open] summary::after { transform: rotate(180deg); }
+.dsat-result pre {
+  margin: 0;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  padding: 10px 14px;
+  max-height: 240px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  background: var(--dsw-alias-bg-base);
+  font: 12px/18px var(--dsw-font-mono, monospace);
+}
+.dsat-command-label {
+  margin: 0 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+}
+.dsat-terminal {
+  --dsl-terminal-output-max-height: 224px;
+  --dsl-terminal-command-whitespace: pre-wrap;
+  margin: 4px 0;
+  border: 1px solid var(--dsw-alias-border-l1);
+}

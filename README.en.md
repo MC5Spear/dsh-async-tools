@@ -1,79 +1,64 @@
 # dsh-async-tools
 
-[中文](<README.md>) · [User reference](<docs/user-reference.en.md>) · [Known issues (Chinese)](<docs/issues.md>)
+[中文](README.md) · [Troubleshooting and limitations (Chinese)](docs/issues.md)
 
-[![CI](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml/badge.svg?branch=adapt%2Fdsh-0.3.0-alpha)](https://github.com/MC5Spear/dsh-async-tools/actions/workflows/ci.yml?query=branch%3Aadapt%2Fdsh-0.3.0-alpha)
+Let the agent work on something else while a long build, test suite, or training run finishes. Output and exit status return to the original conversation. Optional asynchronous questions let the agent continue other work when time runs out. You can answer later, one question at a time.
 
-Run long commands and subagents in the background so your DSH agent can keep working. You can send messages anytime, and results come back to the original session when done.
+## Install and try it
 
-| Plugin version | DSH versions accepted by the installer | Node.js |
-| --- | --- | --- |
-| `0.2.15-alpha.2+dsh.0.3.0` | `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, `0.3.0-rc.5` | Node 24 from `24.22.3`, or `26.13.1` and later |
+Plugin `0.4.0-alpha.1+dsh.0.4.0` requires DSH `>=0.4.0-alpha.2 <0.5.0` and Node.js `^24.22.3 || >=26.13.1`. For DSH 0.3.0, keep the matching older plugin. Before moving to 0.4.0, finish or stop active jobs and save important results and drafts. Old settings are not migrated.
 
-Update the plugin before moving to DSH `0.3.0-rc.5`. If you’re staying on `rc.1` through `rc.4`, you can keep using `0.2.15-alpha.1`. [See what was tested on each platform](<docs/user-reference.en.md#usage-limits-and-saving-results>).
+1. Get the `.tgz` for this version. For DSH Web, replace the quoted placeholder with the absolute path to the archive.
 
-Before updating, finish active tasks, [save important results and drafts, and back up your settings](<docs/user-reference.en.md#update-the-plugin-on-this-line>). **If you’re upgrading from a version older than `0.2.15-alpha.1`, also check your presets and DSH permissions.** Tools you disabled through this plugin may become available again.
+   ```sh
+   dsh plugin --profile web add --ignore-scripts --save-exact "<absolute path to the .tgz>"
+   ```
 
-## Install and enable
+2. Start DSH Web. Open `dsh-async-tools` under Plugins, check the version and make sure it is enabled. Edit defaults in Settings, then save or discard your changes using the bar at the bottom.
+3. Start a conversation with `dsh-async` for everyday coding or `dsh-async-create` for developing DSH plugins and presets. Try this prompt.
 
-Install the current pre-release tag from GitHub (for future alpha updates, switch to the newer tag to update in place while keeping your settings, avoiding the “already installed” error from reusing a branch name; to pin a specific commit, see [Install, pin a source, and check the version](<docs/user-reference.en.md#install-pin-a-source-and-check-the-version>)):
+   > Run the full test suite and wait up to five seconds. If it's still running, read the contribution guide while you wait. Summarize any failures when the results arrive.
 
-- **Interface:** Open **Plugins** → **Add plugin**, paste the address below into **Package name or address**, click **Install**, then **Enable now**.
+## Monitor and stop jobs
 
-```text
-github:MC5Spear/dsh-async-tools#v0.2.15-alpha.2
-```
+By default, `async_run` waits 20 seconds. If the command finishes in that time, you get the result in the terminal card. If the wait expires, you steer the agent, or you cancel the turn, a running command moves to the background jobs list in the top bar. **Ending the wait leaves the command running.** To terminate it, select Stop in the jobs list or ask the agent to use `job_kill`. Destroying the session also terminates its jobs.
 
-- **CLI** (using the `web` profile as an example):
+Long results show the beginning and end of the output with a path to the full file. Ask the agent to read that file instead of rerunning the command. For durable logs, have the command save a separate copy in your project.
 
-```powershell
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#v0.2.15-alpha.2
-```
+Both presets keep DSH's built-in subagents and model selection. For a custom preset, follow `presets/dsh-async.patch.yml`. Add one `dsh-async-tools` entry per tool and set `toolName` to `async_run` or `async_wait`. Each tool takes effect automatically. Adding `async_wait` replaces `job_output` and `wait_agent`.
 
-To follow the latest commit on the alpha branch for a first-time install (use a new tag or commit ID for later updates), or to install a local `.tgz` archive (build one from source with `npm pack --ignore-scripts`):
-
-```powershell
-# Follow the alpha branch (for a first-time install)
-dsh plugin --profile web add github:MC5Spear/dsh-async-tools#adapt/dsh-0.3.0-alpha
-
-# Install a local .tgz archive (or paste its absolute path in the interface)
-dsh plugin --profile web add --ignore-scripts --save-exact "<absolute path to the archive>"
-```
-
-Check the full version at the top of the plugin details, confirm **Async tools** is enabled, and look for **Async tool settings**. If DSH requests permission to run scripts, see [installation script troubleshooting](<docs/user-reference.en.md#installation-script-approval-troubleshooting>) first.
-
-## Quick start
-
-Start a new session with **异步模式** (Async mode, `dsh-async`), or choose **异步创造模式** (Async creator mode, `dsh-async-create`) if you also author DSH plugins and presets.
-
-For example, on Windows, ask the agent:
-
-> Use `async_run` to run `Start-Sleep -Seconds 30; Write-Output LONG_DONE` in the background with a 20-second initial wait. Tell me the job ID when it arrives, then report the result once it finishes.
-
-For Bash on Linux, use `sleep 30 && echo LONG_DONE` instead. With the default settings, the agent gets a job ID after about 20 seconds and `LONG_DONE` arrives in the original session after about 30 seconds. Short commands return directly in one call.
-
-| Tool | Purpose |
+| Tool | Usage |
 | --- | --- |
-| `async_run` | Run a command; returns output directly or a background job ID if it keeps running |
-| `async_wait` | Bounded wait for jobs or subagents, or use `wait_ms=0` to pull ready results |
-| `async_agent` | Launch a resumable background subagent and return its `agent_id` immediately |
-| `async_workflow` | Orchestrate parallel or staged subagents with JavaScript |
-| `async_list_subagent_models` | Browse available subagent providers, models, and reasoning effort levels |
+| `async_run` | Provide `command` and a short `description`. Optionally set `workdir` relative to the session working directory and `yield_ms` for the initial wait in milliseconds. Only broader sandbox permissions require a justification and go through DSH's approval policy. |
+| `async_wait` | Use `wait_ms: 0` to collect ready results immediately, or a positive number for a bounded wait in milliseconds. Optional `targets` accepts up to 10 objects with `kind` (`job` or `agent`) and `id` (job ID, subagent name, or session ID). The wait ends on the first completion, a subagent message, or user input. It returns immediately if nothing is running. |
+| `async_goal` | Off by default. When enabled, the top-level agent can use the current goal's `expected: { id, revision }` to resume a paused goal with rounds left, **including one you paused manually**. It cannot resume blocked goals, change the goal text, or raise the round limit. |
 
-Check **Background tasks** in the session. To stop one job, expand it, click the stop icon, confirm and check its final status. Completion cards pair each job’s name, ID and status with its output. If you see **Job result pending** or truncated output, ask the agent in the original session: “Use this job ID to read the missing part. Don’t rerun the job.”
+## Answer on your own schedule
 
-## Common optional features
+Asynchronous questions are off by default. Enable them for all or selected presets, even those without asynchronous commands. To override the preset, click the asynchronous questions toggle below the chat input. Your choice survives page reloads and DSH restarts. It applies to new questions only. Existing questions stay available, including those that timed out. Subagents have no toggle.
 
-After editing **Async tool settings**, use the bar at the bottom of the page to save or discard changes. Enter waits and extensions in seconds; the subagent status check interval under **Advanced settings** still uses milliseconds.
+- Questions appear above the composer. Collapse the panel or keep typing messages as usual. Use Shift+Enter for a new line in a custom answer. On the last question, skipping and submitting sends your earlier answers together.
+- Each batch shares one countdown. The first selection or keystroke extends it once. Extending it manually or pausing prevents any later automatic extension. Pause holds the timer until you resume or finish answering. Collapsing the panel keeps the timer running.
+- An automatic page advance after a single choice or a click on Next confirms that answer. When time runs out, the agent receives confirmed answers and continues. Unconfirmed text stays in the reply field on the current page. Answer or skip remaining questions individually. **Silence never grants permission.** DSH still handles approvals, plan reviews, and requests with its own timer.
 
-- **[Async questions](<docs/user-reference.en.md#enable-the-panel-and-find-questions>)**: Off by default. For selected presets, the main agent can ask questions above the message box while you keep typing. On the last question, **Skip & submit** sends earlier answers too. After a timeout, you can answer or skip one question at a time.
-- **[Goal continuation](<docs/user-reference.en.md#resume-a-paused-goal>)**: Off by default. Lets the agent resume a paused goal automatically (including goals you paused yourself) the next time the session runs—useful for unattended long runs.
-- **[Token optimization for lightweight models](<docs/user-reference.en.md#token-optimization-for-lightweight-models>)**: Add concise instructions to selected presets to reduce repeated work; choose all guidelines or a custom set per preset. Off by default; stronger models may work better without them.
+## Defaults
 
-More guides: [Update the plugin](<docs/user-reference.en.md#update-the-plugin-on-this-line>) · [Disable and uninstall](<docs/user-reference.en.md#8-disable-recover-and-report-problems>) · [Source and changelog](<https://github.com/MC5Spear/dsh-async-tools/tree/adapt/dsh-0.3.0-alpha>)
+Settings use seconds. The initial command wait and positive tool waits are clamped to between one second and the configured maximum.
 
-## Project and license
+| Setting | Default and range |
+| --- | --- |
+| Question timeout, manual extension, first-interaction extension | 180 seconds each. Ranges are 10–600, 10–3600, and 0–3600 seconds respectively. Set the last to 0 to disable automatic extension. Enable asynchronous questions to show these controls. |
+| Initial command wait and maximum wait | 20 seconds initially, adjustable from 1 second to the maximum. The maximum defaults to 600 seconds and accepts 5–3600 seconds. |
+| Result length | 12,000 characters, adjustable to an integer from 500 to 200,000. |
+| Token optimization for lightweight models | Off by default. Enable all guidance globally or choose all or selected instructions per preset. Custom selections start empty. These text instructions leave tools available and may be counterproductive for stronger models. Inspired by [dsh-flash-presets](https://github.com/MC5Spear/dsh-flash-presets). |
+| Languages | The interface follows DSH by default. Agent instructions default to English. Both support English and Chinese. |
 
-This is an independently maintained third-party DSH plugin, not affiliated with DeepSeek. Please report bugs or security issues on [GitHub Issues](<https://github.com/MC5Spear/dsh-async-tools/issues>) (remove tokens, keys, and other secrets first). External pull requests are not accepted. AI contributors include `gpt-6.1-sol`, `gpt-6.3-astra`, `kimi k3`, `glm-5.3`, `glm-5.4`, `deepseek-v4.1-flash`, and `Gemini Neon`.
+## Disable or remove
 
-[MIT license](<LICENSE>) · [Third-party notices](<THIRD_PARTY_NOTICES.md>) · [Documentation principles (Chinese)](<docs/documentation-principles.md>)
+Save important results and handle pending questions and running jobs first. If your default preset belongs to this plugin, switch to a built-in DSH preset. Disable the plugin in Plugins or run `dsh plugin --profile web remove dsh-async-tools` to uninstall it.
+
+This independently maintained third-party plugin is unaffiliated with DeepSeek. Report problems on [GitHub Issues](https://github.com/MC5Spear/dsh-async-tools/issues) after removing tokens, keys, and personal information. The project currently does not accept external pull requests.
+
+AI contributors include `gpt-6.1-sol`, `gpt-6.3-astra`, `kimi k3`, `glm-5.3`, `glm-5.4`, `deepseek-v4.1-flash`, and `Gemini Neon`.
+
+[MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
