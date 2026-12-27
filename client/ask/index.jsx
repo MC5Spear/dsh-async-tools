@@ -41,6 +41,6 @@ function mountSlots(ctx) {
       return state?.topLevel ? <Component key={sessionId} {...{ state, store, t }} /> : null
     }))
   }
-  register('conversation.input.left', AskToggleChip, -10)
+  register('conversation.input.left', AskToggleChip, 10)
   register('conversation.input.dock', AskDock, 100)
 }
