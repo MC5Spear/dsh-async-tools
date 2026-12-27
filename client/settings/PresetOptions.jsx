@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Button, Checkbox, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { guidanceItems } from '../../lib/options.js'
-import { updatePreset } from './draft.js'
+import { activePresets, removePreset, renamePreset, updatePreset } from './draft.js'
 
 export function usePresets(ctx, needed) {
   const [rows, setRows] = useState([])
@@ -23,67 +23,99 @@ export function usePresets(ctx, needed) {
   return { rows, status, refresh: () => setVersion(v => v + 1) }
 }
 
-function rowLabel(row, t) {
-  const builtIn = ['standard', 'cordis', 'chat', 'minimal', 'ptc'].includes(row.id)
-  const name = row.name ?? (builtIn ? t('settings.' + row.id) : row.id)
-  return name === row.id ? name : <>{name} <code>{row.id}</code></>
+function presetName({ id, name }, t) {
+  const builtIn = ['standard', 'cordis', 'chat', 'minimal', 'ptc'].includes(id)
+  return name || (builtIn ? t('settings.' + id) : id)
 }
 
+const fullName = (id, name) => name === id ? id : `${name} (${id})`
+
 export function Modes({ t, id, label, value, onChange, perPreset = false }) {
-  const modes = perPreset ? ['off', 'all', 'custom'] : ['off', 'all', 'perPreset']
-  const labels = perPreset ? ['off', 'allItems', 'custom'] : ['off', 'all', id === 'ask' ? 'askByPreset' : 'tokenByPreset']
+  const modes = perPreset ? ['all', 'custom'] : ['off', 'all', 'perPreset']
+  const labels = perPreset ? ['allItems', 'custom'] : ['off', 'all', id === 'ask' ? 'askByPreset' : 'tokenByPreset']
   return <SegmentedControl className="aat-modes" id={'aat-' + id} label={label}
     options={modes.map((mode, i) => ({ value: mode, label: t('settings.' + labels[i]) }))}
     value={value} onChange={onChange} />
 }
 
-function Selection({ t, options, selected, onChange, children, refresh }) {
-  const changes = (id, checked) => checked ? [...selected, id] : selected.filter(v => v !== id)
-  return <>
-    <div className="aat-row">
-      <span>{children}</span>
-      <div className="aat-actions">
-        <Button size="sm" disabled={!options.length} onClick={() => onChange(options.map(o => o.id))}>{t('settings.selectAll')}</Button>
-        <Button size="sm" disabled={!selected.length} onClick={() => onChange([])}>{t('settings.clear')}</Button>
-        {refresh && <Button size="sm" onClick={refresh}>{t('settings.refresh')}</Button>}
-      </div>
+function SelectionBar({ t, ids, count, onChange, refresh }) {
+  return <div className="aat-row">
+    <span>{t(refresh ? 'settings.selectPresets' : 'settings.selected', { count, total: ids.length })}</span>
+    <div className="aat-actions">
+      <Button size="sm" disabled={count === ids.length} onClick={() => onChange(ids)}>{t('settings.selectAll')}</Button>
+      <Button size="sm" disabled={!count} onClick={() => onChange([])}>{t('settings.clear')}</Button>
+      {refresh && <Button size="sm" onClick={refresh}>{t('settings.refresh')}</Button>}
     </div>
+  </div>
+}
+
+function Guidance({ t, items, onChange }) {
+  return <>
+    <SelectionBar t={t} ids={guidanceItems} count={items.length} onChange={onChange} />
     <div className="aat-choices">
-      {options.map(({ id, label }) => <Checkbox key={id} label={label}
-        checked={selected.includes(id)} onChange={checked => onChange(changes(id, checked))} />)}
+      {guidanceItems.map(id => {
+        const label = t('guide.' + id)
+        return <Checkbox key={id} label={label} title={label} checked={items.includes(id)}
+          onChange={checked => onChange(checked ? [...items, id] : items.filter(v => v !== id))} />
+      })}
     </div>
   </>
 }
 
 export function PresetOptions({ t, roster, policy, onChange, ask = false }) {
   const { status, rows, refresh } = roster
-  const options = rows.map(row => ({ id: row.id, label: rowLabel(row, t) }))
-  const message = status && <span role="status">{t('settings.' + status)}</span>
-  if (ask) return <div className="aat-inset">
-    <Selection t={t} options={options} selected={policy.presets} refresh={refresh}
-      onChange={presets => onChange({ ...policy, presets })}>
-      {message || t('settings.selectPresets')}
-    </Selection>
-  </div>
+  const options = new Map(rows.map(row => [row.id, presetName(row, t)]))
+  const message = status && <p role="status">{t('settings.' + status)}</p>
+  if (ask) {
+    const selected = new Set(policy.presets)
+    for (const id of selected) if (!options.has(id)) options.set(id, id)
+    const change = presets => onChange({ ...policy, presets })
+    return <div className="aat-inset">
+      <SelectionBar t={t} ids={[...options.keys()]} count={selected.size} refresh={refresh} onChange={change} />
+      {message}
+      <div className="aat-pills">
+        {[...options].map(([id, name]) => {
+          const enabled = selected.has(id)
+          return <button key={id} type="button" className="aat-pill" aria-pressed={enabled} title={fullName(id, name)}
+            onClick={() => change(enabled ? policy.presets.filter(v => v !== id) : [...selected, id])}>
+            {enabled && <span aria-hidden="true">✓</span>}<span>{name}</span>
+          </button>
+        })}
+      </div>
+    </div>
+  }
+
+  const active = activePresets(policy.presets)
+  const rules = Object.entries(active)
+  const next = rows.find(row => !Object.hasOwn(active, row.id))
   return <>
     <div className="aat-row">
-      {message || t('settings.chooseGuidance')}
-      <Button size="sm" onClick={refresh}>{t('settings.refresh')}</Button>
+      <span>{t('settings.ruleCount', { count: rules.length })}</span>
+      <div className="aat-actions">
+        <Button size="sm" variant="outline" disabled={!next}
+          onClick={() => onChange(updatePreset(policy, next.id, { mode: 'all', items: [] }))}>{t('settings.addPreset')}</Button>
+        <Button size="sm" onClick={refresh}>{t('settings.refresh')}</Button>
+      </div>
     </div>
-    {options.map(({ id, label }) => {
-      const { mode = 'off', items = [] } = policy.presets[id] ?? {}
+    {message || (!rules.length && <p className="aat-note">{t('settings.noRules')}</p>)}
+    {rules.map(([id, { mode, items = [] }], index) => {
       const set = patch => onChange(updatePreset(policy, id, patch))
-      return <div className="aat-inset" key={id}>
-        <div className="aat-row">
-          <span>{label}</span>
+      return <div className="aat-inset" key={index}>
+        <div className="aat-rule">
+          <select value={id} aria-label={t('settings.rulePreset')} title={fullName(id, options.get(id) ?? id)}
+            onChange={event => onChange(renamePreset(policy, id, event.target.value))}>
+            {!options.has(id) && <option value={id}>{id}</option>}
+            {[...options].map(([value, name]) => <option key={value} value={value}
+              disabled={id !== value && Object.hasOwn(active, value)}>{fullName(value, name)}</option>)}
+          </select>
           <Modes t={t} id={'token-' + id} label={id} perPreset value={mode} onChange={mode => set({ mode })} />
+          <Button className="aat-delete" size="sm" onClick={() => onChange(removePreset(policy, id))}>{t('settings.removePreset')}</Button>
         </div>
-        {mode === 'custom' && <div className="aat-custom" role="tabpanel" id={'aat-token-' + id + '-custom-panel'}>
-          <Selection t={t} options={guidanceItems.map(id => ({ id, label: t('guide.' + id) }))}
-            selected={items} onChange={items => set({ items })}>
-            {t('settings.selected', { count: items.length, total: guidanceItems.length })}
-          </Selection>
-        </div>}
+        <div role="tabpanel" id={`aat-token-${id}-${mode}-panel`} aria-labelledby={`aat-token-${id}-${mode}`}>
+          {mode === 'custom' && <div className="aat-custom">
+            <Guidance t={t} items={items} onChange={items => set({ items })} />
+          </div>}
+        </div>
       </div>
     })}
   </>

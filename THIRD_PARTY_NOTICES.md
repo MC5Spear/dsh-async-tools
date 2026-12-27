@@ -2,7 +2,7 @@
 
 This project includes portions derived from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), published by DeepSeek under the MIT License.
 
-The standard and Cordis preset compositions and prompt text from `@deepseek-ai/dsh-web-app` `0.4.0-alpha.2` are adapted in `presets/dsh-async.patch.yml` and `presets/dsh-async-create.patch.yml`.
+The standard and Cordis preset compositions and prompt text from `@deepseek-ai/dsh-web-app` `0.4.0-rc.1` are adapted in `presets/dsh-async.patch.yml` and `presets/dsh-async-create.patch.yml`.
 
 The following upstream copyright and permission notice applies to those portions. The project's own MIT License is provided in [LICENSE](<LICENSE>).
 

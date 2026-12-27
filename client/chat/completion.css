@@ -1,6 +1,6 @@
 .dsat-reply {
   width: fit-content;
-  max-width: 85%;
+  max-width: min(var(--dsh-chat-bubble-max-width, calc(748px * 0.702)), 82%);
   margin-left: auto;
   padding: 8px 14px;
   border-radius: 14px;
@@ -65,7 +65,7 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   background: var(--dsw-alias-bg-base);
-  font: 12px/18px var(--dsw-font-mono, monospace);
+  font: 12px/18px var(--ds-font-family-code, monospace);
 }
 .dsat-command-label {
   margin: 0 6px;

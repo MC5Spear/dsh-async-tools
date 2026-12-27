@@ -4,6 +4,16 @@ import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { readPluginMeta } from '@deepseek-ai/dsh-app-boot'
+import manifest from '../package.json' with { type: 'json' }
+
+test('DSH can load the bundled plugin icon without evaluating the plugin', () => {
+  const icon = readFileSync(new URL('../icon.svg', import.meta.url))
+  assert.ok(icon.length > 0 && icon.length <= 4096)
+  assert.ok(manifest.files.includes('icon.svg'))
+  const meta = readPluginMeta(manifest.name, import.meta.url)
+  assert.equal(meta.icon, 'data:image/svg+xml;base64,' + icon.toString('base64'))
+})
 
 test('Cordis registers and withdraws both presets with the host service', async t => {
   const ctx = new Context()

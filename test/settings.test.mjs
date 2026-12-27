@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { defaults, guidanceItems } from '../lib/options.js'
-import { prepareDraft, updatePreset } from '../client/settings/draft.js'
+import { activePresets, prepareDraft, removePreset, renamePreset, updatePreset } from '../client/settings/draft.js'
 
 test('settings save only changed fields and use numbers on the host wire', () => {
   const draft = prepareDraft(defaults, {
@@ -48,4 +48,48 @@ test('custom instructions start empty and can be selected or cleared independent
   assert.equal(all.presets['my-tools'].items.length, 12)
   assert.equal(cleared.presets.standard.mode, 'all')
   assert.equal(initial.presets['my-tools'], undefined)
+})
+
+test('changing a preset keeps its position and selections without overwriting another rule', () => {
+  const initial = { mode: 'perPreset', presets: {} }
+  const added = updatePreset(initial, 'review', { mode: 'all', items: [] })
+  const both = updatePreset(added, 'standard', { mode: 'all' })
+  const custom = updatePreset(both, 'review', { mode: 'custom', items: ['inspectFiles'] })
+  assert.equal(renamePreset(custom, 'review', 'standard'), custom)
+  assert.equal(renamePreset(custom, 'missing', 'other'), custom)
+  assert.equal(renamePreset(custom, 'review', ''), custom)
+  const renamed = renamePreset(custom, 'review', 'other')
+  assert.deepEqual(Object.keys(renamed.presets), ['other', 'standard'])
+  assert.deepEqual(renamed.presets.other, { mode: 'custom', items: ['inspectFiles'] })
+  assert.deepEqual(renamed.presets.standard, { mode: 'all', items: [] })
+  assert.deepEqual(added.presets, { review: { mode: 'all', items: [] } })
+  assert.deepEqual(removePreset(renamed, 'other').presets, { standard: renamed.presets.standard })
+  assert.deepEqual(removePreset(added, 'review'), initial)
+})
+
+test('inactive rules stay out of edits without making a saved form dirty', () => {
+  const empty = { mode: 'custom', items: [] }
+  const presets = { old: empty, inactive: { mode: 'off', items: ['inspectFiles'] } }
+  const policy = { mode: 'perPreset', presets }
+  const saved = { ...defaults, tokenOptimization: policy }
+  assert.deepEqual(activePresets({ ...presets, unknown: {}, missing: null }), { old: empty })
+  assert.deepEqual(updatePreset(policy, 'inactive', { mode: 'custom' }).presets.inactive, empty)
+  assert.deepEqual(prepareDraft(saved, {}).changes, [])
+  assert.deepEqual(prepareDraft(saved, { tokenOptimization: removePreset(policy, 'inactive') }).changes, [])
+  assert.deepEqual(prepareDraft(saved, { uiLang: 'en' }).changes, [
+    { op: 'set', path: ['uiLang'], value: 'en' },
+  ])
+  assert.deepEqual(prepareDraft(saved, { tokenOptimization: { ...policy, mode: 'all' } }).changes, [
+    { op: 'set', path: ['tokenOptimization'], value: { mode: 'all', presets: { old: empty } } },
+  ])
+  const moved = renamePreset(policy, 'old', 'inactive')
+  assert.deepEqual(moved.presets, { inactive: empty })
+  assert.deepEqual(prepareDraft(saved, { tokenOptimization: moved }).changes, [
+    { op: 'set', path: ['tokenOptimization'], value: moved },
+  ])
+  const removed = removePreset(policy, 'old')
+  assert.deepEqual(prepareDraft(saved, { tokenOptimization: removed }).changes, [
+    { op: 'set', path: ['tokenOptimization'], value: { mode: 'perPreset', presets: {} } },
+  ])
+  assert.deepEqual(presets.inactive.items, ['inspectFiles'])
 })

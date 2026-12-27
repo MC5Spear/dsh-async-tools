@@ -1,8 +1,10 @@
 # dsh-async-tools 0.4.0 架构设计
 
-本插件面向 DSH `>=0.4.0-alpha.2 <0.5.0`，以 `0.4.0-alpha.2` 为实现和测试基线。命令由 DSH 作业服务管理。一次等待结束时，作业可以继续运行。提问由宿主进程计时，用户关掉浏览器后，未暂停的问题仍会按时返回。
+本插件面向 DSH `>=0.4.0-rc.1 <0.5.0`，以 `0.4.0-rc.1` 为实现和测试基线。命令由 DSH 作业服务管理。一次等待结束时，作业可以继续运行。提问由宿主进程计时，用户关掉浏览器后，未暂停的问题仍会按时返回。
 
 ## 1. 装配与配置
+
+`package.json` 的 `engines.dsh` 和所有 `@deepseek-ai/dsh*` 对等依赖共用上述版本范围。宿主还提供 Cordis `^4.3.0` 和 Schemastery `^3.21.0`。所有对等依赖都标为可选，安装插件时无需单独安装一套宿主包。顶层 `icon` 指向随包分发的 `./icon.svg`，供插件列表和详情页显示。
 
 `lib/index.js` 是 Cordis 入口。安装包声明三份补丁，分别添加宿主行和两个预设行。
 
@@ -20,7 +22,7 @@
 - 将 `tool-jobs.inlineOutputBytes` 设为 0，避免官方通知先读取命令结果。
 - 将 `tool-subagent-control.interrupt` 设为 `true`。保留官方 `subagent`、`subagent_fork`、模型发现、目标和提问工具。
 
-`scripts/check-presets.mjs` 从安装的宿主读取两份基线，按上述规则构造预期配置，与随包预设逐项比较。
+`npm run check:preset` 默认从项目本地依赖读取宿主。可用 `npm run check:preset -- --host <发行目录>` 或 `DSH_HOST` 环境变量指定包含 `node_modules` 的发行目录，命令行参数优先。`scripts/check-presets.mjs` 打印实际读取的 DSH 版本，用所选宿主的两份预设构造预期配置，再与随包预设逐项比较。
 
 ## 2. 工具可见性与提示
 
@@ -28,7 +30,7 @@
 
 `lib/guidance.js` 在会话创建和工具变化时更新该会话的限制。挂载 `async_wait` 后，调用 `agent.ctx.tools.restrict` 隐藏 `job_output` 和 `wait_agent`，并在该会话作用域内替换 `tool:jobs` 提示段。撤掉工具或卸载插件时释放限制和提示。单独挂载 `async_run` 也会获得命令指引和后台结果。
 
-轻量模型指引独立读取 `tokenOptimization`。全局模式为 `off`、`all` 或 `perPreset`。按预设设置时，`presets[id]` 保存 `{ mode, items }`，其中 `mode` 为 `off`、`all` 或 `custom`。自选从空列表开始，仅增加文字提示。
+轻量模型指引独立读取 `tokenOptimization`。`off` 不添加指引，`all` 添加全部 12 条指引，`perPreset` 只读取当前预设对应的 `presets[id]`。规则保存为 `{ mode, items }`。`all` 采用全部指引，`custom` 只采用 `items` 中选定的条目。没有规则、规则已关闭或自选列表为空时，均不添加指引。这项设置只影响文字提示。
 
 ## 3. 命令与作业
 
@@ -59,7 +61,7 @@
 
 `lib/ask/service.js` 只接管顶层活会话中的普通问题。有 `intent` 或显式 `request.timeout` 的请求继续交给 DSH。普通工具模型指定的等待参数不决定插件期限。对于官方 timed 工具，用 `attachWait` 暂停其计时，避免两套计时器先后结算。
 
-会话开关用 `appendPluginRecord(session, 'plugin:async-tools/ask-takeover', { enabled })` 写入当前会话事件流。DSH 0.4.0-alpha.2 恢复会话时拒绝未知的必需事件。官方插件记录带有 `ignorable: true`，即使移除插件也能恢复会话。读取时跳过继承的事件，取本会话最后一次选择，包括显式的 `false`。没有选择时按 `askTakeover.mode` 和预设列表判断。开关变化只影响之后发起的问题。
+会话开关用 `appendPluginRecord(session, 'plugin:async-tools/ask-takeover', { enabled })` 写入当前会话事件流。插件记录带有 `ignorable: true`，移除插件后 DSH 仍可跳过这条记录并恢复会话。读取时跳过继承的事件，取本会话最后一次选择，包括显式的 `false`。没有选择时按 `askTakeover.mode` 和预设列表判断。开关变化只影响之后发起的问题。
 
 ### 批次、草稿与补答
 
@@ -85,4 +87,16 @@
 | `tool.call.toolview` | `async_run` 提供 `presentCall` 与 `presentResult`。Web 端还需按工具名注册 `DisclosureRow` 和 `TerminalBlock`，展示命令、后台状态与退出码。 |
 | `conversation.chat.node` | 作业完成卡显示描述、状态和耗时，展开后仅显示输出。超时后的补答或跳过消息直接显示问题和用户的选择。正常提交仍由官方提问工具显示。 |
 
-桌面设置页的数字框分三列对齐，空间不足时切换为单列。设置使用官方 `SettingsForm`、`SegmentedControl`、`Switch`、`Checkbox` 和 `Tooltip`。关闭异步提问时隐藏三个计时框，避免隐藏的无效输入阻止保存。
+### 设置页与预设列表
+
+`SettingsPage.jsx` 使用官方 `SettingsForm`、`SegmentedControl`、`Switch`、`Checkbox` 和 `Tooltip`。关闭异步提问时隐藏三个计时框，丢弃其中无效的输入，保留其余修改。`settings.css` 按设置容器宽度切换布局。约 460 px 宽的中栏内，每组三个数字框在同一行对齐，两个语言下拉框并排。容器宽度不超过 360 px 时，数字框和语言下拉框改为单列。
+
+两项策略共用一份预设列表。任一策略选用 `perPreset` 时，`PresetOptions.jsx` 读取内置和自建预设，过滤损坏的预设。点击「刷新」只更新可选预设，保留表单草稿。胶囊按钮区和自选条目区的高度上限均为 144 px，内容超出时在各自区域内滚动。
+
+- **异步提问**以 `askTakeover.presets` 中的 ID 判断选中状态。将可用预设和仍被选中的旧 ID 合并为一组自动换行的胶囊按钮。点击可切换单个预设，已从宿主删除的预设仍可取消选择。列表上方显示已选数量，支持全选和清空。
+- **Token 优化**只显示 `tokenOptimization.presets` 中已开启的规则和规则总数。「+ 添加预设」取第一个尚未使用的可用预设，初始值为 `{ mode: 'all', items: [] }`。没有剩余预设时禁用添加按钮。预设和语言下拉框共用箭头和蓝色焦点边框。每行下拉框禁用其他行已用的 ID。`draft.js` 在更换预设时再次检查新 ID 是否已被占用，确认可用后把整条规则移到新 ID 下。删除时移除对应键，保存时只写入 `all` 和 `custom` 规则。
+- **自选条目**在规则下方展开两列复选框，显示已选条数，支持全选和清空。新规则首次切换到 `custom` 时所有条目均未勾选。更换预设时保留已选条目。
+
+### 对话样式
+
+`completion.css` 用 `--dsh-chat-bubble-max-width` 限制补答气泡宽度。若宿主未设置该变量，按 `748px × 0.702` 计算上限。气泡最宽占父容器的 82%。作业完成卡中的命令输出使用 `--ds-font-family-code`，缺省字体为 `monospace`。

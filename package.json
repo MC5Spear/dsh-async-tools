@@ -1,6 +1,7 @@
 {
   "name": "dsh-async-tools",
-  "version": "0.4.0-alpha.1+dsh.0.4.0",
+  "version": "0.4.0-alpha.2+dsh.0.4.0",
+  "icon": "./icon.svg",
   "description": "Run long commands in the background, wait for jobs and agents together, and answer questions while work continues.",
   "license": "MIT",
   "author": "MC5Spear (https://github.com/MC5Spear)",
@@ -16,12 +17,12 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "lib", "presets", "locale", "client.js", "cordis.patch.yml",
+    "lib", "presets", "locale", "client.js", "icon.svg", "cordis.patch.yml",
     "README.md", "README.en.md", "docs/issues.md", "LICENSE", "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.4.0-alpha.2 <0.5.0"
+    "dsh": ">=0.4.0-rc.1 <0.5.0"
   },
   "scripts": {
     "build": "node scripts/build-client.mjs",
@@ -50,15 +51,15 @@
   },
   "keywords": ["dsh", "dsh-plugin", "async", "background-job", "subagent"],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.2-alpha.4",
-    "@deepseek-ai/schemastery": "~3.20.2-alpha.4",
-    "@deepseek-ai/dsh": ">=0.4.0-alpha.2 <0.5.0",
-    "@deepseek-ai/dsh-llm": ">=0.4.0-alpha.2 <0.5.0",
-    "@deepseek-ai/dsh-session-store": ">=0.4.0-alpha.2 <0.5.0",
-    "@deepseek-ai/dsh-tools": ">=0.4.0-alpha.2 <0.5.0",
-    "@deepseek-ai/dsh-shell": ">=0.4.0-alpha.2 <0.5.0",
-    "@deepseek-ai/dsh-sandbox": ">=0.4.0-alpha.2 <0.5.0",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.4.0-alpha.2 <0.5.0"
+    "@deepseek-ai/cordis": "^4.3.0",
+    "@deepseek-ai/schemastery": "^3.21.0",
+    "@deepseek-ai/dsh": ">=0.4.0-rc.1 <0.5.0",
+    "@deepseek-ai/dsh-llm": ">=0.4.0-rc.1 <0.5.0",
+    "@deepseek-ai/dsh-session-store": ">=0.4.0-rc.1 <0.5.0",
+    "@deepseek-ai/dsh-tools": ">=0.4.0-rc.1 <0.5.0",
+    "@deepseek-ai/dsh-shell": ">=0.4.0-rc.1 <0.5.0",
+    "@deepseek-ai/dsh-sandbox": ">=0.4.0-rc.1 <0.5.0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.4.0-rc.1 <0.5.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": { "optional": true },

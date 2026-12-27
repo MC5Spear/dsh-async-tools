@@ -6,7 +6,7 @@ Let the agent work on something else while a long build, test suite, or training
 
 ## Install and try it
 
-Plugin `0.4.0-alpha.1+dsh.0.4.0` requires DSH `>=0.4.0-alpha.2 <0.5.0` and Node.js `^24.22.3 || >=26.13.1`. For DSH 0.3.0, keep the matching older plugin. Before moving to 0.4.0, finish or stop active jobs and save important results and drafts. Old settings are not migrated.
+Plugin `0.4.0-alpha.2+dsh.0.4.0` requires DSH `>=0.4.0-rc.1 <0.5.0` and Node.js `^24.22.3 || >=26.13.1`. For DSH 0.3.0, keep the matching older plugin. Before moving to 0.4.0, finish or stop active jobs and save important results and drafts. Old settings are not migrated.
 
 1. Get the `.tgz` for this version. For DSH Web, replace the quoted placeholder with the absolute path to the archive.
 
@@ -35,7 +35,9 @@ Both presets keep DSH's built-in subagents and model selection. For a custom pre
 
 ## Answer on your own schedule
 
-Asynchronous questions are off by default. Enable them for all or selected presets, even those without asynchronous commands. To override the preset, click the asynchronous questions toggle below the chat input. Your choice survives page reloads and DSH restarts. It applies to new questions only. Existing questions stay available, including those that timed out. Subagents have no toggle.
+Asynchronous questions are off by default and work even with presets that lack asynchronous commands. In Settings, choose **All presets** or **By preset**. Click a preset name to select it and click again to deselect it. Scroll within the list or use **Select all** and **Clear**. Click **Refresh** to update the list. If a deleted preset is still selected, click its ID to remove it.
+
+To override the preset, click the asynchronous questions toggle below the chat input. Your choice survives page reloads and DSH restarts. It applies to new questions only. Existing questions stay available, including those that timed out. Subagents have no toggle.
 
 - Questions appear above the composer. Collapse the panel or keep typing messages as usual. Use Shift+Enter for a new line in a custom answer. On the last question, skipping and submitting sends your earlier answers together.
 - Each batch shares one countdown. The first selection or keystroke extends it once. Extending it manually or pausing prevents any later automatic extension. Pause holds the timer until you resume or finish answering. Collapsing the panel keeps the timer running.
@@ -50,8 +52,10 @@ Settings use seconds. The initial command wait and positive tool waits are clamp
 | Question timeout, manual extension, first-interaction extension | 180 seconds each. Ranges are 10–600, 10–3600, and 0–3600 seconds respectively. Set the last to 0 to disable automatic extension. Enable asynchronous questions to show these controls. |
 | Initial command wait and maximum wait | 20 seconds initially, adjustable from 1 second to the maximum. The maximum defaults to 600 seconds and accepts 5–3600 seconds. |
 | Result length | 12,000 characters, adjustable to an integer from 500 to 200,000. |
-| Token optimization for lightweight models | Off by default. Enable all guidance globally or choose all or selected instructions per preset. Custom selections start empty. These text instructions leave tools available and may be counterproductive for stronger models. Inspired by [dsh-flash-presets](https://github.com/MC5Spear/dsh-flash-presets). |
+| Token optimization for lightweight models | Off by default. Enable guidance for all presets or add rules for individual presets. These text instructions leave tools available and may be counterproductive for stronger models. Inspired by [dsh-flash-presets](https://github.com/MC5Spear/dsh-flash-presets). |
 | Languages | The interface follows DSH by default. Agent instructions default to English. Both support English and Chinese. |
+
+For token optimization, choose **By preset** and click **+ Add preset**. New rules use **All** instructions. The first time you switch to **Custom**, nothing is selected. Pick individual items, select all, or clear the selection. Changing the preset in the dropdown keeps the rule's settings. Each preset can have one rule. Only listed presets get guidance. Delete a rule to turn it off for that preset.
 
 ## Disable or remove
 

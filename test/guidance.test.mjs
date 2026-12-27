@@ -133,6 +133,11 @@ test('work hints follow live settings and composed preset without changing tools
   config.tokenOptimization.presets.review.items = ['inspectFiles', 'stayInScope']
   const custom = await review.read()
   assert.equal(custom.text['async-tools:work'], [t('zh', 'guide.inspectFiles'), t('zh', 'guide.stayInScope')].join('\n'))
+  config.tokenOptimization.presets = { standard: config.tokenOptimization.presets.review }
+  assert.equal((await review.read()).text['async-tools:work'], '')
+  assert.equal((await standard.read()).text['async-tools:work'], custom.text['async-tools:work'])
+  config.tokenOptimization.presets = {}
+  assert.equal((await standard.read()).text['async-tools:work'], '')
   config.tokenOptimization = { mode: 'all', presets: {} }
   assert.equal((await review.read()).text['async-tools:work'], (await standard.read()).text['async-tools:work'])
   assert.deepEqual((await review.read()).tools, before.tools)
