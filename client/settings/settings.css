@@ -75,6 +75,10 @@
   font: inherit;
   font-size: 13px;
   padding: 0 30px 0 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
   cursor: pointer;
 }
 .aat-settings select:focus {
@@ -105,11 +109,13 @@
   .aat-heading .aat-modes button { padding-inline: 2px; height: auto; min-height: 26px; white-space: normal; line-height: 1.3; }
   .aat-settings .aat-draft + div > p { max-width: 110px; }
 }
+@container aat (max-width: 440px) {
+  .aat-rule { grid-template-columns: minmax(0, 1fr) auto; }
+  .aat-rule select { grid-column: 1 / -1; }
+}
 @container aat (max-width: 360px) {
   .aat-numbers, .aat-languages { grid-template-columns: minmax(0, 1fr); }
   .aat-field { grid-row: auto; grid-template-rows: auto; }
   .aat-numbers .aat-field { grid-row: auto; }
   .aat-field + .aat-field { margin-top: 8px; }
-  .aat-rule { grid-template-columns: minmax(0, 1fr) auto; }
-  .aat-rule select { grid-column: 1 / -1; }
 }

@@ -33,3 +33,14 @@ test('preset pills wrap and both selection lists scroll within a fixed maximum h
     assert.match(rules, /overflow-y:\s*auto;/)
   }
 })
+
+test('settings selects stay single-line with ellipsis and wrap rule rows before crowding', () => {
+  const selectRules = declarations(css, '.aat-settings select')
+  assert.match(selectRules, /white-space:\s*nowrap;/)
+  assert.match(selectRules, /overflow:\s*hidden;/)
+  assert.match(selectRules, /text-overflow:\s*ellipsis;/)
+  assert.match(selectRules, /overflow-wrap:\s*normal;/)
+  const ruleNarrow = css.match(/@container aat \(max-width: 440px\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/)
+  assert.ok(ruleNarrow)
+  assert.match(declarations(ruleNarrow[1], '.aat-rule select'), /grid-column:\s*1 \/ -1;/)
+})
