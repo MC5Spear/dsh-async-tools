@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { completion } from '../client/chat/completion.js'
 import { commandView } from '../client/chat/terminal.js'
+import { t } from '../lib/i18n.js'
 
 const source = {
   kind: 'dsh-async-tools', messageType: 'job-result', label: 'Build assets',
@@ -75,4 +76,36 @@ test('async_run keeps an expandable command through streaming, launch and settle
   const error = commandView('result', { args, content, isError: true })
   assert.equal(error.badge, 'failed')
   assert.equal(error.card.output, content[0].text)
+})
+
+test('async_run shows a background handoff when DSH replaces the result with ABORTED', () => {
+  const args = { text: key => key === 'command' ? 'npm run build' : undefined }
+  const abort = { type: 'text', text: 'Error: tool call aborted' }
+  const result = { args, isError: true, error: { name: 'AbortError', code: 'ABORTED' }, content: [abort] }
+  for (const lang of ['zh', 'en']) {
+    const handoff = { type: 'text', text: t(lang, 'run.detached', { id: source.jobId }) }
+    const view = commandView('result', { ...result, content: [abort, handoff] })
+    assert.equal(view.badge, 'background')
+    assert.equal(view.card.background, true)
+    assert.equal(view.card.exitCode, undefined)
+  }
+  for (const code of ['ABORTED', 'interrupted']) {
+    const view = commandView('result', { ...result, error: { code } })
+    assert.equal(view.badge, 'waitEnded')
+    assert.equal(view.card.command, 'npm run build')
+    assert.equal(view.card.exitCode, undefined)
+    assert.equal(view.card.background, undefined)
+  }
+})
+
+test('async_run keeps process failures and explicit kills distinct from cancelling a wait', () => {
+  const args = { text: () => 'build' }
+  const content = [{ type: 'text', text: 'invalid job_id: example' }]
+  for (const status of ['failed', 'killed']) {
+    const view = commandView('result', { args, content, isError: true, meta: { status } })
+    assert.equal(view.badge, status)
+    assert.equal(view.card.exitCode, null)
+    assert.equal(view.card.output, content[0].text)
+  }
+  assert.equal(commandView('result', { args, content, isError: true }).badge, 'failed')
 })

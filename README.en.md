@@ -6,7 +6,7 @@ Let the agent work on something else while a long build, test suite, or training
 
 ## Install and try it
 
-Plugin `0.4.0-alpha.2+dsh.0.4.0` requires DSH `>=0.4.0-rc.1 <0.5.0` and Node.js `^24.22.3 || >=26.13.1`. For DSH 0.3.0, keep the matching older plugin. Before moving to 0.4.0, finish or stop active jobs and save important results and drafts. Old settings are not migrated.
+Plugin `0.4.0-alpha.3+dsh.0.4.0` requires DSH `>=0.4.0-rc.1 <0.5.0` and Node.js `^24.22.3 || >=26.13.1`. For DSH 0.3.0, keep the matching older plugin. Before moving to 0.4.0, finish or stop active jobs and save important results and drafts. Old settings are not migrated.
 
 1. Get the `.tgz` for this version. For DSH Web, replace the quoted placeholder with the absolute path to the archive.
 
@@ -15,7 +15,7 @@ Plugin `0.4.0-alpha.2+dsh.0.4.0` requires DSH `>=0.4.0-rc.1 <0.5.0` and Node.js 
    ```
 
 2. Start DSH Web. Open `dsh-async-tools` under Plugins, check the version and make sure it is enabled. Edit defaults in Settings, then save or discard your changes using the bar at the bottom.
-3. Start a conversation with `dsh-async` for everyday coding or `dsh-async-create` for developing DSH plugins and presets. Try this prompt.
+3. Start a conversation with **异步模式** (Async mode, `dsh-async`) for everyday coding or **异步创造模式** (Async creation mode, `dsh-async-create`) for developing DSH plugins and presets. Try this prompt.
 
    > Run the full test suite and wait up to five seconds. If it's still running, read the contribution guide while you wait. Summarize any failures when the results arrive.
 
@@ -23,7 +23,7 @@ Plugin `0.4.0-alpha.2+dsh.0.4.0` requires DSH `>=0.4.0-rc.1 <0.5.0` and Node.js 
 
 By default, `async_run` waits 20 seconds. If the command finishes in that time, you get the result in the terminal card. If the wait expires, you steer the agent, or you cancel the turn, a running command moves to the background jobs list in the top bar. **Ending the wait leaves the command running.** To terminate it, select Stop in the jobs list or ask the agent to use `job_kill`. Destroying the session also terminates its jobs.
 
-Long results show the beginning and end of the output with a path to the full file. Ask the agent to read that file instead of rerunning the command. For durable logs, have the command save a separate copy in your project.
+Long results show the beginning and end of the output. When an output file is available, the result includes its path so the agent can read the relevant sections. If the result reports lost output, only the retained portions are available. For durable logs, have the command save a separate copy in your project.
 
 Both presets keep DSH's built-in subagents and model selection. For a custom preset, follow `presets/dsh-async.patch.yml`. Add one `dsh-async-tools` entry per tool and set `toolName` to `async_run` or `async_wait`. Each tool takes effect automatically. Adding `async_wait` replaces `job_output` and `wait_agent`.
 
@@ -39,9 +39,14 @@ Asynchronous questions are off by default and work even with presets that lack a
 
 To override the preset, click the asynchronous questions toggle below the chat input. Your choice survives page reloads and DSH restarts. It applies to new questions only. Existing questions stay available, including those that timed out. Subagents have no toggle.
 
-- Questions appear above the composer. Collapse the panel or keep typing messages as usual. Use Shift+Enter for a new line in a custom answer. On the last question, skipping and submitting sends your earlier answers together.
-- Each batch shares one countdown. The first selection or keystroke extends it once. Extending it manually or pausing prevents any later automatic extension. Pause holds the timer until you resume or finish answering. Collapsing the panel keeps the timer running.
-- An automatic page advance after a single choice or a click on Next confirms that answer. When time runs out, the agent receives confirmed answers and continues. Unconfirmed text stays in the reply field on the current page. Answer or skip remaining questions individually. **Silence never grants permission.** DSH still handles approvals, plan reviews, and requests with its own timer.
+Questions appear above the composer. You can still send chat messages. Unconfirmed drafts survive switching conversations in the same tab. Reloading or closing the page clears them.
+
+- **Browse and confirm.** The arrows only change pages. Click **Next** to confirm an answer. Clicking a single-choice option confirms it and advances automatically except on the last question. With the option focused, press Enter or Space to select it and stay on the page for review.
+- **Type and submit.** With an answer in the text box, press Enter to confirm and advance, or to submit the batch on the last question. Shift+Enter inserts a line break. Enter never submits while you are composing text with an input method. **Skip and submit** discards the last answer and submits the earlier ones. If you left any question blank without choosing **Skip**, the panel first takes you back to the first missed question.
+- **Manage the timer.** Each batch shares one countdown. The first selection or keystroke extends it once. Extending it manually or pausing prevents any later automatic extension. Pause holds the timer until you resume or finish answering. Collapsing the panel keeps the timer running.
+- **Reply after timeout.** The agent receives confirmed answers and continues working. Reply to or skip each remaining question individually. Enter in an answer box sends just that reply. If the agent is waiting for a command or a subagent, a late reply or skip wakes it immediately. Background jobs keep running. **Silence never grants permission.**
+
+DSH handles approvals, plan reviews, and requests with an explicit deadline set by the host. When the plugin takes over an ordinary question, its own timer applies even if the model sets the question tool's `timeout` to `-1`.
 
 ## Defaults
 
@@ -52,10 +57,12 @@ Settings use seconds. The initial command wait and positive tool waits are clamp
 | Question timeout, manual extension, first-interaction extension | 180 seconds each. Ranges are 10–600, 10–3600, and 0–3600 seconds respectively. Set the last to 0 to disable automatic extension. Enable asynchronous questions to show these controls. |
 | Initial command wait and maximum wait | 20 seconds initially, adjustable from 1 second to the maximum. The maximum defaults to 600 seconds and accepts 5–3600 seconds. |
 | Result length | 12,000 characters, adjustable to an integer from 500 to 200,000. |
-| Token optimization for lightweight models | Off by default. Enable guidance for all presets or add rules for individual presets. These text instructions leave tools available and may be counterproductive for stronger models. Inspired by [dsh-flash-presets](https://github.com/MC5Spear/dsh-flash-presets). |
+| Token optimization for lightweight models | Off by default. Enable guidance for all presets or add rules for individual presets. These text instructions leave tools available and may be counterproductive for stronger models. |
 | Languages | The interface follows DSH by default. Agent instructions default to English. Both support English and Chinese. |
 
-For token optimization, choose **By preset** and click **+ Add preset**. New rules use **All** instructions. The first time you switch to **Custom**, nothing is selected. Pick individual items, select all, or clear the selection. Changing the preset in the dropdown keeps the rule's settings. Each preset can have one rule. Only listed presets get guidance. Delete a rule to turn it off for that preset.
+For token optimization, choose **By preset** and click **+ Add preset**. New rules use **All** instructions. The first time you switch to **Custom**, nothing is selected. Hover over an item to see the exact instruction in the selected agent language. Pick individual items, select all, or clear the selection. Changing the preset in the dropdown keeps the rule's settings. Each preset can have one rule. Only listed presets get guidance. Delete a rule to turn it off for that preset.
+
+These instructions draw on [dsh-flash-presets](https://github.com/LarryE135/dsh-flash-presets). Install that project directly for the full set of token-saving features, including early context compaction.
 
 ## Disable or remove
 

@@ -46,15 +46,17 @@ function Policy({ model, ask = false }) {
     <div className="aat-row aat-heading">
       <div>
         <h3>{title}</h3>
-        <p>{t('settings.' + key + 'Hint')}{!ask && <> <a href="https://github.com/MC5Spear/dsh-flash-presets"
-          target="_blank" rel="noreferrer">dsh-flash-presets</a></>}</p>
+        <p>{t('settings.' + key + 'Hint')}{!ask && <>
+          <a href="https://github.com/LarryE135/dsh-flash-presets" target="_blank" rel="noreferrer">dsh-flash-presets</a>
+          {t('settings.tokenOptimizationMore')}
+        </>}</p>
       </div>
       <Modes t={t} id={id} label={title} value={policy.mode} onChange={mode => edit(key, { ...policy, mode })} />
     </div>
     <div className="aat-policy" role="tabpanel" id={'aat-' + id + '-' + policy.mode + '-panel'}>
       {ask && policy.mode === 'off' && <p className="aat-note">{t('settings.offHint', { seconds: values.askTimeoutSec })}</p>}
       {policy.mode === 'perPreset' && <PresetOptions t={t} roster={roster} ask={ask}
-        policy={policy} onChange={next => edit(key, next)} />}
+        policy={policy} agentLang={values.agentLang} onChange={next => edit(key, next)} />}
       {ask && policy.mode !== 'off' && <Numbers fields={askFields} model={model} />}
     </div>
   </section>

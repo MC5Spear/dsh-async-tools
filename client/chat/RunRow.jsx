@@ -32,7 +32,7 @@ export function installRunRow(ctx) {
       </>}>
       {open && <div data-inspect-scope>
         <TerminalBlock {...card} cwd={card.cwd || cwd} home={home} className="dsat-terminal"
-          labels={terminalLabels(t)} />
+          background={card.background || badge === 'waitEnded'} labels={terminalLabels(t)} />
         {inspect && <InspectButton label={t('row.inspect')} onClick={inspect} />}
       </div>}
     </DisclosureRow>

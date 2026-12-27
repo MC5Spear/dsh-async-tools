@@ -7,6 +7,24 @@ import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { readPluginMeta } from '@deepseek-ai/dsh-app-boot'
 import manifest from '../package.json' with { type: 'json' }
 
+test('the test host supplies both shells and session peers while plugin peers stay optional', () => {
+  for (const name of ['dsh-shell', 'dsh-scope', 'dsh-session-data', 'dsh-session-persistence', 'dsh-bash-local', 'dsh-pwsh-local']) {
+    assert.doesNotThrow(() => import.meta.resolve('@deepseek-ai/' + name), name)
+  }
+  for (const name of Object.keys(manifest.peerDependencies)) {
+    assert.equal(manifest.peerDependenciesMeta[name]?.optional, true, name)
+  }
+})
+
+test('current documentation matches the package version and links to the upstream presets', () => {
+  const guides = ['README.md', 'README.en.md', 'docs/requirements.md']
+  for (const name of [...guides, 'docs/design.md', 'docs/issues.md']) {
+    const doc = readFileSync(new URL('../' + name, import.meta.url), 'utf8')
+    assert.ok(doc.includes(manifest.version), name)
+    if (guides.includes(name)) assert.ok(doc.includes('[dsh-flash-presets](https://github.com/LarryE135/dsh-flash-presets)'), name)
+  }
+})
+
 test('DSH can load the bundled plugin icon without evaluating the plugin', () => {
   const icon = readFileSync(new URL('../icon.svg', import.meta.url))
   assert.ok(icon.length > 0 && icon.length <= 4096)

@@ -109,6 +109,14 @@
   border-radius: 5px;
 }
 .dsat-ask-description { flex: 1 2 auto; white-space: nowrap; }
+.dsat-ask-recommended {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-tertiary);
+}
 .dsat-ask-card textarea {
   display: block;
   width: 100%;

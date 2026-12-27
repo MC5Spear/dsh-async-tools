@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { questionTitle } from '../../lib/ask/contract.js'
 import { useText } from '../i18n.js'
 import { completion } from './completion.js'
 import './completion.css'
@@ -15,9 +16,9 @@ export function installCompletionCard(ctx) {
   function CompletionCard({ node: { data } }) {
     const t = useChatText(ctx)
     if (data.reply) {
-      const { question, answer } = data.reply
+      const { answer } = data.reply
       return <div className="dsat-reply">
-        <div>{t(answer ? 'chat.lateReply' : 'chat.skipped')} · {question}</div>
+        <div>{t(answer ? 'chat.lateReply' : 'chat.skipped')} · {questionTitle(data.reply)}</div>
         {answer && <span>{answer}</span>}
       </div>
     }

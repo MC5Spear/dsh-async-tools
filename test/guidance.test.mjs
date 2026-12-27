@@ -129,7 +129,13 @@ test('work hints follow live settings and composed preset without changing tools
   } }
   assert.equal((await review.read()).text['async-tools:work'], '')
   assert.equal((await standard.read()).text['async-tools:work'].split('\n').length, guidanceItems.length)
+  const english = (await standard.read()).text['async-tools:work']
+  assert.match(english, /When available, prefer search and read tools/)
+  assert.match(english, /When delegating to subagents/)
   config.agentLang = 'zh'
+  const chinese = (await standard.read()).text['async-tools:work']
+  assert.match(chinese, /有搜索和读取工具时/)
+  assert.match(chinese, /向子代理委派任务时/)
   config.tokenOptimization.presets.review.items = ['inspectFiles', 'stayInScope']
   const custom = await review.read()
   assert.equal(custom.text['async-tools:work'], [t('zh', 'guide.inspectFiles'), t('zh', 'guide.stayInScope')].join('\n'))

@@ -7,12 +7,14 @@ export function commandView(phase, block) {
 
   const text = block.content.filter(item => item.type === 'text').map(item => item.text).join('\n')
   const status = block.meta?.status
-  if (status === 'running' || status === 'stopping') {
+  // DSH drops the job status on cancellation but keeps the appended handoff message.
+  const cancelled = !status && (block.error?.code === 'ABORTED' || block.error?.code === 'interrupted')
+  if (status === 'running' || status === 'stopping' || (cancelled && /\bjob_id:\s*\S+/.test(text))) {
     return { card: { ...card, background: true }, description, badge: 'background' }
   }
-  const stopped = status === 'killed' || block.error?.code === 'interrupted'
-  if (block.isError || status === 'failed' || stopped) {
-    return { card: { ...card, exitCode: null, output: text }, description, badge: stopped ? 'killed' : 'failed' }
+  if (cancelled) return { card, description, badge: 'waitEnded' }
+  if (block.isError || status === 'failed' || status === 'killed') {
+    return { card: { ...card, exitCode: null, output: text }, description, badge: status === 'killed' ? 'killed' : 'failed' }
   }
   const exit = /\n\[exit code: (-?\d+|null)\]$/.exec(text)
   const output = exit ? text.slice(0, exit.index) : text

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { countdown, hasAnswer, selectOption, toAnswer } from './askStore.js'
+import { countdown, firstMissing, hasAnswer, optionDisplay, selectOption, toAnswer } from './askStore.js'
 
 function Timer({ deadline, t }) {
   const [now, setNow] = useState(Date.now)
@@ -19,18 +19,21 @@ function Question({ q, draft, t, edit, next, busy }) {
     {q.header && <div className="dsat-ask-muted">{q.header}</div>}
     <div className="dsat-ask-prompt">{q.question}</div>
     {q.detail && <div className="dsat-ask-muted">{q.detail}</div>}
-    {q.options?.map(({ label, description }, i) =>
-      <button type="button" key={i} className="dsat-ask-option" disabled={busy}
-        aria-pressed={draft.selected.includes(label)} onClick={() => edit(selectOption(q, draft, label), true)}>
+    {q.options?.map((option, i) => {
+      const { text, recommended } = optionDisplay(option)
+      return <button type="button" key={i} className="dsat-ask-option" disabled={busy}
+        aria-pressed={draft.selected.includes(i)} onClick={event => edit(selectOption(q, draft, i), event.detail > 0)}>
         <span className="dsat-ask-number">{i + 1}</span>
-        <span>{label}</span>
-        {description && <span className="dsat-ask-description" title={description}>{description}</span>}
-      </button>)}
+        <span>{text}</span>
+        {recommended && <span className="dsat-ask-recommended">{t('ask.recommended')}</span>}
+        {option.description && <span className="dsat-ask-description" title={option.description}>{option.description}</span>}
+      </button>
+    })}
     <textarea rows={Math.min(4, (draft.custom ?? '').split('\n').length)}
       value={draft.custom ?? ''} disabled={busy} aria-label={t('ask.custom')} placeholder={t('ask.custom')}
       onChange={event => edit({ selected: q.multiSelect ? draft.selected : [], custom: event.target.value })}
       onKeyDown={event => {
-        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
         event.preventDefault()
         if (hasAnswer(draft)) next()
       }} />
@@ -41,28 +44,52 @@ function Batch({ batch, receivedAt, store, t }) {
   const { questions, expired, paused, id } = batch
   const [page, setPage] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
-  const [drafts, setDrafts] = useState(() => new Map(batch.answers.map(a => [a.id, a])))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(false)
+  const [drafts, setDrafts] = useState(() => store.drafts(batch))
+  const [busyIds, setBusyIds] = useState(() => new Set())
+  const [error, setError] = useState(null)
   const started = useRef(false)
   const confirmed = useRef(new Set(batch.answers.map(answer => answer.id)))
   const last = page === questions.length - 1
   const current = questions[page]
   const draftOf = q => drafts.get(q.id) ?? { selected: [] }
+  const busy = busyIds.size > 0
+  const busyFor = q => expired ? busyIds.has(q.id) : busy
 
-  async function send(op, lock = true) {
-    if (lock) setBusy(true)
+  function browse(index) {
+    setPage(index)
+    if (error === 'ask.missing') setError(null)
+  }
+
+  function save(q, draft) {
+    const next = new Map(drafts).set(q.id, draft)
+    store.saveDrafts(id, next)
+    setDrafts(next)
+  }
+
+  async function send(op, lock = id) {
+    setError(null)
+    if (lock) setBusyIds(ids => new Set(ids).add(lock))
     const ok = await store.operate(id, op).catch(() => false)
-    setError(!ok)
-    if (lock) setBusy(false)
+    if (!ok) setError('ask.failed')
+    if (lock) setBusyIds(ids => {
+      const next = new Set(ids)
+      next.delete(lock)
+      return next
+    })
     return ok
   }
 
   async function advance(q, draft, skip = false) {
     const answer = toAnswer(q.id, draft)
     if (expired) {
-      await send(skip ? { type: 'lateSkip', questionId: q.id } : { type: 'lateAnswer', answer })
+      await send(skip ? { type: 'lateSkip', questionId: q.id } : { type: 'lateAnswer', answer }, q.id)
     } else if (last) {
+      const missing = firstMissing(questions.slice(0, page), drafts)
+      if (missing !== -1) {
+        setPage(missing)
+        setError('ask.missing')
+        return
+      }
       const answers = questions.map(item => item === q ? answer : toAnswer(item.id, draftOf(item)))
       await send({ type: 'submit', answers })
     } else if (await send(skip ? { type: 'skip', questionId: q.id } : { type: 'answer', answer })) {
@@ -72,7 +99,8 @@ function Batch({ batch, receivedAt, store, t }) {
   }
 
   function edit(q, draft, picked) {
-    setDrafts(new Map(drafts).set(q.id, draft))
+    save(q, draft)
+    setError(null)
     if (expired) return
     const advanceNow = picked && !q.multiSelect && !last
     if (advanceNow) {
@@ -90,18 +118,20 @@ function Batch({ batch, receivedAt, store, t }) {
   function footer(q) {
     const draft = draftOf(q)
     const filled = hasAnswer(draft)
-    const skipAndSubmit = !expired && last && !filled && questions.slice(0, page).some(item => hasAnswer(draftOf(item)))
+    const busy = busyFor(q)
+    const previous = t('ask.previousPage')
+    const next = t('ask.nextPage')
     return <div className="dsat-ask-footer">
       {!expired && <div className="dsat-ask-pager">
-        <button type="button" disabled={busy || page === 0} aria-label={t('ask.previous')} onClick={() => setPage(page - 1)}>‹</button>
+        <button type="button" disabled={busy || page === 0} title={previous} aria-label={previous} onClick={() => browse(page - 1)}>‹</button>
         <span>{page + 1} / {questions.length}</span>
-        <button type="button" disabled={busy || last} aria-label={t('ask.next')} onClick={() => setPage(page + 1)}>›</button>
+        <button type="button" disabled={busy || last} title={next} aria-label={next} onClick={() => browse(page + 1)}>›</button>
       </div>}
       <button type="button" className="dsat-ask-skip" disabled={busy} onClick={() => {
-        const blank = { selected: [] }
-        if (!expired) setDrafts(new Map(drafts).set(q.id, blank))
+        const blank = { selected: [], skipped: true }
+        if (!expired && !last) save(q, blank)
         void advance(q, blank, true)
-      }}>{t(skipAndSubmit ? 'ask.skipSubmit' : 'ask.skip')}</button>
+      }}>{t(!expired && last ? 'ask.skipSubmit' : 'ask.skip')}</button>
       <button type="button" className="dsat-ask-primary" disabled={!filled || busy} onClick={() => advance(q, draft)}>
         {t(expired ? 'ask.lateAnswer' : last ? 'ask.submit' : 'ask.next')}
       </button>
@@ -126,10 +156,10 @@ function Batch({ batch, receivedAt, store, t }) {
           onClick={() => setCollapsed(!collapsed)}>{collapsed ? t('ask.expand') + ' ▴' : '▾'}{!collapsed && <span className="dsat-ask-more"> {t('ask.collapse')}</span>}</button>
       </div>
     </header>
-    {error && <div className="dsat-ask-error" role="alert">{t('ask.failed')}</div>}
+    {error && (!expired || error !== 'ask.missing') && <div className="dsat-ask-error" role="alert">{t(error)}</div>}
     {!collapsed && <div className="dsat-ask-body" key={expired ? 'late' : current.id}>
       {(expired ? questions : [current]).map(q => <div key={q.id}>
-        <Question q={q} draft={draftOf(q)} busy={busy} t={t}
+        <Question q={q} draft={draftOf(q)} busy={busyFor(q)} t={t}
           edit={(draft, picked) => edit(q, draft, picked)} next={() => advance(q, draftOf(q))} />
         {expired && footer(q)}
       </div>)}

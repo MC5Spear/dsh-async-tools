@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
-import { createAskStore, countdown, hasAnswer, selectOption, toAnswer } from '../client/ask/askStore.js'
+import {
+  createAskStore, countdown, firstMissing, hasAnswer, optionDisplay, selectOption, toAnswer,
+} from '../client/ask/askStore.js'
 
 test('the chip and dock share a stream, preserving active questions when switched off', async () => {
   const frames = []
@@ -49,15 +51,81 @@ test('the chip and dock share a stream, preserving active questions when switche
 })
 
 test('single choices replace free text and multi-select keeps a free-text supplement', () => {
-  const draft = { selected: ['A'], custom: '  Details  ' }
-  const single = selectOption({}, draft, 'B')
-  assert.deepEqual(toAnswer('q', single), { id: 'q', selected: ['B'] })
-  const multi = selectOption({ multiSelect: true }, draft, 'B')
-  assert.deepEqual(toAnswer('q', multi), { id: 'q', selected: ['A', 'B'], custom: 'Details' })
-  assert.deepEqual(selectOption({ multiSelect: true }, multi, 'B'), draft)
+  const draft = { selected: [0], custom: '  Details  ' }
+  const options = [{ label: 'A', description: 'local' }, { label: 'A', description: 'remote' }]
+  const single = selectOption({ options }, draft, 1)
+  assert.deepEqual(toAnswer('q', single), { id: 'q', selected: [1] })
+  const multi = selectOption({ options, multiSelect: true }, draft, 1)
+  assert.deepEqual(toAnswer('q', multi), { id: 'q', selected: [0, 1], custom: 'Details' })
+  assert.deepEqual(selectOption({ options, multiSelect: true }, multi, 1), draft)
   assert.equal(hasAnswer({ selected: [], custom: '  ' }), false)
   assert.equal(hasAnswer({ selected: [], custom: 'two\nlines' }), true)
   assert.equal(hasAnswer(draft), true)
+})
+
+test('only explicit skips and nonblank answers count toward batch submission', () => {
+  const questions = ['a', 'b', 'c', 'd'].map(id => ({ id }))
+  const drafts = new Map([
+    ['a', { selected: [], skipped: true }],
+    ['b', { selected: [], custom: ' ' }],
+    ['d', { selected: [0] }],
+  ])
+  assert.equal(firstMissing(questions, drafts), 1)
+  drafts.set('b', { selected: [], custom: 'details' })
+  assert.equal(firstMissing(questions, drafts), 2)
+  drafts.set('c', { selected: [1] })
+  assert.equal(firstMissing(questions, drafts), -1)
+  assert.deepEqual(toAnswer('a', drafts.get('a')), { id: 'a', selected: [] })
+  const multi = { multiSelect: true }
+  const picked = selectOption(multi, drafts.get('a'), 0)
+  drafts.set('a', selectOption(multi, picked, 0))
+  assert.equal(firstMissing(questions, drafts), 0)
+})
+
+test('recommended options accept the host suffix or flag without altering the original option', () => {
+  for (const label of ['Local (Recommended)', 'Local（推荐）', 'Local (recommended) ']) {
+    const option = { label }
+    assert.deepEqual(optionDisplay(option), { text: 'Local', recommended: true })
+    assert.equal(option.label, label)
+  }
+  assert.deepEqual(optionDisplay({ label: 'Local', recommended: true }), { text: 'Local', recommended: true })
+  assert.deepEqual(optionDisplay({ label: 'Recommended reading' }), { text: 'Recommended reading', recommended: false })
+})
+
+test('a session switch preserves drafts until each batch leaves its watch snapshot', async () => {
+  const first = { id: 'first', answers: [{ id: 'skip', selected: [] }] }
+  const second = { id: 'second', answers: [] }
+  let batches = [first, second]
+  const connect = createAskStore({
+    async *watch(id, signal) {
+      yield { batches }
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+    },
+  }, () => {})
+  async function visit(id) {
+    const store = connect(id)
+    const leave = store.subscribe(() => {})
+    await setImmediate()
+    leave()
+    return store
+  }
+  const original = await visit('draft-session')
+  const drafts = original.drafts(first)
+  assert.equal(drafts.get('skip').skipped, true)
+  drafts.set('a', { selected: [1], custom: 'half finished' })
+  original.saveDrafts(first.id, drafts)
+  original.saveDrafts(second.id, new Map([['b', { selected: [0] }]]))
+  const other = await visit('other-session')
+  assert.equal(other.drafts(first).has('a'), false)
+  const restored = await visit('draft-session')
+  assert.notEqual(restored, original)
+  assert.deepEqual(restored.drafts(first), drafts)
+  batches = [second]
+  const partial = await visit('draft-session')
+  assert.equal(partial.drafts(first).has('a'), false)
+  assert.deepEqual(partial.drafts(second).get('b'), { selected: [0] })
+  batches = []
+  assert.equal((await visit('draft-session')).drafts(second).size, 0)
 })
 
 test('the countdown reflects elapsed wall time and cannot go negative', () => {

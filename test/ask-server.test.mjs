@@ -17,7 +17,13 @@ const questions = [
   { id: 'b', question: 'Name?' },
   { id: 'c', question: 'Continue?' },
 ]
-const first = { id: 'a', selected: ['One'] }
+const first = { id: 'a', selected: [0] }
+const hostFirst = { id: 'a', selected: ['One'] }
+const choices = [
+  { label: 'Default', description: 'Local' },
+  { label: 'Default', description: 'Remote' },
+  { label: 'Other', description: 'Enter a path' },
+]
 
 function fixture(t, { events, origin } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 123456789 })
@@ -153,7 +159,7 @@ test('turning off leaves a live batch answerable, with one automatic extension a
   assert.equal((await state()).batches.length, 1)
   const answers = [first, { id: 'b', selected: [], custom: 'abc' }, { id: 'c', selected: [] }]
   await operate('submit', { answers })
-  assert.deepEqual(await pending, { answers })
+  assert.deepEqual(await pending, { answers: [hostFirst, ...answers.slice(1)] })
   assert.deepEqual(messages, [])
   assert.deepEqual((await state()).batches, [])
 })
@@ -169,7 +175,7 @@ test('Host owns timed and indefinite waits, pauses only on request and supports 
   assert.equal((await operate('resume')).remainingMs, 28000)
   assert.equal((await operate('answer', { answer: first })).remainingMs, 28000)
   tick(28000)
-  assert.deepEqual(await pending, { answers: [first] })
+  assert.deepEqual(await pending, { answers: [hostFirst] })
   assert.deepEqual(messages.map(x => x[0]), ['inject'])
   assert.match(messages[0][1], /not permission/)
   await toggle(false)
@@ -183,6 +189,58 @@ test('Host owns timed and indefinite waits, pauses only on request and supports 
   assert.equal(messages[2][0], 'followup')
   assert.match(messages[2][1], /Continue\?/)
   assert.deepEqual((await state()).batches, [])
+})
+
+test('the panel keeps option indices and the host receives descriptions only for duplicate labels', async t => {
+  const { ask, operate } = fixture(t)
+  const pending = ask({ questions: [
+    { ...questions[0], multiSelect: true, options: choices },
+    { ...questions[1], options: [{ label: 'Same' }, { label: 'Same' }] },
+  ] })
+  await setImmediate()
+  for (const index of ['Default', -1, 0.5, choices.length]) {
+    await assert.rejects(operate('answer', { answer: { id: 'a', selected: [index] } }), /Invalid answer/)
+  }
+  const answer = { id: 'a', selected: [1, 2], custom: 'Also test' }
+  assert.deepEqual((await operate('answer', { answer })).answers, [answer])
+  await operate('submit', { answers: [answer, { id: 'b', selected: [1] }] })
+  assert.deepEqual(await pending, { answers: [
+    { ...answer, selected: ['Default · Remote', 'Other'] },
+    { id: 'b', selected: ['Same · #2'] },
+  ] })
+})
+
+test('an incomplete submission cannot turn an omitted question into an explicit skip', async t => {
+  const { ask, operate, state, tick } = fixture(t)
+  const pending = ask()
+  await setImmediate()
+  await operate('skip', { questionId: 'c' })
+  await assert.rejects(operate('submit', { answers: [first, { id: 'c', selected: [] }] }), /Invalid answer/)
+  tick(10000)
+  assert.deepEqual(await pending, { answers: [{ id: 'c', selected: [] }] })
+  assert.deepEqual((await state()).batches[0].questions.map(q => q.id), ['a', 'b'])
+})
+
+test('timeout text, late answers and skips distinguish identical prompts by header', async t => {
+  const { agent, ask, messages, operate, tick } = fixture(t)
+  const pending = ask({ questions: [
+    { id: 'a', question: 'Where?', header: 'Test', options: choices },
+    { id: 'b', question: 'Where?', header: 'Build' },
+  ] })
+  await setImmediate()
+  tick(10000)
+  assert.deepEqual(await pending, { answers: [] })
+  assert.match(messages[0][1], /Test · Where\?\nBuild · Where\?/)
+  const replies = []
+  agent.steer = message => replies.push(message)
+  await operate('lateAnswer', { answer: { id: 'a', selected: [0] } })
+  await operate('lateSkip', { questionId: 'b' })
+  assert.equal(replies[0].content[0].text, 'Late reply to “Test · Where?” — Default · Local')
+  assert.match(replies[1].content[0].text, /skipped “Build · Where\?”/)
+  assert.deepEqual(replies.map(message => message.source), [
+    { kind: 'dsh-async-tools', messageType: 'ask-late', reply: { header: 'Test', question: 'Where?', answer: 'Default · Local' } },
+    { kind: 'dsh-async-tools', messageType: 'ask-skipped', reply: { header: 'Build', question: 'Where?' } },
+  ])
 })
 
 test('pause disarms auto-extension, skip is explicit and an edited answer returns to the late queue', async t => {

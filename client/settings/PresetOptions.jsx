@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Button, Checkbox, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { t as agentText } from '../../lib/i18n.js'
 import { guidanceItems } from '../../lib/options.js'
 import { activePresets, removePreset, renamePreset, updatePreset } from './draft.js'
 
@@ -49,20 +50,22 @@ function SelectionBar({ t, ids, count, onChange, refresh }) {
   </div>
 }
 
-function Guidance({ t, items, onChange }) {
+function Guidance({ t, agentLang, items, onChange }) {
   return <>
     <SelectionBar t={t} ids={guidanceItems} count={items.length} onChange={onChange} />
     <div className="aat-choices">
       {guidanceItems.map(id => {
         const label = t('guide.' + id)
-        return <Checkbox key={id} label={label} title={label} checked={items.includes(id)}
+        const original = agentText(agentLang, 'guide.' + id)
+        const title = label === original ? label : `${label}\n${original}`
+        return <Checkbox key={id} label={label} title={title} checked={items.includes(id)}
           onChange={checked => onChange(checked ? [...items, id] : items.filter(v => v !== id))} />
       })}
     </div>
   </>
 }
 
-export function PresetOptions({ t, roster, policy, onChange, ask = false }) {
+export function PresetOptions({ t, roster, policy, agentLang, onChange, ask = false }) {
   const { status, rows, refresh } = roster
   const options = new Map(rows.map(row => [row.id, presetName(row, t)]))
   const message = status && <p role="status">{t('settings.' + status)}</p>
@@ -113,7 +116,7 @@ export function PresetOptions({ t, roster, policy, onChange, ask = false }) {
         </div>
         <div role="tabpanel" id={`aat-token-${id}-${mode}-panel`} aria-labelledby={`aat-token-${id}-${mode}`}>
           {mode === 'custom' && <div className="aat-custom">
-            <Guidance t={t} items={items} onChange={items => set({ items })} />
+            <Guidance t={t} agentLang={agentLang} items={items} onChange={items => set({ items })} />
           </div>}
         </div>
       </div>

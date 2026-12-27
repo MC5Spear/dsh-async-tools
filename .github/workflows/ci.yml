@@ -14,7 +14,7 @@ jobs:
         with:
           node-version: '24.24.0'
       - name: Install build tools and the target host
-        run: npm.cmd install --ignore-scripts --legacy-peer-deps --no-save "@deepseek-ai/dsh@0.4.0-rc.1"
+        run: npm.cmd install --ignore-scripts --no-save "@deepseek-ai/dsh@0.4.0-rc.1"
       - run: npm.cmd run build
       - run: npm.cmd run check
       - run: npm.cmd run check:preset

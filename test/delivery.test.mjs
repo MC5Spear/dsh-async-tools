@@ -8,7 +8,8 @@ import LocalJobs from '@deepseek-ai/dsh-jobs-local'
 import { apply as registerNativeJobs } from '@deepseek-ai/dsh-tool-jobs'
 import LocalSpillStore from '@deepseek-ai/dsh-spill-local'
 import { parseExitStatus } from '@deepseek-ai/dsh-shell'
-import { installDelivery, readResult } from '../lib/delivery.js'
+import { installDelivery, limitOutput, readResult } from '../lib/delivery.js'
+import { t as translate } from '../lib/i18n.js'
 
 const config = { maxResultChars: 500, agentLang: 'en' }
 
@@ -140,6 +141,39 @@ test('head and tail fit the limit, with complete output in the real host spill s
   assert.equal(await readFile(path, 'utf8'), text)
 })
 
+test('truncation counts the actual omitted text when the marker grows from three digits to four', () => {
+  const settings = { ...config, maxResultChars: 12000 }
+  for (const total of [12857, 12858, 12859]) {
+    const summary = limitOutput({}, settings, 'X'.repeat(total), {
+      paths: ['stdout.txt'], status: '\n[exit code: 0]',
+    })
+    const [, head, omitted, tail] = /^(X+)\n… \[truncated (\d+) of \d+ chars\] …\n(X+)\n/.exec(summary)
+    assert.equal(Number(omitted), total - head.length - tail.length)
+    assert.equal(summary.length, settings.maxResultChars)
+  }
+})
+
+test('truncation keeps complete Unicode characters and counts omitted code points', () => {
+  for (const maxResultChars of [500, 501, 502, 503]) {
+    const summary = limitOutput({}, { ...config, maxResultChars }, '😀'.repeat(600), {})
+    const [head, marker, tail] = summary.split('\n')
+    assert.match(head, /^😀+$/u)
+    assert.match(tail, /^😀+$/u)
+    const omitted = 600 - [...head].length - [...tail].length
+    assert.equal(marker, `… [truncated ${omitted} of 600 chars] …`)
+    assert.ok(summary.length <= maxResultChars)
+  }
+})
+
+test('an unavailable spill store leaves the retained preview and loss notice intact', async () => {
+  const ctx = { get: () => ({ saveText: async () => { throw new Error('Disk full') } }) }
+  const summary = await limitOutput(ctx, config, 'start' + 'x'.repeat(1000) + 'end', {
+    owner: 'parent', id: 'job', mixed: true, lost: true,
+  })
+  assert.match(summary, /^start[\s\S]*end\nSome output was dropped\. The full output file is unavailable\.$/)
+  assert.ok(summary.length <= config.maxResultChars)
+})
+
 for (const lost of [false, true]) {
   test(`a stdout spill does not hide stderr when the registry read is ${lost ? 'lossy' : 'complete'}`, async t => {
     const { ctx, agent } = await withSpillStore(t)
@@ -162,6 +196,8 @@ for (const lost of [false, true]) {
     const result = await readResult(ctx, job, config)
     assert.ok(result.length <= config.maxResultChars)
     assert.equal(result.includes('spillPath: stdout.txt'), lost)
+    assert.equal(result.includes(translate('en', 'wait.full')), !lost)
+    assert.equal(result.includes(translate('en', 'wait.fragments')), lost)
     const path = result.split('\n').at(-2).split(': ').at(-1)
     assert.equal(await readFile(path, 'utf8'), stdout.slice(lost ? 16000 : 0) + '\n[stderr]\n' + stderr)
   })
@@ -170,5 +206,7 @@ for (const lost of [false, true]) {
 test('an incomplete stream references the producer file without writing a partial copy', async () => {
   const ctx = { jobs: { read: () => ({ chunks: [{ text: 'retained tail', gapBefore: true }] }) } }
   const job = { id: 'test', owner: 'parent', output: { spillPaths: ['stdout.txt'] }, exitCode: 0 }
-  assert.match(await readResult(ctx, job, config), /retained tail[\s\S]*spillPath: stdout.txt/)
+  const summary = await readResult(ctx, job, { ...config, agentLang: 'zh' })
+  assert.match(summary, /retained tail\n部分输出已丢失。.*部分输出。\nspillPath: stdout.txt/)
+  assert.doesNotMatch(summary, /完整输出文件/)
 })

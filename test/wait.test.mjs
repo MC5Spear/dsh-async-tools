@@ -87,10 +87,14 @@ test('positive wait budgets are clamped to one second and the current maximum', 
   }
   registerWait(ctx, () => config)
   const exec = { agent: { id: 'a', inbox: { nextStep: [] } }, signal: new AbortController().signal }
-  for (const wait_ms of [0, 1, 5000, 1e6]) await tool.execute({ wait_ms }, exec)
+  for (const wait_ms of [0, 1, 1500, 5000, 1e6]) await tool.execute({ wait_ms }, exec)
+  assert.equal(tool.presentCall({ wait_ms: 1 }).title, 'Wait for work · 1s')
+  assert.equal(tool.presentCall({ wait_ms: 1500 }).title, 'Wait for work · 1.5s')
+  assert.equal(tool.presentCall({ wait_ms: 1e6 }).title, 'Wait for work · 45s')
   config.maxWaitSec = 10
   await tool.execute({ wait_ms: 15000 }, exec)
-  assert.deepEqual(budgets, [1000, 5000, 45000, 10000])
+  assert.equal(tool.presentCall({ wait_ms: 15000 }).title, 'Wait for work · 10s')
+  assert.deepEqual(budgets, [1000, 1500, 5000, 45000, 10000])
 })
 
 test('empty waits return immediately, omit attached jobs and enforce target bounds', { timeout: 2000 }, async t => {
@@ -134,7 +138,7 @@ test('nonzero exit codes report failure on line one and wait titles show targets
   const text = await pending
   assert.match(text, new RegExp(`^${failing.id} \\[failed, exit code 1\\]\\nboom\\n\\[exit code: 1\\]$`))
   assert.equal(tool.presentCall({ wait_ms: 60000, targets: [byAgent('previs-reviewer')] }).title,
-    'Wait for work · previs-reviewer · 60s')
+    'Wait for work · previs-reviewer · 5s')
   config.uiLang = 'zh'
   assert.equal(tool.presentCall({ wait_ms: 0, targets: [byAgent('a'), byAgent('b'), byAgent('c')] }).title,
     '等待任务 · a, b +1 · 立即检查')
@@ -180,6 +184,28 @@ test('user steering and agent messages end waits without consuming the input', {
     assert.match(await wait(5000), /New input/)
     assert.equal(agent.inbox.nextStep.pop().source.kind, kind)
   }
+})
+
+test('only explicit late replies and skips wake both targeted and open waits', { timeout: 2000 }, async t => {
+  const { agent, wait, job, ctx } = await setup(t)
+  const running = job('still here')
+  for (const messageType of ['ask-late', 'ask-skipped']) {
+    const pending = wait(5000, [byJob(running.id)])
+    await tick()
+    agent.inject({ source: { kind: 'dsh-async-tools', messageType: 'ask-expired' } })
+    agent.inject({ source: { kind: 'other', messageType } })
+    await tick()
+    const reply = { source: { kind: 'dsh-async-tools', messageType } }
+    agent.inject(reply)
+    assert.match(await pending, /New input/)
+    assert.match(await wait(5000), /New input/)
+    assert.equal(agent.inbox.nextStep.pop(), reply)
+    assert.equal(ctx.jobs.get(running.id, agent.id).status, 'running')
+    assert.doesNotMatch(await wait(0), /New input/)
+  }
+  running.finish()
+  await tick()
+  assert.match(agent.inbox.nextStep.at(-1).content[0].text, /still here/)
 })
 
 test('aborting the wait releases the registry waiter, not the job', async t => {

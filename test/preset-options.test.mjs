@@ -3,16 +3,24 @@ import test, { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { compileFunction } from 'node:vm'
 import { buildSync } from 'esbuild'
+import { t } from '../lib/i18n.js'
 import { guidanceItems } from '../lib/options.js'
 
 // Run the JSX and its handlers, leaving the host controls as inspectable elements.
 const { outputFiles } = buildSync({
-  entryPoints: [fileURLToPath(new URL('../client/settings/PresetOptions.jsx', import.meta.url))],
+  stdin: {
+    contents: "export * from './PresetOptions.jsx'; export * from './SettingsPage.jsx'",
+    resolveDir: fileURLToPath(new URL('../client/settings/', import.meta.url)),
+  },
+  loader: { '.css': 'empty' },
   bundle: true, write: false, format: 'cjs', packages: 'external',
 })
 const controls = { Button: 'Button', Checkbox: 'Checkbox', SegmentedControl: 'SegmentedControl' }
 const react = {
   Fragment: 'fragment',
+  useEffect() {},
+  useState: initial => [initial, () => {}],
+  useSyncExternalStore: (_, snapshot) => snapshot(),
   createElement(type, props, ...children) {
     if (typeof type === 'function') return type({ ...props, children: children.length === 1 ? children[0] : children })
     return { type, ...props, children: children.flat(Infinity) }
@@ -25,6 +33,33 @@ function find(node, type) {
   if (!node?.children) return []
   return [...(node.type === type ? [node] : []), ...node.children.flatMap(child => find(child, type))]
 }
+
+test('settings link to the full presets and preview each instruction in the Agent language', () => {
+  let render, value
+  mod.exports.installSettings({
+    configForms: { get: () => ({ getSnapshot: () => ({ status: 'ready', writable: true, value }) }) },
+    locale: { getSnapshot: () => ({ active: 'en' }) },
+    slots: { inject: (_, install) => install(), register: (_, component) => { render = component } },
+  })
+  const tokenOptimization = { mode: 'perPreset', presets: { lab: { mode: 'custom', items: [] } } }
+  for (const [uiLang, agentLang] of [['zh', 'en'], ['en', 'zh'], ['zh', 'zh']]) {
+    value = { uiLang, agentLang, tokenOptimization }
+    const page = render()
+    const [link] = find(page, 'a')
+    assert.equal(link.href, 'https://github.com/LarryE135/dsh-flash-presets')
+    const note = find(page, 'p').find(node => find(node, 'a').includes(link))
+    const text = node => typeof node === 'string' ? node : node.children.map(text).join('')
+    assert.match(text(note), uiLang === 'zh' ? /参考了 dsh-flash-presets。.*提前压缩上下文/ : / dsh-flash-presets\..*context/i)
+    const boxes = find(page, 'Checkbox')
+    assert.equal(boxes.length, guidanceItems.length)
+    guidanceItems.forEach((id, i) => {
+      const label = t(uiLang, 'guide.' + id)
+      const original = t(agentLang, 'guide.' + id)
+      assert.equal(boxes[i].label, label)
+      assert.equal(boxes[i].title, uiLang === agentLang ? label : label + '\n' + original)
+    })
+  }
+})
 
 function editor(ids, presets) {
   const roster = { rows: ids.map(id => ({ id })), status: ids.length ? null : 'empty', refresh: mock.fn() }

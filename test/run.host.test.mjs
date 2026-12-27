@@ -7,7 +7,9 @@ import Jobs from '@deepseek-ai/dsh-jobs-local'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Tools from '@deepseek-ai/dsh-tools'
 import * as Native from '@deepseek-ai/dsh-tool-registry-native'
+import { commandView } from '../client/chat/terminal.js'
 import { registerRun } from '../lib/run-tool.js'
+import { registerWait } from '../lib/wait-tool.js'
 
 const windows = process.platform === 'win32'
 const { default: Shell } = windows
@@ -45,6 +47,29 @@ async function runtime(t) {
   return { ctx, agent, controller, events, invoke }
 }
 
+test('a wait keeps its original cap in DSH presentation metadata across a settings change', async t => {
+  const { ctx, agent, controller } = await runtime(t)
+  const pending = Promise.withResolvers()
+  const id = ctx.jobs.start({
+    owner: agent.id, kind: 'async-command', label: 'Wait test',
+    run: () => ({ done: pending.promise, cancel() {} }),
+  })
+  let maxWaitSec = 5
+  registerWait(ctx, () => ({ agentLang: 'en', maxWaitSec, maxResultChars: 12000 }))
+  const args = { wait_ms: 60000, targets: [{ kind: 'job', id }] }
+  const batch = ctx.tools.execute({
+    agent, signal: controller.signal,
+    calls: [{ id: 'wait', type: 'tool-call', name: 'async_wait', arguments: JSON.stringify(args) }],
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  maxWaitSec = 10
+  pending.resolve({ status: 'completed', exitCode: 0 })
+  const { result } = (await batch).results[0]
+  assert.equal(result.isError, false, result.content[0].text)
+  assert.equal(result.value, result.content[0].text)
+  assert.deepEqual(result.meta, { maxWaitSec: 5 })
+})
+
 test('native shell returns a terminal card and removes the completed attached job', async t => {
   const { ctx, agent, events, invoke } = await runtime(t)
   const args = { description, command: windows ? 'Write-Output READY; exit 7' : 'echo READY; exit 7' }
@@ -75,20 +100,24 @@ test('yield_ms=5000 promotes a running process which completes after the initial
   assert.match(ctx.jobs.read(id, agent.id).chunks.map(c => c.text).join(''), /DONE/)
 })
 
-for (const action of ['steer', 'cancel']) {
+for (const action of ['steer', 'ask-late', 'ask-skipped', 'cancel']) {
   test(`${action} releases the wait and retains the job id in the DSH tool result`, async t => {
     const { ctx, agent, controller, invoke } = await runtime(t)
     ctx.jobs.events.subscribe({ owners: 'scope' }, event => {
       if (event.type !== 'registered') return
       queueMicrotask(() => {
         if (action === 'cancel') return controller.abort()
-        const message = { source: { kind: 'user' } }
+        const source = action === 'steer' ? { kind: 'user' } : { kind: 'dsh-async-tools', messageType: action }
+        const message = { source }
         agent.inbox.nextStep.push(message)
         ctx.emit('agent/inbox/inserted', { agent, message })
       })
     })
     const result = await invoke({ command: delayed(1) })
     assert.equal(result.isError, action === 'cancel')
+    const block = { ...result, args: { text: () => '' }, error: result.error?.info }
+    assert.equal(commandView('result', block).badge, 'background')
+    if (action.startsWith('ask-')) assert.equal(agent.inbox.nextStep[0].source.messageType, action)
     const [job] = ctx.jobs.list(agent.id)
     assert.equal(job.status, 'running')
     assert.equal(job.attached, undefined)
@@ -97,6 +126,19 @@ for (const action of ['steer', 'cancel']) {
     assert.match(ctx.jobs.read(job.id, agent.id).chunks.map(c => c.text).join(''), /DONE/)
   })
 }
+
+test('expiry notices and unrelated messages do not detach the command', async t => {
+  const { agent, events, invoke } = await runtime(t)
+  agent.inbox.nextStep.push(
+    { source: { kind: 'dsh-async-tools', messageType: 'ask-expired' } },
+    { source: { kind: 'other', messageType: 'ask-late' } },
+    { source: { kind: 'agent-message' } },
+  )
+  const result = await invoke({ command: delayed(0) })
+  assert.equal(result.value.status, 'completed')
+  assert.match(result.value.text, /DONE/)
+  assert.ok(!events.some(e => e.type === 'detached'))
+})
 
 test('an explicit jobs.kill reaches the running command', async t => {
   const { ctx, agent, invoke } = await runtime(t)
