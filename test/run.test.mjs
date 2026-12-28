@@ -100,3 +100,36 @@ test('yield bounds follow live settings and do not arm an executor deadline', as
   assert.equal(calls.starts[0].label, args.description)
   assert.deepEqual(calls.starts[0].toolCall, { callId: 'call', rootCallId: 'call' })
 })
+
+test('launch failure after detaching settles the background job cleanly without throwing', async () => {
+  const deferred = Promise.withResolvers()
+  const detached = []
+  let tool
+  let done
+  const config = { defaultYieldSec: 20, maxWaitSec: 600, maxResultChars: 12000, agentLang: 'en' }
+  const agent = { id: 'a', session: {}, inbox: { nextStep: [] } }
+  const exec = { agent, signal: new AbortController().signal, callId: 'call', parent: { token: Symbol() } }
+  const ctx = {
+    get: name => ctx[name],
+    tools: { register(registered) { tool = registered } },
+    on: () => () => {},
+    workingDirectory: { ensure: () => resolve('.local/tmp/run') },
+    shellEnv: { collect: () => ({}) },
+    shell: {
+      resolve: request => request,
+      execute: () => deferred.promise,
+    },
+    jobs: {
+      start(spec) { done = spec.run().done; return 'bg-job' },
+      wait: async id => ({ id, owner: agent.id, status: 'running', output: {} }),
+      detach: id => detached.push(id),
+    },
+  }
+  registerRun(ctx, () => config)
+  const result = await tool.execute(args, exec)
+  assert.equal(result.status, 'running')
+  assert.equal(result.job_id, 'bg-job')
+  assert.deepEqual(detached, ['bg-job'])
+  deferred.reject(new Error('late preparation failure'))
+  assert.deepEqual(await done, { status: 'failed', detail: 'Error: late preparation failure' })
+})

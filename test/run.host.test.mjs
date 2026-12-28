@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import Jobs from '@deepseek-ai/dsh-jobs-local'
+import { SandboxPreparationError } from '@deepseek-ai/dsh-sandbox'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import Tools from '@deepseek-ai/dsh-tools'
 import * as Native from '@deepseek-ai/dsh-tool-registry-native'
@@ -76,6 +77,8 @@ test('native shell returns a terminal card and removes the completed attached jo
   const tool = ctx.tools.get('async_run', agent)
   const result = await invoke(args)
   assert.equal(result.isError, false, result.content[0].text)
+  assert.equal(result.value.exitCode, 7)
+  assert.deepEqual(result.meta, { status: 'completed', exitCode: 7 })
   assert.deepEqual(tool.presentCall(args), { card: 'terminal', title: args.command, description })
   const card = tool.presentResult(args, result)
   assert.equal(card.card, 'terminal')
@@ -84,6 +87,70 @@ test('native shell returns a terminal card and removes the completed attached jo
   assert.equal(events[0].job.attached, true)
   assert.equal(events.find(e => e.type === 'settled').awaited, true)
   assert.equal(events.at(-1).type, 'removed')
+  assert.deepEqual(ctx.jobs.list(agent.id), [])
+})
+
+test('sandbox preparation failure surfaces as isError with error code and cleans up the job', async t => {
+  const { ctx, agent, events, invoke } = await runtime(t)
+  let attempts = 0
+  ctx.shell.execute = async () => {
+    attempts += 1
+    throw new SandboxPreparationError('sandbox-local: windows-acl workspace grant failed (Win32 5)', 'SANDBOX_PREPARATION_FAILED')
+  }
+  const result = await invoke({ command: 'echo NEVER_RUNS' })
+  assert.equal(attempts, 1)
+  assert.equal(result.isError, true)
+  assert.deepEqual(result.error?.info, { name: 'SandboxPreparationError', code: 'SANDBOX_PREPARATION_FAILED' })
+  assert.match(result.content[0].text, /windows-acl workspace grant failed/)
+  assert.deepEqual(events.filter(e => e.type !== 'output').map(e => e.type), ['registered', 'settled', 'removed'])
+  const settled = events.find(e => e.type === 'settled')
+  assert.equal(settled.job.status, 'failed')
+  assert.equal(settled.awaited, true)
+  assert.deepEqual(ctx.jobs.list(agent.id), [])
+  const block = { ...result, args: { text: () => '' }, error: result.error?.info }
+  assert.equal(commandView('result', block).badge, 'failed')
+})
+
+test('sandbox runner failure surfaces as isError while retaining stderr diagnostics', async t => {
+  const { ctx, agent, events, invoke } = await runtime(t)
+  const stream = text => ({
+    readFrom: offset => ({ text: offset ? '' : text, nextOffset: text.length, lossy: false }),
+  })
+  ctx.shell.execute = async () => ({
+    status: 'completed',
+    exitCode: 1,
+    sandbox: { mode: 'workspace-write', denied: false, runnerFailed: true },
+    observed: { stdout: stream(''), stderr: stream('sandbox runner crashed') },
+    done: Promise.resolve(),
+    kill() {},
+  })
+  const result = await invoke({ command: 'echo NEVER_RUNS' })
+  assert.equal(result.isError, true)
+  assert.match(result.content[0].text, /sandbox runner crashed/)
+  assert.match(result.content[0].text, /The sandbox failed to start the command/)
+  assert.deepEqual(events.filter(e => e.type !== 'output').map(e => e.type), ['registered', 'settled', 'removed'])
+  assert.equal(events.find(e => e.type === 'settled').job.status, 'failed')
+  assert.deepEqual(ctx.jobs.list(agent.id), [])
+})
+
+test('large unsigned Windows exit code preserves completed status and exitCode metadata', async t => {
+  const { ctx, agent, invoke } = await runtime(t)
+  const stream = text => ({
+    readFrom: offset => ({ text: offset ? '' : text, nextOffset: text.length, lossy: false }),
+  })
+  ctx.shell.execute = async () => ({
+    status: 'completed',
+    exitCode: 4294967295,
+    observed: { stdout: stream('partial output'), stderr: stream('') },
+    done: Promise.resolve(),
+    kill() {},
+  })
+  const result = await invoke({ command: 'exit -1' })
+  assert.equal(result.isError, false)
+  assert.equal(result.value.status, 'completed')
+  assert.equal(result.value.exitCode, 4294967295)
+  assert.deepEqual(result.meta, { status: 'completed', exitCode: 4294967295 })
+  assert.match(result.content[0].text, /\[exit code: 4294967295\]$/)
   assert.deepEqual(ctx.jobs.list(agent.id), [])
 })
 
