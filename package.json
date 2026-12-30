@@ -1,6 +1,6 @@
 {
   "name": "dsh-async-tools",
-  "version": "1.0.0+dsh.0.4.0",
+  "version": "1.0.1+dsh.0.4.0",
   "icon": "./icon.svg",
   "description": "Run long commands in the background, wait for jobs and agents together, and answer questions while work continues.",
   "license": "MIT",
