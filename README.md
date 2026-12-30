@@ -10,19 +10,27 @@
 
 > 从 DSH 0.3.0 升级前，请先处理运行中的任务，保存重要结果和草稿；本版不迁移 0.3.0 旧设置。仍在使用 DSH 0.3.0 时，请继续使用 `adapt/dsh-0.3.0-alpha` 分支的旧版插件。
 
-1. 推荐使用当前版本标签从 GitHub 安装（也可直接在 DSH「插件」→「添加插件」中填入 `github:MC5Spear/dsh-async-tools#v1.0.1`）：
+1. 选择下面任意一种方式安装：
 
-   ```sh
-   dsh plugin --profile web add github:MC5Spear/dsh-async-tools#v1.0.1
-   ```
+   - **界面安装（GUI）**：在 DSH 中打开「插件」→「添加插件」，填入下方地址并点击安装（也支持直接填入本地 `.tgz` 安装包的绝对路径）：
 
-   如果使用本地 `.tgz` 安装包，把引号内的内容换成安装包的绝对路径：
+     ```text
+     github:MC5Spear/dsh-async-tools#v1.0.1
+     ```
 
-   ```sh
-   dsh plugin --profile web add --ignore-scripts --save-exact "<安装包绝对路径>"
-   ```
+   - **命令行安装**（以 `web` 配置方案为例）：
 
-2. 启动 DSH Web，在「插件」里打开「异步工具」（`dsh-async-tools`），核对版本和启用状态。进入「设置」即可修改默认值，有改动时点底部的「保存」或「放弃」。
+     ```sh
+     dsh plugin --profile web add github:MC5Spear/dsh-async-tools#v1.0.1
+     ```
+
+     使用本地 `.tgz` 安装包时，将引号内的内容换成安装包的绝对路径：
+
+     ```sh
+     dsh plugin --profile web add --ignore-scripts --save-exact "<安装包绝对路径>"
+     ```
+
+2. 在「插件」中打开「异步工具」（`dsh-async-tools`），核对版本并确认已启用。进入「设置」即可修改默认值，有改动时点底部的「保存」或「放弃」。
 3. 新建会话，日常编程选「异步模式」（`dsh-async`），开发 DSH 插件或预设选「异步创造模式」（`dsh-async-create`）。可以试试下面的请求。
 
    > 在后台运行项目的完整测试，只等 5 秒。测试还没结束的话，先读一下贡献指南，等结果回来再总结失败项。

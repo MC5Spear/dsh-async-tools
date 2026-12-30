@@ -10,19 +10,27 @@ Plugin `1.0.1+dsh.0.4.0` (tag `v1.0.1`, branch `adapt/dsh-0.4.0`) works with DSH
 
 > Before upgrading from DSH 0.3.0, finish or stop active jobs and save important results and drafts; settings from 0.3.0 are not migrated. If you stay on DSH 0.3.0, keep the matching plugin from the `adapt/dsh-0.3.0-alpha` branch.
 
-1. Install from GitHub using the release tag (or paste `github:MC5Spear/dsh-async-tools#v1.0.1` in DSH under Plugins → Add plugin):
+1. Install using either the GUI or the CLI:
 
-   ```sh
-   dsh plugin --profile web add github:MC5Spear/dsh-async-tools#v1.0.1
-   ```
+   - **GUI**: In DSH, open **Plugins** → **Add plugin**, paste the address below, and install (you can also paste the absolute path to a local `.tgz` archive):
 
-   To install a local `.tgz` archive instead, replace the quoted placeholder with its absolute path:
+     ```text
+     github:MC5Spear/dsh-async-tools#v1.0.1
+     ```
 
-   ```sh
-   dsh plugin --profile web add --ignore-scripts --save-exact "<absolute path to the .tgz>"
-   ```
+   - **CLI** (using the `web` profile as an example):
 
-2. Start DSH Web. Open **Async tools** (`dsh-async-tools`) under Plugins, check the version and make sure it is enabled. Edit defaults in Settings, then save or discard your changes using the bar at the bottom.
+     ```sh
+     dsh plugin --profile web add github:MC5Spear/dsh-async-tools#v1.0.1
+     ```
+
+     To install a local `.tgz` archive instead, replace the quoted placeholder with its absolute path:
+
+     ```sh
+     dsh plugin --profile web add --ignore-scripts --save-exact "<absolute path to the .tgz>"
+     ```
+
+2. Open **Async tools** (`dsh-async-tools`) under **Plugins**, check the version, and make sure it is enabled. Edit defaults in **Settings**, then save or discard your changes using the bar at the bottom.
 3. Start a conversation with **异步模式** (Async mode, `dsh-async`) for everyday coding or **异步创造模式** (Async creation mode, `dsh-async-create`) for developing DSH plugins and presets. Try this prompt.
 
    > Run the full test suite and wait up to five seconds. If it's still running, read the contribution guide while you wait. Summarize any failures when the results arrive.
