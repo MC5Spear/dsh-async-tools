@@ -4,11 +4,17 @@
 
 Let the agent work on something else while a long build, test suite, or training run finishes. Output and exit status return to the original conversation. Optional asynchronous questions let the agent continue other work when time runs out. You can answer later, one question at a time.
 
-## Install and try it
+## Install and enable
 
-Plugin `0.4.0-alpha.3+dsh.0.4.0` requires DSH `>=0.4.0-rc.1 <0.5.0` and Node.js `^24.22.3 || >=26.13.1`. For DSH 0.3.0, keep the matching older plugin. Before moving to 0.4.0, finish or stop active jobs and save important results and drafts. Old settings are not migrated.
+Plugin `1.0.0+dsh.0.4.0` (tag `v1.0.0`, branch `adapt/dsh-0.4.0`) requires DSH `>=0.4.0-rc.1 <0.5.0` (verified on Windows with `0.4.0-rc.1` and `0.4.0-rc.2`) and Node.js `^24.22.3 || >=26.13.1`. For DSH 0.3.0, keep the matching plugin from the `adapt/dsh-0.3.0-alpha` branch. Before moving to DSH 0.4.0, finish or stop active jobs and save important results and drafts. Settings from 0.3.0 are not migrated.
 
-1. Get the `.tgz` for this version. For DSH Web, replace the quoted placeholder with the absolute path to the archive.
+1. Install from GitHub using the release tag (or paste `github:MC5Spear/dsh-async-tools#v1.0.0` in DSH under Plugins → Add plugin):
+
+   ```sh
+   dsh plugin --profile web add github:MC5Spear/dsh-async-tools#v1.0.0
+   ```
+
+   To install a local `.tgz` archive instead, replace the quoted placeholder with its absolute path:
 
    ```sh
    dsh plugin --profile web add --ignore-scripts --save-exact "<absolute path to the .tgz>"

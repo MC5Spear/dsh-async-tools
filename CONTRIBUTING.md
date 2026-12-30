@@ -4,12 +4,12 @@
 
 ## 准备开发环境
 
-[需求规格](docs/requirements.md)定义行为，[架构设计](docs/design.md)说明实现。修改文档时请参照[公开文档原则](docs/documentation-principles.md)。本版以 DSH `0.4.0-rc.1` 为测试基线。Node.js 要求见 [package.json](package.json)。
+[需求规格](docs/requirements.md)定义行为，[架构设计](docs/design.md)说明实现。修改文档时请参照[公开文档原则](docs/documentation-principles.md)。本版以 DSH `0.4.0-rc.2` 为测试基线并同步校验 `0.4.0-rc.1`。Node.js 要求见 [package.json](package.json)。
 
 在新克隆的仓库中安装开发依赖和测试宿主。请让 npm 一并解析宿主的对等依赖，集成测试会用到其中的命令执行和会话服务。在 PowerShell 中运行以下命令。
 
 ```powershell
-npm.cmd install --ignore-scripts --no-save "@deepseek-ai/dsh@0.4.0-rc.1"
+npm.cmd install --ignore-scripts --no-save "@deepseek-ai/dsh@0.4.0-rc.2"
 npm.cmd run build
 npm.cmd run check
 npm.cmd run check:preset
